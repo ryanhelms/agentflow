@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -20,7 +21,8 @@ import (
 // Strings in update, ask and tool_unasked JSON may hold placeholders,
 // replaced before sending: {cwd} is the cwd of session/new, {session} the
 // AGENTFLOW_ACP_SESSION variable the fake was started with ("unknown" when
-// unset), and {terminal} the ID of the last terminal/create answer. An ask
+// unset), {terminal} the ID of the last terminal/create answer, and {home}
+// the script's Home ("unknown" when empty). An ask
 // without a sessionId gets the session's; a wait or release without a
 // terminalId gets {terminal}, and is skipped when no terminal was created.
 type SessionScript struct {
@@ -29,6 +31,9 @@ type SessionScript struct {
 	// Modes, when set, is sent in the session/new answer.
 	Modes *acp.SessionModeState `json:"modes,omitempty"`
 	Steps []Step                `json:"steps"`
+	// Home is the {home} placeholder: the home repository of a delegated
+	// session (cmd/fake-acp --home, phase 9).
+	Home string `json:"home,omitempty"`
 }
 
 // DefaultSessionID is the sessionId the fake answers session/new with.
@@ -55,6 +60,9 @@ type Step struct {
 	// Draft plays a draft answer for the feature named on the prompt's
 	// first line (phase 8, draft.go).
 	Draft *DraftStep `json:"draft,omitempty"`
+	// AppendFile appends to a file in the worktree with the fake's own
+	// write (phase 9, phase9.go).
+	AppendFile *AppendFile `json:"append_file,omitempty"`
 }
 
 // Ask is one client request. Exactly one field is set, holding the
@@ -225,6 +233,8 @@ func (p *player) play(ctx context.Context) acp.PromptResponse {
 			for _, c := range DraftChunks(DraftAnswer(st.Draft.Answers, prompt)) {
 				p.notifyUpdate(ctx, chunk(c).Update)
 			}
+		case st.AppendFile != nil:
+			p.appendFile(st.AppendFile)
 		case st.Stop != "":
 			return stop(st.Stop)
 		case st.Crash:
@@ -307,6 +317,34 @@ func (p *player) ask(ctx context.Context, a *Ask) {
 	p.lg.write(e)
 }
 
+// appendFile runs an AppendFile step: only inside the cwd of session/new.
+func (p *player) appendFile(a *AppendFile) {
+	var path string
+	if json.Unmarshal(p.fill(JSON(a.Path)), &path) != nil {
+		return
+	}
+	p.mu.Lock()
+	cwd := p.cwd
+	p.mu.Unlock()
+	rel, err := filepath.Rel(cwd, path)
+	if cwd == "" || !filepath.IsAbs(path) || err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		p.lg.write(LogEntry{Wrote: path, Skipped: true})
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err == nil {
+		_, err = f.WriteString(a.Text)
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+	}
+	e := LogEntry{Wrote: path}
+	if err != nil {
+		e.Code = -1
+	}
+	p.lg.write(e)
+}
+
 // fill replaces the placeholders in raw's strings.
 func (p *player) fill(raw json.RawMessage) json.RawMessage {
 	p.mu.Lock()
@@ -316,7 +354,11 @@ func (p *player) fill(raw json.RawMessage) json.RawMessage {
 	if session == "" {
 		session = "unknown"
 	}
-	r := strings.NewReplacer("{cwd}", jsonInner(cwd), "{session}", jsonInner(session), "{terminal}", jsonInner(term))
+	home := p.s.Home
+	if home == "" {
+		home = "unknown"
+	}
+	r := strings.NewReplacer("{cwd}", jsonInner(cwd), "{session}", jsonInner(session), "{terminal}", jsonInner(term), "{home}", jsonInner(home))
 	return json.RawMessage(r.Replace(string(raw)))
 }
 

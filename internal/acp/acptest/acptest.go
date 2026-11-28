@@ -84,6 +84,11 @@ type Script struct {
 	LogStderr bool `json:",omitempty"`
 }
 
+// SessionRepoEnv is the variable whose value the start entry logs as
+// session_repo: boundary.SessionEnv, written out so this package keeps its
+// few imports.
+const SessionRepoEnv = "AGENTFLOW_SESSION_REPO"
+
 // LogEntry is one line of Script.Log.
 type LogEntry struct {
 	Args    []string        `json:"args,omitempty"`
@@ -102,6 +107,11 @@ type LogEntry struct {
 	ErrData string          `json:"err_data,omitempty"`
 	Answer  json.RawMessage `json:"answer,omitempty"`
 	Skipped bool            `json:"skipped,omitempty"`
+	// Phase 9: SessionRepo, in the start entry, is the AGENTFLOW_SESSION_REPO
+	// value the fake received; Wrote is the path an AppendFile step wrote
+	// itself (Skipped when it was outside the worktree, Code -1 on an error).
+	SessionRepo string `json:"session_repo,omitempty"`
+	Wrote       string `json:"wrote,omitempty"`
 }
 
 // ReadLog reads a Script.Log file. A missing file is no entries.
@@ -268,7 +278,7 @@ func Run(name string, s Script, args []string, in io.Reader, out io.WriteCloser,
 		lg.w = errOut
 	}
 	wd, _ := os.Getwd()
-	lg.write(LogEntry{Args: append([]string{}, args...), Env: envNames(), Dir: wd})
+	lg.write(LogEntry{Args: append([]string{}, args...), Env: envNames(), Dir: wd, SessionRepo: os.Getenv(SessionRepoEnv)})
 
 	var conn jsonrpc.Conn
 	ready := make(chan struct{})

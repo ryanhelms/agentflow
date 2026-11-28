@@ -1,6 +1,5 @@
-// Command fake-acp is a standalone fake ACP agent for the phase 6, 7 and 8
-// demos (ADR, "Phase 6 demo and gate", "Phase 7 demo and gate", "Phase 8
-// demo and gate"). It is built only by hand:
+// Command fake-acp is a standalone fake ACP agent for the phase 6 to 9
+// demos (ADR, "Phase 6 demo and gate" to "Phase 9 demo and gate"). It is built only by hand:
 //
 //	go build -o "$T/bin/fake-acp" ./internal/acp/acptest/cmd/fake-acp
 //
@@ -24,7 +23,17 @@
 //	                     then a read tool call it ran itself, then a valid answer
 //	--mode=draft-garbage prose with two JSON objects, end_turn
 //	--mode=draft-hang    a draft that waits until session/cancel
-//	--log=FILE           append what the fake receives (acptest.LogEntry) to FILE;
+//	--mode=review        a review answer: two findings, one by file index, one
+//	                     for the whole change
+//	--mode=review-invalid  a review answer with a file index out of range, an
+//	                     unknown severity and 51 findings
+//	--mode=compare-edit  appends a line to notes.txt with its own write, reports
+//	                     an edit tool call without asking, end_turn
+//	--mode=delegate-demo reads a file, asks to write one, asks for terminals
+//	                     `agentflow delegate --repo x y` and `git -C HOME commit`
+//	--home=DIR           HOME in --mode=delegate-demo (default "unknown")
+//	--log=FILE           append what the fake receives (acptest.LogEntry) to FILE,
+//	                     with the AGENTFLOW_SESSION_REPO value as session_repo;
 //	                     the session modes write it to stderr without --log
 //	--status=in          a sign-in status command: exit 0 (signed in)
 //	--status=out         a sign-in status command: print "Not logged in", exit 1
@@ -47,7 +56,7 @@ func main() {
 
 func run(args []string) int {
 	mode := "ok"
-	logFile := ""
+	logFile, home := "", ""
 	for _, a := range args {
 		switch {
 		case a == "--version":
@@ -64,11 +73,14 @@ func run(args []string) int {
 			mode = strings.TrimPrefix(a, "--mode=")
 		case strings.HasPrefix(a, "--log="):
 			logFile = strings.TrimPrefix(a, "--log=")
+		case strings.HasPrefix(a, "--home="):
+			home = strings.TrimPrefix(a, "--home=")
 		}
 	}
 	s := acptest.Script{Log: logFile}
 	if script, ok := acptest.SessionModeScripts[mode]; ok {
 		s.Session = script()
+		s.Session.Home = home
 		s.LogStderr = true
 		mode = "ok" // the probe's plain initialize is answered like --mode=ok
 	}
