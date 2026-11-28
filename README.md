@@ -507,6 +507,9 @@ Deployments and release lookup also support local JSON fixtures.
 | Stop an AI session, or every run of a compare | `agentflow ai cancel (SESSION \| COMPARE)` | `agentflow_ai_cancel` or `/agentflow:ai` |
 | Remove a delegation's or compare's worktrees after seeing what is lost (you, at a terminal) | `agentflow ai discard ID` | – |
 | Draft a commit message, PR, ticket, criteria check or review reply with a harness (always confirmed first; nothing is applied) | `agentflow ai draft FEATURE [--dry-run [--show-prompt]]` | `agentflow_ai_draft` or `/agentflow:ai` |
+| Compare 2 to 4 harnesses on one prompt, each in a new worktree (always confirmed first) | `agentflow ai compare --harness H --harness H [--detach] [--dry-run] PROMPT` | `agentflow_ai_compare` or `/agentflow:ai` |
+| See a compare's runs, diffs and test results | `agentflow ai compare status [ID]` | `agentflow_ai_compare_status` or `/agentflow:ai` |
+| Run your test command in a compare's worktrees (you, at a terminal) | `agentflow ai compare test ID` | – |
 | Ask a harness you listed for a second opinion on the branch (always confirmed first; nothing is posted) | `agentflow ai review --with H [--hint TEXT] [--dry-run [--show-prompt]]` | `agentflow_ai_review` or `/agentflow:ai` |
 | Address review comments | `agentflow review`, `agentflow review reply THREAD_ID BODY` (`reply --ai [THREAD_ID]` drafts replies) | `/agentflow:review` |
 | Check CI, deploys, ticket | `agentflow status` | `/agentflow:status` |
@@ -987,6 +990,41 @@ terminal.
 [AI drafts](docs/ai-drafts.md) explains the manifest, the filters, the limits and the
 answer rules.
 
+### Compare harnesses
+
+`ai compare` runs one prompt on two to four harnesses. Each runs as an `ai run`
+session in its own new worktree and branch, `compare/<id>/<harness>`, under your
+personal `worktree.root` (default `~/.worktrees`), starting at the HEAD of the
+worktree you run it from. Uncommitted changes there are not carried, and the
+summary lists them.
+
+```text
+agentflow ai compare --harness claude-acp --harness gemini "Add a greeting"   # asks you, waits, then tests
+agentflow ai compare status ID      # each run's end code, files, diffstat, diff and test
+agentflow ai compare test ID        # only you, in your own terminal
+agentflow ai cancel ID              # cancels every running run
+agentflow ai discard ID             # only you: lists what is lost, then removes the worktrees
+```
+
+The summary lists every harness, each worktree with its exact git command, and the
+test command. All runs start or none does, and a compare of 3 or 4 harnesses needs
+`ai.sessions.max_running` raised from 2. Worktrees are created so that no hook,
+filter or other configured program runs. The test command comes only from your own
+settings and runs without a shell:
+
+```yaml
+ai:
+  compare:
+    test_command: make check   # no shell characters, quotes or backslashes
+    test_timeout: 10m          # 1m to 1h, per worktree
+```
+
+Tests run only for you: after a foreground `ai compare` at your terminal, or later
+with `ai compare test`. An agent can start a compare, always with your confirmation,
+but its compare never runs tests. Nothing removes a compare's worktrees except your
+`ai discard`. [AI compares](docs/ai-compare.md) explains the worktrees, the tests and
+what is kept.
+
 ### Get a second opinion
 
 `ai review --with H` asks a harness for findings on the branch's changes: the
@@ -1211,6 +1249,14 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   what is sent every time an agent asks; the context is filtered and a draft with a
   secret in it is refused. The harness runs in an empty folder, gets no agentflow tools,
   and every request it sends agentflow is denied. [AI drafts](docs/ai-drafts.md)
+- **A compare writes only its own worktrees.** `ai compare` creates new
+  `compare/<id>/<harness>` worktrees and branches, starts all its sessions or none,
+  and keeps them until you run `ai discard`, which, like the tests, refuses a record
+  naming any other worktree or branch. Its test command comes only from your own
+  settings, must match your account's own settings, runs only for you at a terminal and
+  only on a compare you started, without a shell, through the never-list, with a time
+  limit and a process-group kill.
+  Diffs and test output are sanitized, capped and stored 0600. [AI compares](docs/ai-compare.md)
 - **A second opinion posts nothing.** `ai review` and `agentflow_ai_review` ask only a
   harness you listed in `ai.features.review.harnesses` (in your account's own home too,
   when `AGENTFLOW_HOME` is another home), send the same filtered context a draft does,
@@ -1379,6 +1425,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. AI agents working on this repo fo
 | [docs/harnesses.md](docs/harnesses.md) | AI harness detection: states, `ai harnesses`, `ai doctor`, what a probe runs and who may ask |
 | [docs/ai-sessions.md](docs/ai-sessions.md) | AI sessions: `ai run`, `status`, `respond` and `cancel`, the request checks, who may answer, limits and what agentflow cannot control |
 | [docs/ai-drafts.md](docs/ai-drafts.md) | AI drafts and second opinions: `ai draft`, `ai review`, the feature settings, the manifest, what is filtered and never sent, and the answer rules |
+| [docs/ai-compare.md](docs/ai-compare.md) | AI compares: `ai compare`, `status` and `test`, the worktrees, who runs tests, what is kept and how `ai discard` removes it |
 | [docs/repo-boundary.md](docs/repo-boundary.md) | One session, one repository: what is refused, and `agentflow delegate` |
 | [docs/rollout.md](docs/rollout.md) | Phase-by-phase rollout checklist |
 | [docs/operations.md](docs/operations.md) | Secrets, apps, accounts, token rotation, blocking releases |

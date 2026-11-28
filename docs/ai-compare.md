@@ -1,0 +1,151 @@
+# AI compares
+
+`agentflow ai compare` runs one prompt on two to four ACP harnesses and shows their
+changes, and on request their test results, side by side. This page is for the person
+who runs compares and for reviewers of what a compare may do. The contract is the
+"Phase 9 compare" section of
+[the platform ADR](knowledge/engineering/decisions/event-driven-platform.md).
+
+## Start a compare
+
+```text
+agentflow ai compare --harness claude-acp --harness gemini "Add a greeting"
+agentflow ai compare --harness a --harness b --dry-run --json "Add a greeting"   # the plan only
+printf 'Add a greeting\n' | agentflow ai compare --harness a --harness b -    # the prompt from standard input
+```
+
+Each harness runs as an ordinary `ai run` session (see [AI sessions](ai-sessions.md))
+in its own new worktree and branch:
+
+| | Where |
+| --- | --- |
+| Worktree | `<worktree.root>/<repository>/compare/<id>/<harness>` |
+| Branch | `compare/<id>/<harness>` |
+| Start | the HEAD commit of the worktree you run `ai compare` from |
+| Record | `<agentflow home>/ai/compares/<id>/compare.json` |
+| Diffs and test output | `<agentflow home>/ai/compares/<id>/runs/<harness>.diff` and `.test` |
+
+`worktree.root` is your personal setting (default `~/.worktrees`). A repository's
+`worktree.root` is never used. A root inside a repository or an agentflow home is
+refused (`worktree_root_unsafe`).
+
+The ID is `aic_` and 16 hex characters, worked out from the repository, the start
+commit, the harnesses in order and the prompt. The same request twice is refused
+(`compare_exists`): a compare never reuses, overwrites or resets a worktree or branch.
+
+## What you confirm
+
+`ai compare` always asks first, whatever your autonomy settings say. The summary
+shows:
+
+- the start commit and branch, and the uncommitted paths the runs do not get;
+- for each run: the harness, its command, the worktree and branch, the exact git
+  command that creates them, the hooks and filters that will not run, the environment
+  variable names, the limits and who started it;
+- whether tests will run, the test command and its time limit;
+- that the worktrees are kept until you discard them;
+- the prompt.
+
+An agent can start a compare (unless `ai.sessions.agent_start` is off). Its call
+always returns this summary for you to approve, its `--yes` is ignored, and every
+write and command its runs ask for waits for you.
+
+## All runs or none
+
+Under one lock agentflow writes the record, creates each worktree and starts every
+session with one group start. The group counts against `ai.sessions.max_running` and
+the hourly start limit together, so a compare of 3 or 4 harnesses needs
+`max_running` raised from 2 (`limit_running`). When a worktree or the group start
+fails, the compare is `failed` with that code. Nothing more starts, and what was
+created stays.
+
+## States
+
+| State | Meaning |
+| --- | --- |
+| `creating` | the record is written; worktrees and sessions are being created |
+| `running` | the sessions run |
+| `ended` | every run ended; each has its diff |
+| `testing` | your test command runs, one worktree at a time; if that process stops without finishing, the compare is `ended` again |
+| `done` | the tests ran |
+| `failed` | a worktree or the group start failed (see the code) |
+| `cancelled` | `ai cancel aic_...` cancelled the runs |
+
+## Diffs
+
+When a run's session ends, agentflow lists its changes against the start commit on a
+private index, never the worktree's own. Submodules and untracked nested repositories
+are listed but not diffed. The diff is sanitized (terminal sequences and hidden
+characters removed, known token shapes redacted), stored 0600, and cut at 1 MiB.
+Status shows at most 64 KiB of each. When the repository's git configuration
+refuses the listing (`git_include` and the other git codes), the run keeps no diff
+and carries that code.
+
+```text
+agentflow ai compare status            # this repository's compares
+agentflow ai compare status ID         # one block per run: harness, end code, files, diffstat, test
+agentflow ai compare status ID --json  # the record, with each diff and test tail
+```
+
+Lines the harnesses wrote are prefixed `| `.
+
+## Tests
+
+Tests run only for you, a person at a terminal:
+
+- after a foreground `ai compare` in your terminal, once every run has ended;
+- later, with `agentflow ai compare test ID`, which shows the command and asks y/N.
+  `--yes` is ignored, and an agent environment or a missing terminal is refused.
+
+A compare an agent started never runs tests (`agent_compare`), even after the agent
+applies its own confirmation token, and even when you run `ai compare test` on it.
+Start the compare yourself to test it.
+
+The test command comes only from your own settings:
+
+```yaml
+ai:
+  compare:
+    test_command: make check
+    test_timeout: 10m
+```
+
+- agentflow splits it into words and runs it without a shell. Shell characters
+  (`|;&<>$` and backquotes), quotes, backslashes and line breaks are refused.
+- When `AGENTFLOW_HOME` names another home, your account's own `~/.agentflow` must
+  hold the same command (`test_command_account`), and the lower time limit applies.
+  An account home that does not exist yet holds no command, so it is refused too.
+- The never-list and the repository boundary check the command. Its program is found
+  on a PATH without entries inside any repository (the compared repository and every
+  run's worktree included), and a program inside a repository is refused.
+- The confirmation lists every worktree the command runs in.
+- It runs in each worktree in turn, with a fixed environment (no credential values,
+  no `AGENTFLOW_*` or `GIT_*` variables) and `AGENTFLOW_SESSION_REPO` set to the
+  repository. Each run is its own process group, killed at the time limit or on
+  Ctrl-C.
+- The last 256 KiB of output is sanitized and kept 0600; status shows the last 64 KiB.
+
+A test command runs code a model wrote, with your rights and without a sandbox.
+
+## Cancel and discard
+
+```text
+agentflow ai cancel aic_0123456789abcdef    # cancels every running run; the worktrees stay
+agentflow ai discard aic_0123456789abcdef   # only you: shows what is lost, asks y/N, removes
+```
+
+Nothing removes a compare's worktrees except your `ai discard`. `agentflow finish` and
+`agentflow sweep` report them as protected. `ai discard` refuses while a run's
+session runs, lists each worktree's changed and untracked files and unpushed commits,
+and then removes each worktree and its branch, and the record.
+
+Discard, tests and cancel act only on what the compare made. A record whose run names
+any other worktree or branch (`compare.json` is in a folder a harness could write) is
+refused with `record_changed`, and nothing acts on it. Cancel and discard also reach a
+session of the compare that a failed start launched but did not record.
+
+## Events
+
+`ai.compare.changed` carries the compare ID, its state and code, and counts of runs,
+ended runs, passed and failed tests. It never carries the prompt, a path, a harness
+name, a diff or test output.
