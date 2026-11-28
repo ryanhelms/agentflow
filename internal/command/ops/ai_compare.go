@@ -17,6 +17,7 @@ import (
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/command"
+	"github.com/ryanhelms/agentflow/internal/command/deliver"
 	"github.com/ryanhelms/agentflow/internal/policy"
 )
 
@@ -191,7 +192,7 @@ func runAICompare(ctx context.Context, call command.CLICall[aiCompareIn], in aiC
 			return err
 		}
 	}
-	return followCompare(ctx, a, c.ID)
+	return followCompare(ctx, call.Env, a, c.ID)
 }
 
 // compareEnd reports a compare that did not start its runs.
@@ -212,7 +213,7 @@ func compareEnd(w io.Writer, c aicompare.Compare) error {
 // when the person's settings name a command, and prints the result. Ctrl-C
 // stops waiting (the runs go on) or stops the tests (the running one is
 // killed with its process group).
-func followCompare(ctx context.Context, a *app.App, id aicompare.ID) error {
+func followCompare(ctx context.Context, env command.CLIEnv, a *app.App, id aicompare.ID) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
 	o := AIOptions(a)
@@ -228,7 +229,7 @@ func followCompare(ctx context.Context, a *app.App, id aicompare.ID) error {
 	if c.State == aicompare.StateEnded {
 		if _, err := a.AICompareTestPlan(ctx, o, id); err == nil {
 			fmt.Fprintln(os.Stderr, "Running your test command in each worktree (Ctrl-C stops it)...")
-			if _, err := a.AICompareTest(ctx, o, id, os.Stderr); err != nil && ctx.Err() == nil {
+			if _, err := runCompareTests(ctx, env, a, id); err != nil && ctx.Err() == nil {
 				fmt.Fprintf(os.Stderr, "The tests did not run: %v\n", err)
 			}
 		} else {
@@ -428,7 +429,11 @@ func printCompareView(w io.Writer, v aicompare.View) {
 			end = "running"
 		}
 		fmt.Fprintf(w, "Ended:     %s\n", printable(end))
-		fmt.Fprintf(w, "Changes:   %s\n", printable(r.DiffStat))
+		if r.DiffCode != "" {
+			fmt.Fprintf(w, "Changes:   not listed (%s)\n", printable(r.DiffCode))
+		} else {
+			fmt.Fprintf(w, "Changes:   %s\n", printable(r.DiffStat))
+		}
 		for _, f := range r.Files {
 			fmt.Fprintf(w, "  %s\n", printable(f))
 		}
@@ -575,6 +580,22 @@ func printTestPlan(w io.Writer, p aicompare.TestPlan) {
 		fmt.Fprintf(w, "  %s\n", printable(tilde(wt)))
 	}
 	fmt.Fprintln(w, "Warning: this runs code the harnesses wrote, with your rights and without a sandbox.")
+}
+
+// compareTestInvoker runs ai.compare.test as the command line runs it: its
+// events, audit line and registered stages. ai compare's runner has an
+// Invoker only for its own operation (tests replace it).
+var compareTestInvoker = func() command.Invoker {
+	return command.NewInvoker(command.Options{Emitters: deliver.Source(deliver.Options{}), Auditor: command.AuditLog{}})
+}
+
+// runCompareTests runs the tests of a person's foreground ai compare as the
+// ai.compare.test operation, so they are audited and publish op.* events
+// exactly as agentflow ai compare test does. The person confirmed the
+// compare's summary, which named the test command.
+func runCompareTests(ctx context.Context, env command.CLIEnv, a *app.App, id aicompare.ID) (any, error) {
+	in := aiCompareTestIn{Compare: string(id), person: true}
+	return command.Invoke(ctx, compareTestInvoker(), a, aiCompareTestSpec, in, env.Origin(a))
 }
 
 func init() {

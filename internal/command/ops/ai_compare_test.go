@@ -15,8 +15,10 @@ import (
 	"github.com/ryanhelms/agentflow/internal/aicompare"
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/app"
+	"github.com/ryanhelms/agentflow/internal/bus"
 	"github.com/ryanhelms/agentflow/internal/command"
 	"github.com/ryanhelms/agentflow/internal/command/commandtest"
+	"github.com/ryanhelms/agentflow/internal/command/ops"
 	"github.com/ryanhelms/agentflow/internal/gitx"
 )
 
@@ -185,5 +187,90 @@ func TestAICompareTestPersonOnly(t *testing.T) {
 	c, ok := command.Default.Lookup("ai.compare.test")
 	if !ok || c.Meta().Tool != "" || c.Meta().Gate != command.GateNone {
 		t.Fatalf("ai.compare.test meta %+v", c.Meta())
+	}
+}
+
+// endedCompare writes an ended compare of two runs whose worktrees exist,
+// as aicompare leaves one once both sessions ended.
+func endedCompare(t *testing.T, f *fixture) aicompare.ID {
+	t.Helper()
+	common, err := filepath.EvalSymlinks(filepath.Join(f.dir, ".git"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := plainGit(t.Context(), f.dir, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := aicompare.ID("aic_00112233445566ff")
+	c := aicompare.Compare{ID: id, Common: common, From: f.dir, Base: strings.TrimSpace(head), State: aicompare.StateEnded,
+		StartedBy: aisession.Requester{Kind: aisession.RequesterPerson, Surface: aisession.SurfaceTerminal}}
+	root := t.TempDir()
+	for _, h := range []string{"editor", "editor2"} {
+		wt := filepath.Join(root, h)
+		if _, err := plainGit(t.Context(), f.dir, "worktree", "add", "-q", "-b", "compare/"+string(id)+"/"+h, wt, c.Base); err != nil {
+			t.Fatal(err)
+		}
+		wt, _ = filepath.EvalSymlinks(wt)
+		c.Runs = append(c.Runs, aicompare.Run{Harness: h, Worktree: wt, Branch: "compare/" + string(id) + "/" + h, Code: aisession.CodeEndTurn, Files: []string{}})
+	}
+	b, _ := json.Marshal(c)
+	if err := os.MkdirAll(aicompare.Dir(f.app.Home, id), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(aicompare.Dir(f.app.Home, id), "compare.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// The tests of a person's foreground ai compare run as the ai.compare.test
+// operation: the same op.* events and audit line as agentflow ai compare
+// test, whichever way they start.
+func TestForegroundCompareTestsAreAudited(t *testing.T) {
+	f, _ := compareFixture(t)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "faketest"), []byte("#!/bin/sh\necho ok\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin:/bin")
+	cfg := "worktree:\n  root: " + t.TempDir() + "\nai:\n  compare:\n    test_command: faketest\n"
+	if err := os.WriteFile(filepath.Join(f.app.Home, "config.yml"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := endedCompare(t, f)
+	person := aisession.WithRequester(t.Context(), aisession.Requester{Kind: aisession.RequesterPerson, Surface: aisession.SurfaceTerminal, Client: "cli"})
+
+	run := func(start func(inv command.Invoker) (any, error)) ([]bus.Type, []commandtest.Audit) {
+		em, au := &commandtest.Emitter{}, &commandtest.Auditor{}
+		inv := command.NewInvoker(command.Options{Emitters: em.Source(), Auditor: au})
+		out, err := start(inv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c, ok := out.(aicompare.Compare); !ok || c.State != aicompare.StateDone || c.Runs[0].Test == nil || c.Runs[0].Test.Code != aicompare.TestPassed {
+			t.Fatalf("result %+v", out)
+		}
+		for _, ev := range em.Events() {
+			if p, err := commandtest.Payload(ev); err != nil || p.Operation != "ai.compare.test" || p.Action != ops.ActionCompareTest {
+				t.Errorf("event %s payload %+v %v", ev.Type, p, err)
+			}
+		}
+		return em.Types(), au.Lines()
+	}
+	env := &commandtest.Env{App: f.app}
+	fgTypes, fgAudit := run(func(inv command.Invoker) (any, error) {
+		restore := ops.SetCompareTestInvoker(inv)
+		defer restore()
+		return ops.RunCompareTests(person, env, f.app, id)
+	})
+	want := []bus.Type{bus.TypeOpRequested, bus.TypeOpApplied}
+	if !slices.Equal(fgTypes, want) || len(fgAudit) != 1 || fgAudit[0].Invocation.Meta.Name != "ai.compare.test" {
+		t.Errorf("foreground: events %v, audit %+v", fgTypes, fgAudit)
+	}
+	// agentflow ai compare test runs the same Spec, with the same input,
+	// through the command line's Invoker once the person said yes.
+	if c, ok := command.Default.Lookup("ai.compare.test"); !ok || !c.Meta().AuditByInvoker || c.Meta().Events != command.ScopeWorktree {
+		t.Errorf("ai.compare.test meta %+v", c.Meta())
 	}
 }

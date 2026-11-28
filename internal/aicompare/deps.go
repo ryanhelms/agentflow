@@ -163,7 +163,7 @@ func (d Deps) running(ctx context.Context) (int, error) {
 
 // emit publishes ai.compare.changed for c: IDs, codes and counts only.
 func (d Deps) emit(ctx context.Context, c Compare, state State) {
-	d.emitFrom(ctx, c, state, loadOrigin(d.Home, c.ID).From)
+	d.emitFrom(ctx, c, state, c.From)
 }
 
 // emitFrom is emit with the starting worktree given.

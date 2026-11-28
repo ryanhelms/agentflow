@@ -22,7 +22,8 @@ const NestedNote = " (nested repository, not diffed)"
 // sanitized diff in runs/<harness>.diff, cut at MaxDiffStored, records the
 // run under the lock, and sets the compare ended once every run has
 // ended. It is the host's Options.FinishCompare. When the listing refuses
-// (git_include and the rest), the run keeps no diff and carries that code.
+// (git_include and the rest), the run keeps no diff and carries that code
+// in DiffCode; Code stays the session's end code.
 func Finish(ctx context.Context, d Deps, s aisession.Session) {
 	id := ID(s.Compare)
 	if !ValidID(string(id)) {
@@ -54,11 +55,9 @@ func Finish(ctx context.Context, d Deps, s aisession.Session) {
 		}
 		r.Code = code
 		r.Files, r.DiffStat, r.DiffBytes, r.Cut = res.files, res.stat, res.bytes, res.cut
+		r.DiffCode = res.code
 		if res.code != "" {
 			r.Files, r.DiffStat, r.DiffBytes, r.Cut = []string{}, "", 0, false
-			if c.Code == "" {
-				c.Code = res.code
-			}
 		}
 		if allEnded(*c) {
 			if c.State == StateRunning {

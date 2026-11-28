@@ -26,9 +26,8 @@ func (d Deps) load(ctx context.Context, id ID) (Compare, error) {
 // test output tail (sanitized, capped for display) and the tests line.
 type View struct {
 	Compare
-	Branch string    `json:"branch,omitempty"` // the starting worktree's branch
-	Tests  string    `json:"tests"`            // done, testing, not_run: needs_person, not_run: no_test_command
-	Shown  []RunView `json:"shown"`
+	Tests string    `json:"tests"` // done, testing, not_run: needs_person, not_run: no_test_command
+	Shown []RunView `json:"shown"`
 }
 
 // RunView is one run's shown text.
@@ -64,7 +63,7 @@ func Show(ctx context.Context, d Deps, id ID) (View, error) {
 		return View{}, err
 	}
 	c = d.reconcile(ctx, c)
-	v := View{Compare: c, Branch: loadOrigin(d.Home, id).Branch, Tests: d.testsLine(c), Shown: []RunView{}}
+	v := View{Compare: c, Tests: d.testsLine(c), Shown: []RunView{}}
 	for _, r := range c.Runs {
 		rv := RunView{Harness: r.Harness, Diff: readRunFile(d.Home, id, r.Harness, "diff", MaxDiffShown, false)}
 		rv.DiffCut = r.Cut || r.DiffBytes > len(rv.Diff)

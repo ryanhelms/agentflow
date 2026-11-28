@@ -250,7 +250,7 @@ func TestStartAndFinish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(v.Shown[0].Diff, "+from editor") || strings.Contains(v.Shown[0].Diff, "\x1b") || v.Branch != "demo" {
+	if !strings.Contains(v.Shown[0].Diff, "+from editor") || strings.Contains(v.Shown[0].Diff, "\x1b") || v.Branch != "demo" || v.From != f.wt {
 		t.Errorf("shown %+v", v.Shown[0])
 	}
 	if indexAfter, _ := os.ReadFile(filepath.Join(f.common(), "index")); string(indexBefore) != string(indexAfter) {
@@ -362,7 +362,7 @@ func TestFinishRefusalKeepsNoDiff(t *testing.T) {
 	f.git.refuseGit = gitx.CodeGitInclude
 	Finish(context.Background(), d, f.mgr.end(c.Runs[0].Session, aisession.CodeEndTurn))
 	got, _ := Load(f.home, c.ID)
-	if got.Code != gitx.CodeGitInclude || got.Runs[0].Code != aisession.CodeEndTurn || got.Runs[0].DiffStat != "" {
+	if got.Code != "" || got.Runs[0].DiffCode != gitx.CodeGitInclude || got.Runs[0].Code != aisession.CodeEndTurn || got.Runs[0].DiffStat != "" {
 		t.Errorf("%+v", got)
 	}
 	if _, err := os.Stat(RunFile(f.home, c.ID, "editor", "diff")); !errors.Is(err, os.ErrNotExist) {

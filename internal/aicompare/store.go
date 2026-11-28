@@ -15,7 +15,7 @@ import (
 )
 
 // The compare store is <home>/ai/compares: one folder per compare holding
-// compare.json, origin.json and runs/<harness>.diff and .test. Every file
+// compare.json and runs/<harness>.diff and .test. Every file
 // is 0600 and every folder 0700. Every change holds <home>/ai/compares.lock
 // (never the session store's lock, which Store.CreateGroup takes) and
 // replaces the file by rename, so a reader without the lock, such as the
@@ -29,20 +29,9 @@ func Dir(home string, id ID) string { return filepath.Join(home, "ai", "compares
 
 func recordPath(home string, id ID) string { return filepath.Join(Dir(home, id), "compare.json") }
 
-func originPath(home string, id ID) string { return filepath.Join(Dir(home, id), "origin.json") }
-
 // RunFile is a run's stored diff (ext "diff") or test output tail ("test").
 func RunFile(home string, id ID, harness, ext string) string {
 	return filepath.Join(Dir(home, id), "runs", harness+"."+ext)
-}
-
-// origin is origin.json: what the record does not carry and the events and
-// views need, the starting worktree and its branch. It is this package's
-// own file, so the contract's Compare shape stays as it is (an amendment
-// proposes moving both into Compare).
-type origin struct {
-	From   string `json:"from"`   // the starting worktree's top level, absolute
-	Branch string `json:"branch"` // its branch, sanitized
 }
 
 func ensureDir(dir string) error {
@@ -154,14 +143,6 @@ func update(home string, id ID, fn func(*Compare) error) (Compare, error) {
 		return nil
 	})
 	return out, err
-}
-
-func loadOrigin(home string, id ID) origin {
-	var o origin
-	if b, err := os.ReadFile(originPath(home, id)); err == nil {
-		_ = json.Unmarshal(b, &o)
-	}
-	return o
 }
 
 // List returns the compares of the repository whose common git directory

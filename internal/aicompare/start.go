@@ -2,7 +2,6 @@ package aicompare
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 
 	"github.com/ryanhelms/agentflow/internal/aisession"
@@ -22,7 +21,7 @@ func Start(ctx context.Context, d Deps, r Request) (Compare, error) {
 		return Compare{}, err
 	}
 	req, _ := aisession.RequesterFrom(ctx)
-	c := Compare{ID: p.id, Common: p.common, Base: p.plan.Base, State: StateCreating, StartedBy: req, CreatedAt: d.now()}
+	c := Compare{ID: p.id, Common: p.common, From: p.top, Branch: p.branch, Base: p.plan.Base, State: StateCreating, StartedBy: req, CreatedAt: d.now()}
 	for _, run := range p.runs {
 		c.Runs = append(c.Runs, Run{Harness: run.harness, HarnessName: run.name, Worktree: run.add.Path, Branch: run.add.Branch, Files: []string{}})
 	}
@@ -34,10 +33,6 @@ func Start(ctx context.Context, d Deps, r Request) (Compare, error) {
 			return refuse(aisession.RefuseCompareExists, "This compare ("+string(c.ID)+") already exists.", "See it with agentflow ai compare status "+string(c.ID)+".")
 		}
 		if err := ensureDir(Dir(d.Home, c.ID)); err != nil {
-			return err
-		}
-		o, _ := json.Marshal(origin{From: p.top, Branch: p.branch})
-		if err := writeFile(originPath(d.Home, c.ID), o); err != nil {
 			return err
 		}
 		if err := save(d.Home, c); err != nil {

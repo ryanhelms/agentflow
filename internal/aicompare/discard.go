@@ -108,12 +108,11 @@ func Discard(ctx context.Context, d Deps, id ID, seen DiscardPlan) (DiscardResul
 		res.Removed = append(res.Removed, w.Worktree)
 		res.Loss = append(res.Loss, w.Loss)
 	}
-	from := loadOrigin(d.Home, id).From
 	err = withLock(d.Home, func() error { return os.RemoveAll(Dir(d.Home, id)) })
 	if err != nil {
 		return res, err
 	}
 	c.Code = ""
-	d.emitFrom(ctx, c, StateDiscarded, from)
+	d.emitFrom(ctx, c, StateDiscarded, c.From)
 	return res, nil
 }

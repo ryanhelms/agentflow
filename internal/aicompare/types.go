@@ -52,6 +52,8 @@ type State string // creating, running, ended, testing, done, failed, cancelled
 type Compare struct {
 	ID        ID                  `json:"id"`
 	Common    string              `json:"common"`
+	From      string              `json:"from"`             // the starting worktree's top level, absolute and resolved (amendment)
+	Branch    string              `json:"branch,omitempty"` // its branch (amendment)
 	Base      string              `json:"base"`
 	State     State               `json:"state"`
 	Code      string              `json:"code,omitempty"`
@@ -72,6 +74,7 @@ type Run struct {
 	DiffStat    string       `json:"diffstat"`
 	DiffBytes   int          `json:"diff_bytes"`
 	Cut         bool         `json:"cut,omitempty"`
+	DiffCode    string       `json:"diff_code,omitempty"` // why the run keeps no diff: git_include and the rest (amendment)
 	Test        *Test        `json:"test,omitempty"`
 }
 
