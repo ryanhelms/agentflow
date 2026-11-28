@@ -172,10 +172,16 @@ func (m *manager) prepare(ctx context.Context, r StartRequest) (*prepared, error
 			return nil, refuse(RefuseTooLarge, "The draft's prompt is larger than agentflow sends.", "Draft with less context (fewer paths, a shorter hint).")
 		}
 		// The harness is the person's choice for this feature, in their own
-		// layer; with an account layer both must name the same harness.
-		if acct := m.o.accountLayer(); acct != nil && acct.AI.Features.Harness(r.Draft.Feature) != r.Harness {
+		// layer; with an account layer both must name the same harness. A
+		// review (phase 9) names a harness from a list instead: both layers
+		// must list it.
+		if acct := m.o.accountLayer(); acct != nil && !draftHarnessListed(acct, r.Draft.Feature, r.Harness) {
 			return nil, refuse(RefuseFeatureOffAccount, "Your own agentflow home does not route this feature to the same harness, so agentflow does not draft with it.",
-				"Set ai.features."+SanitizeLine(r.Draft.Feature, 32)+".harness to the same harness in your own agentflow home.")
+				draftFix(r.Draft.Feature))
+		}
+		if r.Draft.Feature == FeatureReview && !draftHarnessListed(user, r.Draft.Feature, r.Harness) {
+			return nil, refuse(RefuseNotReady, fmt.Sprintf("Your settings do not list the harness %s for second opinions.", harnessText(r.Harness)),
+				"Add it to ai.features.review.harnesses in Settings.")
 		}
 	}
 	// Your own account's settings hold whatever AGENTFLOW_HOME says: a
@@ -301,6 +307,30 @@ func (m *manager) prepare(ctx context.Context, r StartRequest) (*prepared, error
 }
 
 func harnessText(id string) string { return SanitizeLine(id, 64) }
+
+func draftFix(feature string) string {
+	if feature == FeatureReview {
+		return "List the same harness in ai.features.review.harnesses in your own agentflow home."
+	}
+	return "Set ai.features." + SanitizeLine(feature, 32) + ".harness to the same harness in your own agentflow home."
+}
+
+// FeatureReview is the phase 9 review feature's ID: its harness comes from
+// ai.features.review.harnesses, not from a single harness field.
+const FeatureReview = "review"
+
+// draftHarnessListed reports whether u routes the draft feature to
+// harness: the feature's one harness, or for a review one of its list.
+// A nil layer lists nothing.
+func draftHarnessListed(u *config.User, feature, harness string) bool {
+	if u == nil || harness == "" {
+		return false
+	}
+	if feature == FeatureReview {
+		return slices.Contains(u.AI.Features.Review.Harnesses, harness)
+	}
+	return u.AI.Features.Harness(feature) == harness
+}
 
 // draftCaps are a draft's caps: its own per-worktree and hourly ones, and
 // max_running shared with ai run sessions.

@@ -144,6 +144,14 @@ func strictest(u, acct *config.User) *config.User {
 			out.AI.Features.SetHarness(id, "")
 		}
 	}
+	// Review harnesses (phase 9, R2): only those both layers list.
+	var review []string
+	for _, h := range u.AI.Features.Review.Harnesses {
+		if slices.Contains(acct.AI.Features.Review.Harnesses, h) {
+			review = append(review, h)
+		}
+	}
+	out.AI.Features.Review.Harnesses = review
 	dd := min(u.AI.Drafts.EffectiveMaxDuration(), acct.AI.Drafts.EffectiveMaxDuration())
 	out.AI.Drafts.MaxDuration = &dd
 	out.AI.Harnesses.Disabled = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(u.AI.Harnesses.Disabled), acct.AI.Harnesses.Disabled...))))
