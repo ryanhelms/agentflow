@@ -131,8 +131,8 @@ above are unchanged; `--harness` takes a third path:
   external diff, network protocol or alias runs, whatever that repository's
   configuration says. It refuses a repository whose local configuration includes other
   files, sets `core.worktree`, a filter or hook name it cannot read, a partial clone or
-  a non-`files` ref store. It writes only the new worktree, its admin folder and its
-  branch. `docs/knowledge/engineering/decisions/event-driven-platform.md` ("Phase 9 safe
+  a non-`files` ref store, and one whose `worktrees`, `refs/heads` or `logs` folders
+  are links. It writes only the new worktree, its admin folder and its branch. `docs/knowledge/engineering/decisions/event-driven-platform.md` ("Phase 9 safe
   worktree creation") lists every key and the tests that prove each one.
 - **Always asked.** The gate action is `delegate.session`, on the mandatory list: a
   person sees the summary and answers y/N (`--yes` accepted), an agent always gets
@@ -149,9 +149,12 @@ above are unchanged; `--harness` takes a third path:
   agentflow ai discard aid_0123456789abcdef
   ```
 
-  It lists the changed and untracked files and the commits on no other branch, asks
-  y/N (`--yes` is ignored), then removes the worktree, the `delegate/<id>` branch and
-  the record. It touches nothing else in that repository. When the other repository's
+  It lists the changed, untracked and ignored files and the commits on no other
+  branch, with hidden characters shown as `<U+XXXX>`, asks y/N (`--yes` is ignored),
+  then removes the worktree, the `delegate/<id>` branch (only at the commit it showed)
+  and the record. If anything it listed changed before you answered, it removes
+  nothing. It also removes nothing when the record no longer matches your
+  `worktree.root` and `worktree.checkouts`. It touches nothing else in that repository. When the other repository's
   configuration changed in a way the safe commands refuse, it removes nothing and
   prints the keys and the commands to drop them.
 
