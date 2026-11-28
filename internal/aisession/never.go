@@ -141,7 +141,7 @@ func refusedEnvName(name string) bool {
 	switch up {
 	case "PATH", "HOME", "SHELL", "TMPDIR", "TMP", "TEMP", "GIT_EXEC_PATH", "GIT_DIR", "GIT_WORK_TREE",
 		"GIT_ASKPASS", "SSH_ASKPASS", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-		"USERPROFILE", "APPDATA", "LOCALAPPDATA", "COMSPEC", EnvSession:
+		"USERPROFILE", "APPDATA", "LOCALAPPDATA", "COMSPEC", EnvSession, EnvSessionRepo:
 		return true
 	}
 	return strings.HasPrefix(up, "GIT_CONFIG") || strings.HasPrefix(up, "GIT_SSH") ||

@@ -542,6 +542,9 @@ func checkArgs(args []string) error {
 		if a == "--" {
 			break
 		}
+		if a == "--ignore-submodules=all" {
+			continue // the same as the flag SafeGit adds
+		}
 		for _, r := range refusedFlags {
 			if a == r || strings.HasPrefix(a, r+"=") || (strings.HasPrefix(r, "--") && strings.HasPrefix(a, r)) {
 				return bad("the flag " + a)
@@ -585,13 +588,21 @@ type SafeDiffResult struct {
 	Nested   []string `json:"nested"`   // untracked folders holding .git: "nested repository, not diffed"
 }
 
-// SafeDiff reads dir's changes against base, untracked files included, on
+// SafeDiff is the compare diff as lane 9.3 uses it (integration
+// amendment): SafeDiffDetail's patch and changed paths.
+func SafeDiff(ctx context.Context, dir, base string, exclude []string) (patch string, names []string, err error) {
+	res, err := SafeDiffDetail(ctx, dir, base, exclude)
+	return res.Diff, res.Files, err
+}
+
+// SafeDiffDetail reads dir's changes against base, untracked files included, on
 // a private index with private objects in SafeEnv.Scratch: the worktree's
 // own index and the repository's object store are not written. Every
-// gitlink and every untracked nested repository is left out of the add, so
+// gitlink, every untracked nested repository and every path in exclude is
+// left out of the add, so
 // no submodule's filter runs (evidence case 5). Each step lists the
 // configuration again.
-func SafeDiff(ctx context.Context, dir, base string) (SafeDiffResult, error) {
+func SafeDiffDetail(ctx context.Context, dir, base string, exclude []string) (SafeDiffResult, error) {
 	var res SafeDiffResult
 	env, err := safeEnv(ctx)
 	if err != nil {
@@ -658,7 +669,7 @@ func SafeDiff(ctx context.Context, dir, base string) (SafeDiffResult, error) {
 		return res, err
 	}
 	add := []string{"add", "-A", "--", "."}
-	for _, l := range append(slices.Clone(res.Gitlinks), res.Nested...) {
+	for _, l := range append(append(slices.Clone(res.Gitlinks), res.Nested...), exclude...) {
 		add = append(add, ":(exclude,literal)"+l)
 	}
 	if _, err := step(add...); err != nil {

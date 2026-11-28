@@ -319,7 +319,7 @@ func (c *gcase) safeRun(branch string, edit func(wt string)) {
 			c.t.Fatalf("SafeGit %v: %v", args, err)
 		}
 	}
-	if _, err := SafeDiff(c.ctx, path, c.sha); err != nil {
+	if _, err := SafeDiffDetail(c.ctx, path, c.sha, nil); err != nil {
 		c.t.Fatalf("SafeDiff: %v", err)
 	}
 	afterReads := c.snapshot()

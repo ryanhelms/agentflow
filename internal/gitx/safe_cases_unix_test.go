@@ -270,7 +270,7 @@ func TestSafeGitAfterSession(t *testing.T) {
 		if _, err := SafeGit(c.ctx, c.R, "status", "--porcelain=v1", "-z"); err != nil {
 			t.Fatal(err)
 		}
-		res, err := SafeDiff(c.ctx, c.R, c.sha)
+		res, err := SafeDiffDetail(c.ctx, c.R, c.sha, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -314,7 +314,7 @@ func TestSafeGitAfterSession(t *testing.T) {
 		c.setup(c.R, "config", "hook.late.command", c.mk("latehook"))
 		c.appendFile(filepath.Join(path, "a.txt"), "more\n")
 		c.clearMarkers()
-		if _, err := SafeDiff(c.ctx, path, c.sha); err != nil {
+		if _, err := SafeDiffDetail(c.ctx, path, c.sha, nil); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := SafeGit(c.ctx, path, "status", "--porcelain=v1", "-z"); err != nil {
@@ -401,7 +401,7 @@ func TestSafeGitAfterSession(t *testing.T) {
 			t.Fatal(err)
 		}
 		c.setup(c.R, "config", "include.path", "x.inc")
-		if _, err := SafeDiff(c.ctx, path, c.sha); refusalCode(err) != CodeGitInclude {
+		if _, err := SafeDiffDetail(c.ctx, path, c.sha, nil); refusalCode(err) != CodeGitInclude {
 			t.Errorf("SafeDiff: %v", err)
 		}
 		_, _, err = PlanSafeRemove(c.ctx, c.R, path, a.Branch)

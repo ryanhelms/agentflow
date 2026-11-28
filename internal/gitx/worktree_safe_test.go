@@ -117,6 +117,9 @@ func TestCheckArgs(t *testing.T) {
 		{"status", "--porcelain=v1", "-z"}, {"rev-parse", "--path-format=absolute", "--git-common-dir"},
 		{"log", "-z", "--format=%h %s", "main"}, {"cat-file", "blob", "HEAD:a"}, {"ls-tree", "-r", "-z", "HEAD"},
 		{"rev-list", "--count", "HEAD"}, {"for-each-ref", "--format=%(refname)"}, {"diff", "--stat", "HEAD", "--", "-v"},
+		// Lane 9.3's calls (integration amendment).
+		{"rev-parse", "--show-toplevel"}, {"rev-parse", "--verify", "HEAD^{commit}"}, {"rev-parse", "--abbrev-ref", "HEAD"},
+		{"status", "--porcelain=v1", "-z", "--ignore-submodules=all"}, {"ls-files", "-s", "-z"}, {"ls-tree", "-r", "-z", "0123"},
 	} {
 		if err := checkArgs(args); err != nil {
 			t.Errorf("refused %q: %v", args, err)

@@ -76,6 +76,7 @@ type prepared struct {
 	root    string // the worktree root, resolved
 	common  string // the common git directory
 	branch  string
+	dir     *startDir // phase 9: a delegated or compare start
 	found   harness.Found
 	harness harness.Harness
 	limits  Limits
@@ -130,7 +131,7 @@ func worktreeOf(ctx context.Context, dir string) (root, gitDir, common, branch s
 }
 
 func (m *manager) Prepare(ctx context.Context, r StartRequest) (Plan, error) {
-	p, err := m.prepare(ctx, r)
+	p, err := m.prepareMode(ctx, r, false)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -138,16 +139,22 @@ func (m *manager) Prepare(ctx context.Context, r StartRequest) (Plan, error) {
 }
 
 func (m *manager) prepare(ctx context.Context, r StartRequest) (*prepared, error) {
-	// Phase 9: a delegated session or a compare run takes its worktree from
-	// a record agentflow wrote ("Phase 9 session additions", the directory
-	// rule). This build does not read those records yet, so it refuses
-	// rather than run the session in Dir.
-	if r.Delegate != nil || r.Compare != nil {
-		return nil, refuse(RefuseNotImplemented, "This agentflow build cannot start a delegated or compare session yet.", "")
-	}
+	return m.prepareMode(ctx, r, true)
+}
+
+// prepareMode is prepare; strict false lets a delegated or compare start
+// preview a worktree that does not exist yet (Prepare only).
+func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) (*prepared, error) {
 	req := requester(ctx)
 	if selfOrSession(req) {
 		return nil, refuse(RefuseNested, "A session cannot start a session.", "")
+	}
+	// Phase 9: a delegated session or a compare run takes its worktree from
+	// a record agentflow wrote ("Phase 9 session additions", the directory
+	// rule), never from Dir alone.
+	sd, err := m.directoryRule(ctx, r, strict)
+	if err != nil {
+		return nil, err
 	}
 	if req.Kind != RequesterPerson && req.Kind != RequesterAgent {
 		return nil, refuse(RefuseNested, "Only a person or an agent may start a session.", "")
@@ -202,8 +209,12 @@ func (m *manager) prepare(ctx context.Context, r StartRequest) (*prepared, error
 	if r.Dir == "" || !filepath.IsAbs(r.Dir) {
 		return nil, refuse(RefuseNotWorktree, "A session needs the starting process's own directory.", "")
 	}
-	root, gitDir, common, branch, err := worktreeOf(ctx, r.Dir)
-	if err != nil {
+	var root, gitDir, common, branch string
+	if sd != nil && sd.preview {
+		// The worktree as it will be: a linked worktree; its repository
+		// settings are checked by its creator at the start commit.
+		root, gitDir, common = sd.worktree, sd.worktree, sd.homeCommon
+	} else if root, gitDir, common, branch, err = worktreeOf(ctx, r.Dir); err != nil {
 		return nil, refuse(RefuseNotWorktree, "This directory is not in a git worktree.", "Run agentflow start <task> --worktree, then start the session there.")
 	}
 	repo, _, err := config.LoadRepoCore(root)
@@ -212,6 +223,15 @@ func (m *manager) prepare(ctx context.Context, r StartRequest) (*prepared, error
 	}
 	if repo.AI.Sessions.Disabled {
 		return nil, refuse(RefuseRepoDisabled, "This repository turned sessions off (ai.sessions.disabled).", "")
+	}
+	if sd != nil {
+		if !sd.preview && !sameDir(root, sd.worktree) {
+			return nil, refuse(RefuseNotWorktree, "agentflow does not start this session: the directory is not the record's worktree.", "")
+		}
+		// R3: the home repository turning sessions off refuses as well.
+		if homeDisabled(sd.fromRoot) {
+			return nil, refuse(RefuseRepoDisabled, "The repository you started from turned sessions off (ai.sessions.disabled).", "")
+		}
 	}
 	if gitDir == common && !draft {
 		return nil, refuse(RefusePrimaryCheckout, "Sessions run only in a task worktree, never in the primary checkout.", "Run agentflow start <task> --worktree and start the session in the worktree it prints.")
@@ -252,7 +272,7 @@ func (m *manager) prepare(ctx context.Context, r StartRequest) (*prepared, error
 	env, ref := buildEnv(ctx, envInput{
 		Parent: os.Environ(), AccountHome: accountHome, SessionDir: filepath.Join(home, storeDir, sessionsDir, "check"),
 		HomeMode: sess.EffectiveHome(), HarnessDir: found.PathDir, Definition: found.Definition,
-		WorkDirs: workDirs, Session: "check", Windows: isWindows(),
+		WorkDirs: workDirs, Session: "check", Windows: isWindows(), SessionRepo: common,
 	})
 	if ref != nil {
 		return nil, ref
@@ -269,7 +289,8 @@ func (m *manager) prepare(ctx context.Context, r StartRequest) (*prepared, error
 		return nil, refuse(RefuseTestGuard, "In a test binary, a detached session needs Options.Detach (aisessiontest.InProcessDetach).", "")
 	}
 	ceiling := ""
-	if req.Kind != RequesterPerson {
+	if req.Kind != RequesterPerson || (sd != nil && sd.kind == KindDelegate) {
+		// R1: every delegated session has the confirm ceiling.
 		ceiling = CeilingConfirm
 	}
 	plan := Plan{
@@ -293,7 +314,7 @@ func (m *manager) prepare(ctx context.Context, r StartRequest) (*prepared, error
 	case mcp.ok:
 		plan.MCP = true
 	}
-	if !draft {
+	if !draft && (sd == nil || !sd.preview) {
 		plan.ControlFiles = changedControlFiles(ctx, root)
 	} else if st, err := m.store(); err == nil {
 		// The caps, counted now so a draft is refused before anything is
@@ -303,7 +324,7 @@ func (m *manager) prepare(ctx context.Context, r StartRequest) (*prepared, error
 			return nil, err
 		}
 	}
-	return &prepared{plan: plan, req: req, user: user, repo: repo, root: root, common: common, branch: branch, found: found, harness: h, limits: limits}, nil
+	return &prepared{plan: plan, req: req, user: user, repo: repo, root: root, common: common, branch: branch, dir: sd, found: found, harness: h, limits: limits}, nil
 }
 
 func harnessText(id string) string { return SanitizeLine(id, 64) }
@@ -398,6 +419,12 @@ func changedControlFiles(ctx context.Context, root string) []string {
 }
 
 func (m *manager) Start(ctx context.Context, r StartRequest) (Session, error) {
+	if r.Compare != nil {
+		return Session{}, refuse(RefuseNotWorktree, "A compare run starts only with its compare (StartGroup).", "")
+	}
+	if r.Delegate != nil {
+		r.Detach = true // a delegated session is always detached
+	}
 	p, err := m.prepare(ctx, r)
 	if err != nil {
 		return Session{}, err
@@ -407,21 +434,8 @@ func (m *manager) Start(ctx context.Context, r StartRequest) (Session, error) {
 		return Session{}, err
 	}
 	_ = st.Prune(p.user.AI.Sessions.EffectiveKeepDays(), p.user.AI.Sessions.KeepTranscriptsOn())
-	id := NewID()
-	wtID := ""
-	if m.o.WorktreeID != nil {
-		wtID, _ = m.o.WorktreeID(ctx, p.root)
-	}
-	mode := HostForeground
-	if p.plan.Detached {
-		mode = HostDetached
-	}
-	sess := Session{
-		ID: id, Harness: p.found.ID, HarnessName: SanitizeLine(p.harness.Name, 64), Identity: p.found.Identity,
-		Repo: repoIDOf(p.common), Common: p.common, WorktreeID: wtID, Worktree: p.root, Branch: SanitizeLine(p.branch, 256),
-		StartedBy: p.req, Ceiling: p.plan.Ceiling, Home: p.plan.Home, EnvNames: p.plan.EnvNames,
-		MCP: p.plan.MCP, Host: HostInfo{Mode: mode}, CreatedAt: m.o.Now().UTC(),
-	}
+	sess := m.newSession(ctx, p)
+	id := sess.ID
 	prompt, caps := r.Prompt, Caps{MaxRunning: p.limits.MaxRunning, PerWorktree: PerWorktree, StartsPerHour: StartsPerHour}
 	if r.Draft != nil {
 		sess.Kind, sess.Feature = KindDraft, SanitizeLine(r.Draft.Feature, 32)
@@ -452,6 +466,13 @@ func (m *manager) Start(ctx context.Context, r StartRequest) (Session, error) {
 			return Session{}, err
 		}
 	}
+	return m.launch(ctx, st, p, created)
+}
+
+// launch writes the claim token, publishes the start and, when detached,
+// starts the detached host.
+func (m *manager) launch(ctx context.Context, st *fileStore, p *prepared, created Session) (Session, error) {
+	id := created.ID
 	// The claim token: only the host this starter launches may claim the
 	// record, never another process that runs ai host --session first.
 	token := randomHex(32)
@@ -490,6 +511,40 @@ func (m *manager) Start(ctx context.Context, r StartRequest) (Session, error) {
 		}
 	}
 	return created, nil
+}
+
+// newSession is the record Start writes for p.
+func (m *manager) newSession(ctx context.Context, p *prepared) Session {
+	wtID := ""
+	if m.o.WorktreeID != nil {
+		wtID, _ = m.o.WorktreeID(ctx, p.root)
+	}
+	mode := HostForeground
+	if p.plan.Detached {
+		mode = HostDetached
+	}
+	sess := Session{
+		ID: NewID(), Harness: p.found.ID, HarnessName: SanitizeLine(p.harness.Name, 64), Identity: p.found.Identity,
+		Repo: repoIDOf(p.common), Common: p.common, WorktreeID: wtID, Worktree: p.root, Branch: SanitizeLine(p.branch, 256),
+		StartedBy: p.req, Ceiling: p.plan.Ceiling, Home: p.plan.Home, EnvNames: p.plan.EnvNames,
+		MCP: p.plan.MCP, Host: HostInfo{Mode: mode}, CreatedAt: m.o.Now().UTC(),
+	}
+	p.mark(&sess)
+	return sess
+}
+
+// mark sets a delegated or compare session's kind and record IDs.
+func (p *prepared) mark(s *Session) {
+	if p.dir == nil {
+		return
+	}
+	s.Kind = p.dir.kind
+	switch p.dir.kind {
+	case KindDelegate:
+		s.Delegation, s.Origin = p.dir.id, p.dir.origin
+	case KindCompare:
+		s.Compare = p.dir.id
+	}
 }
 
 // execDetach starts `agentflow ai host --session ID` from this binary, in
@@ -611,7 +666,7 @@ func (m *manager) List(ctx context.Context) ([]Session, error) {
 	}
 	out := []Session{}
 	for _, s := range all {
-		if inScope(ctx, s, scope) {
+		if inScope(ctx, s, scope) || fromOrigin(s, scope) {
 			out = append(out, s)
 		}
 	}
@@ -621,11 +676,18 @@ func (m *manager) List(ctx context.Context) ([]Session, error) {
 // scoped returns session id when ctx's scope (if any) holds it; a session
 // of another repository answers like an unknown ID.
 func (m *manager) scoped(ctx context.Context, st *fileStore, id ID) (Session, error) {
+	return m.scopedOrigin(ctx, st, id, false)
+}
+
+// scopedOrigin is scoped that also matches a delegated session whose
+// Origin is the scope (phase 9: home follows and cancels, R4: never
+// answers).
+func (m *manager) scopedOrigin(ctx context.Context, st *fileStore, id ID, origin bool) (Session, error) {
 	s, err := st.Get(id)
 	if err != nil {
 		return Session{}, err
 	}
-	if scope, ok := ScopeFrom(ctx); ok && !inScope(ctx, s, scope) {
+	if scope, ok := ScopeFrom(ctx); ok && !inScope(ctx, s, scope) && (!origin || !fromOrigin(s, scope)) {
 		return Session{}, ErrNoSession
 	}
 	return s, nil
@@ -636,7 +698,7 @@ func (m *manager) Get(ctx context.Context, id ID) (Session, []AskRecord, error) 
 	if err != nil {
 		return Session{}, nil, err
 	}
-	s, err := m.scoped(ctx, st, id)
+	s, err := m.scopedOrigin(ctx, st, id, true)
 	if err != nil {
 		return Session{}, nil, err
 	}
@@ -649,7 +711,7 @@ func (m *manager) Items(ctx context.Context, id ID, since int64, max int) ([]Ite
 	if err != nil {
 		return nil, since, err
 	}
-	if _, err := m.scoped(ctx, st, id); err != nil {
+	if _, err := m.scopedOrigin(ctx, st, id, true); err != nil {
 		return nil, since, err
 	}
 	items, err := st.Items(id, since, max)
@@ -682,6 +744,12 @@ func ScopeFrom(ctx context.Context) (string, bool) {
 // inScope reports whether s belongs to the repository at common. A record
 // written before Common existed is matched through its worktree; one whose
 // worktree is gone is in no scope.
+// fromOrigin reports whether s is a delegated session started from the
+// repository at common.
+func fromOrigin(s Session, common string) bool {
+	return s.Origin != "" && common != "" && sameDir(s.Origin, common)
+}
+
 func inScope(ctx context.Context, s Session, common string) bool {
 	c := s.Common
 	if c == "" {
@@ -773,7 +841,7 @@ func (m *manager) Cancel(ctx context.Context, id ID) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	sess, err := m.scoped(ctx, st, id)
+	sess, err := m.scopedOrigin(ctx, st, id, true)
 	if err != nil {
 		return Session{}, refuse(AnswerNotFound, "There is no such session.", "")
 	}
@@ -798,10 +866,69 @@ func (m *manager) Prune(context.Context) error {
 	return st.Prune(user.AI.Sessions.EffectiveKeepDays(), user.AI.Sessions.KeepTranscriptsOn())
 }
 
-// StartGroup starts nothing yet (phase 9 declaration): it refuses
-// not_implemented until lane 9.1 implements it.
-func (m *manager) StartGroup(context.Context, []StartRequest) ([]Session, error) {
-	return nil, refuse(RefuseNotImplemented, "This agentflow build cannot start a group of compare sessions yet.", "")
+// StartGroup starts every request as a run of one compare: each is
+// prepared (the directory rule included), then all records are created
+// under one store lock, counted together against max_running and the
+// hourly starts, or none is. Every run is detached.
+func (m *manager) StartGroup(ctx context.Context, rs []StartRequest) ([]Session, error) {
+	if len(rs) == 0 {
+		return nil, refuse(RefuseNotWorktree, "A compare needs at least one run.", "")
+	}
+	var ps []*prepared
+	for _, r := range rs {
+		if r.Compare == nil || r.Compare.ID != rs[0].Compare.ID || r.Prompt != rs[0].Prompt || r.Draft != nil || r.Delegate != nil {
+			return nil, refuse(RefuseNotWorktree, "Every run of a group is a run of the same compare, with the same prompt.", "")
+		}
+		r.Detach = true
+		p, err := m.prepare(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		ps = append(ps, p)
+	}
+	st, err := m.store()
+	if err != nil {
+		return nil, err
+	}
+	_ = st.Prune(ps[0].user.AI.Sessions.EffectiveKeepDays(), ps[0].user.AI.Sessions.KeepTranscriptsOn())
+	var ss []Session
+	var worktrees []string
+	for _, p := range ps {
+		ss = append(ss, m.newSession(ctx, p))
+		worktrees = append(worktrees, p.root)
+	}
+	caps := Caps{MaxRunning: ps[0].limits.MaxRunning, PerWorktree: PerWorktree, StartsPerHour: StartsPerHour}
+	var created []Session
+	err = m.withAccountCountsGroup(st, worktrees, false, func(running, here, recent int) ([]Session, error) {
+		c := caps
+		c.Running, c.Here, c.Recent = running, here, recent
+		var err error
+		created, err = st.CreateGroup(ss, rs[0].Prompt, c)
+		return created, err
+	})
+	if err != nil {
+		for _, s := range created {
+			_, _ = st.Update(s.ID, func(x *Session) error { x.State, x.Code = StateEnded, CodeLaunch; return nil })
+		}
+		return nil, err
+	}
+	var out []Session
+	var firstErr error
+	for i, s := range created {
+		if firstErr != nil {
+			// A run that could not start ends the ones not yet launched.
+			ended, _ := st.Update(s.ID, func(x *Session) error { x.State, x.Code = StateEnded, CodeLaunch; return nil })
+			m.endStub(s.ID)
+			out = append(out, ended)
+			continue
+		}
+		got, err := m.launch(ctx, st, ps[i], s)
+		if err != nil {
+			firstErr = err
+		}
+		out = append(out, got)
+	}
+	return out, firstErr
 }
 
 // auditor writes the session audit lines.

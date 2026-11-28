@@ -563,7 +563,7 @@ func safeDiffs(c *gcase) {
 	if _, err := SafeGit(c.ctx, c.R, "log", "-p", "-1"); err != nil {
 		c.t.Error(err)
 	}
-	if _, err := SafeDiff(c.ctx, c.R, c.sha); err != nil {
+	if _, err := SafeDiffDetail(c.ctx, c.R, c.sha, nil); err != nil {
 		c.t.Error(err)
 	}
 }

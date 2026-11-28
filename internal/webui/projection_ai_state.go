@@ -43,7 +43,7 @@ type AIDelegation struct {
 	StartedBy   string     `json:"started_by"` // person, agent
 	CreatedAt   time.Time  `json:"created_at"`
 	Session     *AISession `json:"session,omitempty"` // its stream, as on the phase 7 page; asks shown, never answerable here (R4)
-	Asks        int        `json:"asks"`
+	Asks        int        `json:"asks"`              // waiting requests, read from the target's store
 }
 
 // AICompare is one compare of this repository.
@@ -66,9 +66,13 @@ type AICompareRun struct {
 	HarnessName string   `json:"harness_name"`
 	Session     string   `json:"session"`
 	Worktree    string   `json:"worktree"`
-	State       string   `json:"state"`
-	Code        string   `json:"code,omitempty"`
+	Branch      string   `json:"branch"`
+	State       string   `json:"state"`               // the run session's state, or failed, cancelled
+	Code        string   `json:"code,omitempty"`      // the run session's end code
+	DiffCode    string   `json:"diff_code,omitempty"` // the git refusal code when the diff was refused
+	Asks        int      `json:"asks"`                // waiting requests of the run
 	Files       []string `json:"files"`
+	FilesListed bool     `json:"files_listed"` // false when DiffCode is set: Files is then empty
 	DiffStat    string   `json:"diffstat"`
 	Diff        string   `json:"diff"` // sanitized, at most MaxDiffShown
 	Cut         bool     `json:"cut"`
