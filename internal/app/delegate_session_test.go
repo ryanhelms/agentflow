@@ -36,7 +36,7 @@ func TestDelegateSessionAlwaysAsks(t *testing.T) {
 		}
 	}
 	mustGit(t, &gitx.Repo{Dir: base}, "init", "-q", "-b", "main", target)
-	mustGit(t, &gitx.Repo{Dir: target}, "commit", "-q", "--allow-empty", "-m", "chore: init")
+	mustGit(t, &gitx.Repo{Dir: target}, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "chore: init")
 	user := &config.User{}
 	user.Worktree.Root = filepath.Join(base, "worktrees")
 	user.Worktree.Checkouts = map[string]string{"target": target}
