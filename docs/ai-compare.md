@@ -25,6 +25,10 @@ in its own new worktree and branch:
 | Record | `<agentflow home>/ai/compares/<id>/compare.json` |
 | Diffs and test output | `<agentflow home>/ai/compares/<id>/runs/<harness>.diff` and `.test` |
 
+Run it from a checkout whose `.git` is a folder, or from a linked worktree of one
+(relative-path worktrees included). A submodule checkout or a `--separate-git-dir`
+clone is refused `git_config`.
+
 `worktree.root` is your personal setting (default `~/.worktrees`). A repository's
 `worktree.root` is never used. A root inside a repository or an agentflow home is
 refused (`worktree_root_unsafe`).
