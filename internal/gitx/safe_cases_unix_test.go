@@ -373,6 +373,19 @@ func TestSafeGitAfterSession(t *testing.T) {
 		if _, err := SafeGit(c.ctx, path, "status", "--porcelain=v1", "-z"); err != nil {
 			t.Fatal(err)
 		}
+		// Re-review 3, finding 3: the initialized submodule is another
+		// repository, so the removal refuses and deletes nothing.
+		if _, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch); refusalCode(err) != CodeNestedRepository {
+			t.Fatalf("with an initialized submodule: %v, want %s", err, CodeNestedRepository)
+		}
+		if _, err := os.Lstat(filepath.Join(path, "sub", "s.txt")); err != nil {
+			t.Fatalf("the refused removal deleted the submodule: %v", err)
+		}
+		// Once its .git is gone it is an uninitialised submodule folder,
+		// which removal deletes as it does any folder.
+		if err := os.Remove(filepath.Join(path, "sub", ".git")); err != nil {
+			t.Fatal(err)
+		}
 		rp, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
 		if err != nil {
 			t.Fatal(err)

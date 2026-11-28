@@ -108,6 +108,8 @@ func TestCheckArgs(t *testing.T) {
 		{"diff", "--textconv"}, {"diff", "--output=/tmp/x"}, {"cat-file", "--filters", "HEAD:a"},
 		{"cat-file", "--textconv", "HEAD:a"}, {"cat-file", "--path=a", "x"}, {"ls-files", "--recurse-submodules"},
 		{"status", "--ignore-submodules=none"}, {"status", "-v"}, {"diff", "--no-index", "a", "b"}, {"diff", "-O"},
+		// Re-review 3, finding 1: log needs exactly one of agentflow's formats.
+		{"log", "-1"}, {"log", "-p", "-z"}, {"log", "-1", "--format=%h", "--format=%B"}, {"log", "--", "--format=%h"},
 	} {
 		if err := checkArgs(args); err == nil {
 			t.Errorf("accepted %q", args)
@@ -120,6 +122,8 @@ func TestCheckArgs(t *testing.T) {
 		// Lane 9.3's calls (integration amendment).
 		{"rev-parse", "--show-toplevel"}, {"rev-parse", "--verify", "HEAD^{commit}"}, {"rev-parse", "--abbrev-ref", "HEAD"},
 		{"status", "--porcelain=v1", "-z", "--ignore-submodules=all"}, {"ls-files", "-s", "-z"}, {"ls-tree", "-r", "-z", "0123"},
+		{"ls-files", "-v", "-s", "-z"}, {"log", "-p", "-1", "--format=%h %s"},
+		{"log", "-z", "--format=%h %s", "refs/heads/b", "HEAD", "--not", "--exclude=b", "--branches", "--remotes", "--"},
 	} {
 		if err := checkArgs(args); err != nil {
 			t.Errorf("refused %q: %v", args, err)

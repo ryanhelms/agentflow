@@ -3,10 +3,12 @@ package gitx
 import (
 	"bytes"
 	"context"
+	"crypto/sha1" //nolint:gosec // git's object names (hiddenEdits)
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -70,10 +73,10 @@ type SafePlan struct {
 
 // Loss is what discarding a worktree and its branch loses.
 type Loss struct {
-	Changed   []string `json:"changed"`   // tracked paths with changes, at most 50
+	Changed   []string `json:"changed"`   // tracked paths with changes, at most 50; an edit git status hides ends in " (hidden from git status: assume-unchanged)" or "(... skip-worktree)"
 	Untracked []string `json:"untracked"` // at most 50
 	Ignored   []string `json:"ignored"`   // ignored files (by .gitignore, info/exclude or core.excludesFile), at most 50
-	Commits   []string `json:"commits"`   // "<short sha> <subject>" on the branch and on no other branch or remote ref, at most 50
+	Commits   []string `json:"commits"`   // "<short sha> <subject>" on the branch, the worktree's HEAD or its own refs (refs/worktree, refs/bisect, refs/rewritten) and on no other branch or remote ref, at most 50
 	More      int      `json:"more"`      // entries left out
 }
 
@@ -97,6 +100,10 @@ const (
 	CodeWorktreeExists   = "worktree_exists"
 	CodePathInRepository = "path_in_repository" // the path or its nearest existing parent is inside a git working tree
 	CodeChanged          = "changed"            // the fresh plan differs from the confirmed one
+	// CodeNestedRepository: something below the worktree root is named
+	// .git (a nested repository, or a submodule or gitlink folder that holds
+	// one), whose commits and files removal would delete unlisted.
+	CodeNestedRepository = "nested_repository"
 	// CodeGitArgs: a command, flag, branch or start outside what the safe
 	// commands run.
 	CodeGitArgs = "git_args"
@@ -281,6 +288,10 @@ func definitelyFalse(e cfgEntry) bool {
 	return known && !v
 }
 
+// noProgram is the signing program agentflow sets: an absolute path that
+// exits non-zero, so PATH lookup never picks another "false".
+const noProgram = "/usr/bin/false"
+
 // fixedOverrides is the part of the -c list that does not depend on the
 // listing.
 func fixedOverrides(hooksDir string) []string {
@@ -298,7 +309,15 @@ func fixedOverrides(hooksDir string) []string {
 		// Added by the lane 9.1 sweep (integration amendment).
 		"diff.autoRefreshIndex=false", "core.protectHFS=true", "core.protectNTFS=true",
 		// Re-review 1: no signing or verifying program, whatever reads one.
-		"gpg.program=false", "gpg.openpgp.program=false", "gpg.x509.program=false", "gpg.ssh.program=false",
+		// Re-review 3, finding 1: by absolute path, so no "false" earlier on
+		// PATH runs; and log's default format is git's own, never the
+		// repository's format.pretty (checkArgs also requires --format).
+		"gpg.program=" + noProgram, "gpg.openpgp.program=" + noProgram, "gpg.x509.program=" + noProgram, "gpg.ssh.program=" + noProgram,
+		"format.pretty=medium",
+		// Re-review 3, finding 2: a local core.checkStat=minimal or
+		// core.trustctime=false hid a same-size, same-mtime edit from status;
+		// core.ignoreStat=true marks the paths git updates assume-unchanged.
+		"core.checkStat=default", "core.trustctime=true", "core.ignoreStat=false",
 	}
 	return cs
 }
@@ -636,7 +655,7 @@ var allowedFlags = map[string][]string{
 	"log":          {"-z", "-1", "-p", "--not", "--exclude=", "--branches", "--remotes"},
 	"cat-file":     {"-t", "-e", "-p"},
 	"ls-tree":      {"-r", "-z", "--name-only"},
-	"ls-files":     {"-s", "-z"},
+	"ls-files":     {"-s", "-v", "-z"},
 	"rev-parse":    {"--path-format=absolute", "--git-common-dir", "--git-dir", "--show-toplevel", "--verify", "--quiet", "--abbrev-ref"},
 	"for-each-ref": nil,
 }
@@ -661,6 +680,7 @@ func checkArgs(args []string) error {
 	if !ok {
 		return bad("git " + args[0] + " is not in the fixed set")
 	}
+	formats := 0
 	for _, a := range args[1:] {
 		if a == "--" {
 			break
@@ -672,6 +692,7 @@ func checkArgs(args []string) error {
 			if !slices.Contains(allowedFormats[args[0]], v) {
 				return bad("the format " + Visible(v))
 			}
+			formats++
 			continue
 		}
 		okFlag := false
@@ -684,6 +705,11 @@ func checkArgs(args []string) error {
 		if !okFlag {
 			return bad("the flag " + Visible(a))
 		}
+	}
+	// Without its own --format, log uses the repository's format.pretty,
+	// whose %G? runs the signature program (re-review 3, finding 1).
+	if args[0] == "log" && formats != 1 {
+		return bad("git log needs exactly one of agentflow's formats")
 	}
 	return nil
 }
@@ -1175,6 +1201,12 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 	if err := noLinks(common, branch); err != nil {
 		return SafePlan{}, loss, err
 	}
+	// A repository inside the worktree loses its commits and files with
+	// it, and git status shows it at most as one folder (re-review 3,
+	// finding 3).
+	if err := noNestedRepository(path); err != nil {
+		return SafePlan{}, loss, err
+	}
 	tip, err := p.run(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
 	if tip = strings.TrimSpace(tip); err != nil || !shaRe.MatchString(tip) {
 		return SafePlan{}, loss, &SafeRefusal{Code: CodeChanged, Message: "The branch " + branch + " does not point at a commit."}
@@ -1204,7 +1236,33 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 			loss.Changed = capAppend(loss.Changed, Visible(name), &loss.More)
 		}
 	}
-	log, err := SafeGit(ctx, top, "log", "-z", "--format=%h %s", "refs/heads/"+branch, "--not", "--exclude="+branch, "--branches", "--remotes")
+	// Edits status never shows: assume-unchanged and skip-worktree paths
+	// (re-review 3, finding 2).
+	hidden, err := hiddenEdits(ctx, path)
+	if err != nil {
+		return SafePlan{}, loss, err
+	}
+	for _, h := range hidden {
+		loss.Changed = capAppend(loss.Changed, Visible(h.name)+" (hidden from git status: "+h.kind+")", &loss.More)
+	}
+	// Commits only the worktree's HEAD or its own refs hold go with its
+	// admin folder (re-review 3, finding 4). Run in the worktree, so HEAD
+	// and refs/worktree/* are its own.
+	refs, err := SafeGit(ctx, path, "for-each-ref", "--format=%(refname)", "refs/worktree/", "refs/bisect/", "refs/rewritten/")
+	if err != nil {
+		return SafePlan{}, loss, err
+	}
+	revs := []string{"log", "-z", "--format=%h %s", "refs/heads/" + branch, "HEAD"}
+	for _, r := range strings.Split(refs, "\n") {
+		if r = strings.TrimSpace(r); r != "" {
+			if !strings.HasPrefix(r, "refs/") {
+				return SafePlan{}, loss, &SafeRefusal{Code: CodeGitArgs, Message: "The worktree has a reference agentflow cannot read: " + Visible(r) + "."}
+			}
+			revs = append(revs, r)
+		}
+	}
+	revs = append(revs, "--not", "--exclude="+branch, "--branches", "--remotes", "--")
+	log, err := SafeGit(ctx, path, revs...)
 	if err != nil {
 		return SafePlan{}, loss, err
 	}
@@ -1238,11 +1296,145 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 	plan.Writes = visibleAll(plan.Writes)
 	// Every entry, past the cap too: the raw status and log outputs.
 	h := sha256.New()
-	fmt.Fprintf(h, "status %d\x00%s\x00log %d\x00%s", len(st), st, len(log), log)
+	var hid strings.Builder
+	for _, e := range hidden {
+		hid.WriteString(e.kind + "\x00" + e.name + "\x00")
+	}
+	fmt.Fprintf(h, "status %d\x00%s\x00hidden %d\x00%s\x00refs %d\x00%s\x00log %d\x00%s",
+		len(st), st, hid.Len(), hid.String(), len(refs), refs, len(log), log)
 	plan.LossSHA256 = hex.EncodeToString(h.Sum(nil))
 	shown := loss
 	plan.Loss = &shown
 	return plan, loss, nil
+}
+
+// noNestedRepository refuses when anything below root, other than the
+// worktree's own root .git file, is named .git: compared as git does on
+// case-insensitive, HFS+ and NTFS file systems, and without following links.
+func noNestedRepository(root string) error {
+	own := filepath.Join(root, ".git")
+	found := ""
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == own && d.IsDir() {
+			return filepath.SkipDir
+		}
+		if p == root || p == own || !isDotGit(d.Name()) {
+			return nil
+		}
+		found = p
+		return filepath.SkipAll
+	})
+	if err != nil {
+		return &SafeRefusal{Code: CodeNestedRepository, Message: "agentflow could not check the worktree for a repository inside it: " + Visible(err.Error()) + "."}
+	}
+	if found != "" {
+		rel, _ := filepath.Rel(root, filepath.Dir(found))
+		return &SafeRefusal{Code: CodeNestedRepository, Message: "The worktree holds another git repository at " + Visible(filepath.ToSlash(rel)) +
+			" (" + Visible(filepath.Base(found)) + "), whose commits and files removing the worktree would delete without listing them. Move it out of the worktree, or remove the worktree yourself."}
+	}
+	return nil
+}
+
+// isDotGit is git's own test for a name that means .git: any case, with the
+// code points HFS+ ignores, or the NTFS short name git~1.
+func isDotGit(name string) bool {
+	n := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 0x200c && r <= 0x200f, r >= 0x202a && r <= 0x202e, r >= 0x206a && r <= 0x206f, r == 0xfeff:
+			return -1
+		}
+		return r
+	}, name)
+	n = strings.TrimRight(n, ". ")
+	return strings.EqualFold(n, ".git") || strings.EqualFold(n, "git~1")
+}
+
+type hiddenEdit struct{ name, kind string }
+
+// hiddenEdits lists the assume-unchanged and skip-worktree paths whose file
+// exists and differs from its index entry. It compares in Go: the blob hash
+// of the file's bytes (or a link's target) against the index, so no filter
+// or other program runs. A filtered or converted file may be listed though
+// unchanged; an absent file (a sparse checkout) is no loss.
+func hiddenEdits(ctx context.Context, wt string) ([]hiddenEdit, error) {
+	out, err := SafeGit(ctx, wt, "ls-files", "-v", "-s", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var es []hiddenEdit
+	for _, rec := range strings.Split(out, "\x00") {
+		// "<tag> <mode> <sha> <stage>\t<path>"
+		if len(rec) < 3 || rec[1] != ' ' {
+			continue
+		}
+		tag := rec[0]
+		var kind string
+		switch {
+		case tag == 'S':
+			kind = "skip-worktree"
+		case tag == 's':
+			kind = "assume-unchanged, skip-worktree"
+		case tag >= 'a' && tag <= 'z':
+			kind = "assume-unchanged"
+		default:
+			continue
+		}
+		meta, name, ok := strings.Cut(rec[2:], "\t")
+		f := strings.Fields(meta)
+		if !ok || len(f) != 3 || f[2] != "0" || f[0] == "160000" {
+			continue // a conflict stage, or a gitlink (noNestedRepository)
+		}
+		differs, err := differsFromBlob(filepath.Join(wt, filepath.FromSlash(name)), f[0], f[1])
+		if err != nil {
+			return nil, err
+		}
+		if differs {
+			es = append(es, hiddenEdit{name: name, kind: kind})
+		}
+	}
+	return es, nil
+}
+
+// differsFromBlob says whether the file at p is not the blob sha with mode.
+// An absent file does not differ.
+func differsFromBlob(p, mode, sha string) (bool, error) {
+	fi, err := os.Lstat(p)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var data []byte
+	switch {
+	case mode == "120000" && fi.Mode()&os.ModeSymlink != 0:
+		t, err := os.Readlink(p)
+		if err != nil {
+			return false, err
+		}
+		data = []byte(t)
+	case (mode == "100644" || mode == "100755") && fi.Mode().IsRegular():
+		if data, err = os.ReadFile(p); err != nil {
+			return false, err
+		}
+	default:
+		return true, nil // replaced by another kind of file
+	}
+	var h hash.Hash
+	switch len(sha) {
+	case 40:
+		h = sha1.New() //nolint:gosec // git's object name, not a security hash
+	case 64:
+		h = sha256.New()
+	default:
+		return true, nil
+	}
+	fmt.Fprintf(h, "blob %d\x00", len(data))
+	h.Write(data)
+	return hex.EncodeToString(h.Sum(nil)) != sha, nil
 }
 
 func capAppend(list []string, v string, more *int) []string {

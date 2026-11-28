@@ -519,9 +519,13 @@ func TestR2OrdinaryLFSRepo(t *testing.T) {
 	c.expectNoMarkers("ordinary LFS repo")
 }
 
-// Re-review 1: the -c list sets every signing program to false.
+// Re-review 1 and 3: the -c list sets every signing program to an
+// absolute program that exits non-zero, and log's default format to git's.
 func TestR2SigningProgramsOff(t *testing.T) {
-	for _, want := range []string{"gpg.program=false", "gpg.openpgp.program=false", "gpg.x509.program=false", "gpg.ssh.program=false"} {
+	if fi, err := os.Stat(noProgram); err != nil || !fi.Mode().IsRegular() {
+		t.Fatalf("%s is not a program here: %v", noProgram, err)
+	}
+	for _, want := range []string{"gpg.program=/usr/bin/false", "gpg.openpgp.program=/usr/bin/false", "gpg.x509.program=/usr/bin/false", "gpg.ssh.program=/usr/bin/false", "format.pretty=medium"} {
 		if !slices.Contains(fixedOverrides("/h"), want) {
 			t.Errorf("no %s", want)
 		}

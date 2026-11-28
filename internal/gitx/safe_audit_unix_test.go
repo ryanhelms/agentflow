@@ -1,0 +1,451 @@
+//go:build !windows
+
+package gitx
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Regression tests for the third security review of safe git (findings 1
+// to 4). Each plants what the reviewer planted, shows with a control run
+// that plain git is affected where git's behaviour allows it, and asserts
+// the rule.
+
+// plantAll configures a program for everything log, diff, status,
+// cat-file and for-each-ref might start, a signed commit and a signed tag,
+// and leaves a.txt changed.
+func plantAll(c *gcase) string {
+	gpg := c.mk("gpg")
+	c.write(".gitattributes", "* diff=x filter=f\n")
+	c.write("a.txt", "hi\n")
+	c.commitAll("init")
+	tree := c.setup(c.R, "rev-parse", "HEAD^{tree}")
+	body := "tree " + tree + "\nparent " + c.sha + "\nauthor t <t@example.com> 0 +0000\ncommitter t <t@example.com> 0 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n xx\n -----END PGP SIGNATURE-----\n\nsigned\n"
+	c.write(filepath.Join(c.D, "cobj"), body)
+	sc := c.setup(c.R, "hash-object", "-t", "commit", "-w", filepath.Join(c.D, "cobj"))
+	c.setup(c.R, "update-ref", "refs/heads/main", sc)
+	c.sha = sc
+	tag := "object " + sc + "\ntype commit\ntag v1\ntagger t <t@example.com> 0 +0000\n\nmsg\n-----BEGIN PGP SIGNATURE-----\n\nxx\n-----END PGP SIGNATURE-----\n"
+	c.write(filepath.Join(c.D, "tagobj"), tag)
+	to := c.setup(c.R, "hash-object", "-t", "tag", "-w", filepath.Join(c.D, "tagobj"))
+	c.setup(c.R, "update-ref", "refs/tags/v1", to)
+	for _, kv := range [][2]string{
+		{"gpg.program", gpg}, {"format.pretty", "%h %G? %GS"}, {"log.showSignature", "true"},
+		{"diff.x.textconv", c.mk("textconv")}, {"diff.x.command", c.mk("drvcmd")}, {"diff.external", c.mk("extdiff")},
+		{"core.pager", c.mk("pager")}, {"pager.log", c.mk("pager")}, {"pager.diff", c.mk("pager")},
+		{"filter.f.clean", c.mk("clean")}, {"filter.f.smudge", c.mk("smudge")},
+		{"pretty.h", "%G?"},
+	} {
+		c.setup(c.R, "config", kv[0], kv[1])
+	}
+	c.write("a.txt", "changed\n")
+	_ = os.Chmod(filepath.Join(c.R, "a.txt"), 0o755)
+	return sc
+}
+
+// plantPathFalse puts a "false" first on PATH that leaves a marker, so a
+// signing program set to the bare name "false" would run it.
+func plantPathFalse(c *gcase) {
+	pdir := filepath.Join(c.D, "pathdir")
+	if err := os.MkdirAll(pdir, 0o755); err != nil {
+		c.t.Fatal(err)
+	}
+	script := fmt.Sprintf("#!/bin/sh\ntouch %q\nexit 1\n", filepath.Join(c.M, "PATHfalse"))
+	if err := os.WriteFile(filepath.Join(pdir, "false"), []byte(script), 0o755); err != nil {
+		c.t.Fatal(err)
+	}
+	c.env.PATH = append([]string{pdir}, c.env.PATH...)
+	c.ctx = WithSafeEnv(c.ctx, c.env)
+}
+
+// Finding 1: log without --format used the repository's format.pretty,
+// whose %G? ran gpg.program; gpg.program=false found "false" on PATH.
+func TestR3LogFormatPretty(t *testing.T) {
+	c := newCase(t)
+	sc := plantAll(c)
+	plantPathFalse(c)
+	c.clearMarkers()
+	_, _ = c.control(c.R, "log", "-1", sc)
+	control := c.markers()
+	c.clearMarkers()
+	_, _ = c.control(c.R, "-c", "gpg.program=false", "log", "-1", sc)
+	pathControl := c.markers()
+	c.clearMarkers()
+	for _, a := range [][]string{{"log", "-1"}, {"log", "-1", sc}, {"log", "-1", "-p", sc}, {"log", "-p", "-z"}} {
+		if _, err := SafeGit(c.ctx, c.R, a...); refusalCode(err) != CodeGitArgs {
+			t.Errorf("%v without a format: %v, want %s", a, err, CodeGitArgs)
+		}
+	}
+	for _, a := range [][]string{
+		{"log", "-1", "--format=%h %s", sc}, {"log", "-1", "-p", "--format=%h %s", sc}, {"log", "-p", "-z", "--format=%h"},
+		{"log", "-1", "--format=%B", "v1"}, {"log", "--format=%h %s", "--branches"}, {"log", "-1", "--format=%cI", sc},
+		{"diff", "--stat"}, {"diff", "--numstat"}, {"diff", "--stat", sc}, {"diff", "--cached", "--stat"}, {"diff", "--name-status", sc},
+		{"status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=traditional"},
+		{"cat-file", "-p", "v1"}, {"cat-file", "-p", sc}, {"cat-file", "-p", "HEAD:a.txt"},
+		{"for-each-ref"}, {"for-each-ref", "--format=%(refname) %(subject)"},
+		{"rev-list", "--count", "HEAD"}, {"ls-files", "-s", "-z"}, {"ls-files", "-v", "-s", "-z"}, {"ls-tree", "-r", "-z", "HEAD"},
+	} {
+		c.clearMarkers()
+		if _, err := SafeGit(c.ctx, c.R, a...); err != nil {
+			t.Errorf("%v: %v", a, err)
+		}
+		if m := c.markers(); len(m) > 0 {
+			t.Errorf("%v ran %v", a, m)
+		}
+	}
+	c.proven("format.pretty with %G?", control, "gpg")
+	c.proven("gpg.program=false found on PATH", pathControl, "PATHfalse")
+}
+
+// Finding 1, each signature format: the planted "false" on PATH never runs
+// from a read agentflow makes.
+func TestR3SignatureFormatsPathFalse(t *testing.T) {
+	for _, format := range []string{"openpgp", "ssh", "x509"} {
+		t.Run(format, func(t *testing.T) {
+			c := newCase(t)
+			c.write("a.txt", "hi\n")
+			c.commitAll("init")
+			tree := c.setup(c.R, "rev-parse", "HEAD^{tree}")
+			sig := map[string]string{
+				"openpgp": "-----BEGIN PGP SIGNATURE-----\n \n xx\n -----END PGP SIGNATURE-----",
+				"ssh":     "-----BEGIN SSH SIGNATURE-----\n xx\n -----END SSH SIGNATURE-----",
+				"x509":    "-----BEGIN SIGNED MESSAGE-----\n xx\n -----END SIGNED MESSAGE-----",
+			}[format]
+			body := "tree " + tree + "\nauthor t <t@example.com> 0 +0000\ncommitter t <t@example.com> 0 +0000\ngpgsig " + sig + "\n\nsigned\n"
+			c.write(filepath.Join(c.D, "cobj"), body)
+			sc := c.setup(c.R, "hash-object", "-t", "commit", "-w", filepath.Join(c.D, "cobj"))
+			c.setup(c.R, "config", "format.pretty", "%G?")
+			c.setup(c.R, "config", "gpg.format", format)
+			if format == "ssh" {
+				c.write(filepath.Join(c.D, "allowed"), "t@t ssh-ed25519 AAAA\n")
+				c.setup(c.R, "config", "gpg.ssh.allowedSignersFile", filepath.Join(c.D, "allowed"))
+			}
+			plantPathFalse(c)
+			c.clearMarkers()
+			key := map[string]string{"openpgp": "gpg.program", "ssh": "gpg.ssh.program", "x509": "gpg.x509.program"}[format]
+			_, _ = c.control(c.R, "-c", key+"=false", "log", "-1", "--format=%G?", sc)
+			control := c.markers()
+			c.clearMarkers()
+			for _, a := range [][]string{{"log", "-1", "--format=%h %s", sc}, {"log", "-1", "--format=%B", sc}, {"cat-file", "-p", sc}} {
+				if _, err := SafeGit(c.ctx, c.R, a...); err != nil {
+					t.Errorf("%v: %v", a, err)
+				}
+			}
+			c.expectNoMarkers("reads of a " + format + " signed commit")
+			c.proven(key+"=false found on PATH", control, "PATHfalse")
+		})
+	}
+}
+
+// removalCase makes a repository with a.txt and an ignored build/, and a
+// worktree added through the safe add.
+func removalCase(t *testing.T, branch string) (*gcase, SafeAdd, string) {
+	c := newCase(t)
+	c.write("a.txt", "hi\n")
+	c.write(".gitignore", "build/\n")
+	c.commitAll("init")
+	a, path := addSafe(t, c, branch)
+	return c, a, path
+}
+
+// Findings 2 to 4: a loss made between plan and apply that the plan did not
+// show refuses changed or the new refusal, and nothing is removed.
+func TestR3HiddenLossRefused(t *testing.T) {
+	cases := []struct {
+		name   string
+		before func(c *gcase, path string)
+		change func(c *gcase, path string)
+		want   string
+	}{
+		{name: "assume-unchanged edit", want: CodeChanged, change: func(c *gcase, path string) {
+			c.setup(path, "update-index", "--assume-unchanged", "a.txt")
+			c.write(filepath.Join(path, "a.txt"), "hidden edit\n")
+		}},
+		{name: "skip-worktree edit", want: CodeChanged, change: func(c *gcase, path string) {
+			c.setup(path, "update-index", "--skip-worktree", "a.txt")
+			c.write(filepath.Join(path, "a.txt"), "hidden edit\n")
+		}},
+		{name: "a nested repository made after the plan", want: CodeNestedRepository, change: func(c *gcase, path string) {
+			c.setup(path, "init", "-q", filepath.Join(path, "nested"))
+			c.write(filepath.Join(path, "nested", "work.go"), "x\n")
+		}},
+		{name: "a commit held only by refs/worktree", want: CodeChanged, change: func(c *gcase, path string) {
+			c.write(filepath.Join(path, "w.txt"), "w\n")
+			c.setup(path, "add", "w.txt")
+			c.setup(path, "commit", "-qm", "kept by a worktree ref")
+			c.setup(path, "update-ref", "refs/worktree/keep", c.setup(path, "rev-parse", "HEAD"))
+			c.setup(path, "reset", "-q", "--hard", "HEAD~1")
+		}},
+		{name: "a commit held only by refs/bisect", want: CodeChanged, change: func(c *gcase, path string) {
+			c.write(filepath.Join(path, "w.txt"), "w\n")
+			c.setup(path, "add", "w.txt")
+			c.setup(path, "commit", "-qm", "kept by a bisect ref")
+			c.setup(path, "update-ref", "refs/bisect/bad", c.setup(path, "rev-parse", "HEAD"))
+			c.setup(path, "reset", "-q", "--hard", "HEAD~1")
+		}},
+		{name: "a commit on a detached HEAD", want: CodeChanged, change: func(c *gcase, path string) {
+			c.setup(path, "checkout", "-q", "--detach")
+			c.write(filepath.Join(path, "w.txt"), "w\n")
+			c.setup(path, "add", "w.txt")
+			c.setup(path, "commit", "-qm", "on a detached HEAD")
+		}},
+	}
+	for i, k := range cases {
+		t.Run(k.name, func(t *testing.T) {
+			c, a, path := removalCase(t, fmt.Sprintf("delegate/aid_r3_%d", i))
+			if k.before != nil {
+				k.before(c, path)
+			}
+			rp, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			k.change(c, path)
+			err = ApplySafeRemove(c.ctx, c.R, path, a.Branch, rp)
+			if refusalCode(err) != k.want {
+				t.Fatalf("apply: %v, want %s", err, k.want)
+			}
+			if _, err := os.Lstat(filepath.Join(path, "a.txt")); err != nil {
+				t.Errorf("the refused removal deleted the worktree: %v", err)
+			}
+			if got := c.setup(c.R, "rev-parse", "--verify", "refs/heads/"+a.Branch); got != rp.Tip {
+				t.Errorf("the branch moved to %s", got)
+			}
+		})
+	}
+}
+
+// Finding 2: a hidden edit is listed in Loss.Changed with its mark, in
+// loss_sha256; an unedited hidden path and an absent skip-worktree path
+// (a sparse checkout) are not.
+func TestR3HiddenEditsListed(t *testing.T) {
+	c, a, path := removalCase(t, "delegate/aid_r3_h")
+	c.write(filepath.Join(path, "b.txt"), "b\n")
+	c.write(filepath.Join(path, "c.txt"), "c\n")
+	c.write(filepath.Join(path, "d.txt"), "d\n")
+	c.setup(path, "add", "b.txt", "c.txt", "d.txt")
+	c.setup(path, "commit", "-qm", "more")
+	before, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.setup(path, "update-index", "--assume-unchanged", "a.txt", "c.txt")
+	c.setup(path, "update-index", "--skip-worktree", "b.txt", "d.txt")
+	c.write(filepath.Join(path, "a.txt"), "edit\n")
+	c.write(filepath.Join(path, "b.txt"), "edit\n")
+	if err := os.Remove(filepath.Join(path, "d.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if out := c.setup(path, "status", "--porcelain"); out != "" {
+		t.Fatalf("status shows %q; the test needs edits status hides", out)
+	}
+	plan, loss, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"a.txt (hidden from git status: assume-unchanged)", "b.txt (hidden from git status: skip-worktree)"}
+	if !slices.Equal(loss.Changed, want) {
+		t.Errorf("Changed = %q, want %q", loss.Changed, want)
+	}
+	if plan.LossSHA256 == before.LossSHA256 {
+		t.Error("loss_sha256 does not bind the hidden edits")
+	}
+	if !strings.Contains(plan.Notes[0], "loses 2 changed") {
+		t.Errorf("note: %q", plan.Notes[0])
+	}
+}
+
+// Finding 2: a hidden symbolic link that now points elsewhere is an edit.
+func TestR3HiddenSymlinkEdit(t *testing.T) {
+	c := newCase(t)
+	c.write("a.txt", "hi\n")
+	if err := os.Symlink("a.txt", filepath.Join(c.R, "l")); err != nil {
+		t.Fatal(err)
+	}
+	c.commitAll("init")
+	a, path := addSafe(t, c, "delegate/aid_r3_l")
+	c.setup(path, "update-index", "--assume-unchanged", "l")
+	if _, loss, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch); err != nil || len(loss.Changed) != 0 {
+		t.Fatalf("an unchanged link: %v %q", err, loss.Changed)
+	}
+	if err := os.Remove(filepath.Join(path, "l")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("elsewhere", filepath.Join(path, "l")); err != nil {
+		t.Fatal(err)
+	}
+	_, loss, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(loss.Changed, []string{"l (hidden from git status: assume-unchanged)"}) {
+		t.Errorf("Changed = %q", loss.Changed)
+	}
+}
+
+// Finding 2: a local core.checkStat=minimal and core.trustctime=false let
+// status miss a same-size edit with the old mtime; the -c list sets them back.
+func TestR3CheckStatOverride(t *testing.T) {
+	c, a, path := removalCase(t, "delegate/aid_r3_s")
+	c.setup(path, "config", "core.checkStat", "minimal")
+	c.setup(path, "config", "core.trustctime", "false")
+	f := filepath.Join(path, "a.txt")
+	old := time.Unix(1577836800, 0)
+	if err := os.Chtimes(f, old, old); err != nil {
+		t.Fatal(err)
+	}
+	// The index entry holds the old mtime and today's ctime; the edit a
+	// while later keeps the size and the mtime, so only ctime differs.
+	c.setup(path, "update-index", "--refresh")
+	time.Sleep(1100 * time.Millisecond)
+	if err := os.WriteFile(f, []byte("ho\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(f, old, old); err != nil {
+		t.Fatal(err)
+	}
+	ctl, _ := c.control(path, "status", "--porcelain")
+	_, loss, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(loss.Changed, []string{"a.txt"}) {
+		t.Errorf("Changed = %q", loss.Changed)
+	}
+	if strings.TrimSpace(ctl) != "" {
+		t.Skipf("not proven on %s: plain status saw the edit (%q) despite core.checkStat=minimal and core.trustctime=false", gitVersionText, ctl)
+	}
+}
+
+// Finding 3: a nested repository, a gitlink folder holding .git or a .git
+// in another case refuses at plan, names the path and deletes nothing; an
+// uninitialised submodule folder does not refuse.
+func TestR3NestedRepository(t *testing.T) {
+	cases := []struct {
+		name, want string
+		make       func(c *gcase, path string)
+	}{
+		{name: "untracked nested repository", want: "nested", make: func(c *gcase, path string) {
+			c.setup(path, "init", "-q", filepath.Join(path, "nested"))
+		}},
+		{name: "deep nested repository", want: "x/y/nested", make: func(c *gcase, path string) {
+			c.setup(path, "init", "-q", filepath.Join(path, "x", "y", "nested"))
+		}},
+		{name: "a .GIT file", want: "odd", make: func(c *gcase, path string) {
+			c.write(filepath.Join(path, "odd", ".GIT"), "gitdir: /nowhere\n")
+		}},
+		{name: "a .git link", want: "ln", make: func(c *gcase, path string) {
+			if err := os.MkdirAll(filepath.Join(path, "ln"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(c.R, ".git"), filepath.Join(path, "ln", ".git")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "gitlink folder", want: "sub", make: func(c *gcase, path string) {
+			inner := filepath.Join(path, "sub")
+			c.setup(path, "init", "-q", inner)
+			c.write(filepath.Join(inner, "s.txt"), "s\n")
+			c.setup(inner, "add", "s.txt")
+			c.setup(inner, "commit", "-qm", "inner")
+			c.setup(path, "add", "sub")
+			c.setup(path, "commit", "-qm", "add gitlink")
+		}},
+	}
+	for i, k := range cases {
+		t.Run(k.name, func(t *testing.T) {
+			c, a, path := removalCase(t, fmt.Sprintf("delegate/aid_r3_n%d", i))
+			k.make(c, path)
+			_, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+			if refusalCode(err) != CodeNestedRepository {
+				t.Fatalf("plan: %v, want %s", err, CodeNestedRepository)
+			}
+			if !strings.Contains(err.Error(), " "+k.want+" ") || !strings.Contains(err.Error(), "remove the worktree yourself") {
+				t.Errorf("message: %v", err)
+			}
+			if _, err := os.Lstat(filepath.Join(path, "a.txt")); err != nil {
+				t.Error("the refused removal deleted the worktree")
+			}
+		})
+	}
+	t.Run("a repository made between plan and apply", func(t *testing.T) {
+		c, a, path := removalCase(t, "delegate/aid_r3_na")
+		rp, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.setup(path, "init", "-q", filepath.Join(path, "late"))
+		if err := ApplySafeRemove(c.ctx, c.R, path, a.Branch, rp); refusalCode(err) != CodeNestedRepository {
+			t.Fatalf("apply: %v", err)
+		}
+	})
+	t.Run("an uninitialised submodule folder", func(t *testing.T) {
+		c, a, path := removalCase(t, "delegate/aid_r3_nu")
+		if err := os.MkdirAll(filepath.Join(path, "sub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		c.write(filepath.Join(path, "git.txt"), ".git is only a name here\n")
+		rp, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ApplySafeRemove(c.ctx, c.R, path, a.Branch, rp); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestIsDotGit(t *testing.T) {
+	for _, n := range []string{".git", ".GIT", ".Git", ".g\u200cit", "\ufeff.git", ".git.", ".git ", "GIT~1", "git~1"} {
+		if !isDotGit(n) {
+			t.Errorf("%q is not .git", n)
+		}
+	}
+	for _, n := range []string{"git", ".gitignore", ".gitattributes", "..git", ".git2", "a.git", "git~2"} {
+		if isDotGit(n) {
+			t.Errorf("%q is .git", n)
+		}
+	}
+}
+
+// Finding 4: commits held only by the worktree's own refs or its detached
+// HEAD are listed; ones a branch also reaches are not.
+func TestR3WorktreeRefsListed(t *testing.T) {
+	c, a, path := removalCase(t, "delegate/aid_r3_w")
+	commit := func(msg string) string {
+		c.write(filepath.Join(path, msg+".txt"), msg+"\n")
+		c.setup(path, "add", msg+".txt")
+		c.setup(path, "commit", "-qm", msg)
+		return c.setup(path, "rev-parse", "--short", "HEAD")
+	}
+	w := commit("wt")
+	c.setup(path, "update-ref", "refs/worktree/keep", "HEAD")
+	c.setup(path, "reset", "-q", "--hard", "HEAD~1")
+	b := commit("bisect")
+	c.setup(path, "update-ref", "refs/bisect/bad", "HEAD")
+	c.setup(path, "reset", "-q", "--hard", "HEAD~1")
+	// A commit another branch also reaches is not lost.
+	commit("shared")
+	c.setup(path, "update-ref", "refs/worktree/shared", "HEAD")
+	c.setup(path, "branch", "other", "HEAD")
+	c.setup(path, "reset", "-q", "--hard", "HEAD~1")
+	_, loss, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{b + " bisect", w + " wt"}; !slices.Equal(loss.Commits, want) {
+		t.Errorf("Commits = %q, want %q", loss.Commits, want)
+	}
+	// A detached HEAD is no longer the worktree agentflow created: the
+	// plan refuses before anything is listed or removed.
+	c.setup(path, "checkout", "-q", "--detach")
+	if _, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch); refusalCode(err) != CodeChanged {
+		t.Errorf("detached HEAD: %v, want %s", err, CodeChanged)
+	}
+}
