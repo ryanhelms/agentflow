@@ -222,7 +222,7 @@ func endedCompare(t *testing.T, f *fixture) aicompare.ID {
 		StartedBy: aisession.Requester{Kind: aisession.RequesterPerson, Surface: aisession.SurfaceTerminal}}
 	root := filepath.Join(t.TempDir(), "repo", "compare", string(id))
 	for _, h := range []string{"editor", "editor2"} {
-		wt := filepath.Join(root, h)
+		wt := filepath.Join(root, h+"-"+string(id))
 		if _, err := plainGit(t.Context(), f.dir, "worktree", "add", "-q", "-b", "compare/"+string(id)+"/"+h, wt, c.Base); err != nil {
 			t.Fatal(err)
 		}

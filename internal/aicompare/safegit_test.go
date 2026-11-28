@@ -104,3 +104,35 @@ func TestDiscardThroughSafeGit(t *testing.T) {
 		t.Error("the task branch was deleted")
 	}
 }
+
+// git names a worktree after its folder, and the safe add refuses a name
+// the repository already uses. A kept compare, or the person's own
+// worktree named like a harness, must not block the next compare.
+func TestSecondCompareSameHarnesses(t *testing.T) {
+	f := newFixture(t)
+	fakeProgram(t, f, "unused", "exit 0")
+	git(t, f.repo, "worktree", "add", "-q", filepath.Join(f.tmp, "mine", "editor"), "-b", "mine")
+	d := f.deps()
+	d.Git = nil
+	person := f.ctx(aisession.RequesterPerson)
+	first, err := Start(person, d, f.request("editor", "editor2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := f.request("editor", "editor2")
+	next.Prompt = "Add a farewell"
+	second, err := Start(person, d, next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []Compare{first, second} {
+		if _, err := Load(f.home, c.ID); err != nil {
+			t.Errorf("%s: %v", c.ID, err)
+		}
+		for _, r := range c.Runs {
+			if got := git(t, r.Worktree, "rev-parse", "--abbrev-ref", "HEAD"); got != r.Branch {
+				t.Errorf("%s is on %s", r.Worktree, got)
+			}
+		}
+	}
+}

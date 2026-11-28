@@ -1250,7 +1250,7 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   secret in it is refused. The harness runs in an empty folder, gets no agentflow tools,
   and every request it sends agentflow is denied. [AI drafts](docs/ai-drafts.md)
 - **A compare writes only its own worktrees.** `ai compare` creates new
-  `compare/<id>/<harness>` worktrees and branches, starts all its sessions or none,
+  worktrees on new `compare/<id>/<harness>` branches, starts all its sessions or none,
   and keeps them until you run `ai discard`, which, like the tests, refuses a record
   naming any other worktree or branch. Its test command comes only from your own
   settings, must match your account's own settings, runs only for you at a terminal and

@@ -143,13 +143,19 @@ func Load(home string, id ID) (Compare, error) {
 	return c, nil
 }
 
+// runDir is the name of a run's worktree folder. git names a worktree
+// after its folder and the safe add refuses a name the repository already
+// uses, so the folder carries the compare ID: a second compare with the
+// same harness, or the person's own "claude" worktree, does not clash.
+func runDir(id ID, harness string) string { return harness + "-" + string(id) }
+
 // validRuns refuses a record whose runs do not name the compare's own
 // worktrees and branches: compare.json sits in a folder a same-user process
 // (a run's harness) can write, and discard removes, and tests run in, what
 // it names. Each run's harness is a valid ID, used once; its branch is
 // compare/<id>/<harness>; its worktree is an absolute, clean path ending in
-// compare/<id>/<harness> with no link in those three parts, outside the
-// repository's primary checkout.
+// compare/<id>/<harness>-<id> with no link in those three parts, outside
+// the repository's primary checkout.
 func validRuns(c Compare) error {
 	bad := func(i int, why string) error {
 		return refuse(CodeRecord, fmt.Sprintf("The record of compare %s was changed: run %d %s.", c.ID, i+1, why),
@@ -164,15 +170,15 @@ func validRuns(c Compare) error {
 		if r.Branch != "compare/"+string(c.ID)+"/"+r.Harness {
 			return bad(i, "names another branch")
 		}
-		suffix := string(filepath.Separator) + filepath.Join("compare", string(c.ID), r.Harness)
+		suffix := string(filepath.Separator) + filepath.Join("compare", string(c.ID), runDir(c.ID, r.Harness))
 		wt := r.Worktree
 		if !filepath.IsAbs(wt) || filepath.Clean(wt) != wt || !strings.HasSuffix(wt, suffix) {
 			return bad(i, "names another worktree")
 		}
-		// No link in compare/<id>/<harness>: the resolved worktree is the
+		// No link in compare/<id>/<harness>-<id>: the resolved worktree is the
 		// resolved parent of compare/ with those three parts appended.
 		parent := filepath.Dir(filepath.Dir(filepath.Dir(wt)))
-		if _, err := os.Lstat(wt); err == nil && resolved(wt) != filepath.Join(resolved(parent), "compare", string(c.ID), r.Harness) {
+		if _, err := os.Lstat(wt); err == nil && resolved(wt) != filepath.Join(resolved(parent), "compare", string(c.ID), runDir(c.ID, r.Harness)) {
 			return bad(i, "names a worktree through a link")
 		}
 		if c.Common != "" && inside(wt, filepath.Dir(c.Common)) {

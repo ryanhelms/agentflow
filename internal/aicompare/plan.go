@@ -124,7 +124,7 @@ func (d Deps) plan(ctx context.Context, r Request) (*planned, error) {
 
 	repoName := filepath.Base(p.checkout)
 	for _, h := range r.Harnesses {
-		wt := filepath.Join(root, repoName, "compare", string(p.id), h)
+		wt := filepath.Join(root, repoName, "compare", string(p.id), runDir(p.id, h))
 		ai, err := d.Manager.Prepare(ctx, startRequest(p.id, h, r.Prompt, wt, r.Dir))
 		if err != nil {
 			return nil, err

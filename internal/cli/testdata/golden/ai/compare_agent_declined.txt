@@ -9,7 +9,7 @@ n
   "runs": [
     {
       "harness": "demo",
-      "worktree": "~/.worktrees/repo/compare/<compare-1>/demo",
+      "worktree": "~/.worktrees/repo/compare/<compare-1>/demo-<compare-1>",
       "branch": "compare/<compare-1>/demo",
       "git": {
         "git": "<git-dir>/git",
@@ -81,15 +81,15 @@ n
           "add",
           "-b",
           "compare/<compare-1>/demo",
-          "<home>/.worktrees/repo/compare/<compare-1>/demo",
+          "<home>/.worktrees/repo/compare/<compare-1>/demo-<compare-1>",
           "<object-3>"
         ],
         "env_names": "<elided>",
         "hooks": [],
         "filters": [],
         "writes": [
-          "~/.worktrees/repo/compare/<compare-1>/demo (the new worktree; missing parent folders are created 0700)",
-          "<primary>/.git/worktrees/demo/ (the worktree's admin folder)",
+          "~/.worktrees/repo/compare/<compare-1>/demo-<compare-1> (the new worktree; missing parent folders are created 0700)",
+          "<primary>/.git/worktrees/demo-<compare-1>/ (the worktree's admin folder)",
           "<primary>/.git/refs/heads/compare/<compare-1>/demo (the new branch)",
           "<primary>/.git/logs/refs/heads/compare/<compare-1>/demo (its reflog)"
         ],
@@ -102,7 +102,7 @@ n
         "path": "<fake-agent>/fake-agent",
         "args": [],
         "identity": "sha256:<digest-2>",
-        "worktree": "~/.worktrees/repo/compare/<compare-1>/demo",
+        "worktree": "~/.worktrees/repo/compare/<compare-1>/demo-<compare-1>",
         "started_by": {
           "kind": "agent",
           "surface": "cli",
@@ -124,7 +124,7 @@ n
     },
     {
       "harness": "demo2",
-      "worktree": "~/.worktrees/repo/compare/<compare-1>/demo2",
+      "worktree": "~/.worktrees/repo/compare/<compare-1>/demo2-<compare-1>",
       "branch": "compare/<compare-1>/demo2",
       "git": {
         "git": "<git-dir>/git",
@@ -196,15 +196,15 @@ n
           "add",
           "-b",
           "compare/<compare-1>/demo2",
-          "<home>/.worktrees/repo/compare/<compare-1>/demo2",
+          "<home>/.worktrees/repo/compare/<compare-1>/demo2-<compare-1>",
           "<object-3>"
         ],
         "env_names": "<elided>",
         "hooks": [],
         "filters": [],
         "writes": [
-          "~/.worktrees/repo/compare/<compare-1>/demo2 (the new worktree; missing parent folders are created 0700)",
-          "<primary>/.git/worktrees/demo2/ (the worktree's admin folder)",
+          "~/.worktrees/repo/compare/<compare-1>/demo2-<compare-1> (the new worktree; missing parent folders are created 0700)",
+          "<primary>/.git/worktrees/demo2-<compare-1>/ (the worktree's admin folder)",
           "<primary>/.git/refs/heads/compare/<compare-1>/demo2 (the new branch)",
           "<primary>/.git/logs/refs/heads/compare/<compare-1>/demo2 (its reflog)"
         ],
@@ -217,7 +217,7 @@ n
         "path": "<fake-agent>/fake-agent",
         "args": [],
         "identity": "sha256:<digest-2>",
-        "worktree": "~/.worktrees/repo/compare/<compare-1>/demo2",
+        "worktree": "~/.worktrees/repo/compare/<compare-1>/demo2-<compare-1>",
         "started_by": {
           "kind": "agent",
           "surface": "cli",

@@ -40,7 +40,7 @@ type Plan struct {
 
 type RunPlan struct {
 	Harness  string         `json:"harness"`
-	Worktree string         `json:"worktree"` // <personal worktree root>/<repo>/compare/<id>/<harness>
+	Worktree string         `json:"worktree"` // <personal worktree root>/<repo>/compare/<id>/<harness>-<id>
 	Branch   string         `json:"branch"`   // compare/<id>/<harness>
 	Git      gitx.SafePlan  `json:"git"`
 	AI       aisession.Plan `json:"ai"`

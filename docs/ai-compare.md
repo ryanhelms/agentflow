@@ -19,7 +19,7 @@ in its own new worktree and branch:
 
 | | Where |
 | --- | --- |
-| Worktree | `<worktree.root>/<repository>/compare/<id>/<harness>` |
+| Worktree | `<worktree.root>/<repository>/compare/<id>/<harness>-<id>` |
 | Branch | `compare/<id>/<harness>` |
 | Start | the HEAD commit of the worktree you run `ai compare` from |
 | Record | `<agentflow home>/ai/compares/<id>/compare.json` |

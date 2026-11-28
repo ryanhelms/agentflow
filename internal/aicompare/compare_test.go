@@ -135,7 +135,7 @@ func TestPlanSummary(t *testing.T) {
 	}
 	for i, h := range []string{"editor", "editor2"} {
 		r := p.Runs[i]
-		want := filepath.Join(f.root, "repo", "compare", string(p.Compare), h)
+		want := filepath.Join(f.root, "repo", "compare", string(p.Compare), h+"-"+string(p.Compare))
 		if r.Harness != h || r.Worktree != want || r.Branch != "compare/"+string(p.Compare)+"/"+h || r.AI.HarnessName != "Name of "+h || len(r.Git.Argv) == 0 {
 			t.Errorf("run %d: %+v", i, r)
 		}
@@ -511,7 +511,7 @@ func TestWorktreeRootIsResolved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(real, "wts", "repo", "compare", string(c.ID), "editor"); c.Runs[0].Worktree != want {
+	if want := filepath.Join(real, "wts", "repo", "compare", string(c.ID), "editor-"+string(c.ID)); c.Runs[0].Worktree != want {
 		t.Errorf("worktree %s, want %s", c.Runs[0].Worktree, want)
 	}
 }
