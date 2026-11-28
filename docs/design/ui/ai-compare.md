@@ -72,12 +72,19 @@ running · 1 run waits for your answer.").
 | --- | --- | --- | --- |
 | `creating` | Creating | `--info` | **Cancel compare** |
 | `running` | Running | `--info` | follow each run; **Cancel compare** |
-| `ended` | Runs ended | `--ok` | read the diffs; copy the test command and the discard command |
+| `ended` | Runs ended | `--ok`; `--warn` when a run kept no diff or did not end well | read the diffs; copy the test command and the discard command |
 | `testing` | Testing | `--info` | read each result as it arrives; stop the tests with Ctrl-C in their terminal |
-| `done` | Done | `--ok` | read each test's result beside its diff; copy the discard command |
+| `done` | Done; **Tests failed** when a test did not pass | `--ok` only when every run has a diff and passed; `--warn` when a run has no test result, kept no diff or did not end well; `--bad` for Tests failed | read each test's result beside its diff; copy the discard command |
 | `failed` | Failed | `--bad` | read why; copy the discard command |
 | `cancelled` | Cancelled | neutral | copy the discard command |
 | a state this console does not know | Unknown state | neutral | read the reason code |
+
+A compare never reads as a green success over a failed test or a run without a diff. The
+sentence under the tag says how many runs it concerns ("The tests did not pass in 1 of 2
+runs.", "1 run kept no diff or did not end well: its card says why.").
+
+Every compare is titled "Compare of N harnesses", so its ID (`aic_…`) stands in its row
+and beside its title. It tells two compares apart, and it is the ID the commands take.
 
 **Cancel compare** asks once more: "Cancel this compare? Every run that still runs stops,
 and requests that wait are rejected. Files the runs already changed stay as they are, and
@@ -116,10 +123,19 @@ at the same height in each run and two diffs can be read across:
 | Part | Shows |
 | --- | --- |
 | Name | the harness's name and ID, the run's tag and one sentence |
-| Where it ran | the worktree and the session ID. A run that still goes offers `agentflow ai status <session> --follow`. A run that waits says "This page cannot show or answer this run's request." and offers `agentflow ai status` |
+| Where it ran | the worktree, the branch and the session ID. A run that still goes offers `agentflow ai status <session> --follow`. A run that waits says "This page cannot show or answer this run's request." (or "2 requests of this run wait. This page cannot show or answer them.") and offers `agentflow ai status` |
 | **Changed files** | the count and the list, in a box that scrolls |
 | **Diff against the base commit** | git's summary, then the diff |
 | **Tests** | the result tag and the end of the output |
+
+The view reads four run fields of `AICompareRun`:
+
+| Field | Use |
+| --- | --- |
+| `asks` | the run's waiting requests. A run with one or more reads **Waiting for you**, and the counts in the row, the summary, the jump button and the line at the top come from it. A daemon that sends no count says it with the state `waiting` alone |
+| `diff_code` | git's refusal code when the diff was refused. The run reads **No diff kept** with the reason in words. `code` stays the session's end code. An older daemon sent the refusal as `code`, which is still read |
+| `files_listed` | whether an empty `files` means no change. `true`: "Agentflow found no file that differs from the base commit." `false`: "Not listed", with the reason: git refused, the run did not start, or "Agentflow did not read this run's changes." |
+| `branch` | shown as text beside the worktree. No command holds it |
 
 A run's tag is its session's (Finished, Cancelled, Stopped, Failed, …). A run that ended
 with a git refusal reads **No diff kept**, with the reason in words, and its files read

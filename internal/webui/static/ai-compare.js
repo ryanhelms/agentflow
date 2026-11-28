@@ -57,23 +57,40 @@
     if (run.state === "failed") return {label: "Failed", tone: "bad", live: false, detail: "This run did not start. " + failureText(k, run.code, "this repository")};
     if (run.state === "cancelled") return {label: "Cancelled", tone: "neutral", live: false, detail: "This run was cancelled."};
     if (run.state === "unknown") return {label: "Unknown state", tone: "neutral", live: false, detail: "This console does not know this run state. Update Agentflow." + code};
-    if (run.state === "waiting") return {label: "Waiting for you", tone: "warn", live: true, detail: "The agent asked for permission and waits for an answer."};
     const view = k.stateView({state: run.state, code: run.code});
-    // A run that ended with a git refusal has no diff: Agentflow ran no git command to read one.
-    if (run.state === "ended" && shared.gitFailure(run.code, "")) return {label: "No diff kept", tone: "warn", live: false, detail: "The session ended, and Agentflow kept no diff. " + failureText(k, run.code, "this repository")};
+    // asks counts the run's waiting requests; a daemon that sends none says it with the state alone.
+    if (run.state === "waiting" || (view.live && run.asks > 0)) return {label: "Waiting for you", tone: "warn", live: true, detail: "The agent asked for permission and waits for an answer."};
+    // A run whose diff git refused has no diff: Agentflow ran no git command to read one. diff_code carries
+    // the refusal; code stays the session's end code. An older daemon sent the refusal as code.
+    const refusal = run.diffCode || (shared.gitFailure(run.code, "") ? run.code : "");
+    if (run.state === "ended" && refusal) return {label: "No diff kept", tone: "warn", live: false, detail: "The session ended, and Agentflow kept no diff. " + failureText(k, refusal, "this repository")};
     return {label: view.label, tone: view.tone, live: view.live, detail: view.detail};
   }
 
-  // One tag per compare.
+  // The runs of a compare that kept no diff or did not end well. A compare with one never reads as a success.
+  const troubled = item => (item.runs || []).filter(run => run.view.label === "No diff kept" || run.view.tone === "bad").length;
+  const troubleText = n => n === 1 ? "1 run kept no diff or did not end well: its card says why." : n + " runs kept no diff or did not end well: their cards say why.";
+
+  // One tag per compare. Its runs are read first.
   function stateView(item, k, shared) {
     const failureText = shared.failureText;
     const code = item.code ? " Reason code " + item.code + "." : "";
     switch (item.state) {
     case "creating": return {label: "Creating", tone: "info", live: true, detail: "Agentflow is creating a worktree for each harness and starting the sessions."};
     case "running": return {label: "Running", tone: "info", live: true, detail: "Each harness works on the same prompt in its own worktree. A run's diff appears when its session ends."};
-    case "ended": return {label: "Runs ended", tone: "ok", live: false, detail: "Every run has ended. Read the diffs side by side. Nothing was merged, and tests have not run."};
+    case "ended": {
+      const short = troubled(item);
+      return {label: "Runs ended", tone: short ? "warn" : "ok", live: false, detail: "Every run has ended. Read the diffs side by side. Nothing was merged, and tests have not run." + (short ? " " + troubleText(short) : "")};
+    }
     case "testing": return {label: "Testing", tone: "info", live: true, detail: "Every run has ended, and the test command is running in each worktree in turn."};
-    case "done": return {label: "Done", tone: "ok", live: false, detail: "Every run has ended and the tests have run. Each run shows its result beside its diff. Nothing was merged."};
+    case "done": {
+      const short = troubled(item), runs = item.runs || [];
+      const failed = runs.filter(run => run.test && run.test !== "passed").length, untested = runs.filter(run => !run.test).length;
+      const detail = "Every run has ended and the tests have run. Each run shows its result beside its diff. Nothing was merged.";
+      if (failed) return {label: "Tests failed", tone: "bad", live: false, detail: detail + " The tests did not pass in " + failed + " of " + runs.length + " runs." + (short ? " " + troubleText(short) : "")};
+      if (short || untested) return {label: "Done", tone: "warn", live: false, detail: detail + (untested ? " " + untested + " of " + runs.length + " runs have no test result." : "") + (short ? " " + troubleText(short) : "")};
+      return {label: "Done", tone: "ok", live: false, detail};
+    }
     case "failed": return {label: "Failed", tone: "bad", live: false, detail: "Agentflow could not create a worktree or start a session, so it started nothing more. " + (item.code ? failureText(k, item.code, "this repository") + " " : "") + "Nothing is undone: what was created is kept."};
     case "cancelled": return {label: "Cancelled", tone: "neutral", live: false, detail: "The compare was cancelled. Its worktrees and branches are kept."};
     default: return {label: "Unknown state", tone: "neutral", live: false, detail: "This console does not know this compare state. Update Agentflow." + code};
@@ -85,7 +102,7 @@
   // The reader. It is defensive: unknown fields are ignored and missing ones
   // read as empty, so the shape can grow. k is the kit of ai-panel.js.
   function reader(k, shared) {
-    const {text, list, record, time, pick, shown, exact, plainCode, sessionForm} = k;
+    const {text, list, record, count, time, pick, shown, exact, plainCode, sessionForm} = k;
 
     function run(raw) {
       raw = record(raw);
@@ -95,7 +112,8 @@
       const rows = diffRows(diff.slice(0, maxDiff));
       const item = {
         harness, name: shared.named(k, raw.harness_name, 64) || harness, session: sessionForm.test(text(raw.session)) ? raw.session : "",
-        worktree: shown(raw.worktree, 1024), state: pick(raw.state, runStates, "unknown"), code: plainCode.test(text(raw.code)) ? raw.code : "",
+        worktree: shown(raw.worktree, 1024), branch: shown(raw.branch, 256), state: pick(raw.state, runStates, "unknown"), code: plainCode.test(text(raw.code)) ? raw.code : "",
+        diffCode: plainCode.test(text(raw.diff_code)) ? raw.diff_code : "", asks: count(raw.asks),
         files: paths.slice(0, maxFiles).map(path => exact(path, 1024)), moreFiles: Math.max(0, paths.length - maxFiles),
         stat: text(raw.diffstat).slice(0, maxStat), rows, diffBytes: k.bytes(diff), shownBytes: k.bytes(rows.map(row => row.text).join("\n")),
         added: rows.filter(row => row.op === "add").length, removed: rows.filter(row => row.op === "remove").length,
@@ -106,9 +124,15 @@
         output: output.slice(-maxOutput), outputClipped: output.length > maxOutput
       };
       item.view = runView(item, k, shared);
+      // The requests this run waits on: the projection's count, and never none while the run says it waits.
+      item.waits = item.view.live ? Math.max(item.asks, item.state === "waiting" ? 1 : 0) : 0;
       // Why the run has no list of changed files: "" when Agentflow listed them (an empty list then means no change),
-      // "start" when the run did not start, "git" when Agentflow ran no git command to read them.
-      item.unlisted = paths.length ? "" : item.state === "failed" ? "start" : item.view.label === "No diff kept" ? "git" : "";
+      // "git" when git refused the listing, "start" when the run did not start, "unread" when Agentflow says only
+      // that it did not list them. files_listed says it; an older daemon sends none, and the reason is read from the codes.
+      const refused = item.view.label === "No diff kept";
+      if (paths.length) item.unlisted = "";
+      else if (typeof raw.files_listed === "boolean") item.unlisted = raw.files_listed ? "" : refused ? "git" : item.state === "failed" ? "start" : "unread";
+      else item.unlisted = item.state === "failed" ? "start" : refused ? "git" : "";
       return item;
     }
 
@@ -128,7 +152,7 @@
         tests: pick(raw.tests, testStates, ""), runs, moreRuns: Math.max(0, list(raw.runs).length - runs.length)
       };
       item.view = stateView(item, k, shared);
-      item.waiting = item.view.live ? runs.filter(entry => entry.state === "waiting").length : 0;
+      item.waiting = item.view.live ? runs.filter(entry => entry.waits > 0).length : 0;
       return item;
     }
 
@@ -168,6 +192,10 @@
 
     // ---- The parts of the selected compare, built once ----
 
+    // The compare's ID beside its title and in its row: two compares of the same harnesses are told apart by it,
+    // and it is the ID the terminal commands take.
+    const itemID = element("code", "", "ai-compare-id");
+    find("ai-compare-item-title").append(" ", itemID);
     const lost = element("p", "Live updates are offline, so this compare may have moved on.", "ai-ask-offline");
     const cancel = draw.canceller({
       id: "ai-compare-cancel", open: "Cancel compare", keep: "Keep it running", yes: "Cancel the compare",
@@ -215,6 +243,7 @@
       button.append(head);
       if (entry.waiting) button.append(element("span", plural(entry.waiting, "run waits", "runs wait") + " for your answer", "ai-row-asks"));
       button.append(element("span", startedText(entry), "ai-row-start"), element("span", entry.runs.map(run => run.name).join(", "), "ai-row-path"));
+      button.append(element("code", entry.id, "ai-row-branch ai-compare-row-id"));
       if (entry.branch) button.append(element("code", entry.branch, "ai-row-branch"));
       if (entry.id === selected) button.setAttribute("aria-current", "true");
       button.addEventListener("click", () => select(entry.id, true));
@@ -224,7 +253,7 @@
     function renderList() {
       const target = find("ai-compare-list");
       const focused = target.contains(document.activeElement) ? document.activeElement.dataset?.compare : "";
-      const signature = JSON.stringify(current.items.map(entry => [entry.id, entry.view.label, entry.waiting, entry.startedBy, entry.created, entry.branch, entry.runs.map(run => run.name), entry.id === selected]));
+      const signature = JSON.stringify(current.items.map(entry => [entry.id, entry.view.label, entry.view.tone, entry.waiting, entry.startedBy, entry.created, entry.branch, entry.runs.map(run => run.name), entry.id === selected]));
       if (draw.refill(target, signature, () => current.items.map(buildRow))) {
         (target.querySelector('.ai-row[data-compare="' + focused + '"]') || find("ai-compare-title")).focus({preventScroll: true});
       }
@@ -307,13 +336,14 @@
     }
     function buildMeta(run) {
       const out = [];
-      if (run.state === "waiting") {
-        out.push(element("p", "This page cannot show or answer this run's request. In a terminal in this repository, this lists every waiting request with the commands that answer it:", "ai-ask-warn"), ...draw.offer("", "agentflow ai status", "Command that lists the waiting requests", ""));
+      if (run.waits) {
+        out.push(element("p", (run.waits > 1 ? plural(run.waits, "request") + " of this run wait. This page cannot show or answer them." : "This page cannot show or answer this run's request.") + " In a terminal in this repository, this lists every waiting request with the commands that answer it:", "ai-ask-warn"), ...draw.offer("", "agentflow ai status", "Command that lists the waiting requests", ""));
       } else if (run.view.live && run.session) {
         out.push(...draw.offer("To follow this run in a terminal in this repository:", "agentflow ai status " + run.session + " --follow", "Command that follows the run of " + run.name, ""));
       }
       const meta = element("dl", "", "ai-facts ai-compare-run-facts");
       meta.append(term("Worktree", draw.marked(element("code"), run.worktree || "not reported")));
+      if (run.branch) meta.append(term("Branch", element("code", run.branch)));
       if (run.session) meta.append(term("Session", element("code", run.session)));
       out.push(meta);
       return out;
@@ -329,6 +359,7 @@
       if (run.view.live) out.push(element("p", "Listed when the run ends.", "muted"));
       else if (run.unlisted === "git") out.push(element("p", "Not listed: Agentflow ran no git command to read this run's changes.", "muted"));
       else if (run.unlisted === "start") out.push(element("p", "Not listed: this run did not start.", "muted"));
+      else if (run.unlisted === "unread") out.push(element("p", "Not listed: Agentflow did not read this run's changes.", "muted"));
       else if (!total) out.push(element("p", "Agentflow found no file that differs from the base commit.", "muted"));
       else {
         const files = element("ul", "", "ai-paths ai-compare-files");
@@ -345,7 +376,7 @@
       if (run.view.live) { out.push(element("p", "Read when the run ends.", "muted")); return out; }
       if (run.stat) out.push(draw.textBox(run.stat, "Summary of the changes by " + run.name, "ai-compare-stat", maxStat));
       if (!run.rows.length) {
-        out.push(element("p", run.unlisted === "start" ? "Nothing to show: this run did not start." : run.view.label === "No diff kept" ? "Agentflow kept no diff for this run." : run.files.length ? "Agentflow sent no diff for this run." : "Nothing to show: Agentflow found no changed file.", "muted"));
+        out.push(element("p", run.unlisted === "start" ? "Nothing to show: this run did not start." : run.unlisted === "unread" ? "Nothing to show: Agentflow did not read this run's changes." : run.view.label === "No diff kept" ? "Agentflow kept no diff for this run." : run.files.length ? "Agentflow sent no diff for this run." : "Nothing to show: Agentflow found no changed file.", "muted"));
         return out;
       }
       // What is cut is said before the diff, so it is read first.
@@ -400,7 +431,7 @@
         }
         card.node.dataset.tone = run.view.tone;
         held = draw.refill(card.head, JSON.stringify([run.name, run.harness, run.view]), () => buildHead(run)) || held;
-        held = draw.refill(card.meta, JSON.stringify([run.state, run.view.live, run.session, run.worktree, run.name]), () => buildMeta(run)) || held;
+        held = draw.refill(card.meta, JSON.stringify([run.state, run.view.live, run.waits, run.session, run.worktree, run.branch, run.name]), () => buildMeta(run)) || held;
         held = draw.refill(card.files, JSON.stringify([run.view.live, run.files, run.moreFiles, run.unlisted, run.name]), () => buildFiles(run)) || held;
         held = draw.refill(card.diff, JSON.stringify([run.view.live, run.view.label, run.stat, run.rows, run.rows.left, run.cut, run.clipped, run.diffBytes, run.unlisted, run.name, run.files.length]), () => buildDiff(run)) || held;
         held = draw.refill(card.test, JSON.stringify([entry.state === "testing", run.test, run.output, run.outputClipped, run.name]), () => buildTest(entry, run)) || held;
@@ -422,11 +453,13 @@
       shownItem = entry.id;
       const view = entry.view;
       put(find("ai-compare-item-name"), title(entry));
+      put(itemID, entry.id);
       setTag(find("ai-compare-item-state"), view.label, view.tone);
       put(find("ai-compare-item-detail"), view.detail);
       lost.hidden = !(view.live && offline());
       cancel.show({id: entry.id, can: cancellable(entry)});
-      put(waits, entry.waiting ? plural(entry.waiting, "run waits", "runs wait") + " for your answer. " + (entry.waiting === 1 ? "Its card" : "Each one's card") + " below has the command that lists the request." : "");
+      const requests = entry.runs.reduce((sum, run) => sum + run.waits, 0);
+      put(waits, entry.waiting ? plural(entry.waiting, "run waits", "runs wait") + " for your answer" + (requests > entry.waiting ? " (" + requests + " requests)" : "") + ". " + (entry.waiting === 1 ? "Its card" : "Each one's card") + " below has the command that lists the request." : "");
       waits.hidden = !entry.waiting;
       let held = draw.refill(tests, JSON.stringify([entry.id, entry.state, entry.tests, view.live, entry.runs.map(run => run.test)]), () => buildTests(entry));
       held = draw.refill(glance, JSON.stringify([entry.id, entry.state, entry.moreRuns, entry.runs.map(run => [run.name, run.view.label, run.view.live, run.files.length + run.moreFiles, run.unlisted, run.added, run.removed, run.rows.length, run.cut, run.clipped, run.test])]), () => buildGlance(entry)) || held;

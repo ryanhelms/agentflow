@@ -27,7 +27,7 @@
   const aic = n => "aic_" + hex(n,16), ais = n => "ais_" + hex(n,32);
   const hostile = "<img src=x onerror=\"document.title='owned'\"><script>document.title='owned'</script> [click](javascript:alert(1)) https://evil.example/x";
   const diff = "diff --git a/a.go b/a.go\nindex 1..2 100644\n--- a/a.go\n+++ b/a.go\n@@ -1,4 +1,4 @@\n package a\n-old\n--- not a header\n+new " + hostile + "\n+++ not a header\n\\ No newline at end of file\ndiff --git a/b<U+202E>.go b/b<U+202E>.go\nnew file mode 100644\n--- /dev/null\n+++ b/b.go\n@@ -0,0 +1 @@\n+hidden ‮ text\n";
-  const run = (harness, n, extra = {}) => ({harness,harness_name:{one:"Claude Agent",two:"Codex CLI"}[harness] || harness,session:ais(n),worktree:"~/wt/compare/x/" + harness,state:"ended",code:"end_turn",files:[],diffstat:"",diff:"",cut:false,...extra});
+  const run = (harness, n, extra = {}) => ({harness,harness_name:{one:"Claude Agent",two:"Codex CLI"}[harness] || harness,session:ais(n),worktree:"~/wt/compare/x/" + harness,branch:"compare/x/" + harness,state:"ended",code:"end_turn",files:[],diffstat:"",diff:"",cut:false,...extra});
   const record = (n, state, runs, extra = {}) => ({id:aic(n),base:"1ddddfe",branch:"issue-1",state,started_by:"person",created_at:at(-60000 * n),tests:"not_run: needs_person",runs,...extra});
   const state = (compares, extra = {}) => ({sessions:[],running:0,max_running:2,drafts:[],features:[],delegations:[],compares,...extra});
   const finished = () => [run("one",1,{files:["a.go","b<U+202E>.go",hostile],diffstat:" a.go | 4 ++--\n 2 files changed",diff}),run("two",2,{harness_name:hostile,files:["a.go"],diffstat:" a.go | 2 +-",diff:"diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-old\n+other\n"})];
@@ -66,6 +66,19 @@
 
     // The reader is defensive: a missing or damaged value never throws.
     const R = aiPage.compares.read;
+    // The run fields of lane 9.1: asks counts the waiting requests, diff_code carries git's refusal beside the session's
+    // own end code, and files_listed says whether an empty list means no change. A daemon without them is read as before.
+    const bare = extra => R.run({harness:"one",state:"ended",code:"end_turn",files:[],...extra});
+    check(bare({diff_code:"git_include",files_listed:false}).view.label === "No diff kept" && bare({diff_code:"git_include",files_listed:false}).unlisted === "git" && bare({diff_code:"git_include",files_listed:false}).view.detail.includes("includes another file")
+      && bare({code:"auth_required",files_listed:false}).unlisted === "unread" && bare({files_listed:true}).unlisted === "" && bare({}).unlisted === "" && bare({code:"git_include"}).unlisted === "git" && bare({state:"failed",code:"not_ready",files_listed:false}).unlisted === "start"
+      && bare({files:["a"],files_listed:false}).unlisted === "" && bare({diff_code:"<b>"}).diffCode === "" && bare({branch:"compare/x/one"}).branch === "compare/x/one","files_listed or diff_code is not read: " + JSON.stringify(bare({code:"auth_required",files_listed:false}).unlisted));
+    check(bare({state:"running",code:"",asks:2}).view.label === "Waiting for you" && bare({state:"running",code:"",asks:2}).waits === 2 && bare({state:"waiting",code:""}).waits === 1 && bare({state:"running",code:"",asks:-1}).waits === 0 && bare({asks:3}).waits === 0
+      && R.compare({id:aic(1),state:"running",runs:[{harness:"one",state:"running",asks:2},{harness:"two",state:"running"}]}).waiting === 1,"asks is not read as the run's waiting requests");
+    const raw = extra => ({harness:"one",state:"ended",code:"end_turn",files:[],...extra});
+    const tone = (state, runs) => R.compare({id:aic(1),state,runs}).view;
+    check(tone("ended",[raw({})]).tone === "ok" && tone("ended",[raw({diff_code:"git_include"})]).tone === "warn" && tone("ended",[raw({code:"auth_required"})]).tone === "warn" && tone("done",[raw({test_code:"passed"})]).tone === "ok"
+      && tone("done",[raw({test_code:"passed"}),raw({harness:"two",test_code:"timeout"})]).label === "Tests failed" && tone("done",[raw({test_code:"passed"}),raw({harness:"two"})]).tone === "warn"
+      && tone("done",[raw({test_code:"passed",diff_code:"git_include"})]).tone === "warn","a compare with a failed test or a run without a diff reads as a success");
     // A harness's name cannot carry an emoji that could pass for a mark of the console beside a result.
     check(R.run({harness:"one",harness_name:"Claude \u2705 Passed"}).name === "Claude Passed","a harness's name keeps an emoji: " + R.run({harness:"one",harness_name:"Claude \u2705 Passed"}).name);
     check(R.state(null) === null && R.state("x") === null && R.state({}).items.length === 0 && R.state({}).offers === false && R.state({compares:[]}).offers === true,"an empty state is not read safely");
@@ -135,6 +148,9 @@
     await post("emit",delta(5,"ai.compare.changed",[entry(state([record(1,"ended",finished(),{ended_at:at(0)})]))]));
     await until(() => tag() === "Runs ended","the ended state did not show");
     const [left, right] = cards();
+    // Two compares of the same harnesses are told apart by their IDs, in the row and beside the title; a run shows its branch.
+    check(byID("ai-compare-item-state").dataset.tone === "ok" && byID("ai-compare-item-title").textContent === "Compare of 2 harnesses " + aic(1) && row(1).querySelector(".ai-compare-row-id").textContent === aic(1)
+      && left.querySelector(".ai-compare-run-facts").textContent.includes("compare/x/one"),"the compare's ID or a run's branch is not shown: " + byID("ai-compare-item-title").textContent);
     check(detail().includes("Nothing was merged, and tests have not run.") && !button("Cancel compare") && tests().includes("Tests have not run. Only you can run them, in a terminal in this repository:") && tests().includes("asks y/N")
       && tests().includes("runs code a model wrote, with your rights and without a sandbox. This page runs nothing.") && JSON.stringify(commands(body)) === JSON.stringify(["agentflow ai compare test " + aic(1),"agentflow ai discard " + aic(1)]),"the ended compare is wrong: " + JSON.stringify(commands(body)) + " | " + tests());
     check(JSON.stringify(cells()) === JSON.stringify([["Claude Agent","Finished","3","+3 −2","Not run"],[hostile.slice(0,63) + "…","Finished","1","+1 −1","Not run"]]),"the runs at a glance are wrong: " + JSON.stringify(cells()));
@@ -156,6 +172,8 @@
     await until(() => cards().length === 4,"the four runs did not show");
     check(left.querySelector(".ai-compare-diff") === kept && byID("ai-compare-item-name").textContent === "Compare of 4 harnesses","an update rebuilt a diff that did not change");
     const [, second, third, fourth] = cards();
+    // A compare with a run that kept no diff does not read as a green success.
+    check(byID("ai-compare-item-state").dataset.tone === "warn" && detail().includes("1 run kept no diff or did not end well: its card says why."),"a compare with a run that kept no diff reads as a success: " + detail());
     check(second.querySelector(".ai-state").textContent === "No diff kept" && second.textContent.includes("The git configuration of this repository includes another file") && second.textContent.includes("Agentflow kept no diff for this run.")
       && third.querySelectorAll(".ai-compare-cut").length === 2 && third.textContent.includes("This diff is cut to fit: it is longer than Agentflow shows.") && third.textContent.includes("This page shows the first 6,000 lines of what it received.")
       && third.textContent.includes("and 50 more files that this page does not list.") && fourth.textContent.includes("Agentflow found no file that differs from the base commit.") && fourth.textContent.includes("Nothing to show: Agentflow found no changed file.") && second.textContent.includes("Not listed: Agentflow ran no git command") && cells()[1][2] === "Not listed"
@@ -170,8 +188,10 @@
       && JSON.stringify(cells().map(line => line[4])) === JSON.stringify(["Passed","Not yet"]),"the testing compare is wrong: " + JSON.stringify(commands(body)));
     await post("emit",delta(8,"ai.compare.changed",[entry(state([record(1,"done",[{...finished()[0],test_code:"passed",test_output:"ok a\n"},{...finished()[1],test_code:"failed",test_output:"FAIL " + hostile + "\n\u001b[31mred"}],{ended_at:at(0),tests:"done"}),
       record(2,"failed",[run("one",5,{state:"failed",code:"worktree_exists"})],{code:"worktree_exists"}),record(3,"cancelled",[run("one",6,{code:"cancelled"}),run("two",7,{test_code:"timeout"}),run("three",8,{test_code:"refused"})]),record(4,"sleeping",[],{code:"zzz"})]))]));
-    await until(() => tag() === "Done" && rows().length === 4,"the done state did not show");
-    await until(() => said().includes("Compare of 2 harnesses: done"),"the end of the tests was not announced: " + said());
+    // A compare whose tests failed does not read as a green success.
+    await until(() => tag() === "Tests failed" && rows().length === 4,"the done state did not show");
+    await until(() => said().includes("Compare of 2 harnesses: tests failed"),"the end of the tests was not announced: " + said());
+    check(byID("ai-compare-item-state").dataset.tone === "bad" && detail().includes("The tests did not pass in 1 of 2 runs.") && row(1).querySelector(".ai-state").dataset.tone === "bad","failed tests read as a success: " + detail());
     check(tests().includes("The tests ran: 1 passed, 1 did not.") && cards()[1].querySelector(".ai-compare-test").textContent === "Failed" && cards()[1].querySelector(".ai-compare-output").textContent === "FAIL " + hostile + "\n�[31mred"
       && cards()[1].textContent.includes("Agentflow keeps only the end of a long output.") && cards()[1].querySelector(".ai-compare-output").tabIndex === 0 && JSON.stringify(commands(body)) === JSON.stringify(["agentflow ai discard " + aic(1)]) && inert(),"the done compare is wrong: " + cards()[1].querySelector(".ai-compare-output").textContent);
 

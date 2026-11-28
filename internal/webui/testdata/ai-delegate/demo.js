@@ -92,7 +92,7 @@
   const diffB = "diff --git a/internal/greet/greet.go b/internal/greet/greet.go\nindex 3b1f2aa..41d07be 100644\n--- a/internal/greet/greet.go\n+++ b/internal/greet/greet.go\n@@ -1,10 +1,14 @@\n package greet\n \n-import \"fmt\"\n+import (\n+\t\"fmt\"\n+\t\"os\"\n+)\n \n // Hello prints a greeting.\n-func Hello() {\n-\tfmt.Println(\"hello\")\n+func Hello(names ...string) {\n+\tfor _, name := range names {\n+\t\tfmt.Fprintf(os.Stdout, \"hello, %s\\n\", name)\n+\t}\n }\n";
   const statA = " internal/greet/greet.go      | 9 ++++++---\n internal/greet/greet_test.go | 9 +++++++++\n 2 files changed, 15 insertions(+), 3 deletions(-)";
   const statB = " internal/greet/greet.go | 12 ++++++++----\n 1 file changed, 8 insertions(+), 4 deletions(-)";
-  const run = (harness, name, k, extra = {}) => ({harness, harness_name: name, session: session(k), worktree: "~/.worktrees/agentflow/compare/" + extra.compare + "/" + harness, state: "ended", code: "end_turn", files: [], diffstat: "", diff: "", cut: false, ...extra});
+  const run = (harness, name, k, extra = {}) => ({harness, harness_name: name, session: session(k), worktree: "~/.worktrees/agentflow/compare/" + extra.compare + "/" + harness, branch: "compare/" + extra.compare + "/" + harness, state: "ended", code: "end_turn", asks: 0, files: [], files_listed: true, diffstat: "", diff: "", cut: false, ...extra});
   const done = {
     id: aic(1), base: "1ddddfe", branch: "issue-173-views", state: "done", started_by: "person", created_at: at(-3600000), ended_at: at(-3300000), tests: "done",
     runs: [
@@ -104,8 +104,8 @@
   const running = {
     id: aic(2), base: "0daa264", branch: "issue-173-views", state: "running", started_by: "agent", created_at: at(-90000), tests: "not_run: needs_person",
     runs: [
-      run("claude-acp", "Claude Agent", 7, {compare: aic(2), state: "waiting", code: ""}),
-      run("gemini", "Gemini CLI", 8, {compare: aic(2), state: "running", code: ""})
+      run("claude-acp", "Claude Agent", 7, {compare: aic(2), state: "waiting", code: "", asks: 2, files_listed: false}),
+      run("gemini", "Gemini CLI", 8, {compare: aic(2), state: "running", code: "", files_listed: false})
     ]
   };
   const long = "diff --git a/docs/notes.md b/docs/notes.md\nindex 1111111..2222222 100644\n--- a/docs/notes.md\n+++ b/docs/notes.md\n@@ -1,3 +1,400 @@\n # Notes\n" + Array.from({length: 400}, (_, i) => "+Line " + (i + 1) + " of the generated notes.").join("\n") + "\n";
@@ -113,7 +113,7 @@
     id: aic(3), base: "c400c4c", branch: "issue-170-platform", state: "ended", started_by: "person", created_at: at(-86400000), ended_at: at(-86100000), tests: "not_run: needs_person",
     runs: [
       run("claude-acp", "Claude Agent", 9, {compare: aic(3), files: ["docs/notes.md"], diffstat: " docs/notes.md | 400 +++\n 1 file changed, 400 insertions(+)", diff: long, cut: true}),
-      run("codex-acp", "Codex CLI", 4, {compare: aic(3), code: "git_include"})
+      run("codex-acp", "Codex CLI", 4, {compare: aic(3), diff_code: "git_include", files_listed: false})
     ]
   };
   const cancelled = {
@@ -126,7 +126,7 @@
       run("claude-acp", "Claude Agent", 5, {compare: aic(5), files: ["internal/greet/greet.go", "internal/greet/greet_test.go"], diffstat: statA, diff: diffA}),
       run("codex-acp", "Codex CLI", 6, {compare: aic(5), files: ["internal/greet/greet.go"], diffstat: statB, diff: diffB}),
       run("gemini", "Gemini CLI", 7, {compare: aic(5), files: [], code: "end_turn"}),
-      run("opencode", "OpenCode", 8, {compare: aic(5), code: "auth_required"})
+      run("opencode", "OpenCode", 8, {compare: aic(5), code: "auth_required", files_listed: false})
     ]
   };
 
@@ -186,7 +186,7 @@
       }
       if (body.session === running.id) {
         Object.assign(running, {state: "cancelled", ended_at: at(0)});
-        for (const one of running.runs) Object.assign(one, {state: "ended", code: "cancelled"});
+        for (const one of running.runs) Object.assign(one, {state: "ended", code: "cancelled", asks: 0, files_listed: true});
         await delta("ai.compare.changed");
       }
     }

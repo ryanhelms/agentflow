@@ -809,6 +809,8 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 #page-ai .ai-compare-output { max-height: 16rem; }
 .ai-compare-files:focus-visible, .ai-compare-glance:focus-visible { outline-offset: -2px; }
 .ai-compare-waits { margin-top: var(--s-3); }
+/* The compare's ID beside its title: quiet, and it wraps under the title when there is no room. */
+.ai-compare-id { color: var(--text-muted); font-size: var(--fs-sm); font-weight: 400; letter-spacing: 0; overflow-wrap: anywhere; }
 @media (max-width: 38rem) {
   .ai-compare-tests, .ai-compare-run { padding: var(--s-3); }
   .ai-compare-table th, .ai-compare-table td { padding: var(--s-1) var(--s-2); }
