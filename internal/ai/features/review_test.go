@@ -489,3 +489,27 @@ func TestReviewAccountLayer(t *testing.T) {
 		t.Errorf("both layers list it: %v", err)
 	}
 }
+
+// A changed file whose name holds a hidden character is shown with it
+// visible, in the manifest and in the result, and never with it deleted.
+func TestReviewHiddenCharacterFileName(t *testing.T) {
+	r := newReviewRig(t, acptest.Review())
+	name := "rea\u200bdme.md"
+	write(t, r.wt, name, "hello\n")
+	git(t, r.wt, "add", name)
+	p := r.mustPrepare(t, review)
+	if got := p.Manifest.Targets[0].Label; got != "rea<U+200B>dme.md" {
+		t.Errorf("manifest label %q", got)
+	}
+	if strings.Contains(p.Prompt(), "readme.md") {
+		t.Error("the prompt names the file with its hidden character deleted")
+	}
+	d := r.draft(t, p)
+	b, _ := json.Marshal(d)
+	if d.State != ai.DraftReady || d.Findings[0].Target == nil || d.Findings[0].Target.ID != "rea<U+200B>dme.md" || d.Findings[0].Target.Label != "rea<U+200B>dme.md" {
+		t.Errorf("finding target %+v", d.Findings[0].Target)
+	}
+	if strings.Contains(string(b), "\u200b") || strings.Contains(string(b), "readme.md") {
+		t.Errorf("the result holds the raw or the joined name: %s", b)
+	}
+}

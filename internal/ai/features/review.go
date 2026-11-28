@@ -61,7 +61,9 @@ func (reviewFeature) Gather(ctx context.Context, a *app.App, _ ai.Request) (ai.C
 				Fix:     "Rename the file, then ask again."}
 		}
 		fmt.Fprintf(&files, "%d. %s %s\n", i+1, f.Status, f.Path)
-		targets = append(targets, ai.Target{Index: i + 1, Kind: "file", ID: f.Path, Label: f.Path})
+		// The ID is only shown (a review acts on no file), so it is the
+		// name as the person sees it: hidden characters as <U+XXXX>.
+		targets = append(targets, ai.Target{Index: i + 1, Kind: "file", ID: ai.ShownLine(f.Path, 1024), Label: f.Path})
 	}
 	stat := ""
 	if d.Branch.Stat != "" {
