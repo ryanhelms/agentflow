@@ -89,7 +89,7 @@ func newCase(t *testing.T) *gcase {
 	c.env = SafeEnv{
 		Git: git, Home: c.home, PATH: []string{filepath.Dir(git), "/usr/bin", "/bin"},
 		HooksDir: filepath.Join(d, "af", "hooks"), Scratch: filepath.Join(d, "af", "scratch"),
-		Locale: []string{"LANG=C"}, NoSystemConfig: true, Timeout: 20 * time.Second,
+		Locale: []string{"LANG=C"}, NoSystemConfig: os.Getenv("AGENTFLOW_TEST_GIT_SYSTEM") != "1", Timeout: 20 * time.Second,
 	}
 	c.ctx = WithSafeEnv(context.Background(), c.env)
 	c.setup("", "init", "-q", "-b", "main", c.R)

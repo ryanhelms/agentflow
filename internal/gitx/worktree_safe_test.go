@@ -142,3 +142,36 @@ func TestGitBool(t *testing.T) {
 		t.Error("maybe is not a boolean")
 	}
 }
+
+// Apple's git lists its own installation file with scope "unknown". It is
+// accepted only from that git's own file, and read like system scope: its
+// filters are still switched off. Any other unknown origin refuses.
+func TestParseListingAppleInstallFile(t *testing.T) {
+	inst := "/Applications/Xcode.app/Contents/Developer/usr/share/git-core/gitconfig"
+	out := listingBytes("unknown", "file:"+inst, "credential.helper\nosxkeychain",
+		"unknown", "file:"+inst, "filter.lfs.smudge\ngit-lfs smudge", "local", "file:.git/config", "core.bare\nfalse")
+	es, err := parseListing(out, inst)
+	if err != nil || len(es) != 3 {
+		t.Fatalf("Apple's install file: %v %v", es, err)
+	}
+	a, err := analyze(es, "/h")
+	if err != nil || !slices.Contains(a.overrides, "filter.lfs.smudge=") {
+		t.Fatalf("its filter is not switched off: %v %q", err, a.overrides)
+	}
+	for name, origin := range map[string]string{
+		"another file": "file:/tmp/evil/gitconfig",
+		"no install":   "file:" + inst,
+		"blob":         "blob:deadbeef",
+	} {
+		files := []string{inst}
+		if name == "no install" {
+			files = nil
+		}
+		if _, err := parseListing(listingBytes("unknown", origin, "core.pager\nx"), files...); err == nil {
+			t.Errorf("%s: an unknown scope from %s was accepted", name, origin)
+		}
+	}
+	if _, err := analyze([]cfgEntry{{Scope: "unknown", Origin: "file:" + inst, Key: "include.path", Value: "x", HasValue: true}}, "/h"); err != nil {
+		t.Errorf("an install-file include is not local: %v", err)
+	}
+}

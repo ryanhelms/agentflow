@@ -218,7 +218,12 @@ func (c cfgEntry) split() (sec, sub, name string, hasSub bool) {
 	return c.Key[:first], c.Key[first+1 : last], c.Key[last+1:], true
 }
 
-func parseListing(out []byte) ([]cfgEntry, error) {
+// parseListing parses a listing. installFile is the git program's own
+// installation configuration file (Apple's git reports it with scope
+// "unknown"); an "unknown" entry is accepted only from that file, and is
+// then read like a system entry: never local, its filters and hooks
+// switched off like any other. Any other unknown scope or origin refuses.
+func parseListing(out []byte, installFile ...string) ([]cfgEntry, error) {
 	if len(out) == 0 {
 		return nil, nil
 	}
@@ -234,6 +239,10 @@ func parseListing(out []byte) ([]cfgEntry, error) {
 		e := cfgEntry{Scope: parts[i], Origin: parts[i+1]}
 		switch e.Scope {
 		case "system", "global", "local", "worktree", "command":
+		case "unknown":
+			if !slices.ContainsFunc(installFile, func(f string) bool { return f != "" && e.Origin == "file:"+f }) {
+				return nil, fmt.Errorf("unknown scope %q from %s", e.Scope, e.Origin)
+			}
 		default:
 			return nil, fmt.Errorf("unknown scope %q", e.Scope)
 		}
@@ -542,11 +551,29 @@ func (r runner) listing(ctx context.Context, dir string) ([]cfgEntry, error) {
 	if err != nil {
 		return nil, &SafeRefusal{Code: CodeGitConfig, Message: "agentflow cannot list the repository's git configuration: " + err.Error()}
 	}
-	es, perr := parseListing([]byte(out))
+	var install []string
+	if bytes.HasPrefix([]byte(out), []byte("unknown\x00")) || strings.Contains(out, "\x00unknown\x00") {
+		install = r.installFiles(ctx, dir)
+	}
+	es, perr := parseListing([]byte(out), install...)
 	if perr != nil {
 		return nil, &SafeRefusal{Code: CodeGitConfig, Message: "agentflow cannot read the repository's git configuration: " + perr.Error()}
 	}
 	return es, nil
+}
+
+// installFiles are the git program's own installation configuration
+// file, from the same git: <prefix>/share/git-core/gitconfig, where
+// --exec-path is <prefix>/libexec/git-core. Apple's git lists it with
+// scope "unknown". Both the path as given and resolved are returned.
+func (r runner) installFiles(ctx context.Context, dir string) []string {
+	out, err := r.exec(ctx, dir, []string{"--exec-path"})
+	execPath := strings.TrimSpace(out)
+	if err != nil || !filepath.IsAbs(execPath) || filepath.Base(execPath) != "git-core" || filepath.Base(filepath.Dir(execPath)) != "libexec" {
+		return nil
+	}
+	f := filepath.Join(filepath.Dir(filepath.Dir(execPath)), "share", "git-core", "gitconfig")
+	return []string{f, resolve(f)}
 }
 
 // prepared is one directory's refusals checked and -c list computed.

@@ -48,7 +48,7 @@ func newACPRig(t *testing.T) *acpRig {
 	common, _ := filepath.EvalSymlinks(filepath.Join(r.home, ".git"))
 	r.homeRepo = boundary.Repo{CommonDir: common, Dir: r.home}
 	env := gitx.SafeEnv{Git: git, Home: r.acct, PATH: []string{filepath.Dir(git), "/usr/bin", "/bin"},
-		HooksDir: filepath.Join(r.afHome, "ai", "git", "empty-hooks"), Scratch: filepath.Join(r.afHome, "ai", "git", "scratch"), NoSystemConfig: true}
+		HooksDir: filepath.Join(r.afHome, "ai", "git", "empty-hooks"), Scratch: filepath.Join(r.afHome, "ai", "git", "scratch"), NoSystemConfig: os.Getenv("AGENTFLOW_TEST_GIT_SYSTEM") != "1"}
 	r.ctx = gitx.WithSafeEnv(aisession.WithRequester(context.Background(), aisession.Requester{Kind: aisession.RequesterPerson, Surface: aisession.SurfaceTerminal}), env)
 	r.user = &config.User{}
 	r.user.Worktree.Root = filepath.Join(base, "worktrees")

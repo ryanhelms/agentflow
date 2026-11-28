@@ -530,3 +530,38 @@ func TestR2SigningProgramsOff(t *testing.T) {
 		t.Errorf("agentflow's own format: %v", err)
 	}
 }
+
+// Apple's git lists its installation file with scope "unknown". With the
+// system configuration read (no GIT_CONFIG_NOSYSTEM), the safe commands
+// still list, plan and refuse nothing for it. Skipped, saying so, on a git
+// without such a file.
+func TestSafeListingWithInstallFile(t *testing.T) {
+	c := newCase(t)
+	c.write("a.txt", "hi\n")
+	c.commitAll("init")
+	env := c.env
+	env.NoSystemConfig = false
+	r := runner{env: env}
+	files := r.installFiles(c.ctx, c.R)
+	if len(files) == 0 {
+		t.Skip("this git has no <prefix>/share/git-core/gitconfig: the unknown-scope rule is not proven on it")
+	}
+	if _, err := os.Stat(files[0]); err != nil {
+		t.Skipf("this git's installation file %s is absent: the unknown-scope rule is not proven on it", files[0])
+	}
+	ctx := WithSafeEnv(c.ctx, env)
+	es, err := r.listing(ctx, c.R)
+	if err != nil {
+		t.Fatalf("listing with the installation file: %v", err)
+	}
+	unknown := 0
+	for _, e := range es {
+		if e.Scope == "unknown" {
+			unknown++
+		}
+	}
+	t.Logf("%d entries from %s with scope unknown", unknown, files[0])
+	if _, err := PlanSafeAdd(ctx, SafeAdd{Checkout: c.R, Path: c.newPath("inst"), Branch: "delegate/aid_inst", Start: c.sha}); err != nil {
+		t.Fatalf("plan with the installation file: %v", err)
+	}
+}
