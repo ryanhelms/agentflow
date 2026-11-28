@@ -20,6 +20,7 @@ import (
 
 	"github.com/ryanhelms/agentflow/internal/acp"
 	"github.com/ryanhelms/agentflow/internal/ai"
+	"github.com/ryanhelms/agentflow/internal/aicompare"
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/bus"
@@ -82,6 +83,9 @@ func AISessionOptions(a *app.App) aisession.Options {
 	o.WorkDirs = func(ctx context.Context) ([]string, error) { return aiServedRepos(ctx) }
 	o.AccountHome = aiAccountHome()
 	o.FinishDraft = ai.Finish
+	// A compare run's diff, gathered by its host before ai.session.ended
+	// (ADR "Phase 9 compare", Finish).
+	o.FinishCompare = func(ctx context.Context, s aisession.Session) { aicompare.Finish(ctx, app.CompareDeps(o), s) }
 	o.EmitDelegate = emitDelegate // phase 9: a delegated session's home
 	return o
 }
@@ -886,7 +890,7 @@ func cannotAllow(w io.Writer, ask aisession.AskRecord) {
 // ---- ai cancel ----
 
 type aiCancelIn struct {
-	Session      string `json:"session" jsonschema:"the session ID"`
+	Session      string `json:"session" jsonschema:"the session ID, or a compare ID (aic_...) to cancel every running run of that compare"`
 	ConfirmToken string `json:"confirm_token,omitempty" jsonschema:"only after the user approved the summary agentflow returned"`
 	// Command-line only.
 	yes    bool
