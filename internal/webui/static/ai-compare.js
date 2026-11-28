@@ -71,6 +71,11 @@
   const troubled = item => (item.runs || []).filter(run => run.view.label === "No diff kept" || run.view.tone === "bad").length;
   const troubleText = n => n === 1 ? "1 run kept no diff or did not end well: its card says why." : n + " runs kept no diff or did not end well: their cards say why.";
 
+  // The runs whose harness made tool calls with its own tools that Agentflow's checks would not have allowed without asking.
+  // A compare with one never reads as a success either.
+  const unaskedRuns = item => (item.runs || []).filter(run => run.unasked > 0);
+  const unaskedText = runs => runs.length === 1 ? (runs[0].name || "1 run's harness") + " acted without asking Agentflow first." : "The harnesses of " + runs.length + " runs acted without asking Agentflow first.";
+
   // One tag per compare. Its runs are read first.
   function stateView(item, k, shared) {
     const failureText = shared.failureText;
@@ -79,16 +84,17 @@
     case "creating": return {label: "Creating", tone: "info", live: true, detail: "Agentflow is creating a worktree for each harness and starting the sessions."};
     case "running": return {label: "Running", tone: "info", live: true, detail: "Each harness works on the same prompt in its own worktree. A run's diff appears when its session ends."};
     case "ended": {
-      const short = troubled(item);
-      return {label: "Runs ended", tone: short ? "warn" : "ok", live: false, detail: "Every run has ended. Read the diffs side by side. Nothing was merged, and tests have not run." + (short ? " " + troubleText(short) : "")};
+      const short = troubled(item), acted = unaskedRuns(item);
+      return {label: "Runs ended", tone: short || acted.length ? "warn" : "ok", live: false, detail: "Every run has ended. Read the diffs side by side. Nothing was merged, and tests have not run." + (short ? " " + troubleText(short) : "") + (acted.length ? " " + unaskedText(acted) : "")};
     }
     case "testing": return {label: "Testing", tone: "info", live: true, detail: "Every run has ended, and the test command is running in each worktree in turn."};
     case "done": {
-      const short = troubled(item), runs = item.runs || [];
+      const short = troubled(item), runs = item.runs || [], acted = unaskedRuns(item);
+      const without = acted.length ? " " + unaskedText(acted) : "";
       const failed = runs.filter(run => run.test && run.test !== "passed").length, untested = runs.filter(run => !run.test).length;
       const detail = "Every run has ended and the tests have run. Each run shows its result beside its diff. Nothing was merged.";
-      if (failed) return {label: "Tests failed", tone: "bad", live: false, detail: detail + " The tests did not pass in " + failed + " of " + runs.length + " runs." + (short ? " " + troubleText(short) : "")};
-      if (short || untested) return {label: "Done", tone: "warn", live: false, detail: detail + (untested ? " " + untested + " of " + runs.length + " runs have no test result." : "") + (short ? " " + troubleText(short) : "")};
+      if (failed) return {label: "Tests failed", tone: "bad", live: false, detail: detail + " The tests did not pass in " + failed + " of " + runs.length + " runs." + (short ? " " + troubleText(short) : "") + without};
+      if (short || untested || acted.length) return {label: "Done", tone: "warn", live: false, detail: detail + (untested ? " " + untested + " of " + runs.length + " runs have no test result." : "") + (short ? " " + troubleText(short) : "") + without};
       return {label: "Done", tone: "ok", live: false, detail};
     }
     case "failed": return {label: "Failed", tone: "bad", live: false, detail: "Agentflow could not create a worktree or start a session, so it started nothing more. " + (item.code ? failureText(k, item.code, "this repository") + " " : "") + "Nothing is undone: what was created is kept."};
@@ -114,7 +120,8 @@
         harness, name: shared.named(k, raw.harness_name, 64) || harness, session: sessionForm.test(text(raw.session)) ? raw.session : "",
         worktree: shown(raw.worktree, 1024), branch: shown(raw.branch, 256), state: pick(raw.state, runStates, "unknown"), code: plainCode.test(text(raw.code)) ? raw.code : "",
         diffCode: plainCode.test(text(raw.diff_code)) ? raw.diff_code : "", asks: count(raw.asks),
-        // The times the harness acted with its own tools without asking Agentflow first. Anything but a whole number above 0 reads as none.
+        // The tool calls the harness made with its own tools that Agentflow's checks would not have allowed without asking.
+        // They include commands and fetches, so the diff need not show them. Anything but a whole number above 0 reads as none.
         unasked: count(raw.unasked),
         files: paths.slice(0, maxFiles).map(path => exact(path, 1024)), moreFiles: Math.max(0, paths.length - maxFiles),
         stat: text(raw.diffstat).slice(0, maxStat), rows, diffBytes: k.bytes(diff), shownBytes: k.bytes(rows.map(row => row.text).join("\n")),
@@ -155,6 +162,7 @@
       };
       item.view = stateView(item, k, shared);
       item.waiting = item.view.live ? runs.filter(entry => entry.waits > 0).length : 0;
+      item.acted = unaskedRuns(item).length;
       return item;
     }
 
@@ -246,6 +254,7 @@
       head.append(element("strong", title(entry), "ai-row-name"), stateTag(entry.view.label, entry.view.tone));
       button.append(head);
       if (entry.waiting) button.append(element("span", plural(entry.waiting, "run waits", "runs wait") + " for your answer", "ai-row-asks"));
+      if (entry.acted) button.append(element("span", plural(entry.acted, "run") + " acted without asking", "ai-row-asks ai-row-unasked"));
       button.append(element("span", startedText(entry), "ai-row-start"), element("span", entry.runs.map(run => run.name).join(", "), "ai-row-path"));
       button.append(element("code", entry.id, "ai-row-branch ai-compare-row-id"));
       if (entry.branch) button.append(element("code", entry.branch, "ai-row-branch"));
@@ -257,7 +266,7 @@
     function renderList() {
       const target = find("ai-compare-list");
       const focused = target.contains(document.activeElement) ? document.activeElement.dataset?.compare : "";
-      const signature = JSON.stringify(current.items.map(entry => [entry.id, entry.view.label, entry.view.tone, entry.waiting, entry.startedBy, entry.created, entry.branch, entry.runs.map(run => run.name), entry.id === selected]));
+      const signature = JSON.stringify(current.items.map(entry => [entry.id, entry.view.label, entry.view.tone, entry.waiting, entry.acted, entry.startedBy, entry.created, entry.branch, entry.runs.map(run => run.name), entry.id === selected]));
       if (draw.refill(target, signature, () => current.items.map(buildRow))) {
         (target.querySelector('.ai-row[data-compare="' + focused + '"]') || find("ai-compare-title")).focus({preventScroll: true});
       }
@@ -339,8 +348,10 @@
       out.push(element("p", run.view.detail, "ai-session-detail"));
       // Said before the diff and the tests: Agentflow's checks never saw what the harness did.
       if (run.unasked) {
-        const times = run.unasked === 1 ? "once" : number(run.unasked) + " times";
-        out.push(element("p", "The harness " + (run.view.live ? "has acted " : "acted ") + times + " with its own tools without asking Agentflow first, so Agentflow's checks never saw it. Agentflow could not stop it. Review the changes in the worktree before you rely on this run's diff or run its tests.", "ai-warn"));
+        const one = run.unasked === 1, stopped = run.code === "unasked";
+        out.push(element("p", "The harness " + (run.view.live ? "has made " : "made ") + plural(run.unasked, "tool call") + " with its own tools, and Agentflow's checks would not have allowed " + (one ? "it" : "them") + " without asking. "
+          + "Agentflow could not stop " + (one ? "the action itself" : "the actions themselves") + (stopped ? ", and stopped the session afterwards. " : ". ")
+          + "This run's diff shows only files in this worktree; what the harness did may be elsewhere. " + (run.session ? "See what it did with the command below" : "Find out what it did") + " before you rely on this run or run its tests.", "ai-warn"));
         if (run.session) out.push(...draw.offer("To see what it did, in a terminal in this repository:", "agentflow ai status " + run.session, "Command that shows the session of " + run.name, ""));
       }
       return out;
@@ -441,7 +452,7 @@
           cards.set(run.harness, card);
         }
         card.node.dataset.tone = run.unasked && run.view.tone !== "bad" ? "warn" : run.view.tone;
-        held = draw.refill(card.head, JSON.stringify([run.name, run.harness, run.view, run.unasked, run.session]), () => buildHead(run)) || held;
+        held = draw.refill(card.head, JSON.stringify([run.name, run.harness, run.view, run.unasked, run.session, run.code]), () => buildHead(run)) || held;
         held = draw.refill(card.meta, JSON.stringify([run.state, run.view.live, run.waits, run.session, run.worktree, run.branch, run.name]), () => buildMeta(run)) || held;
         held = draw.refill(card.files, JSON.stringify([run.view.live, run.files, run.moreFiles, run.unlisted, run.name]), () => buildFiles(run)) || held;
         held = draw.refill(card.diff, JSON.stringify([run.view.live, run.view.label, run.stat, run.rows, run.rows.left, run.cut, run.clipped, run.diffBytes, run.unlisted, run.name, run.files.length]), () => buildDiff(run)) || held;
@@ -472,9 +483,11 @@
       const requests = entry.runs.reduce((sum, run) => sum + run.waits, 0);
       put(waits, entry.waiting ? plural(entry.waiting, "run waits", "runs wait") + " for your answer" + (requests > entry.waiting ? " (" + requests + " requests)" : "") + ". " + (entry.waiting === 1 ? "Its card" : "Each one's card") + " below has the command that lists the request." : "");
       waits.hidden = !entry.waiting;
-      const acted = entry.runs.filter(run => run.unasked).length;
-      put(unasked, acted ? (acted === 1 ? "1 run's harness" : "The harnesses of " + acted + " runs") + " acted without asking Agentflow first. " + (acted === 1 ? "Its card" : "Each one's card") + " below says more. Review those changes before you rely on the diffs or run tests." : "");
-      unasked.hidden = !acted;
+      // What the line asks for fits the state: tests cannot be held back once they run or ran.
+      const acted = unaskedRuns(entry), one = acted.length === 1;
+      const before = entry.state === "ended" ? "the diffs or run tests" : entry.state === "testing" || entry.state === "done" ? "the diffs or the test results" : "these runs";
+      put(unasked, acted.length ? unaskedText(acted) + " " + (one ? "Its card" : "Each one's card") + " below says more. See what " + (one ? "it" : "they") + " did before you rely on " + before + "." : "");
+      unasked.hidden = !acted.length;
       let held = draw.refill(tests, JSON.stringify([entry.id, entry.state, entry.tests, view.live, entry.runs.map(run => run.test)]), () => buildTests(entry));
       held = draw.refill(glance, JSON.stringify([entry.id, entry.state, entry.moreRuns, entry.runs.map(run => [run.name, run.view.label, run.view.live, run.files.length + run.moreFiles, run.unlisted, run.added, run.removed, run.rows.length, run.cut, run.clipped, run.test])]), () => buildGlance(entry)) || held;
       side.hidden = !entry.runs.length;
