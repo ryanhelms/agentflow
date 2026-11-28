@@ -216,3 +216,26 @@ func mustJSON(t *testing.T, v any) string {
 	}
 	return string(b)
 }
+
+// Review 5: a link inside the worktree root that leads into an agentflow
+// home (or outside the root) is refused worktree_root_unsafe, before any
+// git command plans the add.
+func TestDelegateRootLinkRefused(t *testing.T) {
+	r := newACPRig(t)
+	if err := os.MkdirAll(r.user.Worktree.Root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(r.afHome, "ai"), filepath.Join(r.user.Worktree.Root, "target")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := BuildSession(r.ctx, r.homeRepo, r.home, Request{Repo: "target", Task: "x", Harness: "fake"}, r.deps()); code(err) != aisession.RefuseWorktreeRootUnsafe {
+		t.Fatalf("a link into the agentflow home: %v", err)
+	}
+	_ = os.Remove(filepath.Join(r.user.Worktree.Root, "target"))
+	if err := os.Symlink(t.TempDir(), filepath.Join(r.user.Worktree.Root, "target")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := BuildSession(r.ctx, r.homeRepo, r.home, Request{Repo: "target", Task: "x", Harness: "fake"}, r.deps()); code(err) != aisession.RefuseWorktreeRootUnsafe {
+		t.Fatalf("a link out of the root: %v", err)
+	}
+}
