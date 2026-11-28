@@ -42,7 +42,9 @@ func Finish(ctx context.Context, d Deps, s aisession.Session) {
 	if sctx, err := d.safeCtx(ctx, run.Worktree); err != nil {
 		res = diffResult{code: failCode(err)}
 	} else {
-		res = d.diff(sctx, run.Worktree, c.Base)
+		// The run's worktree must belong to the compare's repository,
+		// whatever its .git or commondir say (re-review 5).
+		res = d.diff(gitx.WithSafeCommon(sctx, c.Common), run.Worktree, c.Base)
 	}
 	if res.code == "" && validHarness(run.Harness) {
 		if err := writeFile(RunFile(d.Home, id, run.Harness, "diff"), []byte(res.patch)); err != nil {

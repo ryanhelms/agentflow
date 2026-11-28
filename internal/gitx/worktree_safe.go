@@ -101,6 +101,9 @@ const (
 	// .git (a nested repository, or a submodule or gitlink folder that holds
 	// one), whose commits and files removal would delete unlisted.
 	CodeNestedRepository = "nested_repository"
+	// CodeShallowHistory: a shallow file names a commit removal would
+	// lose, so the commits below it cannot be listed.
+	CodeShallowHistory = "shallow_history"
 	// CodeGitArgs: a command, flag, branch or start outside what the safe
 	// commands run.
 	CodeGitArgs = "git_args"
@@ -153,6 +156,16 @@ func WithSafeEnv(ctx context.Context, e SafeEnv) context.Context {
 	return context.WithValue(ctx, safeEnvKey{}, e)
 }
 
+type safeCommonKey struct{}
+
+// WithSafeCommon binds the safe commands in ctx to one repository: a
+// linked worktree whose verified common git directory is not common is
+// refused git_config. PlanSafeRemove binds the checkout's own; a compare
+// binds its record's.
+func WithSafeCommon(ctx context.Context, common string) context.Context {
+	return context.WithValue(ctx, safeCommonKey{}, common)
+}
+
 // SafeEnvFrom returns the SafeEnv in ctx.
 func SafeEnvFrom(ctx context.Context) (SafeEnv, bool) {
 	e, ok := ctx.Value(safeEnvKey{}).(SafeEnv)
@@ -174,6 +187,22 @@ func safeEnv(ctx context.Context) (SafeEnv, error) {
 // emptyPrivateDir reports an error unless dir is a real folder, not a
 // symlink, with no entries and no permission for group or others.
 func emptyPrivateDir(dir string) error {
+	if err := privateDir(dir); err != nil {
+		return err
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return errors.New("cannot be read")
+	}
+	if len(ents) != 0 {
+		return errors.New("is not empty")
+	}
+	return nil
+}
+
+// privateDir reports an error unless dir is a real folder, not a symlink,
+// with no permission for group or others.
+func privateDir(dir string) error {
 	fi, err := os.Lstat(dir)
 	if err != nil {
 		return errors.New("cannot be read")
@@ -184,14 +213,112 @@ func emptyPrivateDir(dir string) error {
 	if !isWindows() && fi.Mode().Perm()&0o077 != 0 {
 		return errors.New("can be used by other accounts")
 	}
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		return errors.New("cannot be read")
-	}
-	if len(ents) != 0 {
-		return errors.New("is not empty")
-	}
 	return nil
+}
+
+// scratchDir makes a private temporary folder in SafeEnv.Scratch, which
+// must be a real 0700 folder, not a link (re-review 5, finding 3).
+func scratchDir(env SafeEnv, prefix string) (string, error) {
+	if env.Scratch == "" || !filepath.IsAbs(env.Scratch) {
+		return "", &SafeRefusal{Code: CodeGitConfig, Message: "agentflow has no private folder for its index."}
+	}
+	if _, err := os.Lstat(env.Scratch); errors.Is(err, os.ErrNotExist) {
+		if err := os.MkdirAll(env.Scratch, 0o700); err != nil {
+			return "", err
+		}
+	}
+	if err := privateDir(env.Scratch); err != nil {
+		return "", &SafeRefusal{Code: CodeGitConfig, Message: "agentflow's private folder " + Visible(env.Scratch) + " " + err.Error() + ", so it runs nothing."}
+	}
+	return os.MkdirTemp(env.Scratch, prefix)
+}
+
+// ---- which repository git reads ----
+
+// repoPin is the repository a safe command runs in, verified from the
+// files on disk and passed to git as GIT_DIR, GIT_COMMON_DIR and
+// GIT_WORK_TREE, so a file swapped after the check cannot redirect git
+// (re-review 5, finding 1).
+type repoPin struct {
+	gitDir, common, work string
+}
+
+func (r repoPin) env() []string {
+	if r.gitDir == "" {
+		return nil
+	}
+	return []string{"GIT_DIR=" + r.gitDir, "GIT_COMMON_DIR=" + r.common, "GIT_WORK_TREE=" + r.work}
+}
+
+// pinRepo finds the working tree that holds dir, as git would (the
+// nearest folder with a .git entry), and verifies it. A primary checkout's
+// .git is a folder, which is both git directories. A linked worktree's
+// .git is a file "gitdir: <admin>" where <admin> is <common>/worktrees/<name>,
+// <admin>/commondir names <common> and <admin>/gitdir names this .git
+// back; when ctx binds a common directory (WithSafeCommon), <common> is
+// it. Anything else refuses git_config. A dir in no working tree is a
+// plain error.
+func pinRepo(ctx context.Context, dir string) (repoPin, error) {
+	refuse := func(msg string) (repoPin, error) {
+		return repoPin{}, &SafeRefusal{Code: CodeGitConfig, Message: msg}
+	}
+	top := filepath.Clean(dir)
+	var fi os.FileInfo
+	for {
+		var err error
+		if fi, err = os.Lstat(filepath.Join(top, ".git")); err == nil {
+			break
+		}
+		parent := filepath.Dir(top)
+		if parent == top {
+			return repoPin{}, fmt.Errorf("%s is not in a git working tree", Visible(dir))
+		}
+		top = parent
+	}
+	dotGit := filepath.Join(top, ".git")
+	var pin repoPin
+	switch {
+	case fi.Mode()&os.ModeSymlink != 0:
+		return refuse("The working tree's .git (" + Visible(dotGit) + ") is a link, so agentflow cannot tell which repository git would read.")
+	case fi.IsDir():
+		pin = repoPin{gitDir: resolve(dotGit), common: resolve(dotGit), work: resolve(top)}
+	case fi.Mode().IsRegular():
+		b, err := os.ReadFile(dotGit)
+		gd, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
+		if err != nil || !ok || gd == "" || strings.ContainsAny(gd, "\n\r") {
+			return refuse("The worktree's .git file (" + Visible(dotGit) + ") does not name a git directory.")
+		}
+		if !filepath.IsAbs(gd) {
+			gd = filepath.Join(top, gd)
+		}
+		admin := resolve(gd)
+		if filepath.Base(filepath.Dir(admin)) != "worktrees" {
+			return refuse("The worktree's .git file names " + Visible(admin) + ", which is not a worktree's folder of a repository.")
+		}
+		common := filepath.Dir(filepath.Dir(admin))
+		cd, err := os.ReadFile(filepath.Join(admin, "commondir"))
+		c := strings.TrimSpace(string(cd))
+		if err != nil || c == "" {
+			return refuse("The worktree's folder " + Visible(admin) + " has no commondir, so agentflow cannot tell which repository git would read.")
+		}
+		if !filepath.IsAbs(c) {
+			c = filepath.Join(admin, c)
+		}
+		if resolve(c) != common {
+			return refuse("The worktree's commondir (" + Visible(filepath.Join(admin, "commondir")) + ") names " + Visible(resolve(c)) + ", not the repository that holds the worktree (" + Visible(common) + "). Nothing was run.")
+		}
+		back, err := os.ReadFile(filepath.Join(admin, "gitdir"))
+		if err != nil || resolve(strings.TrimSpace(string(back))) != resolve(dotGit) {
+			return refuse("The repository's record of the worktree (" + Visible(filepath.Join(admin, "gitdir")) + ") does not name " + Visible(dotGit) + ".")
+		}
+		pin = repoPin{gitDir: admin, common: common, work: resolve(top)}
+	default:
+		return refuse("The working tree's .git (" + Visible(dotGit) + ") is neither a folder nor a file.")
+	}
+	if want, ok := ctx.Value(safeCommonKey{}).(string); ok && want != "" && resolve(want) != pin.common {
+		return refuse("The worktree belongs to the repository at " + Visible(pin.common) + ", not " + Visible(resolve(want)) + ". Nothing was run.")
+	}
+	return pin, nil
 }
 
 // ---- the configuration listing ----
@@ -315,6 +442,9 @@ func fixedOverrides(hooksDir string) []string {
 		// core.trustctime=false hid a same-size, same-mtime edit from status;
 		// core.ignoreStat=true marks the paths git updates assume-unchanged.
 		"core.checkStat=default", "core.trustctime=true", "core.ignoreStat=false",
+		// Re-review 5: a commit-graph file is trusted for parents, so a
+		// forged one could hide commits from the loss.
+		"core.commitGraph=false",
 	}
 	return cs
 }
@@ -595,6 +725,7 @@ func (r runner) installFiles(ctx context.Context, dir string) []string {
 // prepared is one directory's refusals checked and -c list computed.
 type prepared struct {
 	runner
+	pin  repoPin
 	a    analysis
 	head []string // --no-pager --no-replace-objects and every -c
 }
@@ -604,7 +735,13 @@ func prepare(ctx context.Context, dir string, extra ...string) (prepared, error)
 	if err != nil {
 		return prepared{}, err
 	}
-	r := runner{env: env, extra: extra}
+	pin, err := pinRepo(ctx, dir)
+	if err != nil {
+		return prepared{}, err
+	}
+	// No grafts: an info/grafts file could give a commit other parents and
+	// hide history from the loss (re-review 5).
+	r := runner{env: env, extra: append(append(slices.Clone(extra), pin.env()...), "GIT_GRAFT_FILE="+os.DevNull)}
 	es, err := r.listing(ctx, dir)
 	if err != nil {
 		return prepared{}, err
@@ -617,7 +754,7 @@ func prepare(ctx context.Context, dir string, extra ...string) (prepared, error)
 	for _, c := range a.overrides {
 		head = append(head, "-c", c)
 	}
-	return prepared{runner: r, a: a, head: head}, nil
+	return prepared{runner: r, pin: pin, a: a, head: head}, nil
 }
 
 func (p prepared) run(ctx context.Context, dir string, args ...string) (string, error) {
@@ -648,7 +785,7 @@ var safeCommands = map[string][]string{
 var allowedFlags = map[string][]string{
 	"status":       {"--porcelain=v1", "-z", "--untracked-files=all", "--untracked-files=normal", "--untracked-files=no", "--ignore-submodules=all", "--ignored=traditional"},
 	"diff":         {"--stat", "--name-only", "--name-status", "--numstat", "-z", "--cached", "--no-color", "--no-renames", "--ignore-submodules=all"},
-	"rev-list":     {"--count", "-1"},
+	"rev-list":     {"--count", "-1", "--not", "--exclude=", "--branches", "--remotes"},
 	"log":          {"-z", "-1", "-p", "--not", "--exclude=", "--branches", "--remotes"},
 	"cat-file":     {"-t", "-e", "-p"},
 	"ls-tree":      {"-r", "-z", "--name-only"},
@@ -663,7 +800,7 @@ var allowedFlags = map[string][]string{
 // %(*signature) ran gpg.program).
 var allowedFormats = map[string][]string{
 	"log":          {"%h %s", "%h", "%cI", "%B"},
-	"for-each-ref": {"%(refname)", "%(refname) %(subject)"},
+	"for-each-ref": {"%(refname)", "%(refname) %(subject)", "%(objectname) %(refname)"},
 }
 
 func checkArgs(args []string) error {
@@ -762,21 +899,16 @@ func SafeDiffDetail(ctx context.Context, dir, base string, exclude []string) (Sa
 	if !shaRe.MatchString(base) {
 		return res, &SafeRefusal{Code: CodeGitArgs, Message: "agentflow needs a full commit SHA as the base of a diff."}
 	}
-	if env.Scratch == "" || !filepath.IsAbs(env.Scratch) {
-		return res, &SafeRefusal{Code: CodeGitConfig, Message: "agentflow has no private folder for the diff's index."}
-	}
-	if err := os.MkdirAll(env.Scratch, 0o700); err != nil {
-		return res, err
-	}
-	tmp, err := os.MkdirTemp(env.Scratch, "diff-")
+	tmp, err := scratchDir(env, "diff-")
 	if err != nil {
 		return res, err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	common, err := SafeGit(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	pin, err := pinRepo(ctx, dir)
 	if err != nil {
 		return res, err
 	}
+	common := pin.common
 	priv := filepath.Join(tmp, "objects")
 	if err := os.MkdirAll(priv, 0o700); err != nil {
 		return res, err
@@ -784,7 +916,7 @@ func SafeDiffDetail(ctx context.Context, dir, base string, exclude []string) (Sa
 	extra := []string{
 		"GIT_INDEX_FILE=" + filepath.Join(tmp, "index"),
 		"GIT_OBJECT_DIRECTORY=" + priv,
-		"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + filepath.Join(strings.TrimSpace(common), "objects"),
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + filepath.Join(common, "objects"),
 	}
 	step := func(args ...string) (string, error) {
 		p, err := prepare(ctx, dir, extra...)
@@ -807,9 +939,9 @@ func SafeDiffDetail(ctx context.Context, dir, base string, exclude []string) (Sa
 		return res, err
 	}
 	nested := map[string]bool{}
-	for _, rec := range strings.Split(out, "\x00") {
-		if strings.HasPrefix(rec, "?? ") && strings.HasSuffix(rec, "/") {
-			p := strings.TrimSuffix(rec[3:], "/")
+	for _, e := range parseStatus(out) {
+		if e.xy == "??" && strings.HasSuffix(e.name, "/") {
+			p := strings.TrimSuffix(e.name, "/")
 			if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(p), ".git")); err == nil {
 				nested[p] = true
 			}
@@ -1198,6 +1330,17 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 	if err := noLinks(common, branch); err != nil {
 		return SafePlan{}, loss, err
 	}
+	// Every command in the worktree reads this repository and this admin
+	// folder, whatever its .git, gitdir or commondir say (re-review 5,
+	// finding 1: a commondir naming another repository hid a commit).
+	ctx = WithSafeCommon(ctx, common)
+	pin, err := pinRepo(ctx, path)
+	if err != nil {
+		return SafePlan{}, loss, err
+	}
+	if pin.gitDir != resolve(admin) {
+		return SafePlan{}, loss, &SafeRefusal{Code: CodeChanged, Message: "The worktree's .git names " + Visible(pin.gitDir) + ", not its folder " + Visible(admin) + "."}
+	}
 	// A repository inside the worktree loses its commits and files with
 	// it, and git status shows it at most as one folder (re-review 3,
 	// finding 3).
@@ -1214,23 +1357,17 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 	if err != nil {
 		return SafePlan{}, loss, err
 	}
-	recs := strings.Split(st, "\x00")
-	for i := 0; i < len(recs); i++ {
-		rec := recs[i]
-		if len(rec) < 4 {
-			continue
-		}
-		xy, name := rec[:2], rec[3:]
-		if xy[0] == 'R' || xy[0] == 'C' {
-			i++ // the source path follows
-		}
-		switch xy {
+	for _, e := range parseStatus(st) {
+		switch e.xy {
 		case "??":
-			loss.Untracked = capAppend(loss.Untracked, Visible(name), &loss.More)
+			loss.Untracked = capAppend(loss.Untracked, Visible(e.name), &loss.More)
 		case "!!":
-			loss.Ignored = capAppend(loss.Ignored, Visible(name), &loss.More)
+			loss.Ignored = capAppend(loss.Ignored, Visible(e.name), &loss.More)
 		default:
-			loss.Changed = capAppend(loss.Changed, Visible(name), &loss.More)
+			loss.Changed = capAppend(loss.Changed, Visible(e.name), &loss.More)
+			if e.orig != "" {
+				loss.Changed = capAppend(loss.Changed, Visible(e.orig), &loss.More)
+			}
 		}
 	}
 	// Edits status never shows: assume-unchanged and skip-worktree paths,
@@ -1244,24 +1381,37 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 		loss.Changed = capAppend(loss.Changed, Visible(h.name)+" (hidden from git status: "+h.kind+")", &loss.More)
 	}
 	// Commits only the worktree's HEAD or its own refs hold go with its
-	// admin folder (re-review 3, finding 4). Run in the worktree, so HEAD
-	// and refs/worktree/* are its own.
-	refs, err := SafeGit(ctx, path, "for-each-ref", "--format=%(refname)", "refs/worktree/", "refs/bisect/", "refs/rewritten/")
+	// admin folder (re-review 3, finding 4). Their commits are read in the
+	// worktree, where HEAD and refs/worktree/* are its own; the log runs in
+	// the primary checkout, where the real branch is (re-review 5).
+	refs, err := SafeGit(ctx, path, "for-each-ref", "--format=%(objectname) %(refname)", "refs/worktree/", "refs/bisect/", "refs/rewritten/")
 	if err != nil {
 		return SafePlan{}, loss, err
 	}
-	revs := []string{"log", "-z", "--format=%h %s", "refs/heads/" + branch, "HEAD"}
-	for _, r := range strings.Split(refs, "\n") {
-		if r = strings.TrimSpace(r); r != "" {
-			if !strings.HasPrefix(r, "refs/") {
-				return SafePlan{}, loss, &SafeRefusal{Code: CodeGitArgs, Message: "The worktree has a reference agentflow cannot read: " + Visible(r) + "."}
-			}
-			revs = append(revs, r)
-		}
+	head, err := SafeGit(ctx, path, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if head = strings.TrimSpace(head); err != nil || !shaRe.MatchString(head) {
+		return SafePlan{}, loss, &SafeRefusal{Code: CodeChanged, Message: "The worktree's HEAD does not point at a commit."}
 	}
-	revs = append(revs, "--not", "--exclude="+branch, "--branches", "--remotes", "--")
-	log, err := SafeGit(ctx, path, revs...)
+	refs = "HEAD " + head + "\n" + refs
+	pos := []string{"refs/heads/" + branch, head}
+	for _, r := range strings.Split(refs, "\n") {
+		if r = strings.TrimSpace(r); r == "" || strings.HasPrefix(r, "HEAD ") {
+			continue
+		}
+		sha, name, _ := strings.Cut(r, " ")
+		if !shaRe.MatchString(sha) || !strings.HasPrefix(name, "refs/") {
+			return SafePlan{}, loss, &SafeRefusal{Code: CodeGitArgs, Message: "The worktree has a reference agentflow cannot read: " + Visible(r) + "."}
+		}
+		pos = append(pos, sha)
+	}
+	neg := []string{"--not", "--exclude=" + branch, "--branches", "--remotes", "--"}
+	log, err := SafeGit(ctx, top, append(append([]string{"log", "-z", "--format=%h %s"}, pos...), neg...)...)
 	if err != nil {
+		return SafePlan{}, loss, err
+	}
+	// A shallow file stops the walk at the commits it lists, so one that
+	// names a commit only this worktree holds would hide the ones below it.
+	if err := noShallowLoss(ctx, top, pin, pos, neg); err != nil {
 		return SafePlan{}, loss, err
 	}
 	for _, c := range strings.Split(log, "\x00") {
@@ -1348,6 +1498,28 @@ func isDotGit(name string) bool {
 
 type hiddenEdit struct{ name, kind string }
 
+// statusRec is one entry of status --porcelain=v1 -z: orig is the source
+// of a rename or copy, in either column (re-review 5, finding 2).
+type statusRec struct{ xy, name, orig string }
+
+func parseStatus(out string) []statusRec {
+	var es []statusRec
+	recs := strings.Split(out, "\x00")
+	for i := 0; i < len(recs); i++ {
+		rec := recs[i]
+		if len(rec) < 4 || rec[2] != ' ' {
+			continue
+		}
+		e := statusRec{xy: rec[:2], name: rec[3:]}
+		if strings.ContainsAny(e.xy, "RC") && i+1 < len(recs) {
+			i++
+			e.orig = recs[i]
+		}
+		es = append(es, e)
+	}
+	return es
+}
+
 // hiddenEdits runs status again on a fresh private index read from tip,
 // untracked files included. A fresh index has no stat data and no
 // assume-unchanged or skip-worktree bits, so git compares every file's
@@ -1362,18 +1534,12 @@ func hiddenEdits(ctx context.Context, wt, tip, st string) (string, []hiddenEdit,
 	if err != nil {
 		return "", nil, err
 	}
-	if env.Scratch == "" || !filepath.IsAbs(env.Scratch) {
-		return "", nil, &SafeRefusal{Code: CodeGitConfig, Message: "agentflow has no private folder for the removal's index."}
-	}
-	if err := os.MkdirAll(env.Scratch, 0o700); err != nil {
-		return "", nil, err
-	}
-	tmp, err := os.MkdirTemp(env.Scratch, "remove-")
+	tmp, err := scratchDir(env, "remove-")
 	if err != nil {
 		return "", nil, err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
-	common, err := SafeGit(ctx, wt, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	pin, err := pinRepo(ctx, wt)
 	if err != nil {
 		return "", nil, err
 	}
@@ -1384,7 +1550,7 @@ func hiddenEdits(ctx context.Context, wt, tip, st string) (string, []hiddenEdit,
 	p, err := prepare(ctx, wt,
 		"GIT_INDEX_FILE="+filepath.Join(tmp, "index"),
 		"GIT_OBJECT_DIRECTORY="+priv,
-		"GIT_ALTERNATE_OBJECT_DIRECTORIES="+filepath.Join(strings.TrimSpace(common), "objects"))
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES="+filepath.Join(pin.common, "objects"))
 	if err != nil {
 		return "", nil, err
 	}
@@ -1396,17 +1562,10 @@ func hiddenEdits(ctx context.Context, wt, tip, st string) (string, []hiddenEdit,
 		return "", nil, err
 	}
 	shown := map[string]bool{}
-	recs := strings.Split(st, "\x00")
-	for i := 0; i < len(recs); i++ {
-		if len(recs[i]) < 4 {
-			continue
-		}
-		shown[recs[i][3:]] = true
-		if recs[i][0] == 'R' || recs[i][0] == 'C' {
-			i++
-			if i < len(recs) {
-				shown[recs[i]] = true
-			}
+	for _, e := range parseStatus(st) {
+		shown[e.name] = true
+		if e.orig != "" {
+			shown[e.orig] = true
 		}
 	}
 	// Why each path is hidden, from the bits of the worktree's own index.
@@ -1429,16 +1588,8 @@ func hiddenEdits(ctx context.Context, wt, tip, st string) (string, []hiddenEdit,
 		}
 	}
 	var es []hiddenEdit
-	frecs := strings.Split(fresh, "\x00")
-	for i := 0; i < len(frecs); i++ {
-		rec := frecs[i]
-		if len(rec) < 4 {
-			continue
-		}
-		xy, name := rec[:2], rec[3:]
-		if xy[0] == 'R' || xy[0] == 'C' {
-			i++
-		}
+	for _, e := range parseStatus(fresh) {
+		xy, name := e.xy, e.name
 		if shown[name] || xy[1] == 'D' || xy[1] == ' ' {
 			continue
 		}
@@ -1449,6 +1600,40 @@ func hiddenEdits(ctx context.Context, wt, tip, st string) (string, []hiddenEdit,
 		es = append(es, hiddenEdit{name: name, kind: kind})
 	}
 	return fresh, es, nil
+}
+
+// noShallowLoss refuses shallow_history when a shallow file (the common
+// one or the worktree folder's) lists a commit that the removal would lose:
+// git log stops there, so the commits below it would go unlisted. A
+// shallow clone's own boundary is reachable from its other branches and
+// does not refuse.
+func noShallowLoss(ctx context.Context, top string, pin repoPin, pos, neg []string) error {
+	shallow := map[string]bool{}
+	for _, f := range []string{filepath.Join(pin.common, "shallow"), filepath.Join(pin.gitDir, "shallow")} {
+		b, err := os.ReadFile(f)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return &SafeRefusal{Code: CodeShallowHistory, Message: "agentflow cannot read " + Visible(f) + "."}
+		}
+		for _, l := range strings.Fields(string(b)) {
+			shallow[l] = true
+		}
+	}
+	if len(shallow) == 0 {
+		return nil
+	}
+	out, err := SafeGit(ctx, top, append(append([]string{"rev-list"}, pos...), neg...)...)
+	if err != nil {
+		return err
+	}
+	for _, sha := range strings.Fields(out) {
+		if shallow[sha] {
+			return &SafeRefusal{Code: CodeShallowHistory, Message: "The repository's shallow file cuts the history at " + sha + ", a commit removing the worktree would lose, so agentflow cannot list the commits below it. Remove the worktree yourself if you want it gone."}
+		}
+	}
+	return nil
 }
 
 func capAppend(list []string, v string, more *int) []string {

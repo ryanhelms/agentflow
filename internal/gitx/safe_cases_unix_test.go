@@ -179,7 +179,9 @@ func TestSafeAddRunsNothing(t *testing.T) {
 			!slices.Equal(plan.Argv[len(plan.Argv)-6:], []string{"worktree", "add", "-b", "delegate/aid_6", path, c.sha}) {
 			t.Errorf("argv %q", plan.Argv)
 		}
-		if !slices.Contains(plan.EnvNames, "GIT_OPTIONAL_LOCKS") || slices.Contains(plan.EnvNames, "GIT_DIR") {
+		// Re-review 5: the verified repository is passed explicitly.
+		if !slices.Contains(plan.EnvNames, "GIT_OPTIONAL_LOCKS") || !slices.Contains(plan.EnvNames, "GIT_DIR") ||
+			!slices.Contains(plan.EnvNames, "GIT_COMMON_DIR") || !slices.Contains(plan.EnvNames, "GIT_WORK_TREE") || !slices.Contains(plan.EnvNames, "GIT_GRAFT_FILE") {
 			t.Errorf("env names %v", plan.EnvNames)
 		}
 		c.safeRun("delegate/aid_7", nil)

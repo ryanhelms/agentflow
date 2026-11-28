@@ -590,3 +590,245 @@ func diffLines(a, b string) string {
 	}
 	return strings.Join(out, "\n")
 }
+
+// Re-review 5, finding 1: a commondir naming another repository made the
+// worktree's refs, log and status read that one, so the plan listed
+// nothing and the removal deleted the real branch and its commit.
+func TestR5CommondirRedirect(t *testing.T) {
+	redirect := func(c *gcase, path, branch string) (other, real string) {
+		c.write(filepath.Join(path, "w.txt"), "important\n")
+		c.setup(path, "add", "w.txt")
+		c.setup(path, "commit", "-qm", "only on the branch")
+		real = c.setup(path, "rev-parse", "HEAD")
+		b := filepath.Join(c.D, "B")
+		c.setup("", "clone", "-q", "--no-local", c.R, b)
+		other = filepath.Join(b, ".git")
+		c.write(filepath.Join(other, "objects", "info", "alternates"), filepath.Join(c.R, ".git", "objects")+"\n")
+		c.setup(other, "update-ref", "refs/heads/"+branch, c.sha)
+		admin := c.setup(path, "rev-parse", "--absolute-git-dir")
+		c.write(filepath.Join(admin, "commondir"), other+"\n")
+		c.setup(path, "read-tree", c.sha)
+		_ = os.Remove(filepath.Join(path, "w.txt"))
+		return other, real
+	}
+	check := func(t *testing.T, c *gcase, path, branch, real string) {
+		t.Helper()
+		if got, _ := c.control(c.R, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); strings.TrimSpace(got) != real {
+			t.Errorf("the real branch is at %q, want %s", got, real)
+		}
+		if _, err := os.Lstat(path); err != nil {
+			t.Error("the worktree was removed")
+		}
+	}
+	t.Run("before the plan", func(t *testing.T) {
+		c := newCase(t)
+		c.write("a.txt", "hi\n")
+		c.commitAll("init")
+		a, path := addSafe(t, c, "delegate/aid_r5_c")
+		_, real := redirect(c, path, a.Branch)
+		if st, _ := c.control(path, "status", "--porcelain"); strings.TrimSpace(st) != "" {
+			t.Logf("plain status in the worktree: %q", st)
+		}
+		_, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+		if refusalCode(err) != CodeGitConfig || !strings.Contains(err.Error(), "commondir") {
+			t.Fatalf("plan: %v, want %s naming commondir", err, CodeGitConfig)
+		}
+		check(t, c, path, a.Branch, real)
+		for _, args := range [][]string{{"status", "--porcelain=v1", "-z"}, {"rev-parse", "--verify", "HEAD"}} {
+			if _, err := SafeGit(c.ctx, path, args...); refusalCode(err) != CodeGitConfig {
+				t.Errorf("SafeGit %v: %v", args, err)
+			}
+		}
+		if _, err := SafeDiffDetail(c.ctx, path, c.sha, nil); refusalCode(err) != CodeGitConfig {
+			t.Errorf("SafeDiffDetail: %v", err)
+		}
+	})
+	t.Run("between plan and apply", func(t *testing.T) {
+		c := newCase(t)
+		c.write("a.txt", "hi\n")
+		c.commitAll("init")
+		a, path := addSafe(t, c, "delegate/aid_r5_d")
+		rp, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, real := redirect(c, path, a.Branch)
+		if err := ApplySafeRemove(c.ctx, c.R, path, a.Branch, rp); err == nil {
+			t.Fatal("apply removed the worktree")
+		}
+		check(t, c, path, a.Branch, real)
+	})
+	t.Run("a whole other repository", func(t *testing.T) {
+		// .git, gitdir and commondir all agree, but on another repository:
+		// the bound common directory refuses it.
+		c := newCase(t)
+		c.write("a.txt", "hi\n")
+		c.commitAll("init")
+		a, path := addSafe(t, c, "delegate/aid_r5_o")
+		b := filepath.Join(c.D, "B")
+		c.setup("", "clone", "-q", "--no-local", c.R, b)
+		c.setup(b, "worktree", "add", "-q", "-b", a.Branch, filepath.Join(c.D, "Bwt"), "HEAD")
+		bAdmin := c.setup(filepath.Join(c.D, "Bwt"), "rev-parse", "--absolute-git-dir")
+		c.write(filepath.Join(bAdmin, "gitdir"), filepath.Join(path, ".git")+"\n")
+		c.write(filepath.Join(path, ".git"), "gitdir: "+bAdmin+"\n")
+		if _, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch); err == nil {
+			t.Fatal("plan accepted a worktree of another repository")
+		}
+		ctx := WithSafeCommon(c.ctx, filepath.Join(c.R, ".git"))
+		if _, err := SafeGit(ctx, path, "status", "--porcelain=v1", "-z"); refusalCode(err) != CodeGitConfig {
+			t.Errorf("bound SafeGit: %v", err)
+		}
+		if _, err := SafeDiffDetail(ctx, path, c.sha, nil); refusalCode(err) != CodeGitConfig {
+			t.Errorf("bound SafeDiffDetail: %v", err)
+		}
+	})
+	t.Run("a .git link", func(t *testing.T) {
+		c := newCase(t)
+		c.write("a.txt", "hi\n")
+		c.commitAll("init")
+		a, path := addSafe(t, c, "delegate/aid_r5_l")
+		target := filepath.Join(c.D, "dotgit")
+		c.write(target, "gitdir: "+c.setup(path, "rev-parse", "--absolute-git-dir")+"\n")
+		_ = os.Remove(filepath.Join(path, ".git"))
+		if err := os.Symlink(target, filepath.Join(path, ".git")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := SafeGit(c.ctx, path, "status", "--porcelain=v1", "-z"); refusalCode(err) != CodeGitConfig {
+			t.Errorf("SafeGit: %v", err)
+		}
+		if _, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch); err == nil {
+			t.Error("plan accepted a .git link")
+		}
+	})
+	t.Run("a subfolder of a worktree is read through its top", func(t *testing.T) {
+		c := newCase(t)
+		c.write("d/a.txt", "hi\n")
+		c.commitAll("init")
+		_, path := addSafe(t, c, "delegate/aid_r5_s")
+		out, err := SafeGit(c.ctx, filepath.Join(path, "d"), "rev-parse", "--show-toplevel")
+		if err != nil || resolve(strings.TrimSpace(out)) != resolve(path) {
+			t.Errorf("top %q: %v", out, err)
+		}
+		if _, err := SafeGit(c.ctx, c.D, "status"); err == nil || refusalCode(err) != "" {
+			t.Errorf("outside any working tree: %v, want a plain error", err)
+		}
+	})
+}
+
+// Re-review 5: a shallow file that names a commit only the branch holds
+// refuses; a shallow clone's own boundary does not. info/grafts is not
+// read.
+func TestR5ShallowAndGrafts(t *testing.T) {
+	t.Run("forged shallow entry", func(t *testing.T) {
+		c, a, path := removalCase(t, "delegate/aid_r5_sh")
+		c.write(filepath.Join(path, "1.txt"), "1\n")
+		c.setup(path, "add", "1.txt")
+		c.setup(path, "commit", "-qm", "one")
+		one := c.setup(path, "rev-parse", "HEAD")
+		c.write(filepath.Join(path, "2.txt"), "2\n")
+		c.setup(path, "add", "2.txt")
+		c.setup(path, "commit", "-qm", "two")
+		c.write(filepath.Join(c.R, ".git", "shallow"), one+"\n")
+		if _, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch); refusalCode(err) != CodeShallowHistory {
+			t.Fatalf("plan: %v, want %s", err, CodeShallowHistory)
+		}
+	})
+	t.Run("a shallow clone's boundary", func(t *testing.T) {
+		c := newCase(t)
+		c.write("a.txt", "1\n")
+		root := c.commitAll("root")
+		c.write("a.txt", "2\n")
+		c.commitAll("tip")
+		c.write(filepath.Join(c.R, ".git", "shallow"), c.setup(c.R, "rev-parse", "HEAD")+"\n")
+		_ = root
+		a, path := addSafe(t, c, "delegate/aid_r5_sb")
+		c.write(filepath.Join(path, "w.txt"), "w\n")
+		c.setup(path, "add", "w.txt")
+		c.setup(path, "commit", "-qm", "work")
+		_, loss, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(loss.Commits) != 1 {
+			t.Errorf("Commits = %q", loss.Commits)
+		}
+	})
+	t.Run("info/grafts", func(t *testing.T) {
+		c, a, path := removalCase(t, "delegate/aid_r5_g")
+		c.write(filepath.Join(path, "1.txt"), "1\n")
+		c.setup(path, "add", "1.txt")
+		c.setup(path, "commit", "-qm", "one")
+		c.write(filepath.Join(path, "2.txt"), "2\n")
+		c.setup(path, "add", "2.txt")
+		c.setup(path, "commit", "-qm", "two")
+		two := c.setup(path, "rev-parse", "HEAD")
+		c.write(filepath.Join(c.R, ".git", "info", "grafts"), two+"\n")
+		ctl, _ := c.control(c.R, "log", "--format=%s", "refs/heads/"+a.Branch, "--not", "main")
+		_, loss, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(loss.Commits) != 2 {
+			t.Errorf("Commits = %q, want both", loss.Commits)
+		}
+		if strings.Count(strings.TrimSpace(ctl), "\n") != 0 {
+			t.Skipf("not proven on %s: plain git log ignored the graft (%q)", gitVersionText, ctl)
+		}
+	})
+}
+
+// Re-review 5, finding 2: a rename in the worktree column (" R", from
+// add -N) is one entry with its source, not two.
+func TestR5WorktreeRename(t *testing.T) {
+	c := newCase(t)
+	c.write("zz/a.txt", strings.Repeat("line\n", 20))
+	c.write("b.txt", "b\n")
+	c.commitAll("init")
+	a, path := addSafe(t, c, "delegate/aid_r5_r")
+	_ = os.Remove(filepath.Join(path, "zz", "a.txt"))
+	c.write(filepath.Join(path, "new.txt"), strings.Repeat("line\n", 20))
+	c.setup(path, "add", "-N", "new.txt")
+	st, _ := c.control(path, "status", "--porcelain=v1", "-z")
+	_, loss, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"new.txt", "zz/a.txt"}; !slices.Equal(loss.Changed, want) {
+		t.Errorf("Changed = %q, want %q", loss.Changed, want)
+	}
+	if !strings.HasPrefix(st, " R ") {
+		t.Skipf("not proven on %s: status shows no worktree rename (%q)", gitVersionText, st)
+	}
+	if got := parseStatus(" R new\x00old\x00 M x\x00"); len(got) != 2 || got[0].orig != "old" || got[1].name != "x" {
+		t.Errorf("parseStatus = %+v", got)
+	}
+}
+
+// Re-review 5, finding 3: the private folder must be a real 0700 folder.
+func TestR5ScratchLink(t *testing.T) {
+	c, a, path := removalCase(t, "delegate/aid_r5_k")
+	elsewhere := filepath.Join(c.D, "elsewhere")
+	if err := os.MkdirAll(elsewhere, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.RemoveAll(c.env.Scratch)
+	if err := os.Symlink(elsewhere, c.env.Scratch); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch); refusalCode(err) != CodeGitConfig {
+		t.Errorf("plan: %v", err)
+	}
+	if _, err := SafeDiffDetail(c.ctx, path, c.sha, nil); refusalCode(err) != CodeGitConfig {
+		t.Errorf("diff: %v", err)
+	}
+	_ = os.Remove(c.env.Scratch)
+	if err := os.Mkdir(c.env.Scratch, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SafeDiffDetail(c.ctx, path, c.sha, nil); refusalCode(err) != CodeGitConfig {
+		t.Errorf("diff with a 0755 folder: %v", err)
+	}
+	if ents, _ := os.ReadDir(elsewhere); len(ents) != 0 {
+		t.Errorf("wrote through the link: %v", ents)
+	}
+}
