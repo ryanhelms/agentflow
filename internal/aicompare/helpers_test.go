@@ -157,6 +157,7 @@ type fakeManager struct {
 	groups    [][]aisession.StartRequest
 	sessions  map[aisession.ID]aisession.Session
 	failGroup error
+	partial   error // StartGroup launches the first run, ends the rest and returns this
 	prepErr   map[string]error
 	cancelled []aisession.ID
 }
@@ -187,8 +188,14 @@ func (f *fakeManager) StartGroup(_ context.Context, rs []aisession.StartRequest)
 	for _, r := range rs {
 		s := aisession.Session{ID: aisession.NewID(), Harness: r.Harness, HarnessName: "Name of " + r.Harness, Worktree: r.Dir,
 			State: aisession.StateStarting, Kind: aisession.KindCompare, Compare: r.Compare.ID}
+		if f.partial != nil && len(out) > 0 {
+			s.State, s.Code = aisession.StateEnded, aisession.CodeLaunch
+		}
 		f.sessions[s.ID] = s
 		out = append(out, s)
+	}
+	if f.partial != nil {
+		return out, f.partial
 	}
 	return out, nil
 }
@@ -230,7 +237,15 @@ func (f *fakeManager) Host(context.Context, aisession.ID, aisession.HostOptions)
 	return aisession.Session{}, errors.New("fakeManager: Host is not used")
 }
 
-func (f *fakeManager) List(context.Context) ([]aisession.Session, error) { return nil, nil }
+func (f *fakeManager) List(context.Context) ([]aisession.Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []aisession.Session{}
+	for _, s := range f.sessions {
+		out = append(out, s)
+	}
+	return out, nil
+}
 
 func (f *fakeManager) Items(context.Context, aisession.ID, int64, int) ([]aisession.Item, int64, error) {
 	return nil, 0, nil

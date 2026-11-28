@@ -55,12 +55,13 @@ func PlanDiscard(ctx context.Context, d Deps, id ID) (DiscardPlan, error) {
 	if c.State == StateCreating || c.State == StateTesting {
 		return DiscardPlan{}, refuse(aisession.RefuseRunning, "Compare "+string(id)+" is "+string(c.State)+".", "Wait for it, or cancel it with agentflow ai cancel "+string(id)+".")
 	}
-	for _, r := range c.Runs {
-		if r.Session == "" || d.Manager == nil {
-			continue
-		}
-		if s, _, err := d.Manager.Get(ctx, r.Session); err == nil && s.State != aisession.StateEnded {
-			return DiscardPlan{}, refuse(aisession.RefuseRunning, "A session of compare "+string(id)+" still runs ("+string(r.Session)+").",
+	ss, err := d.sessionsOf(ctx, c)
+	if err != nil {
+		return DiscardPlan{}, err
+	}
+	for _, s := range ss {
+		if s.State != aisession.StateEnded {
+			return DiscardPlan{}, refuse(aisession.RefuseRunning, "A session of compare "+string(id)+" still runs ("+string(s.ID)+").",
 				"Cancel it first with agentflow ai cancel "+string(id)+".")
 		}
 	}

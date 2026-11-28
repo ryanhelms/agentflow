@@ -87,6 +87,37 @@ func withLock(home string, fn func() error) error {
 	return fn()
 }
 
+// testingLock is the lock a process running a compare's tests holds while
+// they run. A compare in state testing whose lock is free was left by a
+// crash.
+func testingLock(home string, id ID) string { return filepath.Join(Dir(home, id), "testing.lock") }
+
+// holdTesting takes the testing lock without waiting. The returned func
+// releases it; ok is false when another process holds it.
+func holdTesting(home string, id ID) (release func(), ok bool, err error) {
+	f, err := os.OpenFile(testingLock(home, id), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, false, err
+	}
+	ok, err = filelock.TryExclusive(f)
+	if err != nil || !ok {
+		_ = f.Close()
+		return nil, false, err
+	}
+	return func() { _ = f.Close() }, true, nil
+}
+
+// testingHeld reports whether a process holds the compare's testing lock.
+func testingHeld(home string, id ID) bool {
+	f, err := os.OpenFile(testingLock(home, id), os.O_RDWR, 0o600)
+	if err != nil {
+		return false // no lock file: no test has run
+	}
+	defer func() { _ = f.Close() }()
+	ok, err := filelock.TryExclusive(f)
+	return err != nil || !ok
+}
+
 // Load reads one compare record.
 func Load(home string, id ID) (Compare, error) {
 	if !ValidID(string(id)) {
@@ -106,7 +137,49 @@ func Load(home string, id ID) (Compare, error) {
 	if c.ID != id {
 		return Compare{}, fmt.Errorf("aicompare: %s holds the record of %s", id, c.ID)
 	}
+	if err := validRuns(c); err != nil {
+		return Compare{}, err
+	}
 	return c, nil
+}
+
+// validRuns refuses a record whose runs do not name the compare's own
+// worktrees and branches: compare.json sits in a folder a same-user process
+// (a run's harness) can write, and discard removes, and tests run in, what
+// it names. Each run's harness is a valid ID, used once; its branch is
+// compare/<id>/<harness>; its worktree is an absolute, clean path ending in
+// compare/<id>/<harness> with no link in those three parts, outside the
+// repository's primary checkout.
+func validRuns(c Compare) error {
+	bad := func(i int, why string) error {
+		return refuse(CodeRecord, fmt.Sprintf("The record of compare %s was changed: run %d %s.", c.ID, i+1, why),
+			"Check its worktrees with git worktree list and remove them yourself.")
+	}
+	seen := map[string]bool{}
+	for i, r := range c.Runs {
+		if !validHarness(r.Harness) || seen[r.Harness] {
+			return bad(i, "has no valid harness ID")
+		}
+		seen[r.Harness] = true
+		if r.Branch != "compare/"+string(c.ID)+"/"+r.Harness {
+			return bad(i, "names another branch")
+		}
+		suffix := string(filepath.Separator) + filepath.Join("compare", string(c.ID), r.Harness)
+		wt := r.Worktree
+		if !filepath.IsAbs(wt) || filepath.Clean(wt) != wt || !strings.HasSuffix(wt, suffix) {
+			return bad(i, "names another worktree")
+		}
+		// No link in compare/<id>/<harness>: the resolved worktree is the
+		// resolved parent of compare/ with those three parts appended.
+		parent := filepath.Dir(filepath.Dir(filepath.Dir(wt)))
+		if _, err := os.Lstat(wt); err == nil && resolved(wt) != filepath.Join(resolved(parent), "compare", string(c.ID), r.Harness) {
+			return bad(i, "names a worktree through a link")
+		}
+		if c.Common != "" && inside(wt, filepath.Dir(c.Common)) {
+			return bad(i, "names a folder inside the primary checkout")
+		}
+	}
+	return nil
 }
 
 func exists(home string, id ID) bool {

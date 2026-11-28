@@ -69,14 +69,13 @@ func Start(ctx context.Context, d Deps, r Request) (Compare, error) {
 		if err == nil && len(ss) != len(reqs) {
 			err = errors.New("aicompare: the session group started a different number of sessions")
 		}
+		d.recordSessions(&c, ss)
 		if err != nil {
+			// A group that failed part way may return sessions it launched:
+			// they are recorded above and cancelled here, whatever the
+			// session layer did with them, so none runs on unseen.
+			d.cancelStarted(ctx, ss)
 			return fail(err)
-		}
-		for i, s := range ss {
-			c.Runs[i].Session = s.ID
-			if s.HarnessName != "" {
-				c.Runs[i].HarnessName = aisession.SanitizeLine(s.HarnessName, 64)
-			}
 		}
 		c.State = StateRunning
 		if err := save(d.Home, c); err != nil {
@@ -90,6 +89,34 @@ func Start(ctx context.Context, d Deps, r Request) (Compare, error) {
 		return Compare{}, err
 	}
 	return out, startErr
+}
+
+// recordSessions sets each run's session from the sessions a group start
+// returned, matched by harness: a session of this compare only.
+func (d Deps) recordSessions(c *Compare, ss []aisession.Session) {
+	for _, s := range ss {
+		if s.ID == "" || s.Compare != "" && s.Compare != string(c.ID) {
+			continue
+		}
+		for i := range c.Runs {
+			if c.Runs[i].Harness == s.Harness && c.Runs[i].Session == "" {
+				c.Runs[i].Session = s.ID
+				if s.HarnessName != "" {
+					c.Runs[i].HarnessName = aisession.SanitizeLine(s.HarnessName, 64)
+				}
+				break
+			}
+		}
+	}
+}
+
+// cancelStarted cancels every returned session that has not ended.
+func (d Deps) cancelStarted(ctx context.Context, ss []aisession.Session) {
+	for _, s := range ss {
+		if s.ID != "" && s.State != aisession.StateEnded {
+			_, _ = d.Manager.Cancel(ctx, s.ID)
+		}
+	}
 }
 
 // failCode is the code a failed start records: the refusal's, else launch.

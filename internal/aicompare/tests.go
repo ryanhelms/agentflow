@@ -69,6 +69,10 @@ func (d Deps) planTests(ctx context.Context, id ID) (*testRun, error) {
 	if err != nil {
 		return nil, err
 	}
+	if c.StartedBy.Kind != aisession.RequesterPerson {
+		return nil, refuse(CodeAgentCompare, "Compare "+string(id)+" was started by an agent; tests run only for a compare you started.",
+			"Start the compare yourself with agentflow ai compare.")
+	}
 	switch c.State {
 	case StateEnded, StateDone:
 	default:
@@ -162,6 +166,16 @@ func RunTests(ctx context.Context, d Deps, id ID, progress io.Writer) (Compare, 
 		return Compare{}, err
 	}
 	by, _ := aisession.RequesterFrom(ctx)
+	// The testing lock is held until the tests end; a crash frees it, and
+	// load then ends the compare again (settle).
+	release, ok, err := holdTesting(d.Home, id)
+	if err != nil {
+		return Compare{}, err
+	}
+	if !ok {
+		return Compare{}, refuse(CodeNotEnded, "The tests of compare "+string(id)+" are running.", "Follow them with agentflow ai compare status "+string(id)+".")
+	}
+	defer release()
 	c, err := update(d.Home, id, func(c *Compare) error {
 		if c.State != StateEnded && c.State != StateDone {
 			return refuse(CodeNotEnded, "Compare "+string(id)+" is "+string(c.State)+".", "")
@@ -285,6 +299,22 @@ func (d Deps) testEnv(ctx context.Context, id ID, harness, common string) ([]str
 	dirs, err := d.workDirs(ctx)
 	if err != nil {
 		return nil, nil, err
+	}
+	// The compare's own repository joins the work folders, so the test PATH
+	// drops entries inside its checkout, the worktree it started from and
+	// every run's worktree, which a harness could have written.
+	c, err := Load(d.Home, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	dirs = append(dirs, filepath.Dir(c.Common))
+	if c.From != "" {
+		dirs = append(dirs, c.From)
+	}
+	for _, r := range c.Runs {
+		if _, err := os.Stat(r.Worktree); err == nil {
+			dirs = append(dirs, r.Worktree)
+		}
 	}
 	return aisession.TerminalEnv(ctx, tmp, common, dirs)
 }

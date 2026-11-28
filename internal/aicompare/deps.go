@@ -3,6 +3,8 @@ package aicompare
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -141,10 +143,20 @@ func (d Deps) layers() (user, account *config.User, err error) {
 		return nil, nil, err
 	}
 	if d.AccountHome != "" && filepath.IsAbs(d.AccountHome) && !sameDir(d.AccountHome, d.Home) {
-		if st, err := os.Stat(d.AccountHome); err == nil && st.IsDir() {
+		st, err := os.Stat(d.AccountHome)
+		switch {
+		case err == nil && st.IsDir():
 			if account, err = config.LoadUserAt(d.AccountHome); err != nil {
 				return nil, nil, err
 			}
+		case errors.Is(err, fs.ErrNotExist):
+			// No account home yet: its layer is empty, so a test command
+			// this home alone sets is refused (test_command_account).
+			account = &config.User{}
+		case err != nil:
+			return nil, nil, err
+		default:
+			return nil, nil, errors.New("aicompare: the account's agentflow home is not a folder")
 		}
 	}
 	return user, account, nil

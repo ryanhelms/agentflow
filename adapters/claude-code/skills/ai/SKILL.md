@@ -140,11 +140,13 @@ input chooses a directory, a path or a test command.
 shows one with each run's end code, changed files, diffstat, diff and test result.
 
 **Only the user runs tests and discards.** A compare you start never runs a test,
-even after you apply its token. Give the user these commands to run in their own
-terminal, and do not run them yourself:
+even after you apply its token, and `ai compare test` refuses it (`agent_compare`):
+to test, the user starts the compare in their own terminal. Give the user these
+commands to run there, and do not run them yourself:
 
 ```text
-agentflow ai compare test ID
+agentflow ai compare --harness H --harness H PROMPT   # their own compare, tested when it ends
+agentflow ai compare test ID                          # tests a compare they started
 agentflow ai discard ID
 ```
 

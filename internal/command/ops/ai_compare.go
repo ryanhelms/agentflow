@@ -446,14 +446,14 @@ func printCompareView(w io.Writer, v aicompare.View) {
 			s := v.Shown[i]
 			if s.Diff != "" {
 				fmt.Fprintln(w, "Diff:")
-				fmt.Fprintln(w, aiText(s.Diff))
+				fmt.Fprintln(w, prefixLines(s.Diff, "| "))
 				if s.DiffCut {
 					fmt.Fprintln(w, "  (cut; the whole diff is in the run's worktree)")
 				}
 			}
 			if s.TestOutput != "" {
 				fmt.Fprintln(w, "Test output (the end):")
-				fmt.Fprintln(w, aiText(s.TestOutput))
+				fmt.Fprintln(w, prefixLines(s.TestOutput, "| "))
 			}
 		}
 	}

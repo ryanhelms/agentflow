@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"io"
 
 	"github.com/ryanhelms/agentflow/internal/aicompare"
 	"github.com/ryanhelms/agentflow/internal/app"
@@ -22,3 +23,6 @@ func SetCompareTestInvoker(inv command.Invoker) (restore func()) {
 func RunCompareTests(ctx context.Context, env command.CLIEnv, a *app.App, id aicompare.ID) (any, error) {
 	return runCompareTests(ctx, env, a, id)
 }
+
+// PrintCompareView prints one compare as agentflow ai compare status does.
+func PrintCompareView(w io.Writer, v aicompare.View) { printCompareView(w, v) }

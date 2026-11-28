@@ -19,7 +19,60 @@ func (d Deps) load(ctx context.Context, id ID) (Compare, error) {
 	if errors.Is(err, ErrNotFound) || err == nil && !inScope(ctx, c) {
 		return Compare{}, notFound
 	}
-	return c, err
+	if err != nil {
+		return Compare{}, err
+	}
+	return d.settle(c), nil
+}
+
+// settle ends a compare left testing by a crash: testing with no process
+// holding its testing lock is ended again, so its tests can run and it can
+// be discarded.
+func (d Deps) settle(c Compare) Compare {
+	if c.State != StateTesting || testingHeld(d.Home, c.ID) {
+		return c
+	}
+	fresh, err := update(d.Home, c.ID, func(x *Compare) error {
+		if x.State == StateTesting && !testingHeld(d.Home, c.ID) {
+			x.State = StateEnded
+		}
+		return nil
+	})
+	if err != nil {
+		return c
+	}
+	return fresh
+}
+
+// sessionsOf returns the sessions of compare c: each run's recorded
+// session whose record names c, and every session the manager lists for
+// c, which includes runs a failed group start launched but never recorded.
+func (d Deps) sessionsOf(ctx context.Context, c Compare) ([]aisession.Session, error) {
+	if d.Manager == nil {
+		return nil, nil
+	}
+	seen := map[aisession.ID]bool{}
+	var out []aisession.Session
+	for _, r := range c.Runs {
+		if r.Session == "" {
+			continue
+		}
+		if s, _, err := d.Manager.Get(ctx, r.Session); err == nil && s.Compare == string(c.ID) && !seen[s.ID] {
+			seen[s.ID] = true
+			out = append(out, s)
+		}
+	}
+	all, err := d.Manager.List(ctx)
+	if err != nil {
+		return out, err
+	}
+	for _, s := range all {
+		if s.Compare == string(c.ID) && !seen[s.ID] {
+			seen[s.ID] = true
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 // View is one compare as status shows it: the record, each run's diff and
@@ -103,10 +156,9 @@ func (d Deps) reconcile(ctx context.Context, c Compare) Compare {
 			continue
 		}
 		s, _, err := d.Manager.Get(ctx, r.Session)
-		if err != nil || s.State != aisession.StateEnded {
+		if err != nil || s.State != aisession.StateEnded || s.Compare != string(c.ID) {
 			continue
 		}
-		s.Compare = string(c.ID)
 		Finish(ctx, d, s)
 		changed = true
 	}
@@ -155,12 +207,13 @@ func Cancel(ctx context.Context, d Deps, id ID) (Compare, error) {
 	if d.Manager == nil {
 		return Compare{}, errors.New("aicompare: no session manager")
 	}
-	var errs []error
-	for _, r := range c.Runs {
-		if r.Session == "" || r.Code != "" {
+	ss, err := d.sessionsOf(ctx, c)
+	errs := []error{err}
+	for _, s := range ss {
+		if s.State == aisession.StateEnded {
 			continue
 		}
-		if _, err := d.Manager.Cancel(ctx, r.Session); err != nil {
+		if _, err := d.Manager.Cancel(ctx, s.ID); err != nil {
 			var ref *aisession.Refusal
 			if !errors.As(err, &ref) || ref.Code != aisession.AnswerEnded {
 				errs = append(errs, err)

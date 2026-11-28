@@ -66,7 +66,7 @@ created stays.
 | `creating` | the record is written; worktrees and sessions are being created |
 | `running` | the sessions run |
 | `ended` | every run ended; each has its diff |
-| `testing` | your test command runs, one worktree at a time |
+| `testing` | your test command runs, one worktree at a time; if that process stops without finishing, the compare is `ended` again |
 | `done` | the tests ran |
 | `failed` | a worktree or the group start failed (see the code) |
 | `cancelled` | `ai cancel aic_...` cancelled the runs |
@@ -97,8 +97,9 @@ Tests run only for you, a person at a terminal:
 - later, with `agentflow ai compare test ID`, which shows the command and asks y/N.
   `--yes` is ignored, and an agent environment or a missing terminal is refused.
 
-A compare an agent started never runs tests, even after the agent applies its own
-confirmation token.
+A compare an agent started never runs tests (`agent_compare`), even after the agent
+applies its own confirmation token, and even when you run `ai compare test` on it.
+Start the compare yourself to test it.
 
 The test command comes only from your own settings:
 
@@ -113,9 +114,11 @@ ai:
   (`|;&<>$` and backquotes), quotes, backslashes and line breaks are refused.
 - When `AGENTFLOW_HOME` names another home, your account's own `~/.agentflow` must
   hold the same command (`test_command_account`), and the lower time limit applies.
+  An account home that does not exist yet holds no command, so it is refused too.
 - The never-list and the repository boundary check the command. Its program is found
-  on a PATH without entries inside any repository, and a program inside a repository
-  is refused.
+  on a PATH without entries inside any repository (the compared repository and every
+  run's worktree included), and a program inside a repository is refused.
+- The confirmation lists every worktree the command runs in.
 - It runs in each worktree in turn, with a fixed environment (no credential values,
   no `AGENTFLOW_*` or `GIT_*` variables) and `AGENTFLOW_SESSION_REPO` set to the
   repository. Each run is its own process group, killed at the time limit or on
@@ -135,6 +138,11 @@ Nothing removes a compare's worktrees except your `ai discard`. `agentflow finis
 `agentflow sweep` report them as protected. `ai discard` refuses while a run's
 session runs, lists each worktree's changed and untracked files and unpushed commits,
 and then removes each worktree and its branch, and the record.
+
+Discard, tests and cancel act only on what the compare made. A record whose run names
+any other worktree or branch (`compare.json` is in a folder a harness could write) is
+refused with `record_changed`, and nothing acts on it. Cancel and discard also reach a
+session of the compare that a failed start launched but did not record.
 
 ## Events
 

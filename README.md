@@ -1177,9 +1177,11 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   and every request it sends agentflow is denied. [AI drafts](docs/ai-drafts.md)
 - **A compare writes only its own worktrees.** `ai compare` creates new
   `compare/<id>/<harness>` worktrees and branches, starts all its sessions or none,
-  and keeps them until you run `ai discard`. Its test command comes only from your own
-  settings, must match your account's own settings, runs only for you at a terminal,
-  without a shell, through the never-list, with a time limit and a process-group kill.
+  and keeps them until you run `ai discard`, which, like the tests, refuses a record
+  naming any other worktree or branch. Its test command comes only from your own
+  settings, must match your account's own settings, runs only for you at a terminal and
+  only on a compare you started, without a shell, through the never-list, with a time
+  limit and a process-group kill.
   Diffs and test output are sanitized, capped and stored 0600. [AI compares](docs/ai-compare.md)
 - **Personal settings stay outside repositories.** The agentflow home (`AGENTFLOW_HOME`,
   `DEVFLOW_HOME`, or `~/.agentflow` under `$HOME`) holds your personal settings,

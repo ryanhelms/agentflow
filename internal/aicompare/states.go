@@ -50,6 +50,11 @@ const (
 	CodeNotEnded    = "not_ended" // tests before every run ended
 	// CodeDiff: a run's changes could not be listed; the run keeps no diff.
 	CodeDiff = "diff_failed"
+	// CodeRecord: compare.json names a worktree, branch or harness that is
+	// not the compare's own; nothing acts on it.
+	CodeRecord = "record_changed"
+	// CodeAgentCompare: tests run only for a compare a person started.
+	CodeAgentCompare = "agent_compare"
 	// CodeTestCommand: the test command is refused (shell characters,
 	// quoting, the never-list, the boundary or the program lookup).
 	CodeTestCommand = "test_command"
