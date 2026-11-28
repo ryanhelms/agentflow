@@ -5,6 +5,12 @@ Conventional Commit messages by `scripts/changelog.sh`; do not edit it by hand.
 Features, fixes, performance changes, reverts and breaking changes are listed;
 docs, tests, CI and chores are not.
 
+## [0.63.0](https://github.com/ryanhelms/agentflow/compare/v0.62.0...v0.63.0) - 2026-11-28
+
+### Features
+
+- add AI drafting for commits, PRs, tickets and replies (#156) ([1ddddfe](https://github.com/ryanhelms/agentflow/commit/1ddddfe879d1a3b920b1e08a2b85ad7e8fc903b2))
+
 ## [0.62.0](https://github.com/ryanhelms/agentflow/compare/v0.61.0...v0.62.0) - 2026-11-28
 
 ### Features
