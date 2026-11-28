@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/ryanhelms/agentflow/internal/app"
 )
@@ -11,7 +12,13 @@ import (
 // in the a/ and b/ form Filter reads whatever the user's git settings say
 // (diff.noprefix, diff.mnemonicPrefix, color, external diff and textconv
 // drivers), and no program of the repository's configuration run.
-var DiffFlags = []string{"--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"}
+//
+// The context is pinned too (--unified, --inter-hunk-context), and so are
+// the settings that change which content a diff holds: diff.context and
+// diff.interHunkContext (whole files), diff.submodule (a submodule's own
+// changes) and diff.relative (which paths).
+var DiffFlags = []string{"--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/",
+	"--unified=3", "--inter-hunk-context=0", "--submodule=short", "--no-relative"}
 
 // GitDiff runs git diff in a's worktree with DiffFlags and then args (for
 // example "--cached", or a range and "--" and paths). Gatherers make every
@@ -21,5 +28,5 @@ func GitDiff(ctx context.Context, a *app.App, args ...string) (string, error) {
 	if a == nil || a.Repo == nil {
 		return "", errors.New("ai: diff: no worktree")
 	}
-	return a.Repo.Git(ctx, append([]string{"diff", DiffFlags[0], DiffFlags[1], DiffFlags[2], DiffFlags[3], DiffFlags[4]}, args...)...)
+	return a.Repo.Git(ctx, append([]string{"diff"}, append(slices.Clone(DiffFlags), args...)...)...)
 }
