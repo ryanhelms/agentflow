@@ -3,9 +3,14 @@ package webui
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"sort"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ryanhelms/agentflow/internal/ai"
 	"github.com/ryanhelms/agentflow/internal/aisession"
@@ -68,9 +73,7 @@ func (p *aiProjection) State(_ context.Context, key ProjectionKey) (json.RawMess
 	if o.Store != nil {
 		if h := aisession.StoreHome(o.Store); h != "" {
 			st.Delegations = aiDelegationsOf(o.Store, h, p.repo.common, osHome())
-			if aiCompares != nil {
-				st.Compares = aiCompares(o.Store, h, p.repo.common, osHome())
-			}
+			st.Compares = aiCompares(o.Store, h, p.repo.common, osHome())
 		}
 	}
 	return json.Marshal(st)
@@ -116,10 +119,167 @@ func aiStateOf(o AIOptions, repo, home string) AIState {
 const aiMaxDelegations = 20
 
 // aiCompares builds the compares of the repository whose common git
-// directory is common, from the compare records under home (lane 9.3's
-// internal/aicompare, which this package does not import yet). Nil lists
-// none; lane 9.3 sets it.
-var aiCompares func(store aisession.Store, home, common, osHome string) []AICompare
+// directory is common. Production reads the compare records lane 9.3's
+// internal/aicompare writes (aiComparesOf); a test may replace it.
+var aiCompares = aiComparesOf
+
+const (
+	aiMaxCompares     = 20
+	aiMaxDiffShown    = 64 << 10 // aicompare.MaxDiffShown
+	aiMaxTestShown    = 64 << 10 // aicompare.MaxTestShown
+	aiTestsNeedPerson = "not_run: needs_person"
+	aiTestsNoCommand  = "not_run: no_test_command"
+)
+
+// compareFile is the part of <home>/ai/compares/<id>/compare.json (lane
+// 9.3's aicompare.Compare) the projection reads. This package does not
+// import internal/aicompare; the JSON names are the contract.
+type compareFile struct {
+	ID        string              `json:"id"`
+	Common    string              `json:"common"`
+	Branch    string              `json:"branch"`
+	Base      string              `json:"base"`
+	State     string              `json:"state"`
+	Code      string              `json:"code"`
+	StartedBy aisession.Requester `json:"started_by"`
+	CreatedAt time.Time           `json:"created_at"`
+	EndedAt   *time.Time          `json:"ended_at"`
+	Runs      []struct {
+		Harness     string       `json:"harness"`
+		HarnessName string       `json:"harness_name"`
+		Session     aisession.ID `json:"session"`
+		Worktree    string       `json:"worktree"`
+		Branch      string       `json:"branch"`
+		Code        string       `json:"code"`
+		Files       []string     `json:"files"`
+		DiffStat    string       `json:"diffstat"`
+		DiffBytes   int          `json:"diff_bytes"`
+		Cut         bool         `json:"cut"`
+		DiffCode    string       `json:"diff_code"`
+		Test        *struct {
+			Code string `json:"code"`
+		} `json:"test"`
+	} `json:"runs"`
+}
+
+var aiHarnessRule = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+// aiComparesOf lists the compares of the repository whose common git
+// directory is common, newest first, from their records under home. A
+// run's state and asks come from the session store; a run lists its files
+// (files_listed) once its session ended with a diff kept (no diff_code),
+// also when nothing changed.
+func aiComparesOf(store aisession.Store, home, common, osHome string) []AICompare {
+	out := []AICompare{}
+	dir := filepath.Join(home, "ai", "compares")
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return out
+	}
+	var files []compareFile
+	for _, e := range ents {
+		if !e.IsDir() || !aisession.ValidCompareID(e.Name()) {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name(), "compare.json"))
+		var c compareFile
+		if err != nil || json.Unmarshal(b, &c) != nil || c.ID != e.Name() || !sameDir(c.Common, common) {
+			continue
+		}
+		files = append(files, c)
+	}
+	sort.SliceStable(files, func(i, j int) bool {
+		if !files[i].CreatedAt.Equal(files[j].CreatedAt) {
+			return files[i].CreatedAt.After(files[j].CreatedAt)
+		}
+		return files[i].ID < files[j].ID
+	})
+	tests := aiTestsLine()
+	for _, c := range files {
+		if len(out) == aiMaxCompares {
+			break
+		}
+		base := c.Base
+		if len(base) > 12 {
+			base = base[:12]
+		}
+		ac := AICompare{ID: c.ID, Base: base, Branch: c.Branch, State: c.State, Code: c.Code, StartedBy: c.StartedBy.Kind,
+			CreatedAt: c.CreatedAt, EndedAt: c.EndedAt, Tests: tests, Runs: []AICompareRun{}}
+		if c.State == "testing" || c.State == "done" {
+			ac.Tests = c.State
+		}
+		for _, r := range c.Runs {
+			run := AICompareRun{Harness: r.Harness, HarnessName: r.HarnessName, Session: string(r.Session), Worktree: tildePath(r.Worktree, osHome),
+				Branch: r.Branch, Code: r.Code, DiffCode: r.DiffCode, Files: []string{}, DiffStat: r.DiffStat}
+			ended := false
+			if s, err := store.Get(r.Session); r.Session != "" && err == nil {
+				run.State = string(s.State)
+				ended = s.State == aisession.StateEnded
+				if run.Code == "" {
+					run.Code = s.Code
+				}
+				if !ended {
+					if asks, err := store.Asks(s.ID); err == nil {
+						run.Asks = len(asks)
+					}
+				}
+			} else if c.State == "cancelled" {
+				run.State = "cancelled"
+			} else {
+				run.State = "failed"
+			}
+			if ended && r.DiffCode == "" {
+				run.FilesListed = true
+				if r.Files != nil {
+					run.Files = r.Files
+				}
+				run.Diff = aiRunFile(dir, c.ID, r.Harness, "diff", aiMaxDiffShown, false)
+				run.Cut = r.Cut || r.DiffBytes > len(run.Diff)
+			}
+			if r.Test != nil {
+				run.TestCode = r.Test.Code
+				run.TestOutput = aiRunFile(dir, c.ID, r.Harness, "test", aiMaxTestShown, true)
+			}
+			ac.Runs = append(ac.Runs, run)
+		}
+		out = append(out, ac)
+	}
+	return out
+}
+
+// aiRunFile reads a run's stored diff (the start) or test tail (the end),
+// sanitized again: the folder is one a same-user process could write.
+func aiRunFile(dir, id, harness, ext string, max int, tail bool) string {
+	if !aiHarnessRule.MatchString(harness) {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(dir, id, "runs", harness+"."+ext))
+	if err != nil {
+		return ""
+	}
+	t := aisession.Sanitize(string(b), 0)
+	if tail {
+		return aisession.ClampStart(t, max)
+	}
+	return aisession.Clamp(t, max)
+}
+
+// aiTestsLine is a compare's tests line before tests run: no test command
+// in the person's settings, or a person must run them. A test binary reads
+// no real home.
+var aiTestsLine = func() string {
+	if testing.Testing() {
+		return aiTestsNeedPerson
+	}
+	home, err := config.HomeDir()
+	if err != nil {
+		return aiTestsNeedPerson
+	}
+	if u, err := config.LoadUserAt(home); err == nil && strings.TrimSpace(u.AI.Compare.TestCommand) == "" {
+		return aiTestsNoCommand
+	}
+	return aiTestsNeedPerson
+}
 
 // aiDelegationsOf lists the delegations started from the repository whose
 // common git directory is common, newest first, from their records under
@@ -144,7 +304,7 @@ func aiDelegationsOf(store aisession.Store, home, common, osHome string) []AIDel
 			start = start[:12]
 		}
 		d := AIDelegation{ID: rec.ID, Target: rec.Target, Worktree: tildePath(rec.Worktree, osHome), Branch: rec.Branch, Start: start,
-			Harness: rec.Harness, HarnessName: rec.HarnessName, State: string(rec.State), Code: rec.Code, StartedBy: rec.StartedBy.Kind, CreatedAt: rec.CreatedAt}
+			Harness: rec.Harness, HarnessName: rec.HarnessName, State: rec.State, Code: rec.Code, StartedBy: rec.StartedBy.Kind, CreatedAt: rec.CreatedAt}
 		if rec.Session != "" {
 			if s, err := store.Get(rec.Session); err == nil {
 				view := aiSessionOf(store, s, osHome)

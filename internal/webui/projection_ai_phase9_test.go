@@ -2,6 +2,7 @@ package webui
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -59,5 +60,68 @@ func TestAIStateDelegationsAndCompareRuns(t *testing.T) {
 	state := aiStateOf(AIOptions{Store: st}, "home", t.TempDir())
 	if len(state.Sessions) != 0 {
 		t.Fatalf("a compare run is listed: %+v", state.Sessions)
+	}
+}
+
+// TestAIStateCompareRuns: each run carries its branch, its session's state
+// and waiting asks, diff_code and files_listed. An ended run with a kept
+// diff and no changes lists its (empty) files; a refused diff lists none;
+// a running run lists none yet.
+func TestAIStateCompareRuns(t *testing.T) {
+	home := t.TempDir()
+	st, err := aisession.OpenStore(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	common := filepath.Join(t.TempDir(), ".git")
+	caps := aisession.Caps{MaxRunning: 10, PerWorktree: 10, StartsPerHour: 100, DraftsPerWorktree: 10, DraftsPerHour: 100}
+	id := "aic_0123456789abcdef"
+	ids := map[string]aisession.ID{"a": "ais_a123456789abcdef0123456789abcdef", "b": "ais_b123456789abcdef0123456789abcdef", "c": "ais_c123456789abcdef0123456789abcdef"}
+	for h, sid := range ids {
+		if _, err := st.Create(aisession.Session{ID: sid, Repo: "home", Worktree: t.TempDir(), Harness: h, Compare: id}, "p", caps); err != nil {
+			t.Fatal(err)
+		}
+		if h != "c" {
+			if _, err := st.Update(sid, func(s *aisession.Session) error { s.State = aisession.StateEnded; return nil }); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := st.PutAsk(aisession.AskRecord{ID: "ask_0123456789abcdef", Session: ids["c"], Kind: aisession.KindWrite}); err != nil {
+		t.Fatal(err)
+	}
+	rec := map[string]any{"id": id, "common": common, "branch": "feature", "base": strings.Repeat("b", 40), "state": "running",
+		"runs": []map[string]any{
+			{"harness": "a", "session": ids["a"], "branch": "compare/" + id + "/a", "files": []string{}, "diff_bytes": 0},
+			{"harness": "b", "session": ids["b"], "branch": "compare/" + id + "/b", "diff_code": "git_include"},
+			{"harness": "c", "session": ids["c"], "branch": "compare/" + id + "/c"},
+		}}
+	b, _ := json.Marshal(rec)
+	dir := filepath.Join(home, "ai", "compares", id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "compare.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := aiComparesOf(st, aisession.StoreHome(st), common, t.TempDir())
+	if len(got) != 1 || got[0].Branch != "feature" || len(got[0].Runs) != 3 {
+		t.Fatalf("compares %+v", got)
+	}
+	runs := map[string]AICompareRun{}
+	for _, r := range got[0].Runs {
+		runs[r.Harness] = r
+	}
+	if r := runs["a"]; !r.FilesListed || r.Files == nil || len(r.Files) != 0 || r.DiffCode != "" || r.Branch != "compare/"+id+"/a" || r.State != string(aisession.StateEnded) {
+		t.Errorf("a: %+v", r)
+	}
+	if r := runs["b"]; r.FilesListed || r.DiffCode != "git_include" {
+		t.Errorf("b: %+v", r)
+	}
+	if r := runs["c"]; r.FilesListed || r.Asks != 1 || r.State == string(aisession.StateEnded) {
+		t.Errorf("c: %+v", r)
+	}
+	if other := aiComparesOf(st, aisession.StoreHome(st), filepath.Join(t.TempDir(), ".git"), t.TempDir()); len(other) != 0 {
+		t.Errorf("another repository sees %+v", other)
 	}
 }

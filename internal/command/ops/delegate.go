@@ -103,7 +103,7 @@ func delegateSessionDeps(ctx context.Context, a *app.App) (context.Context, dele
 			if o.EmitDelegate == nil {
 				return
 			}
-			b, err := json.Marshal(bus.AIDelegateChanged{Delegation: rec.ID, Session: string(rec.Session), State: string(rec.State), Code: rec.Code})
+			b, err := json.Marshal(bus.AIDelegateChanged{Delegation: rec.ID, Session: string(rec.Session), State: rec.State, Code: rec.Code})
 			if err == nil {
 				_ = o.EmitDelegate(ctx, rec.Origin, bus.Event{Type: bus.TypeAIDelegateChanged, Source: "cli", Time: time.Now().UTC(), Payload: b})
 			}

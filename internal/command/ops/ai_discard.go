@@ -49,7 +49,6 @@ var CompareDiscard struct {
 	Apply func(ctx context.Context, a *app.App, o aisession.Options, id string, seen json.RawMessage) (any, error)
 }
 
-const aiDiscardWhy = "removes worktrees and branches, and what is in them is lost"
 
 var aiDiscardSpec = command.Spec[aiDiscardIn, any]{
 	Name:    "ai.discard",
