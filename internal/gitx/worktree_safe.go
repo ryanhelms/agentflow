@@ -3,6 +3,8 @@ package gitx
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -60,6 +62,10 @@ type SafePlan struct {
 	// either differs, and the branch is deleted only at Tip (review 1).
 	Tip  string `json:"tip,omitempty"`
 	Loss *Loss  `json:"loss,omitempty"`
+	// LossSHA256 is the SHA-256 of every changed, untracked and ignored
+	// path and every lost commit, uncapped, so an entry beyond the cap
+	// cannot change unseen (re-review 2).
+	LossSHA256 string `json:"loss_sha256,omitempty"`
 }
 
 // Loss is what discarding a worktree and its branch loses.
@@ -282,6 +288,8 @@ func fixedOverrides(hooksDir string) []string {
 		"protocol.http.allow=never", "protocol.https.allow=never", "protocol.ext.allow=never",
 		// Added by the lane 9.1 sweep (integration amendment).
 		"diff.autoRefreshIndex=false", "core.protectHFS=true", "core.protectNTFS=true",
+		// Re-review 1: no signing or verifying program, whatever reads one.
+		"gpg.program=false", "gpg.openpgp.program=false", "gpg.x509.program=false", "gpg.ssh.program=false",
 	}
 	return cs
 }
@@ -598,12 +606,21 @@ var allowedFlags = map[string][]string{
 	"status":       {"--porcelain=v1", "-z", "--untracked-files=all", "--untracked-files=normal", "--untracked-files=no", "--ignore-submodules=all", "--ignored=traditional"},
 	"diff":         {"--stat", "--name-only", "--name-status", "--numstat", "-z", "--cached", "--no-color", "--no-renames", "--ignore-submodules=all"},
 	"rev-list":     {"--count", "-1"},
-	"log":          {"-z", "-1", "-p", "--format=", "--not", "--exclude=", "--branches", "--remotes"},
+	"log":          {"-z", "-1", "-p", "--not", "--exclude=", "--branches", "--remotes"},
 	"cat-file":     {"-t", "-e", "-p"},
 	"ls-tree":      {"-r", "-z", "--name-only"},
 	"ls-files":     {"-s", "-z"},
 	"rev-parse":    {"--path-format=absolute", "--git-common-dir", "--git-dir", "--show-toplevel", "--verify", "--quiet", "--abbrev-ref"},
-	"for-each-ref": {"--format="},
+	"for-each-ref": nil,
+}
+
+// allowedFormats are the only --format values SafeGit passes, matched
+// exactly: agentflow's own. No other format can name a signature, a
+// trailer or anything else that runs a program (re-review 1:
+// %(*signature) ran gpg.program).
+var allowedFormats = map[string][]string{
+	"log":          {"%h %s", "%h", "%cI", "%B"},
+	"for-each-ref": {"%(refname)", "%(refname) %(subject)"},
 }
 
 func checkArgs(args []string) error {
@@ -624,6 +641,12 @@ func checkArgs(args []string) error {
 		if !strings.HasPrefix(a, "-") {
 			continue // a revision, a path or cat-file's type
 		}
+		if v, ok := strings.CutPrefix(a, "--format="); ok {
+			if !slices.Contains(allowedFormats[args[0]], v) {
+				return bad("the format " + Visible(v))
+			}
+			continue
+		}
 		okFlag := false
 		for _, f := range allowed {
 			if a == f || strings.HasSuffix(f, "=") && strings.HasPrefix(a, f) {
@@ -633,9 +656,6 @@ func checkArgs(args []string) error {
 		}
 		if !okFlag {
 			return bad("the flag " + Visible(a))
-		}
-		if strings.Contains(a, "%G") || strings.Contains(a, "%(signature") || strings.Contains(a, "%(trailers") {
-			return bad("a format that verifies signatures or reads trailers")
 		}
 	}
 	return nil
@@ -1062,7 +1082,7 @@ func ApplySafeAdd(ctx context.Context, a SafeAdd, p SafePlan) error {
 func samePlan(a, b SafePlan) bool {
 	return a.Git == b.Git && slices.Equal(a.Argv, b.Argv) && slices.Equal(a.EnvNames, b.EnvNames) &&
 		slices.Equal(a.Hooks, b.Hooks) && slices.Equal(a.Filters, b.Filters) && slices.Equal(a.Writes, b.Writes) &&
-		slices.Equal(a.Notes, b.Notes) && slices.Equal(a.Then, b.Then) && a.Tip == b.Tip && reflect.DeepEqual(a.Loss, b.Loss)
+		slices.Equal(a.Notes, b.Notes) && slices.Equal(a.Then, b.Then) && a.Tip == b.Tip && reflect.DeepEqual(a.Loss, b.Loss) && a.LossSHA256 == b.LossSHA256
 }
 
 // ---- remove ----
@@ -1189,6 +1209,10 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 		plan.Writes = append(plan.Writes, tilde(filepath.Join(common, "packed-refs"), home)+" (rewritten without the branch)")
 	}
 	plan.Writes = visibleAll(plan.Writes)
+	// Every entry, past the cap too: the raw status and log outputs.
+	h := sha256.New()
+	fmt.Fprintf(h, "status %d\x00%s\x00log %d\x00%s", len(st), st, len(log), log)
+	plan.LossSHA256 = hex.EncodeToString(h.Sum(nil))
 	shown := loss
 	plan.Loss = &shown
 	return plan, loss, nil

@@ -3,6 +3,7 @@
 package gitx
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -415,5 +416,117 @@ func TestReviewDiffDriverOverrides(t *testing.T) {
 	}
 	if _, err := analyze([]cfgEntry{{Scope: "local", Key: "diff.e\x1bvil.command", Value: "x", HasValue: true}}, "/h"); refusalCode(err) != CodeGitConfigName {
 		t.Errorf("a hidden character in a driver name: %v", err)
+	}
+}
+
+// The re-review's cases: signature formats, the cap swap, an ordinary
+// LFS repository. Each FINDING line is a failure.
+
+func TestR2SignatureFormats(t *testing.T) {
+	c := newCase(t)
+	gpg := c.mk("gpg")
+	c.write("a.txt", "hi\n")
+	c.commitAll("init")
+	// a tag object carrying a fake PGP signature block
+	body := "object " + c.sha + "\ntype commit\ntag v1\ntagger t <t@example.com> 0 +0000\n\nmsg\n-----BEGIN PGP SIGNATURE-----\n\nxx\n-----END PGP SIGNATURE-----\n"
+	c.write(filepath.Join(c.D, "tagobj"), body)
+	cmd := c.setup(c.R, "hash-object", "-t", "tag", "-w", filepath.Join(c.D, "tagobj"))
+	c.setup(c.R, "update-ref", "refs/tags/v1", cmd)
+	c.setup(c.R, "config", "gpg.program", gpg)
+	for _, f := range []string{"%(*signature)", "%(signature)", "%(contents:signature)", "%(*contents:signature)", "%(signature:grade)", "%(describe)"} {
+		c.clearMarkers()
+		_, _ = c.control(c.R, "for-each-ref", "--format="+f)
+		ctl := c.markers()
+		c.clearMarkers()
+		_, err := SafeGit(c.ctx, c.R, "for-each-ref", "--format="+f)
+		t.Logf("%s: control=%v safe err=%v markers=%v", f, ctl, err, c.markers())
+		if len(c.markers()) > 0 {
+			t.Errorf("FINDING: %s ran gpg", f)
+		}
+	}
+}
+
+func TestR2CapSwap(t *testing.T) {
+	c := newCase(t)
+	c.write("a.txt", "hi\n")
+	c.commitAll("init")
+	a, path := addSafe(t, c, "delegate/aid_c")
+	for i := 0; i < 55; i++ {
+		c.write(filepath.Join(path, fmt.Sprintf("f%02d.txt", i)), "x\n")
+	}
+	rp, loss, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("shown %d untracked, more %d", len(loss.Untracked), loss.More)
+	_ = os.Remove(filepath.Join(path, "f54.txt"))
+	c.write(filepath.Join(path, "zz-UNSHOWN-work.go"), "x\n")
+	if err := ApplySafeRemove(c.ctx, c.R, path, a.Branch, rp); err != nil {
+		t.Logf("refused: %v", err)
+		return
+	}
+	t.Errorf("FINDING: a swapped entry beyond the cap was removed unseen")
+}
+
+func TestR2DerefSignature(t *testing.T) {
+	c := newCase(t)
+	gpg := c.mk("gpg")
+	c.write("a.txt", "hi\n")
+	c.commitAll("init")
+	tree := c.setup(c.R, "rev-parse", "HEAD^{tree}")
+	body := "tree " + tree + "\nauthor t <t@example.com> 0 +0000\ncommitter t <t@example.com> 0 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n xx\n -----END PGP SIGNATURE-----\n\nsigned\n"
+	c.write(filepath.Join(c.D, "cobj"), body)
+	sc := c.setup(c.R, "hash-object", "-t", "commit", "-w", filepath.Join(c.D, "cobj"))
+	c.setup(c.R, "update-ref", "refs/heads/signed", sc)
+	c.setup(c.R, "tag", "-a", "-m", "t", "vt", sc)
+	c.setup(c.R, "config", "gpg.program", gpg)
+	for _, f := range []string{"%(signature)", "%(*signature)", "%(*signature:grade)"} {
+		c.clearMarkers()
+		_, _ = c.control(c.R, "for-each-ref", "--format="+f)
+		ctl := c.markers()
+		c.clearMarkers()
+		_, err := SafeGit(c.ctx, c.R, "for-each-ref", "--format="+f)
+		t.Logf("%s: control=%v safe err=%v markers=%v", f, ctl, err, c.markers())
+		if len(c.markers()) > 0 {
+			t.Errorf("FINDING: %s ran gpg through SafeGit", f)
+		}
+	}
+}
+
+func TestR2OrdinaryLFSRepo(t *testing.T) {
+	c := newCase(t)
+	lfs := c.mk("lfs")
+	c.hook(filepath.Join(c.R, ".git", "hooks"), "post-checkout", "hookfile")
+	c.hook(filepath.Join(c.R, ".git", "hooks"), "reference-transaction", "reftx")
+	c.write(".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n")
+	c.write("big.bin", "version https://git-lfs.github.com/spec/v1\n")
+	c.write(".gitignore", "node_modules/\n")
+	c.setup(c.R, "add", ".gitattributes", ".gitignore")
+	c.setup(c.R, "add", "big.bin")
+	c.setup(c.R, "commit", "-qm", "init")
+	c.sha = c.setup(c.R, "rev-parse", "HEAD")
+	c.appendFile(filepath.Join(c.home, ".gitconfig"), "[filter \"lfs\"]\n\tclean = "+lfs+" clean\n\tsmudge = "+lfs+" smudge\n\tprocess = "+lfs+" process\n\trequired = true\n")
+	if m := addWorktreeControl(c); len(m) == 0 {
+		t.Fatal("control showed nothing")
+	} else {
+		t.Logf("control %v", m)
+	}
+	c.clearMarkers()
+	c.safeRun("delegate/aid_l", func(wt string) {
+		c.write(filepath.Join(wt, "node_modules", "x.js"), "x\n")
+		c.write(filepath.Join(wt, "new.bin"), "y\n")
+	})
+	c.expectNoMarkers("ordinary LFS repo")
+}
+
+// Re-review 1: the -c list sets every signing program to false.
+func TestR2SigningProgramsOff(t *testing.T) {
+	for _, want := range []string{"gpg.program=false", "gpg.openpgp.program=false", "gpg.x509.program=false", "gpg.ssh.program=false"} {
+		if !slices.Contains(fixedOverrides("/h"), want) {
+			t.Errorf("no %s", want)
+		}
+	}
+	if err := checkArgs([]string{"for-each-ref", "--format=%(refname)"}); err != nil {
+		t.Errorf("agentflow's own format: %v", err)
 	}
 }
