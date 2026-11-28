@@ -30,17 +30,25 @@ func replySecretElsewhere(t *testing.T, move bool) {
 		}
 	}
 	git("switch", "-q", "main")
-	os.WriteFile(filepath.Join(a.Repo.Dir, ".env"), []byte("DB_PASSWORD=hunter2-plain-value\n"), 0o600)
+	if err := os.WriteFile(filepath.Join(a.Repo.Dir, ".env"), []byte("DB_PASSWORD=hunter2-plain-value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	git("add", "-f", ".env")
 	git("commit", "-q", "-m", "chore: env")
 	git("switch", "-q", "topic")
 	git("merge", "-q", "--no-edit", "main")
-	os.MkdirAll(filepath.Join(a.Repo.Dir, "config"), 0o700)
+	if err := os.MkdirAll(filepath.Join(a.Repo.Dir, "config"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if move {
 		git("mv", ".env", "config/app.txt")
 	} else {
-		os.WriteFile(filepath.Join(a.Repo.Dir, "config", "app.txt"), []byte("DB_PASSWORD=hunter2-plain-value\n"), 0o600)
-		os.WriteFile(filepath.Join(a.Repo.Dir, ".env"), []byte("DB_PASSWORD=hunter2-plain-value\nX=1\n"), 0o600)
+		if err := os.WriteFile(filepath.Join(a.Repo.Dir, "config", "app.txt"), []byte("DB_PASSWORD=hunter2-plain-value\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(a.Repo.Dir, ".env"), []byte("DB_PASSWORD=hunter2-plain-value\nX=1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		git("add", "-f", ".env", "config/app.txt")
 	}
 	git("commit", "-q", "-m", "chore: move")
