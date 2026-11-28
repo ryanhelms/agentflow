@@ -53,7 +53,7 @@ func newRig(t *testing.T) *rig {
 	args := acptest.Install(t, bin, "fake-draft", acptest.Script{Session: acptest.Draft(), Log: log})
 	on := config.UserAIFeature{Harness: "drafter"}
 	home := aisessiontest.Home(t, aisessiontest.Settings{AgentStart: true,
-		Features:  config.UserAIFeatures{Commit: on, PR: on, AC: on},
+		Features:  config.UserAIFeatures{Commit: on, PR: on, Ticket: on, AC: on},
 		Overrides: map[string]harnessdef.Definition{"drafter": {Name: "Drafter", Command: "fake-draft", Args: args}}}, bin)
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
