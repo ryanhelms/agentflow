@@ -13,7 +13,7 @@ import (
 // token; a whole token shape is still redacted.
 func TestChangedFilesShowHiddenCharacters(t *testing.T) {
 	half1, half2 := "ghp_"+strings.Repeat("A", 18), strings.Repeat("B", 18)
-	if got := changedName(half1 + "​" + half2); got != half1+"<U+200B>"+half2 {
+	if got := changedName(half1 + "\u200b" + half2); got != half1+"<U+200B>"+half2 {
 		t.Errorf("split name %q", got)
 	}
 	if got := changedName(half1 + half2); strings.Contains(got, half1+half2) {
@@ -28,7 +28,7 @@ func TestChangedFilesShowHiddenCharacters(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v %s", err, out)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "a​b.txt"), []byte("x"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "a\u200bb.txt"), []byte("x"), 0o600); err != nil {
 		t.Skipf("the file system refuses the name: %v", err)
 	}
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
