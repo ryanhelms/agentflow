@@ -481,6 +481,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Clean up after the PR merges | `agentflow finish [BRANCH]` | `/agentflow:finish` |
 | Finish merged worktrees, report the rest | `agentflow sweep [--all-repos]` | `/agentflow:sweep` |
 | Hand work to a session in another repository | `agentflow delegate --repo NAME TASK` | `agentflow_delegate` or `/agentflow:delegate` |
+| Start an AI session in a new worktree of a listed repository (always confirmed first) | `agentflow delegate --repo NAME --harness ID TASK` | `agentflow_delegate` with `harness` |
 | Open the develop → main release PR (you, not an agent) | `agentflow promote` | – |
 | See the ticket context | `agentflow context` | loaded automatically at session start |
 | Track acceptance criteria | `agentflow ac`, `agentflow ac done ITEM --evidence SHA`, [`agentflow ac --ai`](#draft-a-commit-pr-or-criteria-check-with---ai) | `/agentflow:ac` |
@@ -503,7 +504,8 @@ Deployments and release lookup also support local JSON fixtures.
 | Run one prompt through a harness in this worktree (always confirmed first) | `agentflow ai run --harness ID [--detach] PROMPT` | `agentflow_ai_run` or `/agentflow:ai` |
 | Follow AI sessions, or one session's transcript | `agentflow ai status [SESSION] [--follow] [--since SEQ]` | `agentflow_ai_status` or `/agentflow:ai` |
 | Answer a request a session waits on (agents can only reject) | `agentflow ai respond SESSION ASK (--allow \| --reject)` | `agentflow_ai_respond` (reject only) |
-| Stop an AI session | `agentflow ai cancel SESSION` | `agentflow_ai_cancel` or `/agentflow:ai` |
+| Stop an AI session, or every run of a compare | `agentflow ai cancel (SESSION \| COMPARE)` | `agentflow_ai_cancel` or `/agentflow:ai` |
+| Remove a delegation's or compare's worktrees after seeing what is lost (you, at a terminal) | `agentflow ai discard ID` | – |
 | Draft a commit message, PR, ticket, criteria check or review reply with a harness (always confirmed first; nothing is applied) | `agentflow ai draft FEATURE [--dry-run [--show-prompt]]` | `agentflow_ai_draft` or `/agentflow:ai` |
 | Address review comments | `agentflow review`, `agentflow review reply THREAD_ID BODY` (`reply --ai [THREAD_ID]` drafts replies) | `/agentflow:review` |
 | Check CI, deploys, ticket | `agentflow status` | `/agentflow:status` |
@@ -912,7 +914,17 @@ for every write and command, and an agent can only reject a request, never allow
 one. **Cancel session** in the console's AI panel stops a session at once;
 `ai cancel` and `agentflow_ai_cancel` follow your autonomy policy. A session can
 never start a session. The harness's own tools stay outside
-these checks. [AI sessions](docs/ai-sessions.md) explains the checks, the limits and
+these checks.
+
+`delegate --harness ID` starts a session in another repository instead: in a new
+worktree on a new `delegate/<id>` branch at that repository's default branch, and
+only for a repository you listed in `worktree.checkouts`. It always asks first, an
+agent included, and the session asks you for every write and command whatever your
+rules allow. You follow and cancel it from the repository that delegated it, and
+answer its requests in the other one. The worktree stays (`finish` and `sweep`
+report it `protected`) until you run `agentflow ai discard ID`, which lists the
+changed files and the commits that would be lost and asks y/N; agents cannot run
+it. [Repository boundary](docs/repo-boundary.md#over-acp-an-ai-session-in-a-new-worktree-there) [AI sessions](docs/ai-sessions.md) explains the checks, the limits and
 what agentflow cannot control.
 
 ### Draft with AI
@@ -1089,6 +1101,9 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   `pre-commit` and `pre-push` hooks refuse commits and pushes from another repository's
   session. `policy.coordinator_merge` looks up the base in the PR's own repository.
   `agentflow delegate` hands the work to a session in the other repository.
+  With `--harness` it starts an AI session there in a new worktree, only for a
+  repository you listed; every git command it runs there uses a fixed environment and
+  `-c` list, so none of that repository's hooks, filters or configured programs run.
   [Repository boundary](docs/repo-boundary.md)
 - **Plugins.** A plugin is installed only from a local path, after a confirmation that
   lists every permission and that neither an approval setting nor `--yes` skips.

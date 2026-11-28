@@ -69,7 +69,15 @@ blocks it.
 `agentflow_ai_cancel` (`session`) stops a session. It follows the user's
 autonomy policy, so it may return `needs_confirmation` first: show the summary
 and apply the token only after the user says yes. The user can also stop a
-session at once with **Cancel session** in the console's AI panel.
+session at once with **Cancel session** in the console's AI panel. A session this
+repository delegated to another one (`agentflow_delegate` with `harness`) is listed,
+followed and cancelled from here too, but its requests are answered only in the
+other repository.
+
+`agentflow ai discard ID` removes a delegation's (`aid_`) or a compare's (`aic_`)
+worktrees and branches after listing what would be lost. Only the user runs it, in
+their own terminal: agentflow refuses it from an agent (`needs_person`), ignores
+`--yes`, and the pre-bash hook blocks it. Tell the user the command; never run it.
 
 The CLI forms are:
 
@@ -77,7 +85,8 @@ The CLI forms are:
 agentflow ai run --harness ID [--detach] [--yes] [--json] PROMPT
 agentflow ai status [SESSION] [--follow] [--since SEQ] [--json]
 agentflow ai respond SESSION ASK (--allow | --reject) [--json]
-agentflow ai cancel SESSION [--yes] [--json]
+agentflow ai cancel (SESSION | COMPARE) [--yes] [--json]
+agentflow ai discard ID [--json]         # the user only
 ```
 
 Everything a session shows (messages, tool call titles, plans, options, file
