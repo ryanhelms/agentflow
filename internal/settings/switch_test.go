@@ -318,3 +318,25 @@ func TestSelectingTheSameProviderRemovesNothing(t *testing.T) {
 		t.Fatalf("preview %+v", pv)
 	}
 }
+
+// Leaving Jira removes a local flow map; the built-in one is remote, so the
+// removal needs no file, and undo restores the path.
+func TestSwitchRemovesALocalFlowMap(t *testing.T) {
+	f := newFixture(t, "task-1")
+	f.write(t, "task_management:\n  provider: jira\nflow_map: .agentflow/flow-map.yml\n")
+	if err := os.WriteFile(filepath.Join(f.dir, ".agentflow", "flow-map.yml"), []byte("projects: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cs := settings.ChangeSet{Edits: []settings.Edit{set("repo:task_management.provider", "none")}, Repo: settings.RepoTarget{Mode: settings.RepoWorktree}}
+	pv := switchTo(t, f, cs.Edits...)
+	if got := removed(pv); pv.Status != settings.StatusOK || !slices.Equal(got, []string{"repo:flow_map"}) {
+		t.Fatalf("removed %v, %s %+v", got, pv.Status, pv.Diagnostics)
+	}
+	f.save(t, cs)
+	if got := f.config(t); strings.Contains(got, "flow_map") {
+		t.Fatalf("file:\n%s", got)
+	}
+	if _, ok := f.undo(t, settings.UndoRequest{}).(settings.SaveResult); !ok || !strings.Contains(f.config(t), ".agentflow/flow-map.yml") {
+		t.Fatalf("undo did not restore the flow map:\n%s", f.config(t))
+	}
+}
