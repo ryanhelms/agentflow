@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -30,6 +31,10 @@ var (
 	aiRepoPermissions = []string{"ai", "permissions"}
 	aiFeaturesKeys    = []string{"ai", "features"}
 	aiDraftsKeys      = []string{"ai", "drafts"}
+	// Phase 9.
+	aiReviewKeys      = []string{"ai", "features", "review"}
+	aiCompareKeys     = []string{"ai", "compare"}
+	worktreeCheckouts = []string{"worktree", "checkouts"}
 )
 
 // maxModeLen bounds a session mode ID (the agent's own word).
@@ -62,13 +67,35 @@ func aiLink(c *check) {
 			if err != nil {
 				continue
 			}
-			if err := config.ValidateAI(config.UserAI{Drafts: u.AI.Drafts}); err != nil {
+			if err := config.ValidateAI(config.UserAI{Drafts: u.AI.Drafts, Features: config.UserAIFeatures{Review: u.AI.Features.Review}}); err != nil {
 				c.add(SeverityError, e, CodeAI, sentence(err.Error()))
 				continue
 			}
 			severity, msg := aiFeatureProblem(u.AI, e.keys)
+			if msg == "" {
+				severity, msg = aiReviewProblem(u.AI, e.keys)
+			}
+			if msg == "" && len(e.keys) == 1 { // the whole ai section
+				severity, msg = SeverityError, aiCompareProblem(u.AI)
+			}
 			if msg != "" {
 				c.add(severity, e, CodeAI, msg)
+			}
+		case e.layer == config.FieldPersonal && (hasPrefix(e.keys, aiCompareKeys) || slices.Equal(e.keys, aiCompareKeys[:1])):
+			u, err := parseUser(e.next[0])
+			if err != nil {
+				continue
+			}
+			if msg := aiCompareProblem(u.AI); msg != "" {
+				c.add(SeverityError, e, CodeAI, msg)
+			}
+		case e.layer == config.FieldPersonal && (hasPrefix(e.keys, worktreeCheckouts) || slices.Equal(e.keys, worktreeCheckouts[:1])):
+			u, err := parseUser(e.next[0])
+			if err != nil {
+				continue
+			}
+			if msg := checkoutsProblem(u.Worktree.Checkouts); msg != "" {
+				c.add(SeverityError, e, CodeAI, msg)
 			}
 		case e.layer == config.FieldRepo && hasPrefix(e.keys, aiRepoPermissions):
 			repo, _, err := config.ParseRepoCore([]byte(e.next[1]))
@@ -154,6 +181,62 @@ func aiFeatureProblem(a config.UserAI, keys []string) (Severity, string) {
 		}
 	}
 	return "", ""
+}
+
+// aiReviewProblem checks the review harness list when an edit touches it
+// (ADR "Phase 9 configuration keys"): an ID that breaks the phase 6 ID rule
+// is an error; one no definition names, or one turned off, is a warning,
+// as for a draft feature.
+func aiReviewProblem(a config.UserAI, keys []string) (Severity, string) {
+	if !hasPrefix(keys, aiReviewKeys) && !hasPrefix(aiReviewKeys, keys) {
+		return "", ""
+	}
+	var known map[string]bool
+	for _, h := range a.Features.Review.Harnesses {
+		if harnessdef.SafeID(h) != h {
+			return SeverityError, "A harness for second opinions is not a valid harness ID: use lowercase letters, digits and hyphens."
+		}
+		if slices.Contains(a.Harnesses.Disabled, h) {
+			return SeverityWarning, fmt.Sprintf("The harness %s for second opinions is turned off in ai.harnesses.disabled, so reviews with it are refused until you turn it on.", h)
+		}
+		if known == nil {
+			known = knownHarnesses(a)
+		}
+		if !known[h] {
+			return SeverityWarning, fmt.Sprintf("No harness definition is called %s yet, so reviews with it are refused until one is installed or added.", h)
+		}
+	}
+	return "", ""
+}
+
+// aiCompareProblem checks the compare keys: their limits, and a test
+// command that splits into at least one word with no shell metacharacter
+// or line break.
+func aiCompareProblem(a config.UserAI) string {
+	if err := config.ValidateAI(config.UserAI{Compare: a.Compare}); err != nil {
+		return sentence(err.Error())
+	}
+	if a.Compare.TestCommand == "" {
+		return ""
+	}
+	if _, err := config.AICompareTestWords(a.Compare.TestCommand); err != nil {
+		return sentence(err.Error())
+	}
+	return ""
+}
+
+// checkoutsProblem checks worktree.checkouts: every path is absolute
+// after ~ expansion, since a listed repository is one agentflow may write
+// a delegation into.
+func checkoutsProblem(checkouts map[string]string) string {
+	for _, name := range slices.Sorted(maps.Keys(checkouts)) {
+		p := checkouts[name]
+		if p == "~" || strings.HasPrefix(p, "~/") || filepath.IsAbs(p) {
+			continue
+		}
+		return fmt.Sprintf("The primary checkout of %s must be an absolute path or start with ~/.", name)
+	}
+	return ""
 }
 
 // knownHarnesses is every harness ID a definition layer names: the pinned
@@ -254,6 +337,12 @@ type aiPolicy struct {
 	// Phase 8: each draft feature's harness, and the draft time limit.
 	features      map[string]string
 	draftDuration time.Duration
+	// Phase 9: the review harnesses, the compare test command and time
+	// limit, and the primary checkouts (delegation targets).
+	reviewHarnesses []string
+	testCommand     string
+	testTimeout     time.Duration
+	checkouts       map[string]string
 }
 
 func aiPolicyOf(user *config.User, repo *config.Repo) aiPolicy {
@@ -265,8 +354,12 @@ func aiPolicyOf(user *config.User, repo *config.Repo) aiPolicy {
 		rules:        user.AI.Permissions.Rules,
 		repoDisabled: repo.AI.Sessions.Disabled,
 		repoAsk:      repo.AI.Permissions.Ask, repoDeny: repo.AI.Permissions.Deny,
-		features:      aiFeaturesOf(user.AI.Features),
-		draftDuration: user.AI.Drafts.EffectiveMaxDuration(),
+		features:        aiFeaturesOf(user.AI.Features),
+		draftDuration:   user.AI.Drafts.EffectiveMaxDuration(),
+		reviewHarnesses: user.AI.Features.Review.Harnesses,
+		testCommand:     user.AI.Compare.TestCommand,
+		testTimeout:     user.AI.Compare.EffectiveTestTimeout(),
+		checkouts:       user.Worktree.Checkouts,
 	}
 }
 
@@ -276,6 +369,33 @@ func aiFeaturesOf(f config.UserAIFeatures) map[string]string {
 		out[id] = f.Harness(id)
 	}
 	return out
+}
+
+// aiPhase9Loosening says how going from a to b loosens the phase 9 keys
+// (ADR "Phase 9 configuration keys", Loosens column), or "".
+func aiPhase9Loosening(a, b aiPolicy) string {
+	for _, h := range b.reviewHarnesses {
+		if !slices.Contains(a.reviewHarnesses, h) {
+			return fmt.Sprintf("Lets second opinions send your branch's changes to the harness %s and its model provider.", h)
+		}
+	}
+	switch {
+	case b.testCommand != "" && a.testCommand == "":
+		return "Sets a test command that compares you confirm run, without a shell, on code a model wrote."
+	case b.testCommand != "" && b.testCommand != a.testCommand:
+		return "Changes the test command that compares you confirm run, without a shell, on code a model wrote."
+	case b.testTimeout > a.testTimeout:
+		return fmt.Sprintf("Lets a compare's tests run for %s instead of %s in each worktree.", shortDuration(b.testTimeout), shortDuration(a.testTimeout))
+	}
+	for _, name := range slices.Sorted(maps.Keys(b.checkouts)) {
+		switch old, ok := a.checkouts[name]; {
+		case !ok:
+			return fmt.Sprintf("Lists %s as a repository that a delegation may add a new worktree and branch to.", name)
+		case old != b.checkouts[name]:
+			return fmt.Sprintf("Changes the checkout of %s, a repository that a delegation may add a new worktree and branch to.", name)
+		}
+	}
+	return ""
 }
 
 // aiLoosening says how going from a to b loosens the session policy, or "".
@@ -322,6 +442,9 @@ func aiLoosening(a, b aiPolicy) string {
 	}
 	if b.draftDuration > a.draftDuration {
 		return fmt.Sprintf("Lets a draft run for %s instead of %s.", shortDuration(b.draftDuration), shortDuration(a.draftDuration))
+	}
+	if msg := aiPhase9Loosening(a, b); msg != "" {
+		return msg
 	}
 	if a.repoDisabled && !b.repoDisabled {
 		return "Lets sessions start in this repository again."
