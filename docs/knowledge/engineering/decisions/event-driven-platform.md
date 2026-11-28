@@ -6719,6 +6719,8 @@ Against the contracts in `AGENTS.md`:
 | 4 | "Phase 10A resume", run | `acp.LoadSession` returns the answer, `modes` included. The host sets a mode after the load, whatever the harness restored: the `ai.sessions.modes` one when it names one the answer offers, else the mode the original session started in. That starting mode is recorded beside `agent-session.id` (the `session/new` answer's current mode, or the configured one). When neither can be set (the answer offers no modes, or not that one, or none was recorded), the harness's restored mode stands; `docs/ai-sessions.md` says so. |
 | 5 | "Phase 10A resume", run | An error answer to `session/load` ends the session `resume_unavailable`. With `ai.sessions.home: isolated`, the fix text says the harness's record is probably in the earlier session's private home. Resume is not refused up front, because a harness may keep its record elsewhere. |
 | 6 | Phase 7 "Never sent" | `session/load` is sent, for a resume only. `session/resume` stays never sent. |
+| 7 | "Phase 10A work packages", lane 10A.2's files | `ai` never imports `aiwork`. `internal/ai/package.go` keeps and returns the filtered parts' text of a `Prepared`; `internal/aiwork` builds the `Package` from it. Only text that passed `ai.Filter` and the secret refusal is returned. |
+| 8 | "Phase 10A every AI operation" and the rule's `Second` row | They say `ai review` and `ai compare` are refused in the primary checkout. Neither is today (read in the code: a review is a draft session, which phase 8 allows there, and a compare's runs work in new worktrees). Both stay as released until the owner decides; PR #194 refuses drafts only. |
 
 ### Phase 10A security
 
