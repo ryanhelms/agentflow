@@ -70,11 +70,15 @@ Lanes:
 | 9.2 | Second opinion: `ai review --with H` and `agentflow_ai_review`, findings only | O | #171 | #174 (in #177) | done |
 | 9.3 | `ai compare`: one prompt on 2 to 4 harnesses in separate worktrees; person-only tests | O | #172 | #176 (in #177) | done |
 | 9.4 | Compare view and delegated-session view | F | #173 | #175 (in #177) | done |
-| 10.1 | Standup and EOD summaries | S | | | pending |
-| 10.2 | CI failure triage | O | | | pending |
-| 10.3 | Session history and resume (`session/load`, Memento) | S | | | pending |
-| 10.4 | Harness definition sharing; usage recorded in audit | S | | | pending |
-| 10.5 | History, reports and usage views | F | | | pending |
+| 10A.1 | Follow-up turns: queue, `idle` state, `ai send`, ceiling rules, `ai.session.turn` (step 1: a second `session/prompt` after `end_turn`; stop if no) | O | | | pending |
+| 10A.2 | Work router and work packages: `ai work`, routing for `ai draft`, `--ai` and the console; its own PR refusing drafts in the primary checkout | O | | | pending |
+| 10A.3 | Resume over `session/load`, with MCP and CLI parity (after 10A.1's host change) | O | | | pending |
+| 10A.4 | AI panel: turns, queue, ceiling, where a draft ran | F | | | pending |
+| 10B.1 | Standup and EOD summaries; the phase 10B keys (settings hunks after #183) | S | | | pending |
+| 10B.2 | CI failure triage, bounded GitHub reads | O | | | pending |
+| 10B.3 | Session history and search | S | | | pending |
+| 10B.4 | Harness definition sharing; usage ledger, audit line and timeline; its own PR making switching a harness on person-only (step 1: `settings.Save` tells a person from an agent; stop if no; after #183) | S | | | pending |
+| 10B.5 | History, reports and usage views | F | | | pending |
 | 11.1 | Soak tests: retention, overflow, many worktrees, fsnotify limits and polling fallback, concurrent writers | O | | | pending |
 | 11.2 | `make e2e` coverage for the new MCP tools, hooks socket and AI commands against the fake agent | S | | | pending |
 | 11.3 | README, `docs/`, blueprint capability table and skills audit; `TestEveryUIPanelIsEventDriven` | S | | | pending |

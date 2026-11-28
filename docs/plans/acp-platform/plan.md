@@ -17,7 +17,7 @@ You want:
 3. Real-time UI over SSE, fed by detection of every relevant change.
 4. Every config option behind a structured control, with one global Save bar.
 
-This plan delivers that in **12 phases**. Each phase builds on the one before, ends with something you can see and use, and leaves `develop` releasable. A coordinator session runs the phases on its own. You can promote `develop` to `main` at any phase checkpoint, or only at the end.
+This plan delivers that in **12 phases** (phase 10 is run as 10A and 10B). Each phase builds on the one before, ends with something you can see and use, and leaves `develop` releasable. A coordinator session runs the phases on its own. You can promote `develop` to `main` at any phase checkpoint, or only at the end.
 
 ## Decisions already made
 
@@ -200,22 +200,39 @@ This is the only phase that needs you. Every later phase targets `develop`.
 | 9.3 | Fan-out comparison | `internal/ai/features/compare.go` | O |
 | 9.4 | Compare view and delegated session view | `static/ai-compare.*` | F |
 
-## Phase 10 — AI reporting and history
+## Phase 10A — AI work delivery
+
+> **Changed on 2026-11-28:** the owner decided that all AI work goes to the session doing the work in that worktree. Phase 10 is split into 10A (delivery) and 10B (reporting and history). 10A passes its gate first. The contract is the ADR's "Phase 10A" section.
 
 **You'll see:**
-- Standup and EOD summaries generated from commits, PRs and transitions.
-- CI failure triage with a proposed fix in the task worktree.
-- A session history you can search and resume.
-- Harness definitions you can share with `agentflow harness add <file>`.
-- Usage per feature and harness in the timeline.
+- An agent session (Claude Code, Codex) that asks agentflow for AI work gets the work back (`agentflow_ai_work`) and does it itself.
+- From a terminal or the console, AI work goes to the agentflow session already running in that worktree as a follow-up turn. With none running, a draft runs in a fresh draft session that cannot write, and a fix in a new session that asks before every write. A session you started keeps your own allow rules, even for CI text and review comments.
+- Every AI draft and work request in the primary checkout is refused, with the fix `agentflow start <task> --worktree`.
+- `agentflow ai send` adds a turn to a running session; `agentflow ai resume` continues an ended one (agents only their own, always confirmed).
 
 | Lane | Work | Main files | Model |
 | --- | --- | --- | --- |
-| 10.1 | Standup and EOD summaries | `internal/ai/features/report.go` | S |
-| 10.2 | CI failure triage | `internal/ai/features/ci.go` | O |
-| 10.3 | Session history and resume (`session/load`, Memento) | `internal/aisession/history.go` | S |
-| 10.4 | Harness definition sharing; usage recorded in audit | `internal/harness`, command files | S |
-| 10.5 | History, reports and usage views | `static/ai-history.*` | F |
+| 10A.1 | Follow-up turns: queue, `idle` state, `ai send`, ceiling rules, `ai.session.turn` | `internal/aisession` (queue, host), command files | O |
+| 10A.2 | Work router and work packages: `ai work`, routing for `ai draft`, `--ai` and the console | `internal/aiwork`, command files | O |
+| 10A.3 | Resume over `session/load`, with MCP and CLI parity | `internal/aisession/resume.go`, `internal/acp` | O |
+| 10A.4 | AI panel: turns, queue, raised ceiling, where a draft ran | `static/ai-panel.*`, `static/ai-draft.*` | F |
+
+## Phase 10B — AI reporting and history
+
+**You'll see:**
+- Standup and EOD summaries from this repository's commits, PRs and the tasks they name (agentflow reads no transition history).
+- CI failure triage whose fix is made by the session doing the work; job log tails only when the person turns them on.
+- A session history you can search.
+- Harness definitions you can share with `agentflow ai harnesses add <file>` (an agent too, with confirmation); an added harness starts switched off, and only a person switches it on.
+- Usage per feature and harness in the AI page and the timeline.
+
+| Lane | Work | Main files | Model |
+| --- | --- | --- | --- |
+| 10B.1 | Standup and EOD summaries; the phase 10B keys | `internal/ai/features/standup.go`, `eod.go` | S |
+| 10B.2 | CI failure triage, bounded GitHub reads | `internal/ai/features/ci.go`, `internal/gh/checks.go` | O |
+| 10B.3 | Session history and search | `internal/aisession/history.go` | S |
+| 10B.4 | Harness definition sharing; usage ledger, audit line and timeline | `internal/harness/share.go`, `internal/aisession/usage.go` | S |
+| 10B.5 | History, reports and usage views | `static/ai-history.*`, `static/ai-report.*` | F |
 
 ## Phase 11 — Hardening and handover
 
