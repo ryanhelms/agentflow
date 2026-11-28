@@ -206,7 +206,8 @@ This is the only phase that needs you. Every later phase targets `develop`.
 
 **You'll see:**
 - An agent session (Claude Code, Codex) that asks agentflow for AI work gets the work back (`agentflow_ai_work`) and does it itself.
-- From a terminal or the console, AI work goes to the agentflow session already running in that worktree as a follow-up turn; with none running, agentflow starts one that asks before every write.
+- From a terminal or the console, AI work goes to the agentflow session already running in that worktree as a follow-up turn. With none running, a draft runs in a fresh draft session that cannot write, and a fix in a new session that asks before every write. A session you started keeps your own allow rules, even for CI text and review comments.
+- Every AI draft and work request in the primary checkout is refused, with the fix `agentflow start <task> --worktree`.
 - `agentflow ai send` adds a turn to a running session; `agentflow ai resume` continues an ended one (agents only their own, always confirmed).
 
 | Lane | Work | Main files | Model |

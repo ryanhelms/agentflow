@@ -6353,7 +6353,7 @@ A lane changes only the files it owns. A lane that needs another lane's file, or
 
 *Amendment for phase 10A (AI work delivery), lanes 10A.1 to 10A.4, revised on 2026-11-28 after the owner's answers to the first phase 10 draft. Phase 10 is split: 10A delivers AI work to the session doing the work, and 10B builds the reporting and history features on it. 10A merges and passes its gate first.*
 
-**AI work goes to the session that is doing the work in that worktree.** That is the owner's rule, and every rule in this section follows from it. When an agent session (Claude Code, Codex and so on) asks agentflow for AI work, agentflow hands the work to that session in its reply, and the session does it itself. When a person asks from a terminal or the console, the work goes to the agentflow session already running in that worktree. If none is running, agentflow starts one there, and it asks before every write.
+**AI work goes to the session that is doing the work in that worktree.** That is the owner's rule, and every rule in this section follows from it. When an agent session (Claude Code, Codex and so on) asks agentflow for AI work, agentflow hands the work to that session in its reply, and the session does it itself. When a person asks from a terminal or the console, the work goes to the agentflow session already running in that worktree. If none is running, agentflow runs it in a fresh session: a draft session that cannot write for text, or a new session that asks before every write for edits. Which one is fixed by the kind of request, never by its text (owner answer 8). Nothing AI runs in the primary checkout (owner answer 9).
 
 Everything in the phase 1 to 9 sections still holds unless this section or "Phase 10A overturned decisions" says it changes.
 
@@ -6381,6 +6381,17 @@ Everything in the phase 1 to 9 sections still holds unless this section or "Phas
 | 5 | **CI log tails** are opt-in (phase 10B R12 stands). |
 | 6 | **Resume:** agents may resume only sessions an agent started; the person may resume any. An agent's resume needs confirmation like a start, with MCP and CLI parity. |
 | 7 | **Shared harness files:** agents may add one too, confirming each time. The file checks and "starts switched off" stay; switching it on stays person-only. |
+| 8 | **`agentflow_ai_draft` and the session rule** (follow-up question 1, free text): "It should be intelligent enough to tell if it is somethig that should be directed at the existing sesion or ran in a fresh session depending on the requst." |
+| 9 | **Drafts in the primary checkout** (follow-up question 2): "Refuse". |
+| 10 | **Untrusted text into a session the person started with their own allow rules** (follow-up question 3): "No, keep my rules". |
+| 11 | **Switching a harness on** (follow-up question 4): person-only for every harness. |
+
+**Coordinator's rulings on answers 8 to 11** (2026-11-28, recorded as rulings, not owner text):
+
+- **Answer 8** is a fixed table keyed on the kind of request, who calls (agent, terminal, console) and whether a session is active there ("the rule" below). The table never reads the request's content: CI text and review comments are untrusted and must not choose their own target. `agentflow_ai_draft` keeps its name, inputs and result shape; anything routed is additive.
+- **Answer 10** covers only a session the person started. A session agentflow starts to carry routed work still asks before writes (owner decision 3). Phase 7 R1, phase 10A R18 and "an agent-started session can never allow" are unchanged. R27 is withdrawn. An agent may send turns only into agent-started sessions (R30, as for resume). The docs say plainly that untrusted text can then write under the person's rules without asking.
+- **Answer 9:** every draft in the primary checkout is refused: every `--ai` flag, `ai draft`, `agentflow_ai_draft` and the console's draft request.
+- **Answers 9 and 11:** decide against `AGENTS.md`'s compatibility contracts whether either needs `!`, record the reasoning ("Phase 10A compatibility"), and ship each refusal in its own PR with its own title, so the release notes name it.
 
 ### Phase 10A what the code allows today
 
@@ -6411,7 +6422,7 @@ const (
     Caller  Target = "caller"  // the calling agent session does it: a Package in the reply
     Session Target = "session" // a follow-up turn on the active agentflow session in the worktree
     New     Target = "new"     // a new agentflow session in the worktree, confirm ceiling
-    Draft   Target = "draft"   // the phase 8 draft profile: primary checkout only
+    Draft   Target = "draft"   // a fresh phase 8 draft session: empty folder, no tools, linked worktrees only
     Own     Target = "own"     // the feature needs sessions of its own (review, compare, delegate)
 )
 
@@ -6428,27 +6439,47 @@ type Route struct {
     Target  Target       `json:"target"`
     Session aisession.ID `json:"session,omitempty"` // Session: the session the work is queued on
     Harness string       `json:"harness,omitempty"` // who receives the data
-    Ceiling string       `json:"ceiling,omitempty"` // confirm for Session and New (R27, R28)
+    Ceiling string       `json:"ceiling,omitempty"` // Session: the session's own (R28); New: confirm
     Reason  string       `json:"reason"`            // agentflow's words: why this target
 }
 
-// Decide routes one request. It never starts or queues anything.
+// Kind is the kind of request. It is fixed per feature (KindOf), never
+// read from the request's text.
+type Kind string
+
+const (
+    Text   Kind = "text"   // words agentflow applies: commit, pr, ticket, ac, reply, standup, eod
+    Edit   Kind = "edit"   // work that changes the worktree: ci
+    Second Kind = "second" // a second opinion in its own sessions: review, compare, delegate
+)
+
+// KindOf is a fixed table; an unknown feature is an error.
+func KindOf(f ai.FeatureID) (Kind, error)
+
+// Decide routes one request on its kind, its requester and its place only.
+// It takes no request text and never starts or queues anything.
 func Decide(r aisession.Requester, p Place, f ai.FeatureID) (Route, error)
 ```
 
-**The rule:**
+**The rule** (owner answer 8, coordinator's ruling): one fixed table keyed on the kind, the caller and whether a session is active there.
 
-| Caller | Linked worktree, active session | Linked worktree, none active | Primary checkout |
-| --- | --- | --- | --- |
-| An agent (MCP, or the CLI in an agent environment) | `Caller` | `Caller` | `Caller` |
-| A person at a terminal | `Session` | `New` | `Draft` for text features; editing features refused `primary_checkout` |
-| A person at the console | `Session` | `New` (detached host) | as the terminal |
-| A session, a plugin | refused (`nested`; plugins cannot call `ai.*`) | | |
+| Kind | Caller | Linked worktree, active session | Linked worktree, none active | Primary checkout |
+| --- | --- | --- | --- | --- |
+| `Text` | an agent, `agentflow_ai_draft` | `Draft`, as released | `Draft`, as released | refused `primary_checkout` (answer 9) |
+| `Text` | an agent, `agentflow_ai_work` | `Caller` | `Caller` | refused `primary_checkout` (R31) |
+| `Text` | a person at a terminal or the console | `Session` | `Draft` (R33) | refused `primary_checkout` (answer 9) |
+| `Edit` | an agent (`agentflow_ai_work`; `agentflow_ai_draft` gives the explanation only, as `Text`) | `Caller` | `Caller` | refused `primary_checkout` (R31) |
+| `Edit` | a person at a terminal or the console | `Session` | `New` (the console: a detached host) | refused `primary_checkout` (R31) |
+| `Second` | anyone allowed today | `Own` | `Own` | as released (review and compare refused there; delegate starts no session in this checkout) |
+| any | a session, a plugin | refused (`nested`; plugins cannot call `ai.*`) | | |
 
+- **Why the split.** `Text` work is words that agentflow applies after a person checks them. With a session already working in the worktree, that session knows the change, so it writes them. With none, a fresh draft session that cannot write is enough, and safer than a session with files. `Edit` work changes files, so it needs the session doing the work, or a new one that asks before each write (owner decision 3).
+- **What never routes:** the request's text, the diff, CI output, review comments and task text. A test changes each of them and checks the route is the same (`TestRouteIgnoresContent`).
+- The refusal in the primary checkout comes before every other check except `nested`, so it is the same with the feature on or off. Its fix is `agentflow start <task> --worktree`.
 - "Active" means a session of kind `""` (an `ai run` session, resumed ones included) in `starting`, `initializing`, `creating`, `running`, `waiting` or the new `idle`, with a fresh heartbeat. A session that is `cancelling` is not active, and neither is a draft.
-- **Delegated sessions and compare runs never receive routed work.** Phase 9 finishes a compare run at its session's end, and keeps a delegated session's answers in the target's scope (R4). In a delegate or compare worktree whose session is still running, routed work is refused `worktree_busy`, with the fix "wait for it to end, or cancel it". `New` would hit `limit_worktree` there anyway. Once that session has ended, `New` applies.
+- **Delegated sessions and compare runs never receive routed work.** Phase 9 finishes a compare run at its session's end, and keeps a delegated session's answers in the target's scope (R4). In a delegate or compare worktree whose session is still running, `Text` work goes to `Draft` (it has its own slot), and `Edit` work is refused `worktree_busy`, with the fix "wait for it to end, or cancel it". `New` would hit `limit_worktree` there anyway. Once that session has ended, the table applies as for none active.
 - **Features with their own sessions keep them** (`Own`): `ai review`, `ai compare` and `delegate --harness`. See the operation table for why.
-- A feature must still be turned on before `Session` or `New` sends its data anywhere: `ai.features.<id>.harness` set, as phase 8 owner decision 1 requires (R29). `New` starts that harness; `Session` sends to the active session's harness, and the confirmation says so.
+- A feature must still be turned on before `Session`, `New` or `Draft` sends its data anywhere: `ai.features.<id>.harness` set, as phase 8 owner decision 1 requires (R29). `New` starts that harness; `Session` sends to the active session's harness, and the confirmation says so.
 - `Caller` needs no feature harness: nothing starts, and the data goes only to the agent that asked, as agentflow's read tools already return it.
 
 ### Phase 10A every AI operation
@@ -6458,20 +6489,21 @@ func Decide(r aisession.Requester, p Place, f ai.FeatureID) (Route, error)
 | Operation | Agent caller | Terminal, active session | Terminal, none active | Console | Primary checkout | Where the rule defeats the feature, and the reading taken |
 | --- | --- | --- | --- | --- | --- | --- |
 | `ai run` (released) | unchanged: starts a session (confirmation, `confirm` ceiling) | unchanged: `limit_worktree`, and the fix now names `ai send` | unchanged | no (phase 7 owner decision 10, unchanged for free prompts) | refused (phase 7 owner decision 9) | It is the primitive that makes the session, so it cannot route to one. |
-| `ai send` (new) | only to a session an agent started; always `needs_confirmation` (R30) | queues a turn | `not_found` | no free prompts | none possible | |
-| `ai draft` commit, pr, ticket, ac, reply (released) | `agentflow_ai_draft` unchanged (the feature's harness in an empty folder); the new `agentflow_ai_work` returns a `Package` | `Session`: a follow-up turn whose answer becomes the `Draft` | `New`: the feature's harness, `confirm` ceiling | the Draft request routes like the terminal (`Session` or `New`, detached); the click confirms | `Draft`: phase 8 profile, unchanged | Sessions are refused in the primary checkout, so the empty-folder draft stays there (follow-up question 2). Making `ai_draft` route to the caller is breaking (question 1). |
-| `--ai` on `commit`, `pr`, `ac`, `task create`, `review reply` (released, person-only) | refused `needs_person`, unchanged | as `ai draft`, then "Use this draft?" as today | as `ai draft` | does not exist there | as `ai draft` | |
-| `ai draft standup`, `eod` (10B) | `agentflow_ai_work` | `Session` | `New` | as the terminal | `Draft` | |
-| `ai draft ci` (10B) | `agentflow_ai_work`: the failure data and the fix task; the agent edits its own worktree | `Session`: explains and edits, asking before each write | `New` | as the terminal | the explanation only (`Draft`); the fix is refused (R31) | |
-| `ai review --with H` (released) | unchanged: the listed harness, in its own draft session | unchanged; with `--send`, the findings are then queued on the active session | unchanged | no (phase 9 R5, unchanged) | unchanged | A review by the session that wrote the change is not a second opinion. The reviewer stays a separate listed harness; only its findings are delivered. |
-| `ai compare` (released) | unchanged | unchanged | unchanged | no (phase 9 owner decision 5) | refused, unchanged | One prompt on several harnesses needs separate worktrees and sessions, so the active session cannot be one of them. Compare keeps its own. |
-| `delegate --harness` (released) | unchanged | unchanged | unchanged | no | unchanged | The work is done in the other repository, in a worktree agentflow creates there; that session is already the one where the work is done. |
-| Routed work inside a delegate or compare worktree | `Caller` | `worktree_busy` while its session runs | `New` | as the terminal | n/a | Those sessions belong to phase 9's records, which a follow-up would break. |
+| `ai send` (new) | only to a session an agent started; always `needs_confirmation` (R30) | queues a turn; the session keeps its ceiling | `not_found` | no free prompts | none possible | |
+| `ai draft` commit, pr, ticket, ac, reply (released; `Text`) | `agentflow_ai_draft`: a fresh draft session, as released, with `route` added; `agentflow_ai_work`: a `Package` | `Session`: a follow-up turn whose answer becomes the `Draft` | `Draft`: a fresh draft session, as released (R33) | the Draft request routes like the terminal | refused `primary_checkout` (answer 9; its own PR) | An agent's `agentflow_ai_draft` never goes to the caller, since its result is a `Draft` written by a harness; `agentflow_ai_work` is the hand-over (answer 8 ruling). |
+| `--ai` on `commit`, `pr`, `ac`, `task create`, `review reply` (released, person-only) | refused `needs_person`, unchanged | as `ai draft`, then "Use this draft?" as today | as `ai draft` | does not exist there | refused `primary_checkout` (answer 9) | |
+| `ai draft standup`, `eod` (10B; `Text`) | as `ai draft` | `Session` | `Draft` | as the terminal | refused | |
+| `ai draft ci` (10B; `Edit`) | `agentflow_ai_work`: the failure data and the fix task; the agent edits its own worktree. `agentflow_ai_draft`: the explanation only, in a draft session | `Session`: explains and edits under the session's own ceiling | `New`: asks before each write | as the terminal | refused (R31) | |
+| `ai work` (new) | `Caller` | a read for a person too | | no | refused (R31) | |
+| `ai review --with H` (released; `Second`) | unchanged: the listed harness, in its own draft session | unchanged; with `--send`, the findings are then queued on the active session | unchanged | no (phase 9 R5, unchanged) | unchanged (refused) | A review by the session that wrote the change is not a second opinion. The reviewer stays a separate listed harness; only its findings are delivered. |
+| `ai compare` (released; `Second`) | unchanged | unchanged | unchanged | no (phase 9 owner decision 5) | refused, unchanged | One prompt on several harnesses needs separate worktrees and sessions, so the active session cannot be one of them. Compare keeps its own. |
+| `delegate --harness` (released; `Second`) | unchanged | unchanged | unchanged | no | unchanged | The work is done in the other repository, in a worktree agentflow creates there; that session is already the one where the work is done. |
+| Routed work inside a delegate or compare worktree | `Caller` | `Text`: `Draft`; `Edit`: `worktree_busy` while its session runs | the table | as the terminal | n/a | Those sessions belong to phase 9's records, which a follow-up would break. |
 | `ai resume` (10A.3) | only a session an agent started; always `needs_confirmation` | refused while the session is active (`running`) | resumes | no; shows the command | refused (no session runs there) | |
-| `ai status`, `ai history`, `ai usage` | reads, unchanged | | | shows them | | |
+| `ai status`, `ai history`, `ai usage` | reads, unchanged | | | shows them | allowed (reads) | |
 | `ai respond`, `ai cancel` (released) | unchanged | unchanged | | unchanged (Allow once, Cancel) | | |
 | `ai harnesses add` (10B) | `needs_confirmation` each time; lands disabled | y/N | | no | | |
-| Switching a harness on (10B R32) | refused `needs_person` | | yes | yes, in Settings | | |
+| Switching a harness on (10B R32) | refused `needs_person` (answer 11; its own PR) | | yes | yes, in Settings | | |
 
 ### Phase 10A work packages (lane 10A.2)
 
@@ -6505,6 +6537,7 @@ type NextCall struct {
 - **No session, no harness, no confirmation.** A package reads what the caller could already read through the existing read tools (`agentflow_commit_context`, `agentflow_review_threads`, `agentflow_context`). The one exception is CI log tails, which still need `ai.features.ci.logs` (10B R12).
 - **What the agent then does** is its own work under its own client's rules. agentflow's chain, ceiling and asks do not apply (owner decision 2). The `Next` operation it calls runs through its normal gate.
 - `review` and `compare` have no package (`usage`, with the fix naming `ai review` or `ai compare`).
+- **In the primary checkout** `ai work` is refused `primary_checkout` (R31).
 
 ### Phase 10A follow-up turns (lane 10A.1)
 
@@ -6518,7 +6551,7 @@ type FollowUp struct {
     By        Requester `json:"by"`
     Feature   string    `json:"feature,omitempty"`  // a routed draft feature; empty for ai send
     Record    string    `json:"record"`             // what the transcript shows: the person's prompt, or the manifest
-    Untrusted bool      `json:"untrusted"`          // the prompt carries fenced data (routed work)
+    Untrusted bool      `json:"untrusted"`          // the prompt carries fenced data (routed work); shown, never used to route or to set the ceiling
     Targets   []byte    `json:"targets,omitempty"`  // as DraftStart.Targets, for FinishDraft
     Queued    time.Time `json:"queued"`
 }
@@ -6537,10 +6570,11 @@ const StateIdle State = "idle" // between turns: the harness is alive, no prompt
   - `ai.sessions.max_turns` (default 10) turns per session (`limit_turns`), and at most 3 queued (`limit_queue`).
   - `max_duration` applies to each turn. `idle_timeout` applies within a turn; `stay` applies between turns.
   - A follow-up is not a start: it does not count toward the 10 starts an hour. An `idle` session counts as running for `max_running`.
-- **Ceiling** (R27, R28):
-  - A turn with `Untrusted`, or one queued by a requester other than the session's starter, raises the session's ceiling to `confirm` from that turn on.
-  - A ceiling is never lowered.
-  - A session `New` starts gets `confirm` from its first turn ("asks before writes", owner decision 3).
+- **Ceiling** (R28; R27 withdrawn):
+  - A turn runs under the session's ceiling. **A session a person started keeps that person's allow rules for every turn, including routed work that carries untrusted text** (owner answer 10). Untrusted text (CI output, review comments, task text, a diff) can then make the harness write and run terminals under those rules without asking. `docs/ai-sessions.md`, `docs/ai-drafts.md`, `docs/ai-ci.md` and the README say this in those words, and the confirmation for a routed turn on such a session says: "This session uses your allow rules. The data in this request was written by others and can make it write without asking."
+  - A turn queued by a requester other than the session's starter raises the ceiling to the stricter of the two from that turn on (R28). With R30 this happens only when a person queues on a session an agent started, which is already `confirm`.
+  - A ceiling is never lowered. An agent-started session can never allow (phase 7 R1 and phase 10A R18 unchanged).
+  - A session `New` starts gets `confirm` from its first turn ("asks before writes", owner decision 3). A person's allow rules never apply to it.
 - **Who may queue** (R30):
   - A person: through the router, or `ai send`.
   - An agent: only on a session an agent started, always `needs_confirmation` (`Plan.Force`), `--yes` ignored. Otherwise `needs_person`.
@@ -6574,9 +6608,9 @@ This moves the first phase 10 draft's resume design here, with the owner's decis
 
 | Who | `ai work` | routed `ai draft`, `--ai` | `ai send` | `ai resume` |
 | --- | --- | --- | --- | --- |
-| A person in a terminal | yes (a read) | the router; summary with the `Route`; y/N (`--yes` for `ai draft`, never for `--ai`) | yes; summary, y/N | any session in scope |
+| A person in a terminal | yes (a read; refused in the primary checkout) | the router; summary with the `Route`; y/N (`--yes` for `ai draft`, never for `--ai`); refused in the primary checkout | yes; summary, y/N | any session in scope |
 | The console | no | the router; the click on the summary confirms (phase 8 token flow) | no free prompts | no; shows the command |
-| An agent | yes; no confirmation | `ai_draft` unchanged; `--ai` refused | agent-started sessions only; `needs_confirmation` | agent-started sessions only; `needs_confirmation` |
+| An agent | yes; no confirmation; refused in the primary checkout | `ai_draft` as released, refused in the primary checkout; `--ai` refused | agent-started sessions only; `needs_confirmation` | agent-started sessions only; `needs_confirmation` |
 | A session | no (`nested`) | no | no | no |
 | A plugin | no | no | no | no |
 
@@ -6587,7 +6621,7 @@ This moves the first phase 10 draft's resume design here, with the owner's decis
 | `ai.work` (new) | `ai work FEATURE [inputs] [--json]` | `agentflow_ai_work` (read-only) | `read` | none | none | the `Package` |
 | `ai.send` (new) | `ai send SESSION [--yes] [--json] PROMPT` (`-` reads stdin) | `agentflow_ai_send {session, prompt, confirm_token?}` | `local`, `ai.run` | in Run; `Plan.Force` for non-persons | worktree; `ai.session.turn` | `{session, turn, state: queued}` |
 | `ai.resume` (new) | as above | `agentflow_ai_resume` | `local`, `ai.run` | in Run; `Plan.Force` for non-persons | worktree; `ai.session.*` | as `ai run` |
-| `ai.draft` (changed for persons only) | unchanged flags | `agentflow_ai_draft` unchanged | unchanged | unchanged | gains `ai.session.turn` when routed to `Session` | the `Draft`, with `route` and `turn` (additive) |
+| `ai.draft` (routed for persons; refused in the primary checkout for everyone) | unchanged flags | `agentflow_ai_draft`: same name, inputs and result shape | unchanged | unchanged | gains `ai.session.turn` when routed to `Session` | the `Draft`, with `route` and `turn` (additive) |
 | console `POST /api/ai/draft` | | | | | | routes like a terminal; the answer gains `route` |
 
 - **Tool inputs** name no directory, worktree, environment, harness, ceiling or requester. `agentflow_ai_send` and `agentflow_ai_resume` take a session ID in the caller's scope (phase 7 amendment 25).
@@ -6627,17 +6661,19 @@ Each item says what changes. Everything not listed stands.
 | --- | --- | --- |
 | Phase 7 decision 2 | one prompt turn per session | follow-up turns on the same session ("follow-up turns"); the decision said this would be additive |
 | Phase 7 owner decision 10 | the console never starts a session | the console may start one for work a person routes there (`New`, detached host, `confirm` ceiling); it still has no free-prompt start |
-| Phase 7 "what a repository can influence": "agentflow adds no repository text to the prompt" | | a routed follow-up turn and a `New` session carry fenced repository, task, review and CI text into a session with files and terminals; the ceiling becomes `confirm` (R27) |
-| Phase 7 limits: "drafts are counted apart" (phase 8) | routed drafts were draft sessions with their own 30-an-hour cap | a routed draft in a linked worktree is a turn (no start) or a `New` session (an `ai run` start, 10 an hour) |
-| Phase 8 "a draft is words, never an action" and the draft profile | every draft ran in an empty folder with no tools | it still does in the primary checkout and for agents' `agentflow_ai_draft`. A person's routed draft in a linked worktree is written by a session that has the worktree's files and terminals, under the chain. The harness's own tools are not gated there (phase 7 owner decision 2) |
+| Phase 7 "what a repository can influence": "agentflow adds no repository text to the prompt" | | a routed follow-up turn and a `New` session carry fenced repository, task, review and CI text into a session with files and terminals. A `New` session asks before writes; a session the person started runs it under the person's allow rules (owner answer 10) |
+| Phase 7 limits: "drafts are counted apart" (phase 8) | routed drafts were draft sessions with their own 30-an-hour cap | with an active session a routed draft is a turn (no start); with none it stays a draft session (30 an hour). Only `Edit` work starts `New` (an `ai run` start, 10 an hour) |
+| Phase 8 "a draft is words, never an action" and the draft profile | every draft ran in an empty folder with no tools | it still does for a fresh draft (no active session, and every agent's `agentflow_ai_draft`). A person's draft with an active session is written by that session, which has the worktree's files and terminals, under the chain. The harness's own tools are not gated there (phase 7 owner decision 2) |
 | Phase 8 owner decision 1 | data goes only to the harness the person chose for the feature | the feature must still be on (R29), but with an active session the data goes to that session's harness, named in the confirmation |
 | Phase 8 owner decision 2 | an agent's draft always needs confirmation | still true for `agentflow_ai_draft`; `agentflow_ai_work` is a read with no confirmation, because nothing starts and the data goes only to the caller |
 | Phase 8 owner decision 3 | the console starts drafts and applies nothing | the console's routed work may now edit files through a session, each write asked of a person |
-| Phase 8 owner decision 4 | drafts in an empty folder, allowed in the primary checkout | kept for the primary checkout only |
+| Phase 8 owner decision 4 | drafts in an empty folder, allowed in the primary checkout | the empty folder stays for fresh drafts; drafts in the primary checkout are refused (owner answer 9) |
 | Phase 9 owner decisions 1 to 5, R1 to R10 | | unchanged: review, compare and delegation keep their own sessions (operation table) |
 | Phase 10 draft R13, R14 | CI fix as patch text, never applied | withdrawn: the receiving session edits (owner decisions 1 and 2) |
 | Phase 10 draft R16 | resume is person-only | withdrawn: owner decision 6 |
 | Phase 10 draft R23 | only a person adds a shared file | agents may add one with confirmation each time (owner decision 7); see 10B |
+| Phase 10A revision R27 | untrusted routed text raised a person's session to `confirm` | withdrawn (owner answer 10) |
+| Phase 10A revision R31 | the primary checkout kept the empty-folder draft; only an edit was refused | every draft and package there is refused (owner answer 9) |
 
 ### Phase 10A restrictive readings
 
@@ -6645,11 +6681,12 @@ These questions change what agents may do or what leaves the machine, and the ow
 
 | | Question | Taken |
 | --- | --- | --- |
-| R27 | An active session started by a person with their allow rules receives routed work that carries untrusted text. Do the person's allow rules still apply? | No. That turn and every later one have the `confirm` ceiling. |
+| R27 | An active session started by a person with their allow rules receives routed work that carries untrusted text. Do the person's allow rules still apply? | **Withdrawn.** The owner answered "No, keep my rules" (answer 10): they still apply. Sessions agentflow starts for routed work still ask before writes. |
 | R28 | Does a follow-up from someone other than the starter keep the starter's ceiling? | No. The stricter one applies from that turn on, and a ceiling is never lowered. |
 | R29 | May routed work send data when the feature is off? | No. `Session` and `New` need `ai.features.<id>.harness` set, in both layers. |
 | R30 | May an agent queue a turn on a session? | Only on one an agent started, always with confirmation, `--yes` ignored. |
-| R31 | A person's work in the primary checkout, for a feature that edits (CI fix) | Refused (`primary_checkout`), with the explanation-only draft offered. |
+| R31 | Does answer 9's "Refuse" cover more than drafts: `ai work` packages and the CI explanation? | Yes. Every AI operation in the primary checkout other than a read of past sessions (`ai status`, `history`, `usage`) is refused `primary_checkout`, with the fix `agentflow start <task> --worktree`. |
+| R33 | With no active session, does a person's `Text` draft start a `New` session that asks before writes (owner decision 3), or a fresh draft session? | A fresh draft session in an empty folder, as released: it cannot write at all, which is stricter than asking. Only `Edit` work starts `New`. |
 
 ### Phase 10A compatibility
 
@@ -6657,9 +6694,17 @@ Against the contracts in `AGENTS.md`:
 
 - **No MCP tool name or input field changes or goes away.** `agentflow_ai_work`, `agentflow_ai_send` and `agentflow_ai_resume` are new. `agentflow_ai_draft`, `agentflow_ai_run`, `agentflow_ai_review`, `agentflow_ai_compare` and `agentflow_delegate` behave as released for agents.
 - **Additive output:** `route` and `turn` on drafts, `turns` and `queued` on sessions, the state `idle`, and `ai.session.turn`.
-- **A person's `ai draft` and `--ai`** keep their flags and output shape, so no listed contract changes. Their documented guarantee that "a draft can change nothing" is withdrawn for linked worktrees. That is a behaviour change the README and `docs/ai-drafts.md` must state; it is not breaking by `AGENTS.md`'s list.
-- **Cannot be done without breaking:** making `agentflow_ai_draft` hand work to the calling agent, which the owner's rule asks for. Its result would change from a `Draft` to a `Package`, and it would stop starting a harness. The contract adds `agentflow_ai_work` instead and leaves `agentflow_ai_draft` as it is (follow-up question 1).
-- **One released tool is narrowed (phase 10B R32):** today an agent's `config set` or `agentflow_config_apply` edit that removes an ID from `ai.harnesses.disabled` returns `needs_confirmation`. After R32 it is refused `needs_person`. No tool name, input field or output field changes, so it is not breaking by `AGENTS.md`'s list. In the architect's judgement it needs no `!`: it only refuses an agent what a person can still do. It is a behaviour change the README must state, and follow-up question 4 asks whether to narrow it to shared harnesses only. `scripts/e2e-claude.sh` writes `config.yml` directly rather than through a save, and no earlier demo's `config set` removes a disabled ID, so neither is affected.
+- **A person's `ai draft` and `--ai`** keep their flags and output shape, so no listed contract changes. Their documented guarantee that "a draft can change nothing" is withdrawn when a session is active in the worktree. That is a behaviour change the README and `docs/ai-drafts.md` must state; it is not breaking by `AGENTS.md`'s list.
+- **Answer 8 is additive.** `agentflow_ai_draft` keeps its name, inputs and result shape. For agents it behaves as released in linked worktrees; it gains the field `route`. Handing work to the calling agent is the new `agentflow_ai_work`. So answer 8 needs no `!`.
+- **Answer 9 (drafts refused in the primary checkout): no `!`.** Checked against `AGENTS.md`'s list:
+  - MCP tool names and input fields: unchanged. `agentflow_ai_draft` returns the error shape it already returns for `feature_off`, with the code `primary_checkout` that phase 7 already defines.
+  - The CLI surface used by adapters and templates (`mcp`, `hook`, `lint-msg`, `keys`, `release version`): untouched. `--ai`, `ai draft` and `ai work` are not on the list.
+  - Config schemas, install layout, workflows: untouched.
+  - `make e2e` drafts in the linked worktree `$tmp/task`, so it is unaffected.
+
+  It does take away a released capability: a draft that worked in the primary checkout is now refused, with a fix. That is why it ships alone and is named. Lane 10A.2's PR **`feat: refuse ai drafts in the primary checkout`** carries only this refusal, its tests, golden files, the README, `docs/ai-drafts.md` and the `commit`, `pr`, `ac`, `task` and `review` skills where they mention `--ai`.
+- **Answer 11 (switching a harness on is person-only, phase 10B R32): no `!`.** Today an agent's `config set` or `agentflow_config_apply` edit that removes an ID from `ai.harnesses.disabled` returns `needs_confirmation`; after R32 it is refused `needs_person`. No tool name, input field, output field or config schema changes, and `needs_person` is an existing refusal. It only refuses an agent what a person can still do. `scripts/e2e-claude.sh` writes `config.yml` directly rather than through a save, and no earlier demo's `config set` removes a disabled ID, so neither is affected. Lane 10B.4's PR **`feat: let only a person switch a harness on`** carries only this check, its test, the README and `docs/harnesses.md`.
+- **Why not `!` anyway.** Before 1.0, `!` and `feat` give the same minor bump. A `!` would only add the breaking label and make `auto-promote.yml` refuse the promotion (it refuses any breaking commit in `origin/main..SHA`), which hands it to the owner. Neither change breaks a listed contract, so the label would be wrong. If the owner wants them labelled breaking, the titles gain `!` and the owner runs `agentflow promote` for that phase.
 - No config schema changes beyond additive keys. No new dependency.
 
 ### Phase 10A security
@@ -6671,7 +6716,8 @@ Against the contracts in `AGENTS.md`:
 - [ ] The router is the only place that picks a target. No input names a session, a worktree or a target. Agents always get `Caller` or a refusal.
 - [ ] A package passes through `ai.Filter` and the secret refusal. CI logs need the opt-in.
 - [ ] A follow-up queues only under R30, within `max_turns` and the queue cap, and runs only after the previous turn answered.
-- [ ] The ceiling is raised by R27 and R28 and never lowered. A `New` session starts at `confirm`.
+- [ ] The ceiling is raised only by R28 and never lowered. A `New` session starts at `confirm`. An agent-started session never allows. A person-started session keeps the person's rules (answer 10), and the confirmation says so.
+- [ ] The route depends only on the kind, the requester and the place, never on request text. Nothing AI runs in the primary checkout except reads (R31).
 - [ ] A routed draft turn's text is finished by the pure `FinishDraft` and applies nothing.
 - [ ] Resume follows owner decision 6 and R17 to R20 through every surface, and its exact ID file is 0600 and never in an event, log or audit line.
 - [ ] Queue files and prompts are 0600 and removed when used or dropped. Events carry IDs, codes and counts.
@@ -6682,6 +6728,7 @@ Against the contracts in `AGENTS.md`:
 - In the caller's own Claude Code or Codex session, agentflow's chain, ceiling and asks do not apply. Untrusted text in a package can steer that session's edits (owner decision 2, accepted with this warning).
 - In an agentflow session, the harness's own tools stay ungated (phase 7 owner decision 2). A routed turn's hostile text can steer them, and the `confirm` ceiling binds only what reaches agentflow.
 - A session kept open by `stay` holds a harness with the person's sign-in for longer.
+- **A session a person started with their own allow rules runs routed untrusted text under those rules** (owner answer 10). A hostile CI log, review comment or task can make it write files or run commands the rules allow, without asking. The owner chose this; the docs and the confirmation state it.
 
 ### Phase 10A fake agent and test guard
 
@@ -6691,13 +6738,14 @@ Against the contracts in `AGENTS.md`:
 
   | Test | What it proves |
   | --- | --- |
-  | `TestRouterTable` | every row of the operation table |
+  | `TestRouterTable` | every row of the rule and the operation table |
+  | `TestRouteIgnoresContent` | changing the prompt, diff, CI output, review and task text never changes the route |
   | `TestAgentsGetPackages` | `agentflow_ai_work` starts nothing and returns filtered parts; a secret refuses |
   | `TestFollowUpTurns` | queued turns run in order on one harness process; `stay` 0 ends as phase 7; `limit_turns`, `limit_queue` |
-  | `TestFollowUpCeiling` | R27 and R28 |
+  | `TestFollowUpCeiling` | R28; a person-started session keeps its rules for an untrusted turn; a `New` session and an agent-started one ask |
   | `TestAgentSendOnlyOwnSessions` | R30 |
   | `TestRoutedDraftTurn` | the turn's answer becomes `turns/<n>/draft.json`; nothing applied |
-  | `TestPrimaryCheckoutDraftUnchanged` | the phase 8 profile there; CI fix refused (R31) |
+  | `TestPrimaryCheckoutRefusesAI` | every `--ai`, `ai draft`, `agentflow_ai_draft`, `ai work` and the console draft refused `primary_checkout`, feature on or off; reads allowed (answer 9, R31) |
   | `TestConsoleRoutesWork` | the console routes and starts `New` only for a person's routed work |
   | `TestResumeParity` | an agent resumes only an agent-started session, always confirmed |
   | `TestTurnEvents` | `ai.session.turn` payloads carry IDs, codes and counts only |
@@ -6714,10 +6762,11 @@ The setup is as in the phase 9 demo: the fake agent only, a scratch repository a
 | 3. `ai send <ID> "Again" --json`, then `printf 'y\n' \| ai send <ID> "Again" --json` | yes | first `needs_confirmation`; then turn 2 runs on the same harness PID; `turns: 2`; the 10-an-hour count is unchanged |
 | 4. `ai cancel <ID> --yes`; then `ai resume <ID> "Go on" --json`, then `printf 'y\n' \| ai resume <ID> "Go on" --json` | yes; a second start | first `needs_confirmation`; then it resumes on `multi`, the replayed read is denied `resume_replay`, and the turn ends `end_turn` |
 | 5. `ai draft commit --json` | yes | as released: `feature_off`, or `feature_off_account` under the account layer |
+| 6. `cd` to the primary checkout; `ai draft commit --json`; `ai work commit --json` | yes | both refused `primary_checkout`, with the fix `agentflow start <task> --worktree` |
 
 The demo starts two sessions (steps 2 and 4). Each also writes a stub into the account store and counts toward the account's 10 starts an hour, which the demo cannot see. If a step is refused `limit_rate` ("Try again later."), rerun the remaining steps later.
 
-**Go tests only:** a person's routed draft (a terminal), the console's routing, `New` sessions, and the primary checkout. **Person-only:** a routed `ai draft commit` in a real terminal with `multi` idle, and the console's routed draft.
+**Go tests only:** a person's routed draft (a terminal), the console's routing, and `New` sessions. **Person-only:** a routed `ai draft commit` in a real terminal with `multi` idle, and the console's routed draft.
 
 **Gate:** phase 9's gate is passed; the four lanes are merged; `make check` and `make e2e` pass; the demo works as the table says; the security review is done; tag `develop-p10a` (`auto-promote.yml` triggers on `develop-p*` and accepts the name, `^[A-Za-z0-9][A-Za-z0-9._/-]*$`; `promote-guard.sh` matches only the merge message, `promote develop to main (...)`, so no script reads a phase number from the tag); update the ledger.
 
@@ -6727,44 +6776,46 @@ At most four lanes, all start together. 10A.2 and 10A.3 code against 10A.1's fir
 
 | Lane | Model | Owns | Must not touch |
 | --- | --- | --- | --- |
-| 10A.1 Follow-up turns | O | the 10A declarations in `internal/aisession/types.go`, including `ResumeStart` and the resume codes and `worktree_busy` (first PR); `internal/aisession/queue.go` (new); the turn hunks of `host.go`, `manager.go`, `store.go`, `client.go`; `internal/bus/types_phase10.go`, `ai.session.turn` in `notifysock.go`; `internal/config/ai.go`, the 10A rows of `field_meta_table.go`, `schema_coverage_test.go`, `internal/settings/check_ai.go`; `internal/webui/projection_ai_state.go` (first PR) and the turn hunk of `projection_ai.go`; `internal/app/ai_send.go`, `internal/command/ops/ai_send.go`, the fix text of `limit_worktree`; `--mode=multi-turn` in `internal/acp/acptest/**` and `cmd/fake-acp/main.go`; `scripts/e2e-claude.sh`; the `send` lines of the `ai` and `agentflow` skills; the turns section of `docs/ai-sessions.md`; README sections; the blueprint row | `internal/aiwork/**`, `internal/ai/**`, `internal/webui/static/**`, `parity_test.go` |
-| 10A.2 Router and work packages | O | `internal/aiwork/**` (contract `types.go`, `doc.go` first); `internal/ai/package.go` (new: `Prepared.Package`) and its test; `internal/app/ai_work.go`; `internal/command/ops/ai_work.go`; the routing hunks of `ops/ai_draft.go`, `ops/ai_draft_delivery.go`, `ops/ai_draft_tasks.go`, `ops/ai_review.go` (`--send`); `internal/webui/ai_draft.go` (the console route); golden files through `-update`; its `e2e-claude.sh` hunk; the `work` lines of the skills; the routing section of `docs/ai-drafts.md`; README sections | `internal/aisession/**`, `internal/webui/static/**`, `parity_test.go` |
-| 10A.3 Resume | O | `internal/aisession/resume.go` (new) and the resume hunks of `host.go`, `client.go` and `store.go` (`agent-session.id`), after 10A.1's host and client change has merged (its declarations PR is not enough: both lanes change the setup and prompt path); `internal/acp/session_types.go` additions, `LoadSession` in `session.go`, the phase 10A paragraph of `doc.go`; `acptest/resume.go` and its mode lines; `resumes` in `internal/bus/types_phase7.go`; `internal/app/ai_resume.go`, `internal/command/ops/ai_resume.go`; its `e2e-claude.sh` hunk; the resume lines of the skills; the resume section of `docs/ai-sessions.md`; README section | `internal/aiwork/**`, `internal/ai/**`, `internal/webui/**` |
+| 10A.1 Follow-up turns | O | **Step 1, before any code:** check in the pinned ACP schema and the `claude-agent-acp` and `codex-acp` source that a session takes a second `session/prompt` after `end_turn`. **Stop and report if the answer is no.** Then: the 10A declarations in `internal/aisession/types.go`, including `ResumeStart` and the resume codes and `worktree_busy` (first PR); `internal/aisession/queue.go` (new); the turn hunks of `host.go`, `manager.go`, `store.go`, `client.go`; `internal/bus/types_phase10.go`, `ai.session.turn` in `notifysock.go`; `internal/config/ai.go`, the 10A rows of `field_meta_table.go`, `schema_coverage_test.go`, `internal/settings/check_ai.go`; `internal/webui/projection_ai_state.go` (first PR) and the turn hunk of `projection_ai.go`; `internal/app/ai_send.go`, `internal/command/ops/ai_send.go`, the fix text of `limit_worktree`; `--mode=multi-turn` in `internal/acp/acptest/**` and `cmd/fake-acp/main.go`; `scripts/e2e-claude.sh`; the `send` lines of the `ai` and `agentflow` skills; the turns section of `docs/ai-sessions.md`; README sections; the blueprint row | `internal/aiwork/**`, `internal/ai/**`, `internal/webui/static/**`, `parity_test.go` |
+| 10A.2 Router and work packages | O | a PR of its own titled `feat: refuse ai drafts in the primary checkout` (answer 9; "Phase 10A compatibility"); `internal/aiwork/**` (contract `types.go`, `doc.go` first); `internal/ai/package.go` (new: `Prepared.Package`) and its test; `internal/app/ai_work.go`; `internal/command/ops/ai_work.go`; the routing hunks of `ops/ai_draft.go`, `ops/ai_draft_delivery.go`, `ops/ai_draft_tasks.go`, `ops/ai_review.go` (`--send`); `internal/webui/ai_draft.go` (the console route); golden files through `-update`; its `e2e-claude.sh` hunk; the `work` lines of the skills; the routing section of `docs/ai-drafts.md`; README sections | `internal/aisession/**`, `internal/webui/static/**`, `parity_test.go` |
+| 10A.3 Resume | O | **Step 1:** check that `session/load` exists in the pinned schema and what `loadSession` the real harnesses report; stop and report if neither offers it. Then `internal/aisession/resume.go` (new) and the resume hunks of `host.go`, `client.go` and `store.go` (`agent-session.id`), after 10A.1's host and client change has merged (its declarations PR is not enough: both lanes change the setup and prompt path); `internal/acp/session_types.go` additions, `LoadSession` in `session.go`, the phase 10A paragraph of `doc.go`; `acptest/resume.go` and its mode lines; `resumes` in `internal/bus/types_phase7.go`; `internal/app/ai_resume.go`, `internal/command/ops/ai_resume.go`; its `e2e-claude.sh` hunk; the resume lines of the skills; the resume section of `docs/ai-sessions.md`; README section | `internal/aiwork/**`, `internal/ai/**`, `internal/webui/**` |
 | 10A.4 AI panel turns and routes | F | the turn, queue and ceiling hunks of `internal/webui/static/ai-panel.*`; the route display in `static/ai-draft.*`; their `style.css` rules; `internal/webui/ai_phase10a_browser_test.go` and `testdata/ai-turns/**`; `docs/design/ui/ai-panel.md` additions | every Go file other than its browser test |
 
 **Shared files:** `internal/aisession/types.go`, `host.go`, `store.go` and `client.go` are 10A.1's, with 10A.3 by hunk after 10A.1's host change merges. 10A.3 can land `internal/acp` and its declarations earlier. `ops/emit_test.go` is 10A.1's, with 10A.2 and 10A.3 by hunk. Golden files are each lane's own, `-update` only. `README.md` and the blueprint are by section, 10A.1 first. The ADR and the ledger are the coordinator's.
 
 ### Phase 10A what was not verified
 
-- The shape of ACP `session/load`, and whether real harnesses offer `loadSession`.
-- That `claude-agent-acp` and `codex-acp` accept a second `session/prompt` on the same session after `end_turn`. ACP v1 describes multi-turn sessions, but nothing in agentflow has sent a second prompt yet. Lane 10A.1 checks the pinned schema and the adapters' source; if a harness refuses, `stay` and follow-ups end with `protocol` for it.
-- Whether `settings.Save` can tell a person from an agent, which phase 10B's "switching on is person-only" needs (see 10B).
+Each is now the first step of the lane that needs it, which stops and reports if the answer is no.
+
+- The shape of ACP `session/load`, and whether real harnesses offer `loadSession` (10A.3, step 1).
+- That `claude-agent-acp` and `codex-acp` accept a second `session/prompt` on the same session after `end_turn` (10A.1, step 1). ACP v1 describes multi-turn sessions, but nothing in agentflow has sent a second prompt yet. If it does not hold, follow-up turns as designed cannot ship and the owner decides.
+- Whether `settings.Save` can tell a person from an agent, which phase 10B's R32 needs (10B.4, step 1).
 - Nothing was run.
+
+### Phase 10A and PR #183
+
+PR #183 (issue #179, "settings follow the selected providers") is open on `develop`. It changes `internal/settings/{checks,preview,save,switch,types,undo,values,view}.go`, `internal/config/catalog.go` and `field_meta.go`, `internal/consolecfg/**`, `static/settings.js` and `.css`, the settings fixtures in `internal/webui/testdata/settings/**`, the golden files `internal/mcpserver/testdata/golden/tools.json`, `internal/cli/testdata/golden/usage.txt` and `config_switch/**`, the `config` skill, README and a phase 4 amendment in this ADR.
+
+| Lane | Overlap | Schedule |
+| --- | --- | --- |
+| 10B.1 | the loosening lines in `internal/settings/checks.go` | after #183 merges |
+| 10B.4 | the R32 check in `internal/settings/save.go` | after #183 merges |
+| 10A.1, 10B.1 | new config keys: field metadata next to #183's `catalog.go` and `field_meta.go`, and the settings fixture `testdata/settings/catalog.json` if it lists them | rebase on `develop` after #183 and regenerate the fixture; never merge it by hand |
+| 10A.1, 10A.2, 10A.3, 10B.3, 10B.4 | new MCP tools and commands: `tools.json` and `usage.txt` golden files | rebase after #183 and rerun `-update` |
+| every lane | README, skills | by section; rebase |
+| 10A.4, 10B.5 | none: they do not touch `settings.*` | any time |
+
+This ADR's phase 10 text and #183's phase 4 amendment do not touch the same lines.
 
 ### Phase 10A follow-up questions for the owner
 
-1. **Should the released `agentflow_ai_draft` hand the work to the calling agent, as your rule says?**
-   - (a) No. Keep it as it is and add `agentflow_ai_work`, which hands the work to the agent. Nothing breaks. **Recommended; taken.**
-   - (b) Yes. Change it, which is a breaking change: you would run `agentflow promote` yourself.
-   - (c) Keep it for one release with a deprecation note, then change it.
-2. **In the primary checkout, where agentflow never runs a session, what should a draft do?**
-   - (a) Keep today's draft: a separate harness in an empty folder that can only write text. **Recommended; taken.**
-   - (b) Refuse, and tell you to start a task worktree.
-3. **When you send untrusted work (CI output, review comments) to a session you started with your own allow rules, should it ask before every write from then on?**
-   - (a) Yes, for that turn and every later one. **Recommended; taken (R27).**
-   - (b) Only for that turn.
-   - (c) No: keep your rules.
-4. **Switching a harness on (taking it off the "ignore" list) is something agents can do today, with your confirmation, through `config set`. Should it be person-only?**
-   - (a) Person-only for every harness. An agent's `config set` that does it today would then be refused. **Recommended; taken (10B R32).**
-   - (b) Person-only only for harnesses added from a shared file.
-   - (c) Leave it as it is.
-
+Answered on 2026-11-28; recorded as owner decisions 8 to 11 with the coordinator's rulings. None is open.
 
 ## Phase 10B
 
 *Amendment for phase 10B (AI reporting and history), lanes 10B.1 to 10B.5, revised on 2026-11-28 after the owner's answers. It builds on phase 10A, which delivers AI work to the session doing it ("Phase 10A delivery targets and the router"), and starts only after 10A's gate.* `agentflow ai draft standup` and `ai draft eod` write a standup summary and end-of-day notes from this repository's activity. `ai draft ci` explains the failed checks of the branch's head commit and fixes them in the session that does the work. `ai history` lists and searches the sessions agentflow kept; `ai resume` (phase 10A) continues one. `ai harnesses export` and `ai harnesses add` share a harness definition. `ai usage` and the timeline show which feature and harness ran, for how long, and what the harness reported.
 
-**Reports and triage are draft features delivered by the 10A router; history only reads.** Every rule in this section follows from that. Standup, EOD and CI triage are features of the phase 8 framework: an agent gets them as a work package, a person's go to the active agentflow session in the worktree or a new one, and the primary checkout keeps the empty-folder draft. History reads the session store. A shared harness definition is a personal settings edit, through the phase 4 save.
+**Reports and triage are draft features delivered by the 10A router; history only reads.** Every rule in this section follows from that. Standup, EOD and CI triage are features of the phase 8 framework: an agent gets them as a work package, a person's go to the active agentflow session in the worktree or, with none, a fresh session (a draft session for standup and EOD, a `New` session for a CI fix), and the primary checkout refuses them (phase 10A answer 9). History reads the session store. A shared harness definition is a personal settings edit, through the phase 4 save.
 
 Everything in the phase 1 to 9 and 10A sections, their integration amendments included, still holds unless a paragraph here says it changes.
 
@@ -6784,7 +6835,7 @@ Everything in the phase 1 to 9 and 10A sections, their integration amendments in
 | --- | --- | --- | --- |
 | Standup (10B.1) | a short summary of this repository's recent work | a draft feature, delivered by the 10A router | the result is text |
 | EOD (10B.1) | one progress note per task with commits today | a draft feature, delivered by the 10A router | one `eod.post` candidate, which posts nothing until someone runs it |
-| CI triage (10B.2) | why the head commit's checks failed, and the fix | the 10A router: the calling agent, the active agentflow session, a new one, or (primary checkout) an explanation-only draft | the receiving session edits the worktree; an agentflow session asks before each write (R27) |
+| CI triage (10B.2) | why the head commit's checks failed, and the fix | the 10A router: the calling agent, the active agentflow session or a new one; refused in the primary checkout (R31) | the receiving session edits the worktree: a `New` session asks before each write; a session the person started uses the person's rules (answer 10) |
 | History (10B.3) | lists and searches the kept sessions and drafts of this repository | reads the session store | nothing |
 | Harness sharing (10B.4) | exports a definition as a file; adds one from a file (a person, or an agent with confirmation) | a personal settings save | `personal:ai.harnesses.overrides.<id>` and `ai.harnesses.disabled` |
 | Usage (10B.4) | per feature and harness: sessions, time, context use, reported cost | a ledger the session host appends to | `<home>/ai/usage.jsonl`; one audit line per session |
@@ -6797,7 +6848,7 @@ The plan's phase 10 section is wrong or incomplete in these places. The contract
 1. **"Summaries generated from commits, PRs and transitions": nothing gathers transitions.** `app.Standup` (`internal/app/team.go`) reads commit subjects, PRs and the current status of updated Jira tickets. It reads no transition history, and for GitHub Issues, Asana and the file providers it reads no tasks at all. Phase 10 summarizes what agentflow can read: commits, PRs, reviews and the tasks those commits name.
 2. **`app.Standup` is not scoped to this repository.** It searches GitHub for `author:<me>` across every repository and Jira for `assignee = currentUser()` across every project. Sending that to a model would send other repositories' and projects' titles. The standup and EOD drafts gather through a new, scoped read method (R11). `agentflow standup` itself is unchanged.
 3. **EOD notes can only be posted to Jira.** `app.PostEOD` refuses the file providers and Asana, and needs a Jira site. This repository uses `github-issues`, so here an EOD draft is refused `eod_unsupported` and its demo step runs only in Go tests.
-4. **"CI failure triage with a proposed fix in the task worktree"**: the owner decided the fix is made by the session doing the work (phase 10A owner decisions 1 to 3). The owner was told that CI output is untrusted text which a branch's code, its dependencies or another person's pull request can shape, and that it can steer the edits. In an agentflow session every write asks (R27); in the caller's own Claude Code or Codex session agentflow checks nothing.
+4. **"CI failure triage with a proposed fix in the task worktree"**: the owner decided the fix is made by the session doing the work (phase 10A owner decisions 1 to 3). The owner was told that CI output is untrusted text which a branch's code, its dependencies or another person's pull request can shape, and that it can steer the edits. In a `New` session every write asks; in a session the person started, the person's allow rules apply, so the CI text can write without asking (owner answer 10); in the caller's own Claude Code or Codex session agentflow checks nothing.
 5. **agentflow cannot read CI logs today.** `gh.Checks` returns only name, status and conclusion: no check run ID, output, annotations or log. The REST client reads every response body whole (`io.ReadAll`), and so does the GitHub CLI backend (a `bytes.Buffer` on stdout). Lane 10B.2 adds bounded reads. The job log endpoint answers with a redirect to another host; how both backends handle it is not verified.
 6. **"Usage recorded in audit" conflicts with phase 7.** Phase 7's security review says no audit line carries cost. ACP's `usage_update` carries context use (`used`, `size`) and an optional cost the agent reports, not tokens spent. The contract keeps a usage ledger in the agentflow home and writes an audit line with IDs and codes only (R25).
 7. **"Usage per feature and harness in the timeline"**: the timeline is rebuilt from `op.*` events, which carry no session ID. The contract adds an `ai_session` operation link, and the timeline projection reads usage from the store. Cost never enters an event.
@@ -6831,7 +6882,7 @@ These questions change what agents may do, what leaves the machine or what gets 
 | R24 | What may an export reveal? | No sign-in fields. An absolute command path is refused, since it names the person's folders. |
 | R25 | Where does cost go? | Only into `session.json` (as in phase 7) and the usage ledger, both 0600 in the agentflow home. Audit lines and events carry IDs, codes and counts. |
 | R26 | Is editing a harness override a loosening edit? | Yes, when it adds an entry or changes `command`, `args`, `kind` or `base_commands`. |
-| R32 | Who may switch a harness on (remove it from `ai.harnesses.disabled`)? | Only a person, for every harness (owner decision 7, read for all harnesses; follow-up question 4). Today an agent can, through `config set` or `agentflow_config_apply`: the edit is a `shrink` loosening, which returns `needs_confirmation` to the agent, and an agent that applies its own token switches it on. |
+| R32 | Who may switch a harness on (remove it from `ai.harnesses.disabled`)? | Only a person, for every harness (owner decision 7; confirmed by owner answer 11). Ships in its own PR, `feat: let only a person switch a harness on`, with no `!` ("Phase 10A compatibility"). Today an agent can, through `config set` or `agentflow_config_apply`: the edit is a `shrink` loosening, which returns `needs_confirmation` to the agent, and an agent that applies its own token switches it on. |
 
 ### Phase 10B patterns
 
@@ -6891,7 +6942,7 @@ const (
 - **Read methods** (`internal/app/ai_draft_reports.go`): `app.ReportDraftContext(ctx, since)` and `app.EODDraftContext(ctx, since)`. They read GitHub only after `a.GitHubRepo` names a GitHub `origin`, with every search carrying `repo:<owner/name>` (R11). The task provider is asked only for the keys found. With no `origin` and no task provider they make no network call; `TestReportGatherOffline` proves it with a transport that fails every request.
 - **Refusal codes of Gather:** `nothing_to_draft` (no commit in the window), `no_task` (eod: no commit names a task), `eod_unsupported` (the task provider is not Jira; the fix names `agentflow eod post`), and phase 8's `secret_in_context`.
 - `ai.Features()` order becomes commit, pr, ticket, ac, reply, standup, eod, ci. So the console's feature list can request all three, with no inputs beyond the hint, and the 10A router delivers them.
-- **Delivery** is phase 10A's for every row: a `Package` for an agent (`ai work standup`, `agentflow_ai_work`), a turn on the active session or a `New` session for a person in a linked worktree, and the phase 8 draft profile in the primary checkout.
+- **Delivery** is phase 10A's for every row: a `Package` for an agent (`ai work standup`, `agentflow_ai_work`), a turn on the active session or a fresh draft session for a person in a linked worktree, and a refusal in the primary checkout (phase 10A answer 9).
 - `TestDraftNeverWrites`'s allowlist gains `ReportDraftContext`, `EODDraftContext` and `CIDraftContext`.
 
 ### Phase 10B CI triage (lane 10B.2)
@@ -6915,9 +6966,9 @@ const (
 | Caller | What happens |
 | --- | --- |
 | An agent | `ai work ci` / `agentflow_ai_work {feature: ci}`: a `Package` with the failure data and the fix task. The agent edits its own worktree. agentflow checks none of those edits. |
-| A person, active session | a follow-up turn on it, under the `confirm` ceiling from then on (R27): each write and terminal asks. |
+| A person, active session | a follow-up turn on it, under the session's own ceiling: a session the person started uses the person's allow rules, so CI text can write without asking (answer 10); the confirmation says so. |
 | A person, no active session | a `New` session with `ai.features.ci.harness`, `confirm` ceiling. |
-| The primary checkout | the explanation only, as a phase 8 draft in an empty folder; the fix is refused `primary_checkout` (R31), with the fix `agentflow start <task> --worktree`. |
+| The primary checkout | refused `primary_checkout` (R31), with the fix `agentflow start <task> --worktree`. |
 
 agentflow never applies, writes or tests anything for CI triage itself: the edits are the session's. The draft's findings are shown as in phase 9.
 
@@ -7164,7 +7215,7 @@ Model text and snippets are text, never HTML; addresses are not links. Connectio
 The phase 7 to 9 guards hold. In addition:
 
 - **`acptest.DraftAnswers`** (lane 10B.1, first PR) gains valid and invalid answers for `standup`, `eod` and `ci`. So `--mode=draft` and `--mode=draft-invalid` play them. The valid `ci` answer carries one finding.
-- **New `cmd/fake-acp` mode** (lane 10B.1): `--mode=ci-fix`. On a `ci` prompt it asks to write `notes.txt` (`fs/write_text_file`), then `.git/hooks/pre-commit` and `.claude/settings.json`, then answers a valid `ci` draft. Run as a routed turn, the first write must ask (R27), the hook write must be denied and the control-file write must ask.
+- **New `cmd/fake-acp` mode** (lane 10B.1): `--mode=ci-fix`. On a `ci` prompt it asks to write `notes.txt` (`fs/write_text_file`), then `.git/hooks/pre-commit` and `.claude/settings.json`, then answers a valid `ci` draft. Run in a `New` session, the first write must ask, the hook write must be denied and the control-file write must ask. Run as a turn on a session a person started with an allow rule for `notes.txt`, that write must not ask, and the hook write must still be denied.
 - **`aisessiontest.Home(tb)`** writes no `ai.features.standup`, `eod` or `ci` and no `ci.logs`.
 - **No real GitHub or Jira.** Report and CI gathers in tests use `httptest`. `TestReportGatherOffline` and `TestCIGatherNoGitHub` use a transport that fails every request, and show that no `gh` is looked up or installed (`managedcli.Ensure` is never reached).
 - **`make e2e`** (lane 10B.1 writes the lines; 10B.3 and 10B.4 add theirs by hunk). After the phase 7 to 9 steps, every new feature stays off. Claude calls:
@@ -7182,7 +7233,7 @@ The phase 7 to 9 guards hold. In addition:
   | `TestEODCandidateOnly` | one `eod.post` candidate; nothing posted |
   | `TestCILogsOffByDefault` | no log request and no `log` part unless both layers turn `ci.logs` on (R12) |
   | `TestCIBoundedReads` | an endless body is cut at the caps on both backends; the redirect gets no `Authorization` |
-  | `TestCIFixAsksBeforeWrites` | with `ci-fix` as a routed turn: every write asks, `.git` is denied; in the primary checkout only the explanation runs (R31) |
+  | `TestCIFixAsksBeforeWrites` | with `ci-fix` in a `New` session every write asks; on a person's session their rules apply; `.git` is always denied; in the primary checkout it is refused (R31) |
   | `TestHistoryScopeAndSearch` | another repository's sessions are not listed or searched; the byte and time caps; no pattern syntax |
   | `TestUsageLedger` | one record per session, stubs excluded; 0600; retention; no cost in `audit.log` or any event (R25) |
   | `TestTimelineUsage` | an `ai.run` operation shows its session's usage after `ai.session.ended` |
@@ -7272,7 +7323,7 @@ The person, their personal layer, the account home and the harness binaries they
 
 - [ ] Standup and EOD send only this repository's activity (R11); no request is made without a GitHub `origin`; `agentflow standup` is unchanged.
 - [ ] CI triage reads only `HEAD`'s check runs in `origin` (R15). Every new GitHub read is bounded on both backends. The log redirect gets no token. Logs are sent only with `ci.logs` on in both layers (R12). Each part goes through `ai.Filter`, and a remaining secret refuses the draft.
-- [ ] CI work is delivered only by the 10A router. In an agentflow session every write and terminal asks (R27). In the primary checkout only the explanation runs (R31). agentflow itself writes nothing.
+- [ ] CI work is delivered only by the 10A router. In a `New` session every write and terminal asks; a person's session uses the person's rules (answer 10). In the primary checkout it is refused (R31). agentflow itself writes nothing.
 - [ ] History reads only the caller's repository. Search is a bounded substring. Snippets are capped and sanitized (R22). Nothing deletes (R21).
 - [ ] The usage ledger is 0600 in 0700 directories. No cost reaches an audit line, an event or a repository store (R25).
 - [ ] A shared file passes the plugin-layer rules and R23. Adding one needs a person's y/N or an agent's confirmation every time, lands disabled and goes through the settings save, with its loosening review (R26) and undo. Switching any harness on is person-only (R32). Export leaks no sign-in field or path (R24).
@@ -7331,10 +7382,10 @@ A lane changes only the files it owns. A lane that needs another lane's file, or
 
 | Lane | Model | Owns | Must not touch |
 | --- | --- | --- | --- |
-| 10B.1 Reports and the phase 10B platform | S | the phase 10 additions to `internal/ai/types.go` (first PR); the phase 10 hunks of `internal/ai/registry.go`, `run.go` and `answer.go` (`Reporter` and the ready rules), and tests; the allowlist rows in `internal/ai/guard_test.go`; `internal/ai/features/standup.go`, `eod.go` and tests; `internal/app/ai_draft_reports.go` and its test; `internal/config/ai.go`, the phase 10 rows of `field_meta_table.go` and `schema_coverage_test.go`; `internal/settings/check_ai.go`, `check_harness.go` (R26) and the loosening lines in `checks.go`; `internal/command/ops/ai_draft.go` (feature values, `--since`, `--check`, report output) and the same inputs in `ops/ai_work.go` and its test; `acptest.DraftAnswers` and `--mode=ci-fix` in `internal/acp/acptest/**` and `cmd/fake-acp/main.go` (first PR); `scripts/e2e-claude.sh`; `adapters/claude-code/skills/standup/SKILL.md`, `eod/SKILL.md`, the draft lines of `skills/ai/SKILL.md` and `skills/agentflow/SKILL.md`; the reports section of `docs/ai-drafts.md`; README sections on the three drafts and the new keys; the blueprint row | `features/ci.go`; `internal/aisession/**`; `internal/aiwork/**`; `internal/gh/**`; `internal/webui/**`; `parity_test.go` |
+| 10B.1 Reports and the phase 10B platform | S | its `checks.go` and settings hunks after PR #183 merges; the phase 10 additions to `internal/ai/types.go` (first PR); the phase 10 hunks of `internal/ai/registry.go`, `run.go` and `answer.go` (`Reporter` and the ready rules), and tests; the allowlist rows in `internal/ai/guard_test.go`; `internal/ai/features/standup.go`, `eod.go` and tests; `internal/app/ai_draft_reports.go` and its test; `internal/config/ai.go`, the phase 10 rows of `field_meta_table.go` and `schema_coverage_test.go`; `internal/settings/check_ai.go`, `check_harness.go` (R26) and the loosening lines in `checks.go`; `internal/command/ops/ai_draft.go` (feature values, `--since`, `--check`, report output) and the same inputs in `ops/ai_work.go` and its test; `acptest.DraftAnswers` and `--mode=ci-fix` in `internal/acp/acptest/**` and `cmd/fake-acp/main.go` (first PR); `scripts/e2e-claude.sh`; `adapters/claude-code/skills/standup/SKILL.md`, `eod/SKILL.md`, the draft lines of `skills/ai/SKILL.md` and `skills/agentflow/SKILL.md`; the reports section of `docs/ai-drafts.md`; README sections on the three drafts and the new keys; the blueprint row | `features/ci.go`; `internal/aisession/**`; `internal/aiwork/**`; `internal/gh/**`; `internal/webui/**`; `parity_test.go` |
 | 10B.2 CI triage | O | `internal/ai/features/ci.go` and tests; `internal/app/ai_draft_ci.go` and its test; `internal/gh/checks.go`, `internal/gh/raw.go` (new) and tests; the CI lines of `skills/ai/SKILL.md`; `docs/ai-ci.md` (new); the README section on CI triage; its blueprint row, after 10B.1's | everything 10B.1, 10B.3, 10B.4 or 10B.5 owns; the existing functions of `internal/gh/gh.go` and `cli.go` |
 | 10B.3 History | S | `internal/aisession/history.go` (new) and its test; `internal/app/ai_history.go` and its test; `internal/command/ops/ai_history.go` and its test; the phase 10B rows in `ops/emit_test.go`; `internal/webui/projection_ai_state.go` (first PR: `History`, `Usage`), the history hunk of `projection_ai.go`, and tests; its `e2e-claude.sh` hunk; the history lines of `skills/ai/SKILL.md` and `skills/agentflow/SKILL.md`; the history section of `docs/ai-sessions.md`; the README section on `ai history` | `internal/ai/**`; every other `internal/aisession/**` file; `internal/harness/**`; `internal/webui/static/**`; `parity_test.go` |
-| 10B.4 Harness sharing and usage | S | `internal/harness/share.go` (new) and its test; `internal/aisession/usage.go` (new) and its test; the `RecordUsage` call and the `ai.usage` audit line in the end path of `host.go`; the R32 check in `internal/settings/save.go` and its test; `internal/app/ai_harnesses_share.go`, `ai_usage.go` and tests; `internal/command/ops/ai_harnesses_share.go`, `ai_usage.go` and tests; the `Links` hunks of `ops/ai_sessions.go`, `ops/ai_review.go` and, after 10B.1's, `ops/ai_draft.go`; `OpLinkSession` in `internal/bus/types_phase3.go`; `internal/webui/projection_timeline.go`, `projection_timeline_state.go` and tests; the usage hunk of `projection_ai.go`, after 10B.3's; its `e2e-claude.sh` hunk; the harness and usage lines of `skills/ai/SKILL.md` and `skills/agentflow/SKILL.md`; the sharing section of `docs/harnesses.md`; README sections on `ai harnesses add` and `export`, `ai usage` and the timeline's usage; its blueprint row | `internal/ai/**`; every other `internal/harness/**` file; `internal/aisession/types.go`; `internal/webui/static/**`; `parity_test.go` |
+| 10B.4 Harness sharing and usage | S | **Step 1, before any code:** check that `settings.Save` can tell a person from an agent on every path (CLI, MCP, console). **Stop and report if the answer is no.** Starts after PR #183 merges. Then: `internal/harness/share.go` (new) and its test; `internal/aisession/usage.go` (new) and its test; the `RecordUsage` call and the `ai.usage` audit line in the end path of `host.go`; the R32 check in `internal/settings/save.go` and its test, in a PR of its own titled `feat: let only a person switch a harness on`; `internal/app/ai_harnesses_share.go`, `ai_usage.go` and tests; `internal/command/ops/ai_harnesses_share.go`, `ai_usage.go` and tests; the `Links` hunks of `ops/ai_sessions.go`, `ops/ai_review.go` and, after 10B.1's, `ops/ai_draft.go`; `OpLinkSession` in `internal/bus/types_phase3.go`; `internal/webui/projection_timeline.go`, `projection_timeline_state.go` and tests; the usage hunk of `projection_ai.go`, after 10B.3's; its `e2e-claude.sh` hunk; the harness and usage lines of `skills/ai/SKILL.md` and `skills/agentflow/SKILL.md`; the sharing section of `docs/harnesses.md`; README sections on `ai harnesses add` and `export`, `ai usage` and the timeline's usage; its blueprint row | `internal/ai/**`; every other `internal/harness/**` file; `internal/aisession/types.go`; `internal/webui/static/**`; `parity_test.go` |
 | 10B.5 Views | F | `internal/webui/static/ai-history.*`, `static/ai-report.*`; mount lines in `static/ai-panel.js`; script tags and sections in `static/index.html`; the state dispatch in `static/app.js`; `ai-history` and `ai-report` rules in `static/style.css`; the usage hunk of `static/timeline.*`; `internal/webui/ai_phase10_browser_test.go`; `internal/webui/testdata/ai-history/**`, `testdata/ai-report/**`; `docs/design/ui/ai-history.md`, `ai-report.md`; the README section on the views | every Go file other than its browser test; every other static file |
 
 **Every shared file has one owner:**
@@ -7364,7 +7415,7 @@ A lane changes only the files it owns. A lane that needs another lane's file, or
 
 The contract rests on reading the code on `develop` at `1afc947`. Nothing below was run.
 
-- That `settings.Save` can tell a person from an agent (R32). Lane 10B.4.
+- That `settings.Save` can tell a person from an agent (R32). This is lane 10B.4's first step: stop and report if it cannot.
 - That an agent can no longer switch a harness on by any other route than a settings save: `config set`, `agentflow_config_apply`, the console's Settings page and a direct edit of `config.yml` were considered; the last is a same-user write agentflow cannot stop.
 - What ACP v1's `usage_update.used` and `cost` mean, beyond the field names. Lane 10B.4.
 - GitHub: that an Actions check run's ID is its job ID, the log redirect and `Range`, the annotations limit, and `gh api` on a non-JSON body. Lane 10B.2.
@@ -7374,4 +7425,4 @@ The contract rests on reading the code on `develop` at `1afc947`. Nothing below 
 
 ### Phase 10B owner questions
 
-Answered on 2026-11-28; recorded in "Phase 10A owner decisions". The open follow-up questions are in "Phase 10A follow-up questions for the owner".
+Answered on 2026-11-28; recorded in "Phase 10A owner decisions" (decisions 1 to 11). None is open.
