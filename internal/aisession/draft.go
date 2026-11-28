@@ -228,6 +228,7 @@ type draftCounts struct {
 	Candidates []json.RawMessage `json:"candidates"`
 	Issues     []json.RawMessage `json:"issues"`
 	Warnings   []json.RawMessage `json:"warnings"`
+	Findings   []json.RawMessage `json:"findings"` // a review's (phase 9)
 }
 
 // finishDraft runs Options.FinishDraft with the targets file, the end code
@@ -268,7 +269,7 @@ func (h *host) finishDraft(ctx context.Context, code string, before, after map[s
 	_ = json.Unmarshal(b, &c)
 	h.ev.send(ctx, bus.TypeAIDraftFinished, bus.AIDraftFinished{
 		Session: string(h.id), Feature: SanitizeLine(c.Feature, 32), State: SanitizeLine(c.State, 16), Code: SanitizeLine(c.Code, 64),
-		Candidates: len(c.Candidates), Issues: len(c.Issues), Warnings: len(c.Warnings),
+		Candidates: len(c.Candidates), Issues: len(c.Issues), Warnings: len(c.Warnings), Findings: len(c.Findings),
 	})
 }
 

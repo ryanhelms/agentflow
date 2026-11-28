@@ -3,6 +3,7 @@ package worktree
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -435,5 +436,52 @@ func TestSweepKeepRepoLeavesOtherRepositories(t *testing.T) {
 	}
 	if res.Worktrees[0].State != StateWouldFinish || len(res.Repos) != 1 || res.Repos[0] != "/h/agent-commander" {
 		t.Fatalf("home %+v repos %v", res.Worktrees[0], res.Repos)
+	}
+}
+
+// TestSweepKeepsDelegateAndCompare (R8): a merged delegate/* or compare/*
+// worktree is reported protected, with the ai discard fix, and kept.
+func TestSweepKeepsDelegateAndCompare(t *testing.T) {
+	_, primary := fixture(t)
+	s := Resolve(&config.Repo{}, &config.User{})
+	ctx := t.Context()
+	var paths []string
+	gh := map[string]string{}
+	for i, b := range []string{"delegate/aid_0123456789abcdef", "compare/aic_0123456789abcdef/fake"} {
+		wt := addWorktree(t, s, primary, b)
+		commitFile(t, wt, fmt.Sprintf("x%d.go", i))
+		git(t, wt, "push", "-q", "origin", b)
+		squashMerge(t, primary, b)
+		gh[b] = `{"state":"MERGED","mergedAt":"x","baseRefName":"develop","headRefOid":"` + git(t, wt, "rev-parse", "HEAD") + `"}`
+		paths = append(paths, wt)
+	}
+	opt := Options{Protected: config.DefaultProtected, StaleDays: 7, GH: fakeGH(gh),
+		Now: func() time.Time { return time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC) }}
+	res, err := PlanSweep(ctx, []string{primary}, opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, w := range res.Worktrees {
+		if strings.HasPrefix(w.Branch, "delegate/") || strings.HasPrefix(w.Branch, "compare/") {
+			n++
+			if w.State != StateProtected || !strings.Contains(w.Detail, "agentflow ai discard a") {
+				t.Errorf("%s: %s %q", w.Branch, w.State, w.Detail)
+			}
+		}
+	}
+	if n != 2 {
+		t.Fatalf("worktrees %+v", res.Worktrees)
+	}
+	if err := ApplySweep(ctx, res, opt); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range paths {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("sweep removed %s", p)
+		}
+	}
+	if p, err := PlanFinish(ctx, primary, "delegate/aid_0123456789abcdef", opt); err == nil || p == nil || p.State != StateProtected {
+		t.Fatal("finish removed a delegate worktree")
 	}
 }

@@ -31,11 +31,13 @@ type AutonomyAction struct {
 var autonomyCatalog = map[string]struct{ classes, confirmation string }{
 	"adr_draft":             {"local", ""},
 	"ai.cancel":             {"local", "Cancels an ACP session."},
+	"ai.compare":            {"local", "Starts AI sessions in new worktrees, one per harness."},
 	"ai.draft":              {"remote", "Drafting sends the listed context to the feature's harness."},
 	"ai.fetch":              {"remote", "A session's web fetch always asks a person unless a personal rule allows it."},
 	"ai.fs.read":            {"read", "A session reads a file in its worktree."},
 	"ai.fs.write":           {"local", "A session writes a file in its worktree."},
 	"ai.permission":         {"local", "A session's tool of an unknown kind always asks a person."},
+	"ai.review":             {"remote", "Sends the branch's changes to a harness for a second opinion."},
 	"ai.run":                {"local", "Starting an ACP session always requires confirmation."},
 	"ai.terminal":           {"local", "A session's command always asks a person unless a personal rule allows the program."},
 	"comment":               {"remote", "Some provider routes require confirmation."},
@@ -45,6 +47,7 @@ var autonomyCatalog = map[string]struct{ classes, confirmation string }{
 	"console.reply":         {"local", "Repository console replies require confirmation."},
 	"console.settings":      {"local remote", "Settings saves require confirmation."},
 	"delegate":              {"local", "Sends a task to, or starts, an agent session in another repository."},
+	"delegate.session":      {"local", "Starts an AI session in a new worktree of another repository."},
 	"docs_publish":          {"local remote", "Publication can require confirmation for the selected provider route."},
 	"eod":                   {"remote", ""},
 	"finish":                {"remote", "Removes the worktree and deletes the local and remote branch."},
@@ -79,7 +82,8 @@ func ValidAutonomyAction(action string) bool {
 func DescribeAutonomyAction(action string) (AutonomyAction, bool) {
 	v, ok := autonomyCatalog[action]
 	required := strings.HasPrefix(action, "setup.") || strings.HasPrefix(action, "console.") || action == "release_publish" || action == "ticket_create" || action == "plugin.install" || action == "plugin.approve" ||
-		action == "ai.run" || action == "ai.terminal" || action == "ai.fetch" || action == "ai.permission"
+		action == "ai.run" || action == "ai.terminal" || action == "ai.fetch" || action == "ai.permission" ||
+		action == "delegate.session" || action == "ai.compare"
 	return AutonomyAction{Classes: strings.Fields(v.classes), Confirmation: v.confirmation, Mandatory: ok && required}, ok
 }
 

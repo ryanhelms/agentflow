@@ -252,9 +252,11 @@ func (b *tableBuilder) personal() {
 	b.add(l, "worktree.root", "", ctl(groupWorktrees, WidgetFilePicker, "Personal worktree root",
 		"Directory that holds new task worktrees, as root/repository/branch, for repositories that set no root of their own.",
 		withApplies(AppliesNewWorktrees), dir("home")))
+	// Phase 9: adding an entry or changing its path loosens, since it names
+	// a repository a delegation over ACP may add a worktree to.
 	b.add(l, "worktree.checkouts", "", ctl(groupWorktrees, WidgetKVTable, "Primary checkouts",
 		"Maps a repository name to the directory of its primary checkout, for checkouts outside the default location.",
-		withApplies(AppliesNewWorktrees), withAdvanced()))
+		withApplies(AppliesNewWorktrees), withAdvanced(), withLoosens(LoosensEnable)))
 
 	b.add(l, "atlassian.email", "", ctl(groupIntegrations, WidgetText, "Atlassian e-mail",
 		"E-mail address of your Atlassian account, used to sign in to Jira and Confluence.", withPlaceholder("you@example.com")))
@@ -271,6 +273,25 @@ func (b *tableBuilder) personal() {
 	b.aiHarnesses()
 	b.aiSessions()
 	b.aiDrafts()
+	b.aiPhase9()
+}
+
+// aiPhase9 lists the personal ai.features.review and ai.compare fields
+// (ADR "Phase 9 configuration keys"). A repository can set none of them.
+// Adding a review harness, setting or changing the test command and raising
+// the test time limit loosen.
+func (b *tableBuilder) aiPhase9() {
+	const l = FieldPersonal
+	b.add(l, "ai.features.review.harnesses", "", ctl(groupAI, WidgetChips, "Harnesses for second opinions",
+		"Harness IDs that `agentflow ai review --with` may send your branch's changes to for a second opinion. Empty turns second opinions off, so nothing is sent.",
+		withLoosens(LoosensEnable)))
+	b.add(l, "ai.compare.test_command", "", ctl(groupAI, WidgetText, "Test command for compares",
+		"The command `agentflow ai compare` runs in each compare worktree, only for a compare you confirm, split into words and run without a shell. Empty means compares run no tests.",
+		withLoosens(LoosensEnable), withPlaceholder("make test")))
+	b.add(l, "ai.compare.test_timeout", "", ctl(groupAI, WidgetDuration, "Test time limit per worktree",
+		"How long the compare test command may run in each worktree before agentflow stops it.",
+		withApplies(AppliesNextRun), withLoosens(LoosensEnable),
+		withDurationLimits(MinAICompareTestTimeout.String(), MaxAICompareTestTimeout.String()), withPlaceholder("10m")))
 }
 
 // aiHarnesses lists the personal ai.harnesses fields (ADR "Phase 6

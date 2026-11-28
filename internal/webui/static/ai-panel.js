@@ -1429,9 +1429,14 @@
     });
     for (const node of options.root.querySelectorAll("#page-ai pre[data-command]")) node.replaceWith(command(node.textContent, "Command"));
 
+    // The helpers the other views of this page draw with, so all of them treat untrusted text the same way.
+    const kit = {text, list, record, count, time, pick, plural, number, shown, block, exact, whole, wholeBlock, bytes, parts, markName, codeName, clock, remaining, element, stateTag, setTag, put, term, plainCode, sessionForm, now, open,
+      sessionState, stateView, askHeading, reasonText, lineDiff, command, exactly, scroller, lazy};
     return {
       show, status, tick, select,
-      drafts: scope.AgentflowAIDraft ? scope.AgentflowAIDraft.createDraft({...options, kit: {text, list, record, count, time, pick, plural, number, shown, block, exact, whole, wholeBlock, bytes, parts, markName, codeName, clock, remaining, element, stateTag, setTag, put, term, plainCode, sessionForm, now, open}}) : null, // the draft view (ai-draft.js)
+      drafts: scope.AgentflowAIDraft ? scope.AgentflowAIDraft.createDraft({...options, kit}) : null, // the draft view (ai-draft.js)
+      delegations: scope.AgentflowAIDelegate ? scope.AgentflowAIDelegate.createDelegate({...options, kit}) : null, // the delegated-session view (ai-delegate.js)
+      compares: scope.AgentflowAICompare && scope.AgentflowAIDelegate ? scope.AgentflowAICompare.createCompare({...options, kit}) : null, // the compare view (ai-compare.js)
       get state() { return current; },
       get selected() { return selected; }
     };

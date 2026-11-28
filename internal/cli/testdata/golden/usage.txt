@@ -49,9 +49,10 @@ Work
   finish [BRANCH] [--dry-run] [--yes]
                                  after the PR merges: remove the worktree, the local and the remote branch
   sweep [--all-repos] [--dry-run] [--stale-days N] [--json] [--yes]
-  delegate --repo NAME [--agent claude|codex] [--start] [--dry-run] [--json] [--yes] TASK
+  delegate --repo NAME [--harness H] [--agent claude|codex] [--start] [--dry-run] [--json] [--yes] TASK
                                  hand TASK to a session in another repository: a running tmux
-                                 session there, or a new one in its checkout
+                                 session there, or a new one in its checkout; --harness starts
+                                 an AI session over ACP in a new worktree there (always asks)
                                  finish merged worktrees; report dirty, unpushed, stale and orphaned ones
   promote [--from develop] [--to main] [--dry-run] [--yes]
                                  open the develop -> main release PR (merge commit); people only, not agents
@@ -91,13 +92,25 @@ Work
   ai draft FEATURE [--path P]... [--text TEXT | --text -] [--template NAME --template-revision REV] [--project P] [--type T]
            [--link-to REF] [--key KEY] [--thread ID] [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json]
                                  draft text for commit, pr, ticket, ac or reply with your harness; shows what it sends first
+  ai review --with H [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json]
+                                 ask a harness you listed for a second opinion on the branch; shows what it sends first, posts nothing
   ai status [SESSION] [--follow] [--since SEQ] [--json]
                                  AI sessions and their waiting requests, or one session's transcript
   ai respond SESSION ASK (--allow | --reject) [--json]
                                  answer a request a session waits on; --allow only in your own terminal, it always asks
-  ai cancel SESSION [--yes] [--json]
-                                 stop an AI session; its waiting requests are answered cancelled
+  ai discard ID [--json]
+                                 remove a delegation's (aid_) or compare's (aic_) worktrees and branches;
+                                 only you, in your own terminal: it lists what is lost and always asks
+  ai cancel (SESSION | COMPARE) [--yes] [--json]
+                                 stop an AI session, or every run of a compare (aic_); waiting requests
+                                 are answered cancelled
   push [--prepare | --confirm-token TOKEN] [--yes]   publish the current feature branch
+  ai compare --harness H --harness H [--harness H]... [--detach] [--dry-run] [--yes] [--json] PROMPT
+                                 run one prompt on 2 to 4 harnesses, each in a new worktree; always asks first
+  ai compare status [ID] [--json]
+                                 this repository's compares, or one with each run's diff and test
+  ai compare test ID [--json]
+                                 run your test command in each of a compare's worktrees; you only, always asks
   pr mark-ready [--prepare | --confirm-token TOKEN] [--yes]   mark the current draft pull request ready for review
   commit [-m MSG | --ai] [--path PATH] [--prepare | --confirm-token TOKEN] [--split] [--dry-run] [--yes]   guided commit using the configured workflow; --ai drafts the message first
   preview [MSG]                  configured task effects of a message or of unpushed commits

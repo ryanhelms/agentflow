@@ -1,0 +1,4 @@
+$ agentflow ai draft review --json
+--- stdout
+--- error
+A second opinion is not a draft: it names the harness that gives it. (usage). Run agentflow ai review --with H (or agentflow_ai_review) with a harness you listed for second opinions.

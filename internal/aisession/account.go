@@ -144,6 +144,14 @@ func strictest(u, acct *config.User) *config.User {
 			out.AI.Features.SetHarness(id, "")
 		}
 	}
+	// Review harnesses (phase 9, R2): only those both layers list.
+	var review []string
+	for _, h := range u.AI.Features.Review.Harnesses {
+		if slices.Contains(acct.AI.Features.Review.Harnesses, h) {
+			review = append(review, h)
+		}
+	}
+	out.AI.Features.Review.Harnesses = review
 	dd := min(u.AI.Drafts.EffectiveMaxDuration(), acct.AI.Drafts.EffectiveMaxDuration())
 	out.AI.Drafts.MaxDuration = &dd
 	out.AI.Harnesses.Disabled = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(u.AI.Harnesses.Disabled), acct.AI.Harnesses.Disabled...))))
@@ -210,6 +218,19 @@ func (m *manager) accountStore() (*fileStore, error) {
 // own is the session home's store: a stub of one of its own sessions is
 // skipped, as create counts that session's own record already.
 func (m *manager) withAccountCounts(own *fileStore, worktree string, draft bool, create func(running, here, recent int) (Session, error)) error {
+	return m.withAccountCountsGroup(own, []string{worktree}, draft, func(running, here, recent int) ([]Session, error) {
+		sess, err := create(running, here, recent)
+		if err != nil {
+			return nil, err
+		}
+		return []Session{sess}, nil
+	})
+}
+
+// withAccountCountsGroup is withAccountCounts for a group (phase 9
+// compare): here is the most sessions in any of the worktrees, and every
+// created session gets its stub.
+func (m *manager) withAccountCountsGroup(own *fileStore, worktrees []string, draft bool, create func(running, here, recent int) ([]Session, error)) error {
 	st, err := m.accountStore()
 	if err != nil {
 		// An account store that cannot be opened must not lift the caps.
@@ -226,7 +247,8 @@ func (m *manager) withAccountCounts(own *fileStore, worktree string, draft bool,
 			return refuse(RefuseLimitRunning, "The account's session store cannot be read, so the session caps cannot be checked.", "Check the permissions of the agentflow home's ai folder.")
 		}
 		now := st.now()
-		running, here, recent := 0, 0, 0
+		running, recent := 0, 0
+		here := map[string]int{}
 		for _, o := range all {
 			if o.Elsewhere && own.has(o.ID) {
 				continue
@@ -241,15 +263,26 @@ func (m *manager) withAccountCounts(own *fileStore, worktree string, draft bool,
 				continue
 			}
 			running++
-			if same && sameDir(o.Worktree, worktree) {
-				here++
+			for _, w := range worktrees {
+				if same && sameDir(o.Worktree, w) {
+					here[w]++
+				}
 			}
 		}
-		sess, err := create(running, here, recent)
+		most := 0
+		for _, n := range here {
+			most = max(most, n)
+		}
+		ss, err := create(running, most, recent)
 		if err != nil {
 			return err
 		}
-		return st.putStub(sess)
+		for _, sess := range ss {
+			if err := st.putStub(sess); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
@@ -258,4 +291,31 @@ func (m *manager) endStub(id ID) {
 	if st, err := m.accountStore(); err == nil && st != nil {
 		st.endStub(id)
 	}
+}
+
+// Layers returns the person's own layer (the session home's config.yml as
+// written) and the account's layer when AGENTFLOW_HOME names another home
+// (nil otherwise), for the phase 9 checks that compare them (R2, R9).
+func (o Options) Layers() (user, account *config.User, err error) {
+	user, err = config.LoadUserAt(o.Home)
+	if err != nil {
+		return nil, nil, err
+	}
+	return user, o.listLayer(), nil
+}
+
+// listLayer is the account layer for the phase 9 lists (R2, R9: the
+// delegation targets, the worktree root, the review harnesses). When
+// AGENTFLOW_HOME names another home and the account's own home folder is
+// absent, those lists count as empty, so whatever they gate is refused
+// (coordinator ruling on R2). Otherwise it is accountLayer.
+func (o Options) listLayer() *config.User {
+	acct := o.accountStoreHome()
+	if acct == "" {
+		return nil
+	}
+	if _, err := os.Stat(acct); err != nil {
+		return &config.User{}
+	}
+	return o.accountLayer()
 }

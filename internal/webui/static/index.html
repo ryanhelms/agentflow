@@ -22,6 +22,8 @@
   <script src="harnesses.js" defer></script>
   <script src="ai-panel.js" defer></script>
   <script src="ai-draft.js" defer></script>
+  <script src="ai-delegate.js" defer></script>
+  <script src="ai-compare.js" defer></script>
   <script src="timeline.js" defer></script>
   <script src="settings-widgets.js" defer></script>
   <script src="settings.js" defer></script>
@@ -297,6 +299,7 @@
             <p id="ai-note" class="live-note" hidden></p>
             <p id="ai-wait" class="muted">Waiting for live updates…</p>
           </div>
+          <p class="ai-delegate-jumps"><span class="ai-delegate-jumps-label">Further down this page:</span> <button id="ai-delegate-jump" class="ai-delegate-jump-link" type="button" hidden>Delegated sessions</button> <button id="ai-compare-jump" class="ai-delegate-jump-link" type="button" hidden>Compares</button></p>
           <section id="ai-draft" class="panel ai-draft" aria-labelledby="ai-draft-title" hidden>
             <div class="section-heading"><h2 id="ai-draft-title" tabindex="-1">Draft with AI</h2></div>
             <p class="ai-draft-lead">A draft is text that a harness writes for one command: a commit message, a pull request, a ticket, a check of the acceptance criteria or review replies. Before anything is sent, you see the list of what would be sent and where it goes. This page applies nothing: a finished draft comes with the command to copy into a terminal.</p>
@@ -415,6 +418,60 @@
               <p class="muted ai-hint">The <a href="#harnesses">Harnesses page</a> lists the harnesses that are ready. This page starts no session, except a draft.</p>
             </section>
           </div>
+          <section id="ai-delegate" class="panel ai-delegate" aria-labelledby="ai-delegate-title" hidden>
+            <div class="section-heading"><h2 id="ai-delegate-title" tabindex="-1">Delegated sessions</h2></div>
+            <p class="ai-delegate-lead">A delegated session runs a coding agent on one task in another repository, in a new worktree that Agentflow created there. Here you follow it and cancel it. This page starts none and answers none of its requests: an answer counts only when it is given in the other repository.</p>
+            <p id="ai-delegate-none" class="live-note" hidden></p>
+            <p id="ai-delegate-summary" class="muted ai-summary" hidden></p>
+            <div id="ai-delegate-results" class="ai-layout ai-delegate-results" hidden>
+              <section class="ai-sessions" aria-labelledby="ai-delegate-list-title">
+                <h3 id="ai-delegate-list-title">Delegations</h3>
+                <ul id="ai-delegate-list" class="ai-session-list" aria-labelledby="ai-delegate-list-title"></ul>
+              </section>
+              <article id="ai-delegate-item" class="ai-delegate-item" aria-labelledby="ai-delegate-item-title" hidden>
+                <header class="ai-session-head">
+                  <h3 id="ai-delegate-item-title" tabindex="-1"><span id="ai-delegate-item-name"></span></h3>
+                  <span id="ai-delegate-item-state" class="tag ai-state" data-tone="neutral"><span class="state-mark" aria-hidden="true"></span><span class="ai-state-text"></span></span>
+                </header>
+                <p id="ai-delegate-item-detail" class="ai-session-detail"></p>
+                <div id="ai-delegate-item-body" class="ai-delegate-item-body"></div>
+              </article>
+            </div>
+            <section class="ai-delegate-start" aria-labelledby="ai-delegate-start-title">
+              <h3 id="ai-delegate-start-title">Delegate a task in a terminal</h3>
+              <p id="ai-delegate-empty" hidden>No session has been delegated from this repository yet.</p>
+              <p>Put a repository from your <code>worktree.checkouts</code> setting in place of NAME, the ID of a ready harness in place of HARNESS and the task in place of TASK. Agentflow shows the worktree it would create in that repository, the exact git command and the harness, and asks you before it starts.</p>
+              <pre data-command>agentflow delegate --repo NAME --harness HARNESS "TASK"</pre>
+              <p class="muted ai-hint">The <a href="#harnesses">Harnesses page</a> lists the harnesses that are ready. This page starts no delegation.</p>
+            </section>
+          </section>
+          <section id="ai-compare" class="panel ai-compare" aria-labelledby="ai-compare-title" hidden>
+            <div class="section-heading"><h2 id="ai-compare-title" tabindex="-1">Compares</h2></div>
+            <p class="ai-compare-lead">A compare runs one prompt on two to four harnesses, each in its own new worktree of this repository. Here you follow the runs, cancel them and read their diffs and test results side by side. This page starts no compare, runs no test, merges nothing and removes nothing.</p>
+            <p id="ai-compare-none" class="live-note" hidden></p>
+            <p id="ai-compare-summary" class="muted ai-summary" hidden></p>
+            <div id="ai-compare-results" class="ai-compare-results" hidden>
+              <section class="ai-compare-list" aria-labelledby="ai-compare-list-title">
+                <h3 id="ai-compare-list-title">Compares of this repository</h3>
+                <ul id="ai-compare-list" class="ai-session-list" aria-labelledby="ai-compare-list-title"></ul>
+              </section>
+              <article id="ai-compare-item" class="ai-compare-item" aria-labelledby="ai-compare-item-title" hidden>
+                <header class="ai-session-head">
+                  <h3 id="ai-compare-item-title" tabindex="-1"><span id="ai-compare-item-name"></span></h3>
+                  <span id="ai-compare-item-state" class="tag ai-state" data-tone="neutral"><span class="state-mark" aria-hidden="true"></span><span class="ai-state-text"></span></span>
+                </header>
+                <p id="ai-compare-item-detail" class="ai-session-detail"></p>
+                <div id="ai-compare-item-body" class="ai-compare-item-body"></div>
+              </article>
+            </div>
+            <section class="ai-compare-start" aria-labelledby="ai-compare-start-title">
+              <h3 id="ai-compare-start-title">Start a compare in a terminal</h3>
+              <p id="ai-compare-empty" hidden>No compare has run in this repository yet.</p>
+              <p>Put the IDs of two to four ready harnesses in place of HARNESS, one <code>--harness</code> each, and your task in place of PROMPT. Agentflow shows the worktrees it would create and the sessions it would start, and asks you before it does. Every run starts from the last commit: changes you have not committed are not carried over.</p>
+              <pre data-command>agentflow ai compare --harness HARNESS --harness HARNESS "PROMPT"</pre>
+              <p class="muted ai-hint">The <a href="#harnesses">Harnesses page</a> lists the harnesses that are ready. This page starts no compare.</p>
+            </section>
+          </section>
         </section>
         <section id="page-configuration" aria-labelledby="configuration-title" hidden>
           <div class="page-heading"><h1 id="configuration-title">Configuration</h1><p>Edit a repository file and preview its effect before publishing.</p></div>

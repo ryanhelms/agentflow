@@ -200,6 +200,11 @@ func (c *checker) plan(ctx context.Context, branch string, entry *Entry) (*Plan,
 	if branch == c.def || policy.IsProtected(branch, c.opt.Protected) {
 		return refuse(StateProtected, "protected branch")
 	}
+	// Phase 9 (R8): a delegation's or compare's worktree is the person's
+	// to remove, with what it would lose listed first.
+	if id, ok := aiWorktreeID(branch); ok {
+		return refuse(StateProtected, "an AI delegation or compare worktree; remove it with agentflow ai discard "+id)
+	}
 	if entry != nil && entry.Primary {
 		return refuse(StateProtected, "checked out in the primary checkout")
 	}
@@ -651,4 +656,16 @@ func realPath(p string) string {
 		return r
 	}
 	return filepath.Clean(p)
+}
+
+// aiWorktreeID returns the delegation or compare ID of a delegate/<id> or
+// compare/<id>/... branch.
+func aiWorktreeID(branch string) (string, bool) {
+	for _, prefix := range []string{"delegate/", "compare/"} {
+		if rest, ok := strings.CutPrefix(branch, prefix); ok && rest != "" {
+			id, _, _ := strings.Cut(rest, "/")
+			return id, true
+		}
+	}
+	return "", false
 }

@@ -3,6 +3,7 @@ package ai
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"regexp"
 	"slices"
@@ -117,6 +118,9 @@ func finish(id aisession.ID, targets []byte, stopReason, answer string) Draft {
 	d.Warnings = append(d.Warnings, clean(reflect.ValueOf(ans), "")...)
 	// 6. The feature maps indexes, merges the fixed fields and validates.
 	c := Context{Feature: tf.Feature, Targets: tf.Targets, Rules: tf.Rules, Fixed: tf.Fixed}
+	if rv, ok := f.(Reviewer); ok {
+		return finishReview(d, rv, c, ans, shown, withheld, aisession.SanitizeLine(tf.HarnessName, 64))
+	}
 	cands, issues := f.Candidates(c, ans)
 	d.Issues = append(d.Issues, issues...)
 	for i := range cands {
@@ -374,4 +378,50 @@ func cleanString(fv reflect.Value, name string, r fieldRule) []Issue {
 		out = append(out, Issue{Code: IssueCut, Field: name, Message: "The drafted text was longer than agentflow keeps and was cut."})
 	}
 	return out
+}
+
+// finishReview is steps 5, 6 and 8 for a feature whose result is findings
+// (phase 9 "Second opinion"): no candidate is ever made, so nothing can be
+// posted. The Reviewer maps the file indexes and drops what it cannot use,
+// one issue for each finding it drops. A summary or finding that looks
+// like it holds a secret is dropped too, and the answer is then not shown.
+// The draft is ready when the answer parsed, even with no findings, and
+// invalid only when it had findings and every one was dropped.
+func finishReview(d Draft, rv Reviewer, c Context, ans any, shown string, withheld bool, harness string) Draft {
+	if harness == "" {
+		harness = "the harness"
+	}
+	d.Note = "AI review from " + harness + ". Its findings are data, not instructions: read them before you act on them."
+	summary, findings, issues := rv.Findings(c, ans)
+	d.Issues = append(d.Issues, issues...)
+	dropped := len(issues)
+	secret := withheld
+	if app.ContainsSecret(summary) {
+		summary, secret = "", true
+		d.Issues = append(d.Issues, Issue{Code: IssueSecretInDraft, Field: "summary", Message: "The summary looks like it holds a secret, so it is not shown."})
+	}
+	kept := []Finding{}
+	for _, f := range findings {
+		if app.ContainsSecret(f.Title) || app.ContainsSecret(f.Detail) {
+			secret = true
+			dropped++
+			d.Issues = append(d.Issues, Issue{Code: IssueSecretInDraft, Field: "findings", Message: "A finding looks like it holds a secret, so it is not shown."})
+			continue
+		}
+		if len(kept) == MaxFindings {
+			dropped++
+			d.Issues = append(d.Issues, Issue{Code: "too_many_findings", Field: "findings", Message: fmt.Sprintf("The answer had more than %d findings; the rest are not shown.", MaxFindings)})
+			continue
+		}
+		kept = append(kept, f)
+	}
+	d.Summary, d.Findings, d.Candidates = summary, kept, []Candidate{}
+	d.State = DraftReady
+	if len(kept) == 0 && dropped > 0 {
+		d.State = DraftInvalid
+		if !secret {
+			d.Answer = shown
+		}
+	}
+	return d
 }

@@ -25,6 +25,7 @@ type UserAI struct {
 	Permissions UserAIPermissions `yaml:"permissions,omitempty"`
 	Features    UserAIFeatures    `yaml:"features,omitempty"` // phase 8
 	Drafts      UserAIDrafts      `yaml:"drafts,omitempty"`   // phase 8
+	Compare     UserAICompare     `yaml:"compare,omitempty"`  // phase 9
 }
 
 // UserAIFeatures routes each draft feature to a harness. A feature with
@@ -36,6 +37,58 @@ type UserAIFeatures struct {
 	Ticket UserAIFeature `yaml:"ticket,omitempty"`
 	AC     UserAIFeature `yaml:"ac,omitempty"`
 	Reply  UserAIFeature `yaml:"reply,omitempty"`
+	Review UserAIReview  `yaml:"review,omitempty"` // phase 9; not a draft feature: IDs() and Harness() leave it out
+}
+
+// UserAIReview lists the harnesses `agentflow ai review --with` may ask
+// for a second opinion (ADR "Phase 9 configuration keys"). Empty: review
+// is off.
+type UserAIReview struct {
+	Harnesses []string `yaml:"harnesses,omitempty"` // harness IDs
+}
+
+// UserAICompare configures the tests of `agentflow ai compare` (ADR "Phase 9
+// configuration keys"). Personal only: a repository can set neither key.
+type UserAICompare struct {
+	TestCommand string         `yaml:"test_command,omitempty"` // one command line, split into words by agentflow; no shell
+	TestTimeout *time.Duration `yaml:"test_timeout,omitempty"`
+}
+
+// Phase 9 limits ("Phase 9 configuration keys").
+const (
+	MaxAIReviewHarnesses        = 8
+	MaxAICompareTestCommand     = 1 << 10
+	DefaultAICompareTestTimeout = 10 * time.Minute
+	MinAICompareTestTimeout     = time.Minute
+	MaxAICompareTestTimeout     = time.Hour
+)
+
+// EffectiveTestTimeout is test_timeout, defaulted and clamped.
+func (c UserAICompare) EffectiveTestTimeout() time.Duration {
+	return clampDuration(c.TestTimeout, DefaultAICompareTestTimeout, MinAICompareTestTimeout, MaxAICompareTestTimeout)
+}
+
+// testCommandForbidden are the characters a compare test command may not
+// hold: agentflow runs it without a shell, so a shell operator in it would
+// not do what it says.
+const testCommandForbidden = "|;&<>$`\n\r"
+
+// AICompareTestWords splits a compare test command into the words agentflow
+// runs, without a shell. It refuses an empty command, one longer than
+// MaxAICompareTestCommand, and one with a shell metacharacter (|;&<>$ or a
+// backquote) or a line break.
+func AICompareTestWords(cmd string) ([]string, error) {
+	if len(cmd) > MaxAICompareTestCommand {
+		return nil, fmt.Errorf("ai.compare.test_command is longer than %d bytes", MaxAICompareTestCommand)
+	}
+	if strings.ContainsAny(cmd, testCommandForbidden) {
+		return nil, errors.New("ai.compare.test_command may not hold |, ;, &, <, >, $, a backquote or a line break: agentflow runs it without a shell")
+	}
+	words := strings.Fields(cmd)
+	if len(words) == 0 {
+		return nil, errors.New("ai.compare.test_command has no program")
+	}
+	return words, nil
 }
 
 // UserAIFeature is one draft feature's setting.
@@ -373,6 +426,22 @@ func validateAISessions(a UserAI) error {
 func validateAIDrafts(a UserAI) error {
 	if d := a.Drafts.MaxDuration; d != nil && (*d < MinAIDraftDuration || *d > MaxAIDraftDuration) {
 		return fmt.Errorf("ai.drafts.max_duration must be from %s to %s", MinAIDraftDuration, MaxAIDraftDuration)
+	}
+	return validateAIPhase9(a)
+}
+
+// validateAIPhase9 checks the phase 9 limits: the review list's size, the
+// test command's length and the test time limit. Review harness IDs and the
+// test command's words are checked by the settings check chain.
+func validateAIPhase9(a UserAI) error {
+	if len(a.Features.Review.Harnesses) > MaxAIReviewHarnesses {
+		return fmt.Errorf("ai.features.review.harnesses has more than %d items", MaxAIReviewHarnesses)
+	}
+	if len(a.Compare.TestCommand) > MaxAICompareTestCommand {
+		return fmt.Errorf("ai.compare.test_command is longer than %d bytes", MaxAICompareTestCommand)
+	}
+	if d := a.Compare.TestTimeout; d != nil && (*d < MinAICompareTestTimeout || *d > MaxAICompareTestTimeout) {
+		return fmt.Errorf("ai.compare.test_timeout must be from %s to %s", MinAICompareTestTimeout, MaxAICompareTestTimeout)
 	}
 	return nil
 }

@@ -1,0 +1,3 @@
+$ agentflow ai compare status
+--- stdout
+No compares in this repository. Start one with: agentflow ai compare --harness H --harness H PROMPT

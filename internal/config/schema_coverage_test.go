@@ -59,6 +59,10 @@ var loosening = map[string]Loosening{
 	"personal:ai.features.ac.harness":       LoosensEnable,
 	"personal:ai.features.reply.harness":    LoosensEnable,
 	"personal:ai.drafts.max_duration":       LoosensEnable,
+	"personal:ai.features.review.harnesses": LoosensEnable,
+	"personal:ai.compare.test_command":      LoosensEnable,
+	"personal:ai.compare.test_timeout":      LoosensEnable,
+	"personal:worktree.checkouts":           LoosensEnable,
 	"repo:ai.sessions.disabled":             LoosensShrink,
 	"repo:ai.permissions.ask":               LoosensShrink,
 	"repo:ai.permissions.deny":              LoosensShrink,
@@ -413,8 +417,13 @@ func loosensSuits(l Loosening, w Widget, s Field, id string) bool {
 		// internal/settings/checks.go (ADR "Phase 7 configuration keys").
 		// Phase 8 marks a draft feature's harness text field, and only
 		// those: setting or changing it loosens (internal/settings/check_ai.go).
+		// Phase 9 marks the compare test command (set or changed) and the
+		// review harness list (an entry added), and only those.
 		if w == WidgetText {
-			return draftHarnessField.MatchString(id)
+			return draftHarnessField.MatchString(id) || id == "personal:ai.compare.test_command"
+		}
+		if w == WidgetChips {
+			return id == "personal:ai.features.review.harnesses"
 		}
 		return w == WidgetToggle || w == WidgetSelect || w == WidgetStepper || w == WidgetDuration || w == WidgetKVTable
 	case LoosensShrink:
@@ -708,6 +717,7 @@ func TestLoosensSuitsText(t *testing.T) {
 		"personal:ai.features.commit.harness": true,
 		"personal:ai.features.reply.harness":  true,
 		"personal:ai.drafts.max_duration":     false,
+		"personal:ai.compare.test_command":    true,
 		"personal:ai.sessions.note":           false,
 		"repo:ai.features.commit.harness":     false,
 	} {

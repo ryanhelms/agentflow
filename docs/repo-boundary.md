@@ -110,6 +110,63 @@ agentflow has no session-provider contract (providers cover tasks, knowledge and
 notifications), so delegation lives in `internal/delegate` with a small transport
 interface for tmux and a hand-off result for native harnesses.
 
+### Over ACP: an AI session in a new worktree there
+
+```bash
+agentflow delegate --repo agentflow --harness claude-acp "Fix the merge-base lookup"
+```
+
+MCP: `agentflow_delegate` with `repo`, `task` and `harness`. The tmux and native paths
+above are unchanged; `--harness` takes a third path:
+
+- **Listed targets only.** The name must be a key of `worktree.checkouts` in your own
+  settings; the `~/GitHub/<name>` default is not used. With `AGENTFLOW_HOME` set, your
+  account's own agentflow home must list the same path. The path must be a primary
+  checkout, not this repository, and neither repository may turn sessions off
+  (`ai.sessions.disabled`).
+- **A new worktree, made safely.** agentflow adds `<worktree root>/<target>/delegate/<id>`
+  on a new `delegate/<id>` branch at `origin/<default>` (or `<default>`), without
+  fetching. Every git command it runs on the other repository uses a fixed environment
+  and a fixed `-c` list: no hook, filter, fsmonitor, pager, editor, signing program,
+  external diff, network protocol or alias runs, whatever that repository's
+  configuration says. It refuses a repository whose local configuration includes other
+  files, sets `core.worktree`, a filter or hook name it cannot read, a partial clone or
+  a non-`files` ref store, and one whose `worktrees`, `refs/heads` or `logs` folders
+  are links. It writes only the new worktree, its admin folder and its branch. `docs/knowledge/engineering/decisions/event-driven-platform.md` ("Phase 9 safe
+  worktree creation") lists every key and the tests that prove each one.
+- **Always asked.** The gate action is `delegate.session`, on the mandatory list: a
+  person sees the summary and answers y/N (`--yes` accepted), an agent always gets
+  `needs_confirmation`. The summary shows the worktree, branch, start commit and its
+  date, the exact git command, what it writes, the harness and the prompt.
+- **The session's ceiling is `confirm`.** Your allow rules do not apply to it, and only
+  a person answers its requests, in the other repository. From this repository you
+  list, follow and cancel it (`agentflow ai status`, `agentflow ai cancel`), and the
+  console shows it under Delegations. It cannot delegate on.
+- **Kept until you discard it.** `agentflow finish` and `agentflow sweep` report a
+  `delegate/*` worktree as `protected`. Only you remove it, in your own terminal:
+
+  ```bash
+  agentflow ai discard aid_0123456789abcdef
+  ```
+
+  It lists the changed, untracked and ignored files and the commits on no other
+  branch, with hidden characters shown as `<U+XXXX>`, asks y/N (`--yes` is ignored),
+  then removes the worktree, the `delegate/<id>` branch (only at the commit it showed)
+  and the record. The changed files include edits git status hides (a file marked
+  assume-unchanged or skip-worktree, or whose index entry says it is unchanged, that
+  differs from the commit, marked `(hidden from git status: ...)`), and the commits include those held only by the
+  worktree's own refs (`refs/worktree/*`, `refs/bisect/*`, `refs/rewritten/*`). If
+  any path or commit it listed changed before you answered, it removes nothing; it
+  does not bind what is in the files. It also removes nothing when anything inside the
+  worktree is named `.git` (`nested_repository`, a nested repository or an initialized
+  submodule): move that repository out, or remove the worktree yourself. It refuses
+  in the same way when the worktree's `.git`, `gitdir` or `commondir` names another
+  repository (`git_config`), or when a `shallow` file cuts the history at a commit it
+  would lose (`shallow_history`). It also removes nothing when the record no longer matches your
+  `worktree.root` and `worktree.checkouts`. It touches nothing else in that repository. When the other repository's
+  configuration changed in a way the safe commands refuse, it removes nothing and
+  prints the keys and the commands to drop them.
+
 ## Plan
 
 This is the plan this change follows (issue ryanhelms/agentflow#8).

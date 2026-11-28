@@ -67,6 +67,9 @@ type Request struct {
 	Start bool
 	// DryRun plans without sending or starting anything.
 	DryRun bool
+	// Harness, when set, delegates over ACP to this harness ID (phase 9,
+	// BuildSession). Empty keeps the tmux and native transports.
+	Harness string
 }
 
 // Pane is a tmux pane that runs an agent session.
@@ -92,9 +95,13 @@ type Plan struct {
 	Commands []string `json:"commands,omitempty"`
 	DryRun   bool     `json:"dry_run,omitempty"`
 	Next     string   `json:"next,omitempty"`
+	// ACP is the plan of a delegation over ACP (status session, then
+	// session_started); nil for the tmux and native transports.
+	ACP *SessionPlan `json:"acp,omitempty"`
 
-	target boundary.Repo
-	argv   [][]string
+	target  boundary.Repo
+	argv    [][]string
+	session *sessionState // ACP: what ApplySession writes and starts
 }
 
 // Agents are the clients a new session can run.
@@ -142,6 +149,10 @@ func Message(from boundary.Repo, task string) string {
 func Build(ctx context.Context, home, target boundary.Repo, checkout string, req Request, native bool, resolve boundary.Resolver) (*Plan, error) {
 	if strings.TrimSpace(req.Task) == "" {
 		return nil, errors.New("delegate needs a task: say what the other session should do")
+	}
+	if req.Harness != "" {
+		// An ACP delegation is BuildSession's; it never falls back to tmux.
+		return nil, errors.New("delegate --harness is planned by BuildSession, not Build")
 	}
 	p := &Plan{
 		Repo: target.Label(), Checkout: checkout, From: home.Label(),
