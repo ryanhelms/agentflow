@@ -203,7 +203,7 @@ for a review. The console shows a finished one.
 | `usage` | `--with` is missing or not a valid harness ID, or `ai draft review` was called: only `ai review` names a harness |
 | `review_off` | your list is empty |
 | `review_harness_off` | the harness is not in your list (the refusal does not repeat what you typed) |
-| `feature_off_account` | `AGENTFLOW_HOME` is another home, and your account's own home does not list the harness too |
+| `feature_off_account` | `AGENTFLOW_HOME` is another home, and your account's own home does not list the harness too, or that home does not exist |
 | `nothing_to_draft` | the branch has no committed or staged change against its base |
 | `no_base` | the branch's base cannot be resolved (no fetch is made) |
 | `secret_in_context` | a part, or the name of a changed file, still looks like a secret |

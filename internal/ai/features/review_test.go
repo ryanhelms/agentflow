@@ -450,6 +450,15 @@ func TestReviewAccountLayer(t *testing.T) {
 		_, err := ai.Prepare(person(), r.app(t), o, review)
 		return err
 	}
+	// The account home folder is absent: its list counts as empty.
+	gone := o
+	gone.AccountHome = filepath.Join(acct, "absent")
+	if err := ai.RouteReviewAccount(gone, "reviewer"); refusal(t, err) != ai.CodeFeatureOffAccount {
+		t.Errorf("an absent account home: %v", err)
+	}
+	if _, err := ai.Prepare(person(), r.app(t), gone, review); refusal(t, err) != ai.CodeFeatureOffAccount {
+		t.Errorf("an absent account home: %v", err)
+	}
 	// The account lists nothing.
 	if err := os.WriteFile(filepath.Join(acct, "config.yml"), []byte("ai: {}\n"), 0o600); err != nil {
 		t.Fatal(err)

@@ -175,17 +175,18 @@ func RouteReviewAccount(o aisession.Options, with string) error {
 	return nil
 }
 
-// reviewAccountLayer is the account home's configuration under the rule
-// aisession applies (Options.AccountHome set, absolute, another folder
-// than Home, and present), or nil. One that does not load is an empty
-// configuration: it lists no harness.
+// reviewAccountLayer is the account home's configuration when
+// Options.AccountHome is set, absolute and another folder than Home, or
+// nil. An account home folder that is absent, or a configuration that does
+// not load, is an empty configuration: it lists no harness, so a review
+// under another home is refused (coordinator ruling on R2).
 func reviewAccountLayer(o aisession.Options) *config.User {
 	acct := o.AccountHome
 	if acct == "" || !filepath.IsAbs(acct) || sameFolder(acct, o.Home) {
 		return nil
 	}
-	if _, err := os.Stat(acct); err != nil {
-		return nil
+	if fi, err := os.Stat(acct); err != nil || !fi.IsDir() {
+		return &config.User{}
 	}
 	u, err := config.LoadUserAt(acct)
 	if err != nil || u == nil {
