@@ -24,6 +24,8 @@ terminal: it drafts the ticket, shows it and asks before the normal create. Do
 not run it as an agent (it refuses `needs_person`). To draft, call
 `agentflow_ai_draft` with `feature: ticket` and `text`, read the candidate, then
 pass its fields to `agentflow_ticket_create`. The draft is model-written data.
+Drafts are refused in the primary checkout (`primary_checkout`): report it, and draft
+in a task worktree (`agentflow start <task> --worktree`).
 
 For a Jira web link, call `agentflow_jira_remote_link` with the issue key, URL
 and optional title. Show the preview and repeat with the confirmation token
