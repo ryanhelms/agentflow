@@ -53,8 +53,7 @@
   function values() {
     const out = [];
     for (const [key, field] of fields) {
-      const at = field.path.indexOf(".settings");
-      const active = !field.provider || (at > 0 && selected(field.path.slice(0, at)) === field.provider);
+      const active = !field.used_by || field.used_by.some(use => use.providers.includes(selected(use.role)));
       const set = layer.has(key);
       if (!set && !active) continue;
       const fallback = defaults[key] ?? field.schema.default;
@@ -119,6 +118,23 @@
       }
       changes.push(change);
     });
+    // A provider switch: what it removes, keeps and still needs.
+    const switches = [];
+    (set.edits || []).forEach((edit, index) => {
+      const role = /^repo:(.+)\.provider$/.exec(edit.id)?.[1];
+      if (!role || edit.value === selected(role)) return;
+      const from = selected(role), to = edit.value, kept = [];
+      for (const [key, value] of layer) {
+        const [id, provider] = key.split("|");
+        if (provider !== from || !id.startsWith("repo:" + role + ".settings.")) continue;
+        if (fields.has(id + "|" + to)) kept.push(id);
+        else changes.push({id, provider: from, edit: -1, implied: true, applies: "next-run", before: {json: value, set: true}, after: {set: false}});
+      }
+      for (const field of fields.values()) {
+        if (field.required && field.provider === to && field.path.startsWith(role + ".settings.") && !set.edits.some(item => item.id === field.id)) diagnostics.push({severity: "error", id: field.id, edit: index, code: "required", message: to + " needs a value for " + field.path + "."});
+      }
+      switches.push({role, from, to, kept});
+    });
     const mode = set.repo?.mode || "draft";
     const files = [];
     if (repoEdits) files.push({layer: "repo", path: ".agentflow/config.yml", before_revision: "sha256:r" + revision, after_revision: "sha256:r" + (revision + 1), diff: "--- a/.agentflow/config.yml\n+++ b/.agentflow/config.yml\n@@ -1,12 +1,12 @@\n agentflow: 1\n" + diff.join("\n") + "\n"});
@@ -126,13 +142,14 @@
     const errors = diagnostics.filter(item => item.severity === "error");
     return {
       status: !errors.length ? "ok" : errors.every(item => item.code === "conflict") ? "conflict" : "invalid", base: {personal: "sha256:p" + revision, repo: "sha256:r" + revision},
-      changes, effects: [], files, diagnostics, confirm,
+      changes, effects: [], files, diagnostics, confirm, switches,
       repo: repoEdits ? {mode, title: set.repo?.title || "chore: update agentflow settings", destination: mode === "worktree" ? "" : "acme/widgets@main", branch: mode === "worktree" ? "issue-71-settings" : "", ci: mode === "worktree" ? "" : "This change does not start CI."} : undefined,
       restart: changes.some(change => change.applies === "restart")
     };
   }
 
   function apply(set, undoOf) {
+    for (const change of preview(set).changes) if (change.implied) layer.delete(change.id + "|" + change.provider);
     const edits = [];
     for (const edit of set.edits) {
       const key = keyOf(edit.id);

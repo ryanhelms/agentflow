@@ -127,6 +127,9 @@ The CLI exposes the same operations through `agentflow config OP`. Pass the
 remaining fields as a JSON object on standard input or with `--input FILE`.
 List the sources and read the repository configuration with these commands.
 
+`agentflow config list --active` (`agentflow_config` with `active_only`) lists only
+what the selected providers use, and says in `omitted` what it left out.
+
 ```sh
 agentflow config list
 printf '%s\n' '{"path":".agentflow/config.yml"}' | agentflow config read
@@ -143,6 +146,9 @@ List them, with each value and where it comes from:
 agentflow config fields --modified
 agentflow config fields --group autonomy --json
 ```
+
+Only the settings the selected providers read are listed. A provider picker
+(`repo:<role>.provider`) always is, and so is a stored value that nothing reads.
 
 Change several fields as one save. A path without its layer works when only one
 layer has it.
@@ -165,6 +171,11 @@ agentflow config undo
   wins.
 - The repository diff is left out while any sensitive field is set in the
   file, before or after the save.
+- Changing a provider removes the stored settings the new one does not use and
+  keeps the ones it accepts. Settings it cannot work without (the Jira or
+  Confluence site, the Asana project, a fixture's file) must be in the same save.
+  The preview lists the removals, the confirmation summary has them under
+  `removes`, and `config undo` restores them.
 - All layers are written or none. If a layer file changes between the
   confirmation and the save, the save fails with `operation_changed`; preview
   again.

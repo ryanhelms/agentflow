@@ -123,8 +123,10 @@ func personalEdits(edits []Edit) []Edit {
 
 // inverse builds the ChangeSet that reverts rec: each edit back to its
 // value before the save, newest first, expecting the value the save left.
+// What went with a provider switch comes last, once the provider is back.
 func inverse(rec *JournalRecord, target RepoTarget) ChangeSet {
-	cs := ChangeSet{Repo: target}
+	cs := ChangeSet{Repo: target, undo: true}
+	var implied []Edit
 	if cs.Repo.Mode == "" && rec.Publication != nil {
 		cs.Repo.Mode = rec.Publication.Mode
 	}
@@ -137,8 +139,13 @@ func inverse(rec *JournalRecord, target RepoTarget) ChangeSet {
 		if len(inv.Expect) == 0 {
 			inv.Expect = json.RawMessage("null")
 		}
+		if inv.implied = e.Implied; inv.implied {
+			implied = append(implied, inv)
+			continue
+		}
 		cs.Edits = append(cs.Edits, inv)
 	}
+	cs.Edits = append(cs.Edits, implied...)
 	return cs
 }
 

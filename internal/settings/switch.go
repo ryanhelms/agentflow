@@ -1,0 +1,181 @@
+package settings
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/ryanhelms/agentflow/internal/config"
+	"github.com/ryanhelms/agentflow/internal/consolecfg"
+)
+
+// A provider switch takes the settings with it: the repository file must not
+// keep what the new provider rejects (it would not load), nor settings only
+// the old provider read. The removals are edits of the same ChangeSet, so the
+// preview lists them, the confirmation binds them and undo restores them.
+
+// providerSwitch is one role whose provider the ChangeSet changes.
+type providerSwitch struct {
+	Switch
+	edit int // the index of the provider edit
+}
+
+// providerRole is the role whose provider e edits, or "".
+func providerRole(e *edit) string {
+	if e.layer != config.FieldRepo {
+		return ""
+	}
+	role, n := roleOf(e.keys)
+	if role == "" || len(e.keys) != n+1 || e.keys[n] != "provider" {
+		return ""
+	}
+	return role
+}
+
+// switches lists the roles whose selected provider the live edits change.
+func (c *check) switches(before func(string) string) []providerSwitch {
+	var out []providerSwitch
+	for _, e := range c.live() {
+		role := providerRole(e)
+		if role == "" {
+			continue
+		}
+		to := selectedProvider("", role)
+		if e.Op == OpSet {
+			_ = json.Unmarshal(e.Value, &to)
+		}
+		if from := before(role); to != from {
+			out = append(out, providerSwitch{Switch: Switch{Role: role, From: from, To: to}, edit: e.index})
+		}
+	}
+	return out
+}
+
+// switchLink adds the removals a provider switch implies. It removes
+//
+//   - a stored setting of the switched role that the new provider does not
+//     accept (no such setting, or a value it rejects); and
+//   - a stored repository setting outside the role's section that was read
+//     before the switch and is read by no selected provider after it.
+//
+// An accepted value is kept. A setting the ChangeSet already edits is left to
+// that edit, and a personal setting is never removed. Undo restores exactly,
+// so it adds only what the file needs to load: the rejected settings.
+func switchLink(c *check) {
+	before := selectedBy(c.files.repo.Content)
+	c.switched = c.switches(before)
+	if len(c.switched) == 0 {
+		return
+	}
+	to := map[string]string{}
+	for _, s := range c.switched {
+		to[s.Role] = s.To
+	}
+	after := func(role string) string {
+		if id, ok := to[role]; ok {
+			return id
+		}
+		return before(role)
+	}
+	fields := c.s.Catalog.Fields()
+	holder := holders(fields, before)
+	seen := map[string]bool{}
+	for _, f := range fields {
+		if f.Layer != config.FieldRepo || seen[f.ID] || f.Provider != "" && holder[f.ID] != f.Provider {
+			continue
+		}
+		at := slices.IndexFunc(c.switched, func(s providerSwitch) bool {
+			return slices.ContainsFunc(f.UsedBy, func(u config.RoleUse) bool { return u.Role == s.Role })
+		})
+		if at < 0 {
+			continue
+		}
+		seen[f.ID] = true
+		keys, err := config.ParseFieldPath(f.Path)
+		if err != nil || containsWildcard(keys) || c.edited(f.Layer, keys) {
+			continue
+		}
+		raw, set, err := consolecfg.LayerValue(c.files.repo.Content, keys)
+		if err != nil || !set {
+			continue
+		}
+		if f.Provider != "" {
+			s := &c.switched[at]
+			if c.accepts(f.ID, s.To, raw) {
+				s.Kept = append(s.Kept, f.ID)
+				continue
+			}
+		} else if c.cs.undo || !f.InUse(before) || f.InUse(after) {
+			continue
+		}
+		c.edits = append(c.edits, &edit{Edit: Edit{ID: f.ID, Op: OpUnset, implied: true}, index: -1,
+			layer: f.Layer, keys: keys, field: f, node: f.Schema, known: true})
+	}
+}
+
+// edited reports whether the ChangeSet already edits keys, or a path above or
+// below them.
+func (c *check) edited(layer config.FieldLayer, keys []string) bool {
+	return slices.ContainsFunc(c.edits, func(e *edit) bool {
+		return e.layer == layer && (isPrefix(e.keys, keys) || isPrefix(keys, e.keys))
+	})
+}
+
+// accepts reports whether provider has the setting id and takes the value.
+func (c *check) accepts(id, provider string, raw json.RawMessage) bool {
+	f, rest, ok := c.s.Catalog.Lookup(id, provider)
+	if !ok || f.Provider != provider || len(rest) > 0 {
+		return false
+	}
+	var v any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if dec.Decode(&v) != nil {
+		return false
+	}
+	code, _ := validate(f.Schema, v, "")
+	return code == ""
+}
+
+// prune removes the mappings a removal left empty, from keys upwards: an
+// empty templates or default object does not load.
+func prune(content string, keys []string) string {
+	for ; len(keys) > 0; keys = keys[:len(keys)-1] {
+		raw, set, err := consolecfg.LayerValue(content, keys)
+		if err != nil || !set || string(canonical(raw)) != "{}" {
+			break
+		}
+		next, err := consolecfg.EditLayer(content, keys, nil, true)
+		if err != nil {
+			break
+		}
+		content = next
+	}
+	return content
+}
+
+// requiredLink refuses a switch that would leave the new provider without a
+// setting it cannot work without. Undo restores what was there.
+func requiredLink(c *check) {
+	if c.cs.undo || len(c.switched) == 0 || slices.ContainsFunc(c.diags, func(d Diagnostic) bool {
+		return d.Severity == SeverityError && d.Code == CodeConfig
+	}) {
+		return
+	}
+	after := c.s.values(c.s.evaluate(c.ctx, c.next[0], c.next[1]))
+	for _, s := range c.switched {
+		for _, f := range c.s.Catalog.Fields() {
+			if !f.Required || f.Provider != s.To || !strings.HasPrefix(f.Path, s.Role+".settings.") {
+				continue
+			}
+			v := after[valueKey{f.ID, f.Provider}].Effective
+			if v.Set && string(v.JSON) != `""` && string(v.JSON) != "null" {
+				continue
+			}
+			c.diags = append(c.diags, Diagnostic{Severity: SeverityError, ID: f.ID, Edit: s.edit, Code: CodeRequired,
+				Message: fmt.Sprintf("%s needs a value for %s. Set it in the same change.", s.To, f.Path)})
+		}
+	}
+}

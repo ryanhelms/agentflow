@@ -30,6 +30,8 @@ type Query struct {
 	Edit    string          `json:"edit,omitempty" jsonschema:"compose operation: select a provider, set a setting, or remove its override"`
 	Setting string          `json:"setting,omitempty" jsonschema:"Setting path for set or remove"`
 	Value   json.RawMessage `json:"value,omitempty" jsonschema:"Typed JSON value for set, or provider identifier for select"`
+	// ActiveOnly narrows list to the settings that apply.
+	ActiveOnly bool `json:"active_only,omitempty" jsonschema:"list only: leave out the schemas of providers that are not selected and the settings no selected provider reads"`
 }
 
 type ApplyRequest struct {
@@ -115,11 +117,17 @@ func (c Candidate) personal(ctx context.Context, a *app.App, token string) (any,
 
 func Inspect(ctx context.Context, a *app.App, in Query) (any, error) {
 	root := a.Repo.Dir
+	if in.ActiveOnly && in.Operation != "list" {
+		return nil, errors.New("active_only applies to list")
+	}
 	switch in.Operation {
 	case "list", "read":
 		v, err := consolecfg.View(ctx, root)
 		if err != nil {
 			return nil, err
+		}
+		if in.ActiveOnly {
+			v = v.ActiveOnly()
 		}
 		for i, f := range v.Files {
 			if in.Operation == "read" && f.Path == in.Path {

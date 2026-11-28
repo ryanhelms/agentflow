@@ -235,15 +235,22 @@ type gateSummary struct {
 	Operation string          `json:"operation"`
 	Confirm   []Confirmation  `json:"confirm"`
 	Changes   []summaryChange `json:"changes"`
-	Base      Revisions       `json:"base"`
-	After     Revisions       `json:"after"`
-	Repo      *summaryRepo    `json:"repo,omitempty"`
+	// Removes are the settings a provider switch removes.
+	Removes []summaryRemoval `json:"removes,omitempty"`
+	Base    Revisions        `json:"base"`
+	After   Revisions        `json:"after"`
+	Repo    *summaryRepo     `json:"repo,omitempty"`
 }
 
 type summaryChange struct {
 	ID     string `json:"id"`
 	Before Value  `json:"before"`
 	After  Value  `json:"after"`
+}
+
+type summaryRemoval struct {
+	ID     string `json:"id"`
+	Before Value  `json:"before"`
 }
 
 type summaryRepo struct {
@@ -260,6 +267,10 @@ func (p *plan) summary(operation string) gateSummary {
 	pv := p.preview
 	out := gateSummary{Operation: operation, Confirm: pv.Confirm, Base: pv.Base, Changes: []summaryChange{}}
 	for _, c := range pv.Changes {
+		if c.Implied && !c.After.Set {
+			out.Removes = append(out.Removes, summaryRemoval{ID: c.ID, Before: c.Before})
+			continue
+		}
 		out.Changes = append(out.Changes, summaryChange{ID: c.ID, Before: c.Before, After: c.After})
 	}
 	for _, f := range pv.Files {
@@ -351,7 +362,7 @@ func (s *Service) apply(ctx context.Context, p *plan, id, undoOf string) (any, e
 		if e.layer == config.FieldPersonal && !personalDone || e.layer == config.FieldRepo && !repoDone {
 			continue
 		}
-		rec.Edits = append(rec.Edits, JournalEdit{ID: e.ID, Before: orNull(e.before, e.beforeSet), After: orNull(e.after, e.afterSet)})
+		rec.Edits = append(rec.Edits, JournalEdit{ID: e.ID, Before: orNull(e.before, e.beforeSet), After: orNull(e.after, e.afterSet), Implied: e.implied})
 	}
 	if len(rec.Edits) > 0 {
 		if err := s.writeJournal(ctx, rec); err != nil {

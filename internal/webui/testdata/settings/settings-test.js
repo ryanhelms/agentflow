@@ -45,6 +45,7 @@
     value("repo:policy.protected_branches",set(["main"]),set(["main"]),"repo"),
     value("repo:policy.test_cmd",set("make test"),set("make test"),"repo"),
     value("repo:task_management.provider",set("github-issues"),set("github-issues"),"repo"),
+    value("repo:task_management.settings.labels",set(["agentflow"]),set(["agentflow"]),"repo",{provider:"github-issues"}),
     value("repo:task_management.settings.search.limit",unset,set(20),"default",{provider:"github-issues"})
   ];
   const state = (values, extra = {}) => ({revisions:{personal:"sha256:p1",repo:"sha256:r1"},catalog_revision:"sha256:fixture-1",values,problems:[],last_save:null,branch:"issue-71",protected:false,...extra});
@@ -184,7 +185,8 @@
     const groups = [...byID("settings-groups").querySelectorAll("a")];
     check(groups[0].textContent.startsWith("All settings") && groups[0].getAttribute("aria-current") === "true" && groups[1].textContent.startsWith("Providers") && groups[1].getAttribute("href") === "#providers" && groups.find(link => link.textContent.startsWith("Autonomy")).getAttribute("href") === "#autonomy" && groups.find(link => link.textContent.startsWith("Commits")).getAttribute("href") === "#settings?group=commit","the group links are wrong");
     check(row("repo:task_management.settings.search.limit|github-issues") && !row("repo:task_management.settings.site|jira") && !row("repo:commit.breaking_paths|"),"a setting of another provider or an advanced one shows");
-    check(row("repo:notifications.settings.destination|webhook").querySelector(".st-source").textContent.startsWith("Not in use"),"a set value of an unselected provider is not marked");
+    check(row("repo:notifications.settings.destination|webhook").querySelector(".st-source").textContent === "Set in the repository file, but no selected provider uses it." && row("repo:notifications.settings.destination|webhook").querySelector(".st-row-state button:last-child").textContent === "Remove","a set value of an unselected provider is not marked or cannot be removed");
+    check(!row("repo:jira.site|") && !row("repo:jira.projects|") && !row("personal:atlassian.email|"),"a Jira or Confluence setting shows while no selected provider reads it");
 
     // Each control shows its source, inherit, the repository ceiling and its label.
     const local = row("personal:autonomy.local|");
@@ -248,8 +250,8 @@
     input(byID("settings-search"),"");
     byID("settings-modified").click();
     const modified = [...document.querySelectorAll(".st-field")].map(node => node.dataset.key);
-    check(modified.includes("repo:policy.test_cmd|") && modified.includes("repo:notifications.settings.destination|webhook") && !modified.includes("personal:autonomy.remote|") && modified.length === 12,"the modified filter does not show the set fields: " + modified.length);
-    await until(() => said().includes("Showing 12 of"),"the filter result was not announced: " + said());
+    check(modified.includes("repo:policy.test_cmd|") && modified.includes("repo:notifications.settings.destination|webhook") && !modified.includes("personal:autonomy.remote|") && modified.length === 13,"the modified filter does not show the set fields: " + modified.length);
+    await until(() => said().includes("Showing 13 of"),"the filter result was not announced: " + said());
     byID("settings-clear").click();
     check(!byID("settings-modified").checked && document.activeElement === byID("settings-search"),"Clear filters did not reset the filters");
     document.querySelector('a[data-page="autonomy"]').click();
@@ -259,6 +261,33 @@
     await until(() => document.querySelector(".st-group h2")?.textContent === "Task management","a provider role link did not open its group");
     location.hash = "#settings";
     await until(() => document.querySelectorAll(".st-group").length > 5,"the Settings entry did not show every group");
+
+    // A drafted provider switch shows the new provider's settings, lists what
+    // saving removes, and cannot be reviewed while a required one is empty.
+    const picked = change => ({id:"repo:task_management.provider",edit:0,applies:"restart",before:set("github-issues"),after:set(change)});
+    const gone = {id:"repo:task_management.settings.labels",provider:"github-issues",edit:-1,implied:true,applies:"next-run",before:set(["agentflow"]),after:unset};
+    const switches = [{role:"task_management",from:"github-issues",to:"jira"}];
+    await answer("preview",previewOf([picked("jira"),gone],{status:"invalid",switches,diagnostics:[{severity:"error",id:"repo:task_management.settings.site",edit:0,code:"required",message:"jira needs a value for task_management.settings.site."}]}));
+    const picker = control("repo:task_management.provider|","select");
+    choose(picker,"v:jira");
+    const panel = row("repo:task_management.provider|").querySelector(".st-switch");
+    await until(() => !panel.hidden && shownText("settings-bar-checks") === "1 required setting missing","the switch is not described: " + shownText("settings-bar-checks"));
+    check(row("repo:task_management.settings.site|jira") && row("repo:jira.site|") && row("repo:jira.projects|") && !row("repo:task_management.settings.labels|github-issues") && !row("repo:task_management.settings.search.limit|github-issues"),"the page does not show the drafted provider's settings only");
+    check(panel.textContent.includes("from github-issues to jira") && panel.querySelector(".st-switch-needs") && panel.querySelector(".st-switch-removes").textContent.includes("agentflow") && !panel.querySelector(".st-switch-kept"),"the switch panel is wrong: " + panel.textContent);
+    check(byID("settings-review-open").disabled && row("repo:task_management.settings.site|jira").querySelector(".st-diagnostics").textContent.includes("jira needs"),"a missing required setting does not stop the review, or is not on its field");
+    await answer("preview",previewOf([picked("jira"),{id:"repo:task_management.settings.site",provider:"jira",edit:1,applies:"next-run",before:unset,after:set("https://acme.atlassian.net")},gone],{switches,repo:{mode:"draft",title:"chore: change the task provider",destination:"acme/widgets@main"}}));
+    input(control("repo:task_management.settings.site|jira","input"),"https://acme.atlassian.net");
+    await until(() => !byID("settings-review-open").disabled && shownText("settings-bar-checks") === "No problems found","the required setting did not allow the review: " + shownText("settings-bar-checks"));
+    byID("settings-review-open").click();
+    await until(() => byID("settings-review").open && byID("settings-review-changes").querySelector(".st-change-group") && !byID("settings-save").disabled,"the review does not group the removals, or the removals need a tick");
+    const listed = [...byID("settings-review-changes").children];
+    check(listed.length === 4 && listed[2].textContent.startsWith("Removed with this save (1)") && listed[3].querySelector(".added").textContent === "removed" && byID("settings-review-count").textContent === "3 changes","the removals are wrong: " + byID("settings-review-changes").textContent);
+    byID("settings-review-close").click();
+    await answer("preview",previewOf([]));
+    row("repo:task_management.provider|").querySelector(".st-row-state button").click(); // Revert the switch
+    await until(() => row("repo:task_management.settings.labels|github-issues") && !row("repo:jira.site|") && panel.hidden,"reverting the picker did not undo the switch");
+    row("repo:task_management.settings.site|jira").querySelector(".st-row-state button").click(); // Revert the typed site
+    await until(() => byID("settings-bar-draft").hidden && !row("repo:task_management.settings.site|jira"),"the drafted site was not dropped");
 
     // Review and save: changes, effects, the diff, mode and title, and a tick for each loosening edit.
     const loosening = previewOf([

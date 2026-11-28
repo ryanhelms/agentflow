@@ -33,10 +33,14 @@ type configFieldsIn struct {
 	IDs      []string `json:"ids,omitempty" jsonschema:"only these field IDs, such as personal:autonomy.local"`
 	Query    string   `json:"query,omitempty" jsonschema:"only fields whose ID, label or description contains this text"`
 	Modified bool     `json:"modified,omitempty" jsonschema:"only fields set in a layer file"`
+
+	// all lists the settings no selected provider reads too. Only the
+	// console sets it: its page filters by the unsaved selection.
+	all bool
 }
 
 func (in configFieldsIn) request() settings.FieldsRequest {
-	return settings.FieldsRequest{Group: in.Group, IDs: in.IDs, Query: in.Query, Modified: in.Modified}
+	return settings.FieldsRequest{Group: in.Group, IDs: in.IDs, Query: in.Query, Modified: in.Modified, All: in.all}
 }
 
 // configSetIn is a ChangeSet with the call's confirm token.
@@ -117,7 +121,7 @@ var (
 		Name:    "config.fields",
 		CLIPath: []string{"config", "fields"},
 		MCP: &command.MCP{Tool: "agentflow_config_fields", Annotations: command.ReadOnly,
-			Description: "List Agentflow settings fields of both configuration layers (personal and repo) with their metadata, current layer value, effective value and source. Filter by group, IDs, text or modified fields. Use the IDs with agentflow_config_preview and agentflow_config_set."},
+			Description: "List the Agentflow settings fields of both configuration layers (personal and repo) that apply to the selected providers, with their metadata, current layer value, effective value and source. A stored value no selected provider reads is listed as inactive. Filter by group, IDs, text or modified fields. Use the IDs with agentflow_config_preview and agentflow_config_set; a provider selection (repo:<role>.provider) is always listed."},
 		Policy: command.Policy{Class: policy.Read},
 		Run: func(ctx context.Context, a *app.App, in configFieldsIn) (any, error) {
 			return settings.New(a).Fields(ctx, in.request())
@@ -128,7 +132,7 @@ var (
 		Name:    "config.preview",
 		CLIPath: []string{"config", "set"},
 		MCP: &command.MCP{Tool: "agentflow_config_preview", Annotations: command.ReadOnly, InputSchema: changeSetSchema[settings.ChangeSet](false),
-			Description: "Check and preview a change set of settings edits across the personal and repository layers without writing anything: diagnostics, field changes, effects, the repository diff, loosening edits that need confirmation and the repository plan."},
+			Description: "Check and preview a change set of settings edits across the personal and repository layers without writing anything: diagnostics, field changes, effects, the repository diff, loosening edits that need confirmation and the repository plan. Changing a provider also removes the settings the new one does not use (changes with implied: true) and needs its required settings in the same change."},
 		Policy: command.Policy{Class: policy.Read},
 		Run: func(ctx context.Context, a *app.App, in settings.ChangeSet) (any, error) {
 			return settings.New(a).Preview(ctx, in)
@@ -139,7 +143,7 @@ var (
 		Name:    "config.set",
 		CLIPath: []string{"config", "set"},
 		MCP: &command.MCP{Tool: "agentflow_config_set", Annotations: command.RemoteWrite, InputSchema: changeSetSchema[configSetIn](true),
-			Description: "Save a change set of settings edits as one change: all layers or none. Every save needs an explicit confirmation, even under auto: the first call returns needs_confirmation with a summary that lists loosening edits first; after the user agrees, call again with the same edits and confirm_token. Personal edits apply at once; repository edits open a draft pull request by default, or apply directly, or write the worktree file (mode worktree, refused on a protected branch)."},
+			Description: "Save a change set of settings edits as one change: all layers or none. Changing a provider also removes the settings the new one does not use (listed under removes in the summary). Every save needs an explicit confirmation, even under auto: the first call returns needs_confirmation with a summary that lists loosening edits first; after the user agrees, call again with the same edits and confirm_token. Personal edits apply at once; repository edits open a draft pull request by default, or apply directly, or write the worktree file (mode worktree, refused on a protected branch)."},
 		// Run audits itself: the class and action depend on the edits.
 		Policy:   command.Policy{Class: policy.Remote, Action: "console.settings"},
 		Events:   command.ScopeWorktree,
@@ -180,7 +184,7 @@ func init() {
 	command.Register(configUndoSpec)
 	command.RegisterVerb(command.Verb{
 		Path:    []string{"config", "fields"},
-		Usage:   "  config fields [--group G] [--search Q] [--modified] [--json]\n                                 list settings with their values and sources",
+		Usage:   "  config fields [--group G] [--search Q] [--modified] [--json]\n                                 list the settings the selected providers use, with their values and sources",
 		Section: command.SectionWork,
 		Order:   3710,
 		Run:     runConfigFields,
@@ -313,9 +317,12 @@ func runConfigFields(ctx context.Context, env command.CLIEnv, inv command.Invoke
 		}
 		state := ""
 		if !v.Active {
-			state = ", inactive"
+			state = ", set but not used by the selected providers"
 		}
 		fmt.Printf("%s = %s (%s%s)\n", id, valueText(v.Effective), v.Source, state)
+	}
+	if in.Group == "" && in.Query == "" && !in.Modified {
+		fmt.Println("Settings the selected providers do not use are not listed. Switch with: agentflow config set ROLE.provider=ID")
 	}
 	for _, d := range view.Problems {
 		fmt.Printf("%s %s: %s\n", d.Severity, d.Code, d.Message)
@@ -451,14 +458,33 @@ func valueText(v settings.Value) string {
 	return string(v.JSON)
 }
 
+// printChanges prints one line per change, the removals of a provider switch
+// last, under their own heading.
 func printChanges(w io.Writer, changes []settings.FieldChange) {
+	var removed []settings.FieldChange
 	for _, c := range changes {
+		if c.Implied && !c.After.Set {
+			removed = append(removed, c)
+			continue
+		}
 		fmt.Fprintf(w, "%s: %s → %s\n", c.ID, valueText(c.Before), valueText(c.After))
+	}
+	if len(removed) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "Removed, because the new provider does not use them:")
+	for _, c := range removed {
+		fmt.Fprintf(w, "%s: %s → (removed)\n", c.ID, valueText(c.Before))
 	}
 }
 
 func printPreview(w io.Writer, pv settings.Preview) {
 	printChanges(w, pv.Changes)
+	for _, s := range pv.Switches {
+		if len(s.Kept) > 0 {
+			fmt.Fprintf(w, "Kept, because %s also uses them: %s\n", s.To, strings.Join(s.Kept, ", "))
+		}
+	}
 	for _, d := range pv.Diagnostics {
 		where := d.ID
 		if where == "" {
@@ -519,7 +545,7 @@ func (c consoleSettings) Catalog(ctx context.Context, call webui.SettingsCall) (
 	if err != nil {
 		return nil, err
 	}
-	out, err := command.Invoke(ctx, inv, a, configFieldsSpec, configFieldsIn{}, o)
+	out, err := command.Invoke(ctx, inv, a, configFieldsSpec, configFieldsIn{all: true}, o)
 	if v, ok := out.(settings.View); ok {
 		v.Values = []settings.FieldValue{} // values come from the stream
 		return v, err

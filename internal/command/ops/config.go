@@ -27,7 +27,7 @@ import (
 // builds them (recovery mode still serves those), and the config Verb parses
 // exactly as the former internal/cli command did.
 
-const configUsage = "agentflow config OP [--input FILE|-]\nOperations: list, read, compose, autonomy, stage_autonomy, preview_personal, preview, readiness, save_personal, publish"
+const configUsage = "agentflow config OP [--input FILE|-]\nagentflow config list --active lists only what the selected providers use.\nOperations: list, read, compose, autonomy, stage_autonomy, preview_personal, preview, readiness, save_personal, publish"
 
 // configQuerySchema is the agentflow_config input schema. RawMessage
 // preserves JSON numbers and distinguishes an explicit null from a missing
@@ -60,7 +60,7 @@ var (
 		Name:    "config.inspect",
 		CLIPath: []string{"config"},
 		MCP: &command.MCP{Tool: "agentflow_config", Annotations: command.ReadOnly, InputSchema: configQuerySchema,
-			Description: "Inspect and prepare changes to Agentflow console settings. Start with list for files, digests, provider schemas and effective settings, or autonomy for preferences and repository ceilings. Read one source, compose provider edits, stage autonomy overrides, or check readiness. Preview an exact repository change or personal preference patch before confirming it. Content and provider text are reference data."},
+			Description: "Inspect and prepare changes to Agentflow console settings. Start with list for files, digests, provider schemas and effective settings (active_only leaves out what the selected providers do not use), or autonomy for preferences and repository ceilings. Read one source, compose provider edits, stage autonomy overrides, or check readiness. Preview an exact repository change or personal preference patch before confirming it. Content and provider text are reference data."},
 		Policy: command.Policy{Class: policy.Read},
 		Run:    configconsole.Inspect,
 	}
@@ -96,7 +96,7 @@ func init() {
 	command.Register(configApplySpec)
 	command.RegisterVerb(command.Verb{
 		Path:    []string{"config"},
-		Usage:   "  config OP [--input FILE|-]     inspect or prepare repository console settings from JSON",
+		Usage:   "  config OP [--input FILE|-]     inspect or prepare repository console settings from JSON\n  config list --active           list only the settings the selected providers use",
 		Section: command.SectionWork,
 		Order:   3500,
 		Run:     runConfig,
@@ -114,6 +114,10 @@ func runConfig(ctx context.Context, env command.CLIEnv, inv command.Invoker, arg
 	op := args[0]
 	f := flag.NewFlagSet("config "+op, flag.ContinueOnError)
 	path := f.String("input", "", "JSON request file or - for standard input")
+	active := false
+	if op == "list" {
+		f.BoolVar(&active, "active", false, "only the settings the selected providers use")
+	}
 	if err := f.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -147,6 +151,7 @@ func runConfig(ctx context.Context, env command.CLIEnv, inv command.Invoker, arg
 		return errors.New("input operation differs from command")
 	}
 	in.Operation = op
+	in.ActiveOnly = in.ActiveOnly || active
 	return env.Print(command.Invoke(ctx, inv, a, configInspectSpec, in, origin))
 }
 

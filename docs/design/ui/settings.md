@@ -67,7 +67,8 @@ with the provider), when a change applies, and the field ID in mono. Right: the 
 then:
 
 1. **Source**: "Set in the repository file.", "Not set here. Uses the default: confirm.",
-   or "Not in use" for a value of a provider the role does not select.
+   or "Set in the repository file, but no selected provider uses it." for a stored value
+   nothing reads. Such a row offers **Remove** in place of **Inherit**.
 2. **Ceiling**: when `capped_by` is set, the ceiling's label and the effective value, with
    an amber keyline.
 3. **State**: the tag "Edited · Saves as a draft pull request" (where the change will go),
@@ -80,9 +81,27 @@ then:
 The row's left keyline shows its state: blue for edited, amber for a conflict, red for an
 error. A table control takes the full row width.
 
-Only the selected provider's settings show. Choosing another provider in the draft shows
-that provider's settings at once. Advanced fields are hidden until **Show advanced** is
-ticked, a search finds them, or they are set.
+Only the settings the selected providers read show; there is no "show all". The Atlassian
+e-mail, the Jira and Confluence keys, the flow map and the task templates follow the same
+rule. A stored value nothing reads still shows, so it is never invisible. A provider
+picker always shows, so a switch is always possible, and a group nothing applies in is not
+listed. Advanced fields are hidden until **Show advanced** is ticked, a search finds
+them, or they are set.
+
+## Switching a provider
+
+Choosing another provider in the draft shows that provider's settings at once, and a
+panel under the picker says what the switch does:
+
+- **NEW needs**: the required settings still empty;
+- **Saving removes**: the stored settings the new provider does not use, with their values;
+- **Kept**: the stored settings it also accepts.
+
+The old provider's settings leave the page. **Revert** on the picker undoes the switch,
+removals included; values typed for the new provider stay as edits. While a required
+setting is empty the Save bar says so and **Review and save** is disabled. The review
+lists the removals under "Removed with this save". They need no tick: confirming the save
+is the consent, and **Undo** puts them back.
 
 ## The Save bar
 

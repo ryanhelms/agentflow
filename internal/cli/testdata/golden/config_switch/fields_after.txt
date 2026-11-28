@@ -1,0 +1,4 @@
+$ agentflow config fields --group providers.task_management
+--- stdout
+repo:task_management.settings.projects [jira] = [] (default)
+repo:task_management.settings.site [jira] = "https://example.atlassian.net" (repo)

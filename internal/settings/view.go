@@ -8,8 +8,8 @@ import (
 	"github.com/ryanhelms/agentflow/internal/consolecfg"
 )
 
-// Fields returns the catalog with current values (config.fields), filtered
-// by req.
+// Fields returns the settings that apply to the selected providers, with
+// current values (config.fields), filtered by req.
 func (s *Service) Fields(ctx context.Context, req FieldsRequest) (View, error) {
 	f, err := s.read()
 	if err != nil {
@@ -21,10 +21,19 @@ func (s *Service) Fields(ctx context.Context, req FieldsRequest) (View, error) {
 		Fields: []config.CatalogField{}, Values: []FieldValue{}, Problems: f.problems(ev.problems)}
 	query := strings.ToLower(strings.TrimSpace(req.Query))
 	keep := map[valueKey]bool{}
+	// shown are the IDs some provider's field of which applies or is stored.
+	shown := map[string]bool{}
+	for _, fv := range sortedValues(vals) {
+		shown[fv.ID] = true
+	}
 	for _, fd := range s.Catalog.Fields() {
 		k := valueKey{fd.ID, fd.Provider}
-		fv := vals[k]
+		fv, known := vals[k]
+		// A named ID that nothing reads or stores is still described.
+		listed := req.All || !known || fv.Active || fv.Layer.Set || len(req.IDs) > 0 && !shown[fd.ID]
 		switch {
+		case !listed:
+			continue
 		case req.Group != "" && fd.Meta.Group != req.Group && !strings.HasPrefix(fd.Meta.Group, req.Group+"."):
 			continue
 		case len(req.IDs) > 0 && !contains(req.IDs, fd.ID):

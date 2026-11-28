@@ -77,6 +77,9 @@
       key: fieldKey(id, text(raw.provider)), id, layer: id.slice(0, cut), path, provider: text(raw.provider),
       pattern: segments(path).includes("*"), instance: "",
       schema: record(raw.schema) || {}, columns: record(raw.columns) || {},
+      // The provider selections that read the field; none means every one.
+      uses: list(raw.used_by).map(record).filter(use => use && text(use.role)).map(use => ({role: use.role, providers: list(use.providers)})),
+      required: raw.required === true,
       meta: {...meta, label: text(meta.label) || path, description: text(meta.description), group: text(meta.group) || "other",
         order: Number.isFinite(meta.order) ? meta.order : 0, widget: text(meta.widget), applies: text(meta.applies),
         sensitive: meta.sensitive === true, loosens: text(meta.loosens), advanced: meta.advanced === true}
@@ -163,11 +166,15 @@
     if (!raw) return null;
     const plan = record(raw.repo);
     const base = record(raw.base) || {};
+    // A confirmation's summary lists a provider switch's removals apart.
+    const removes = list(raw.removes).map(record).filter(Boolean).map(item => ({id: item.id, before: item.before, implied: true}));
     return {
       status: text(raw.status), base: {personal: text(base.personal), repo: text(base.repo)},
-      changes: list(raw.changes).map(record).filter(change => change && text(change.id)).map(change => ({
-        id: change.id, provider: text(change.provider), edit: Number.isSafeInteger(change.edit) ? change.edit : -1, before: readValue(change.before), after: readValue(change.after),
-        applies: text(change.applies), loosens: change.loosens === true, effect: readEffect(change.effective)})),
+      changes: [...list(raw.changes), ...removes].map(record).filter(change => change && text(change.id)).map(change => ({
+        id: change.id, provider: text(change.provider), edit: Number.isSafeInteger(change.edit) ? change.edit : -1, before: readValue(change.before),
+        after: change.after === undefined ? readValue({set: false}) : readValue(change.after),
+        applies: text(change.applies), loosens: change.loosens === true, implied: change.implied === true, effect: readEffect(change.effective)})),
+      switches: list(raw.switches).map(record).filter(item => item && text(item.role)).map(item => ({role: item.role, from: text(item.from), to: text(item.to), kept: list(item.kept)})),
       effects: list(raw.effects).map(readEffect).filter(Boolean),
       files: list(raw.files).map(record).filter(Boolean).map(file => ({layer: pick(file.layer, layers), path: text(file.path), diff: file.layer === "repo" ? text(file.diff) : ""})),
       diagnostics: list(raw.diagnostics).map(readDiagnostic).filter(Boolean),
@@ -299,9 +306,22 @@
       } catch { /* A damaged draft is dropped: it cannot authorize a write. */ }
     }
 
-    const valueOf = key => current?.values.get(key) || null;
-    // The field's own layer value, or null when the layer does not set it.
-    const layerJSON = key => { const value = valueOf(key); return value && value.layer.set && value.layer.json !== undefined ? value.layer.json : null; };
+    // The value the console reports for exactly this field.
+    const ownValue = key => current?.values.get(key) || null;
+    // Providers share paths, and the console reports the file's value under
+    // one of them: the one at this ID, if any.
+    const heldAt = key => ownValue(key)?.layer.set ? ownValue(key) : [...(current?.values.values() || [])].find(value => fieldKey(value.id, "") === key.slice(0, key.lastIndexOf("|") + 1) && value.layer.set) || null;
+    // The field's value: its own, or the one a drafted switch keeps for it.
+    function valueOf(key) {
+      const own = ownValue(key);
+      if (own?.layer.set) return own;
+      const id = key.slice(0, key.lastIndexOf("|"));
+      const held = preview?.switches.some(item => item.kept.includes(id)) && draft.size && fieldOf(key) && inUse(fieldOf(key)) ? heldAt(key) : null;
+      return held ? {...held, provider: fieldOf(key).provider, effective: held.layer, active: true, cappedBy: ""} : own;
+    }
+    // What the layer file holds at the field's path, or null when it does not
+    // set it. An edit is made against this, whichever provider reads it.
+    const layerJSON = key => { const value = heldAt(key); return value && value.layer.json !== undefined ? value.layer.json : null; };
     const fieldOf = key => fields.find(field => field.key === key) || catalog?.byKey.get(key) || null;
     const labelOf = key => fieldOf(key)?.meta.label || key.split("|")[0];
     const isPicker = field => field?.meta.widget === "provider-picker";
@@ -330,16 +350,28 @@
       return inherited(field);
     }
 
-    // A provider's settings belong to the provider its role selects, in the draft first.
-    function roleOf(field) {
-      const at = field.path.indexOf(".settings");
-      return field.provider && at > 0 ? field.path.slice(0, at) : "";
-    }
+    const pickerOf = role => catalog?.byKey.get(fieldKey("repo:" + role + ".provider")) || null;
+    // The provider a role selects: in the draft first.
+    const selected = role => { const picker = pickerOf(role); return picker ? shown(picker) : undefined; };
+    // The provider the files select, whatever the draft says.
+    const saved = role => { const picker = pickerOf(role); return picker ? ownValue(picker.key)?.layer.json ?? picker.schema.default : undefined; };
+    // A setting applies when a selection the draft makes reads it.
     function inUse(field) {
-      if (!field.provider) return true;
-      const picker = catalog.byKey.get(fieldKey("repo:" + roleOf(field) + ".provider"));
-      const selected = picker ? shown(picker) : undefined;
-      return selected === undefined ? valueOf(field.key)?.active === true : selected === field.provider;
+      if (!field.uses.length) return true;
+      if (field.uses.some(use => selected(use.role) === undefined)) return ownValue(field.key)?.active === true;
+      return field.uses.some(use => use.providers.includes(selected(use.role)));
+    }
+    // The switch panel lists what a drafted switch takes away, so those
+    // fields leave the page.
+    function leaving(field) {
+      if (field.provider) return field.uses.some(use => selected(use.role) !== saved(use.role));
+      return preview?.changes.some(change => change.implied && !change.after.set && change.id === field.id) === true;
+    }
+    // A field shows when it applies, or when it holds an edit or a value
+    // nothing reads, so a stored value is never invisible.
+    function relevant(field) {
+      if (inUse(field) || draft.has(field.key)) return true;
+      return ownValue(field.key)?.layer.set === true && !leaving(field);
     }
     const modified = field => draft.has(field.key) || valueOf(field.key)?.layer.set === true;
 
@@ -468,7 +500,9 @@
       const id = key.split("|")[0];
       for (const item of preview?.diagnostics || []) {
         if (item.code === "conflict" && draft.get(key)?.theirs) continue;
-        if ((item.edit >= 0 && item.edit === at) || (item.edit < 0 && item.id && (item.id === id || id.startsWith(item.id + ".")) && draft.has(key))) out.push(item);
+        // A missing required setting shows at its own field too.
+        const missing = item.code === "required" && item.id === id && !draft.has(key) && fieldOf(key) && inUse(fieldOf(key));
+        if (missing || (item.edit >= 0 && item.edit === at) || (item.edit < 0 && item.id && (item.id === id || id.startsWith(item.id + ".")) && draft.has(key))) out.push(item);
       }
       if (!draft.has(key)) for (const item of current?.problems || []) if (item.id === id) out.push(item);
       return out.sort((a, b) => severities.indexOf(a.severity) - severities.indexOf(b.severity));
@@ -609,9 +643,12 @@
       conflict.append(theirs, choices);
       const checks = element("ul", "", "st-diagnostics");
       checks.id = ids.checks;
-      side.append(holder, source, cap, state, conflict, checks);
+      const switching = element("div", "", "st-switch");
+      switching.setAttribute("role", "group");
+      switching.hidden = true;
+      side.append(holder, source, cap, state, conflict, checks, switching);
       node.append(about, side);
-      const row = {node, control, incomplete: false, parts: {label, description, id, layer, applies, holder, source, cap, edited, revert, inherit, conflict, theirs, keep, take, checks}};
+      const row = {node, control, incomplete: false, parts: {label, description, id, layer, applies, holder, source, cap, edited, revert, inherit, conflict, theirs, keep, take, checks, switching}};
       rows.set(field.key, row);
       return node;
     }
@@ -633,7 +670,7 @@
     function sourceText(field) {
       const value = valueOf(field.key);
       if (value?.tooLarge) return "This value is too large to show here. Edit it on the Configuration page.";
-      if (field.provider && !inUse(field)) return "Not in use: " + groupLabel(field.meta.group) + " selects another provider.";
+      if (!inUse(field)) return value?.layer.set ? "Set in " + layerFiles[field.layer] + ", but no selected provider uses it." : "No selected provider uses this setting.";
       if (!value) return field.schema.default === undefined || field.schema.default === null ? "Not set." : "Not set. The default is " + show(field.schema.default) + ".";
       if (value.layer.set) {
         const differs = value.effective.set && !value.layer.redacted && !same(value.effective.json, value.layer.json);
@@ -646,6 +683,38 @@
       const value = valueOf(field.key);
       if (!value?.cappedBy) return "";
       return "The repository ceiling “" + labelOf(fieldKey(value.cappedBy)) + "” limits this to " + showValue(value.effective) + ".";
+    }
+
+    // What a drafted provider switch does, under its picker: what the new
+    // provider needs, what saving removes and what it keeps.
+    function drawSwitch(field, target) {
+      const role = isPicker(field) ? field.path.slice(0, -".provider".length) : "";
+      const change = role && draft.has(field.key) ? preview?.switches.find(item => item.role === role) : null;
+      const touches = id => fields.some(other => other.id === id && other.uses.some(use => use.role === role));
+      const missing = change ? preview.diagnostics.filter(item => item.code === "required" && touches(item.id)) : [];
+      const removed = change ? preview.changes.filter(item => item.implied && !item.after.set && touches(item.id)) : [];
+      const nameOf = (id, provider) => fieldOf(fieldKey(id, provider))?.meta.label || fields.find(other => other.id === id)?.meta.label || id;
+      const needs = missing.map(item => nameOf(item.id, change.to));
+      const gone = removed.map(item => nameOf(item.id, item.provider) + ": " + showValue(item.before));
+      const kept = (change?.kept || []).map(id => nameOf(id, change.to));
+      const signature = JSON.stringify([change?.from, change?.to, needs, gone, kept]);
+      target.hidden = !change;
+      if (target.dataset.items === signature) return;
+      target.dataset.items = signature;
+      if (!change) { target.replaceChildren(); return; }
+      const title = "Switching " + groupLabel("providers." + role) + " from " + change.from + " to " + change.to;
+      target.setAttribute("aria-label", title);
+      const parts = [element("p", title + ". Nothing is saved yet.", "st-switch-title")];
+      const section = (heading, items, klass) => {
+        if (!items.length) return;
+        const items_ = element("ul", "", klass);
+        items_.append(...items.map(item => element("li", item)));
+        parts.push(element("p", heading, "st-switch-heading"), items_);
+      };
+      section(change.to + " needs", needs, "st-switch-needs");
+      section("Saving removes", gone, "st-switch-removes");
+      section("Kept", kept, "st-switch-kept");
+      target.replaceChildren(...parts);
     }
 
     function updateRow(field, live_) {
@@ -690,7 +759,11 @@
       parts.revert.setAttribute("aria-label", "Revert " + field.meta.label + " to the saved value");
       const canInherit = item ? item.op === "set" : value?.layer.set === true;
       parts.inherit.hidden = !canInherit || busy;
-      parts.inherit.setAttribute("aria-label", "Inherit " + field.meta.label + ": remove it from " + layerFiles[field.layer]);
+      // A stored value nothing reads has only one use for this button.
+      const stale = !inUse(field);
+      fact(parts.inherit, stale ? "Remove" : "Inherit");
+      parts.inherit.hidden = !canInherit || busy;
+      parts.inherit.setAttribute("aria-label", (stale ? "Remove " : "Inherit ") + field.meta.label + (stale ? " from " : ": remove it from ") + layerFiles[field.layer]);
 
       const clash = item?.theirs;
       parts.conflict.hidden = !clash;
@@ -701,19 +774,22 @@
         parts.take.setAttribute("aria-label", "Use the new value of " + field.meta.label);
       }
       drawDiagnostics(parts.checks, checks);
+      drawSwitch(field, parts.switching);
       row.node.dataset.state = clash ? "conflict" : bad ? "error" : item ? "edited" : "";
     }
 
     const inGroup = (field, group) => !group || field.meta.group === group || field.meta.group.startsWith(group + ".");
     function passes(field, group = filters.group) {
-      if (!inUse(field) && !modified(field)) return false;
+      if (!relevant(field)) return false;
       if (field.meta.advanced && !filters.advanced && !filters.query && !modified(field)) return false;
       if (filters.modified && !modified(field)) return false;
       return matches(field, filters.query) && inGroup(field, group);
     }
 
     function drawNav(counted) {
-      const items = [{id: "", label: "All settings"}, ...catalog.groups];
+      // A group nothing applies in is not listed, unless it is the open one.
+      const used = group => group.id === filters.group || fields.some(field => relevant(field) && inGroup(field, group.id));
+      const items = [{id: "", label: "All settings"}, ...catalog.groups.filter(used)];
       keyed(find("settings-groups"), items, group => "g:" + group.id, () => {
         const link = element("a");
         link.append(element("span", "", "st-nav-label"), element("span", "", "st-nav-count"));
@@ -756,7 +832,7 @@
       });
       for (const key of [...rows.keys()]) if (!rows.get(key).node.isConnected) rows.delete(key);
 
-      const total = fields.filter(field => inUse(field) || modified(field)).length;
+      const total = fields.filter(relevant).length;
       const elsewhere = everywhere.length - visible.length;
       const filtered = filters.query || filters.modified;
       let summary = visible.length === total ? plural(total, "setting") + "." : "Showing " + visible.length + " of " + plural(total, "setting") + ".";
@@ -765,7 +841,8 @@
       find("settings-all").hidden = !(filters.group && filtered && elsewhere);
       find("settings-clear").hidden = !filtered;
       const empty = find("settings-empty");
-      empty.textContent = filters.modified && !filters.query ? "No setting is edited or set in a file" + (filters.group ? " in this group." : ".") : "No settings match.";
+      empty.textContent = filters.modified && !filters.query ? "No setting is edited or set in a file" + (filters.group ? " in this group." : ".")
+        : !filtered && filters.group && !fields.some(field => relevant(field) && inGroup(field, filters.group)) ? "The selected provider has no settings here. Switch it under Providers." : "No settings match.";
       empty.hidden = Boolean(visible.length);
       return {shown: visible.length, total};
     }
@@ -803,7 +880,9 @@
       const {errors, warnings, conflicts: clashes} = counts();
       if (size) {
         fact(find("settings-bar-count"), plural(size, "unsaved change"));
-        const parts = [clashes && plural(clashes, "conflict"), errors && plural(errors, "error"), warnings && plural(warnings, "warning")].filter(Boolean);
+        const missing = preview?.diagnostics.filter(item => item.code === "required").length || 0;
+        const others = errors - missing;
+        const parts = [clashes && plural(clashes, "conflict"), missing && plural(missing, "required setting") + " missing", others && plural(others, "error"), warnings && plural(warnings, "warning")].filter(Boolean);
         const checks = find("settings-bar-checks");
         fact(checks, checking ? "Checking…" : previewError ? "Could not check the changes: " + previewError : parts.length ? parts.join(" · ") : "No problems found");
         checks.dataset.tone = previewError || errors || clashes ? "bad" : warnings ? "warn" : checking ? "" : "good";
@@ -811,7 +890,7 @@
         const shared = size - personal;
         fact(find("settings-bar-where"), [personal && personal + " to your personal file", shared && shared + " to " + modeText[repo.mode].short].filter(Boolean).join(" · "));
         find("settings-discard").disabled = busy;
-        find("settings-review-open").disabled = busy;
+        find("settings-review-open").disabled = busy || missing > 0;
       }
       bar.dataset.tone = !size ? "" : errors || clashes || previewError ? "bad" : warnings ? "warn" : "";
       fact(find("settings-storage"), stored ? "" : "The browser could not store this draft. Keep this tab open until you save.");
@@ -881,7 +960,8 @@
       const layer = change.id.startsWith("personal:") ? "personal" : "repo";
       head.append(element("span", layer === "personal" ? "Personal file" : dialogMode === "undo" ? "Repository" : modeText[repo.mode].tag, "tag"));
       const values = element("p", "", "st-change-values");
-      values.append(element("span", fallbackEdit ? "current value" : showValue(change.before), "removed"), element("span", " → ", "st-arrow"), element("span", showValue(change.after), "added"));
+      const removal = change.implied && !change.after.set;
+      values.append(element("span", fallbackEdit ? "current value" : showValue(change.before), "removed"), element("span", " → ", "st-arrow"), element("span", removal ? "removed" : showValue(change.after), "added"));
       values.querySelector(".st-arrow").setAttribute("aria-label", "changes to");
       node.append(head, values);
       const notes = [];
@@ -964,7 +1044,9 @@
 
       // The changes, each with its loosening tick.
       const changes = find("settings-review-changes");
-      const items = view?.changes.length ? view.changes.map(change => {
+      const removal = change => change.implied && !change.after.set;
+      const ordered = view ? [...view.changes.filter(change => !removal(change)), ...view.changes.filter(removal)] : [];
+      const items = ordered.length ? ordered.map(change => {
         const node = changeItem(change, false);
         const loosening = view.confirm.filter(item => item.id === change.id);
         if (change.loosens || loosening.length) {
@@ -982,12 +1064,18 @@
         node.append(element("strong", labelOf(fieldKey(item.id))), tick(item));
         items.push(node);
       }
+      const removals = ordered.filter(removal).length;
+      const count = items.length;
+      if (removals) {
+        const heading = element("li", "Removed with this save (" + removals + "): the new provider does not use them.", "st-change-group");
+        items.splice(ordered.length - removals, 0, heading);
+      }
       const signature = JSON.stringify([dialogMode, view?.changes, view?.confirm, view ? "" : [...draft.values()], repo.mode]);
       if (changes.dataset.items !== signature) {
         changes.dataset.items = signature;
         changes.replaceChildren(...items);
       }
-      fact(find("settings-review-count"), plural(items.length, "change"));
+      fact(find("settings-review-count"), plural(count, "change"));
 
       const effects = view?.effects || [];
       find("settings-review-effects-section").hidden = !effects.length;
