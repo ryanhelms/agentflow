@@ -6678,12 +6678,13 @@ min_version: 1.2.0
 1. `ParseShare` validates the file:
    - `harnessdef.Validate` at `LayerPlugin`: no absolute command, the plugin argument rule, the refused launchers.
    - It refuses every `status_*`, `credential_env` and `config_env` field (`share_field`), and an ID that the registry, the overlay, a plugin or the personal layer already defines (`id_taken`) (R23).
+   - It reports each of its own problems, then the first problem `harnessdef.Validate` gives for the definition without the refused fields. `Validate` stops at its first failure (`validator.fail` keeps one error), so a file may show a second `Validate` problem only after the first is fixed.
 2. It builds a settings change set with two edits: `personal:ai.harnesses.overrides.<id>` set to the definition, and `<id>` added to `personal:ai.harnesses.disabled`.
 3. `--dry-run`, for anyone, prints the definition, every problem and the change set, and writes nothing.
 4. Otherwise only a person may run it, under the `ai respond --allow` person rules (`needs_person`): a terminal on standard input, no agent environment, `--yes` ignored. It shows the definition with the warning "This file chooses a program on your PATH and its arguments. agentflow will start it when it is probed or used.", asks y/N, then saves through `settings.Save`. The loosening review (R26) and `config.changed` follow from that save, and undo works as for any save.
 5. The harness stays disabled until the person removes it from `ai.harnesses.disabled` in Settings or with `config set`, which is a loosening edit. Nothing is probed until then.
 
-**`ai harnesses export ID [--json]`** (read-only) prints the layered definition in the file format. It leaves out every sign-in field and refuses an absolute command (`export_absolute`, R24).
+**`ai harnesses export ID [--json]`** (read-only) prints the layered definition in the file format. It leaves out every sign-in field and refuses an absolute command (`export_absolute`, R24). An argument that a later `add` would refuse under the plugin argument rule (a file, folder or host, such as `--log=../run.log`) is exported with the warning `share_args`.
 
 `policy.ForbiddenAlways` adds `agentflow ai harnesses add` (without `--dry-run`) and `agentflow ai resume` for agents (lane 10.3 lands both lines).
 
@@ -6910,16 +6911,16 @@ cd "$T/wt" && printf 'hello\n' > notes.txt && git add notes.txt && git commit -q
 - The account layer refuses a draft feature the account does not route to the same harness. The phase 8 ledger notes that the dry run is refused too.
 - Every session start in `$T/home` also writes a stub into the account store, and the stubs count toward the account's 10 starts an hour (phase 7 amendment 39). That cap refused a demo step in phase 9.
 
-So the demo starts **one** session. Run it only when the account has started at most 8 sessions in the last hour (`ai status` in the owner's own repository lists them). Otherwise step 8 is refused `limit_rate`, with the time the oldest start leaves the window.
+So the demo starts **one** session. The account's own starts are not visible from the demo: `ai status` lists only the caller's repository, and stubs are hidden. If step 8 is refused `limit_rate` ("Try again later."), rerun steps 8 to 12 later. No earlier step depends on it.
 
 | Step | Live there | Expected |
 | --- | --- | --- |
-| 1. `ai harnesses export runner` | yes | the file: `id`, `name`, `command: fake-acp`, `args`; no sign-in field |
-| 2. A copy of it with ID `shared-one` as `$T/share.yml`, then `ai harnesses add $T/share.yml --dry-run --json` | yes | the change set: the override, and `shared-one` added to `ai.harnesses.disabled`; nothing written |
-| 3. `$T/bad.yml`: ID `runner`, `command: /bin/sh`, `credential_env: [ANTHROPIC_API_KEY]`, an argument `/etc/hosts`; `ai harnesses add $T/bad.yml --dry-run --json` | yes | refused with `id_taken`, `command`, `share_field`, `args` |
+| 1. `ai harnesses export reporter`; `ai harnesses export runner` | yes | the file for `reporter`: `id`, `name`, `command: fake-acp`, `args: [--mode=draft]`, no sign-in field; for `runner`, the file with the warning `share_args` on `--log=../run.log` |
+| 2. The `reporter` file with ID `shared-one` as `$T/share.yml`, then `ai harnesses add $T/share.yml --dry-run --json` | yes | the change set: the override, and `shared-one` added to `ai.harnesses.disabled`; nothing written |
+| 3. `$T/bad.yml`: ID `runner`, `command: /bin/sh`, `credential_env: [ANTHROPIC_API_KEY]`; `ai harnesses add $T/bad.yml --dry-run --json` | yes | refused with `id_taken`, `share_field`, then `command` or `launcher` (whichever `harnessdef.Validate` reports first) |
 | 4. `ai harnesses add $T/share.yml` | yes | `needs_person`; `config.yml` unchanged |
 | 5. `ai draft standup --json`, `ai draft ci --json` | yes | both `feature_off` |
-| 6. `config set --yes ai.features.standup.harness=reporter ai.features.ci.harness=reporter`; `ai draft standup --dry-run --json` | no: `feature_off_account` | elsewhere, the manifest: `commits` with one subject, no `prs` and no `task` part |
+| 6. `config set --yes ai.features.standup.harness=reporter ai.features.ci.harness=reporter`; `ai draft standup --dry-run --json` | no: `feature_off_account` | elsewhere, the manifest: `commits` with two subjects (`chore: init`, `feat: add notes`), no `prs` and no `task` part |
 | 7. `ai draft ci --json` | no, as step 6 | elsewhere, `no_github`, with nothing sent |
 | 8. `ai run --harness runner --yes "Say hello"`, then `ai status <ID> --follow` | yes, under the cap above and with the account's `agent_start` on | `end_turn`; `$T/home/ai/sessions/<ID>/agent-session.id` is 0600 |
 | 9. `ai history --json`; `ai history --grep hello --json` | yes | the session; then one match with its snippet |
