@@ -114,7 +114,7 @@
     check(line({cli:["agentflow","commit","-m","ok then"]}) === "agentflow commit -m 'ok then'" && line({cli:["agentflow","commit","-m","a‮b"]}) === "" && line({cli:["agentflow","commit","-m","a\u001b[201~b"]}) === "" && line({cli:["rm","-rf","/"]}) === ""
       && line({cli:null}) === "" && line({cli:"agentflow"}) === "" && line({cli:["agentflow",7]}) === "" && line({cli:[]}) === "" && line({cli:["agentflow","x".repeat(80000)]}) === "" && line({cli:Array(80).fill("agentflow")}) === ""
       && line({cli:["agentflow","commit","-m","ok"],issues:[{code:"secret_in_draft",message:"m"}]}) === "" && R.candidate({cli:["rm"]}).hidden === true && R.candidate({cli:["agentflow"],issues:[{code:"x"}]}).hidden === false
-      && line({cli:["agentflow","pr","--body","a\r\nb\tc"]}) === "agentflow pr --body 'a\nb\tc'" && R.candidate(null) === null,"a command the page cannot show as it is is offered");
+      && line({cli:["agentflow","pr","--body","a\nb"]}) === "agentflow pr --body 'a\nb'" && line({cli:["agentflow","pr","--body","a\tb"]}) === "" && line({cli:["agentflow","pr","--body","a\r\nb"]}) === "" && R.candidate(null) === null,"a command the page cannot show as it is is offered");
 
     // A daemon that sends no features says so; the view never guesses one.
     await post("emit",snapshot(1,[entry({sessions:[],running:0,max_running:2})]));

@@ -131,7 +131,7 @@
   // The readers. They are defensive: unknown fields are ignored and missing
   // ones read as empty, so the shape can grow. k is the kit of ai-panel.js.
   function reader(k) {
-    const {text, list, record, count, time, pick, shown, exact, wholeBlock, plainCode, sessionForm} = k;
+    const {text, list, record, count, time, pick, shown, exact, whole: wholeLine, wholeBlock, plainCode, sessionForm} = k;
     const amount = value => Number.isSafeInteger(value) && value >= 0;
 
     function issue(raw) {
@@ -203,8 +203,11 @@
       const found = issues(raw.issues);
       const words = raw.cli;
       const whole = Array.isArray(words) && words.length > 0 && words.length <= maxWords && words[0] === "agentflow"
-        && words.every(word => typeof word === "string" && wholeBlock(word, maxCommand));
-      const line = whole ? commandLine(words.map(word => word.replace(/\r\n?/g, "\n"))) : "";
+        // As the command line's own paste line: a newline is the only
+        // character outside the strict set a word may hold (a tab or a
+        // carriage return would be pasted unseen).
+        && words.every(word => typeof word === "string" && wholeLine(word.replace(/\n/g, ""), maxCommand));
+      const line = whole ? commandLine(words) : "";
       return {
         operation: plainCode.test(text(raw.operation)) ? raw.operation : "", target: target(raw.target), fields,
         issues: found, warnings: issues(raw.warnings),
