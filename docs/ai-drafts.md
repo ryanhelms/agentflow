@@ -118,6 +118,8 @@ A draft is an AI session with a draft profile:
 - The answer is kept in memory up to 256 KiB; a longer answer ends the draft
   (`answer_too_large`).
 - The prompt file is deleted when the turn ends.
+- The session's host log counts what the harness writes on standard error but keeps
+  none of it, and the transcript keeps only kinds and verdicts.
 - A draft may run in the primary checkout, because it changes nothing there.
 - If your worktree changed while the draft ran, the draft carries the warning
   `worktree_changed`. A harness's own tools are outside agentflow's checks, as for

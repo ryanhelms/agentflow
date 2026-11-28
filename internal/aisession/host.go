@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -174,6 +175,14 @@ func (h *host) state() State {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.sess.State
+}
+
+// countWriter counts what is written to it and keeps none of it.
+type countWriter struct{ n atomic.Int64 }
+
+func (w *countWriter) Write(p []byte) (int, error) {
+	w.n.Add(int64(len(p)))
+	return len(p), nil
 }
 
 // record stores transcript items and hands them to the foreground and the
@@ -381,6 +390,13 @@ func (h *host) setup(ctx context.Context) (string, error) {
 		}()
 		stderr = logf
 	}
+	var drafted *countWriter
+	if h.draft && logf != nil {
+		// A draft's log carries codes and counts only: its harness's
+		// stderr may repeat the prompt or the answer.
+		drafted = &countWriter{}
+		stderr = drafted
+	}
 	proc, err := jsonrpc.Launch(ctx, jsonrpc.LaunchSpec{
 		Path: found.Path, Root: harness.LaunchRoot(found.PathDir, found.Target), Dir: launchDir, AllowDir: allowDir, DataDir: dir,
 		Args: append([]string{}, found.Definition.Args...), Env: env.Harness, AllowEnv: env.AllowEnv,
@@ -391,7 +407,13 @@ func (h *host) setup(ctx context.Context) (string, error) {
 	}
 	h.proc = proc
 	if logf != nil {
-		go func() { <-proc.Exited(); _ = logf.Close() }()
+		go func() {
+			<-proc.Exited()
+			if drafted != nil {
+				fmt.Fprintf(logf, "harness wrote %d bytes on standard error (not kept for a draft)\n", drafted.n.Load())
+			}
+			_ = logf.Close()
+		}()
 	}
 	writeHarnessProc(h.st.path(h.id, harnessPIDFile), proc.PID())
 	h.transition(ctx, StateInitializing, "", func(s *Session) { s.Host.HarnessPID = proc.PID() })

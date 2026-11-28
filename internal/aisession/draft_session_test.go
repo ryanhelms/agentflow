@@ -39,6 +39,13 @@ type finishCall struct {
 
 func newDraftRig(t *testing.T, script *acptest.SessionScript, sessions aisessiontest.Settings) *draftRig {
 	t.Helper()
+	return newDraftRigWith(t, acptest.Script{Session: script}, sessions)
+}
+
+// newDraftRigWith is newDraftRig for a whole script; its Log is set to the
+// rig's log unless the script logs to standard error.
+func newDraftRigWith(t *testing.T, s acptest.Script, sessions aisessiontest.Settings) *draftRig {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake agent is a /bin/sh wrapper")
 	}
@@ -47,7 +54,10 @@ func newDraftRig(t *testing.T, script *acptest.SessionScript, sessions aisession
 		t.Fatal(err)
 	}
 	log := filepath.Join(t.TempDir(), "fake.log")
-	args := acptest.Install(t, bin, "fake-draft", acptest.Script{Session: script, Log: log})
+	if !s.LogStderr {
+		s.Log = log
+	}
+	args := acptest.Install(t, bin, "fake-draft", s)
 	if sessions.Overrides == nil {
 		sessions.Overrides = map[string]harnessdef.Definition{}
 	}
@@ -373,6 +383,25 @@ func TestDraftAnswerTooLarge(t *testing.T) {
 	s := r.startDraft(t, person(context.Background()))
 	if end := r.d.Wait(t, s.ID, 60*time.Second); end.Code != aisession.CodeAnswerTooLarge {
 		t.Fatalf("ended %q, want answer_too_large", end.Code)
+	}
+}
+
+// TestDraftHostLogKeepsNoStderr: what a draft's harness writes on
+// standard error (here the fake's own log, which holds the prompt) is
+// counted, never kept: the host log carries codes and counts only.
+func TestDraftHostLogKeepsNoStderr(t *testing.T) {
+	r := newDraftRigWith(t, acptest.Script{Session: acptest.Draft(), LogStderr: true}, aisessiontest.Settings{AgentStart: true})
+	s := r.startDraft(t, person(context.Background()))
+	r.d.Wait(t, s.ID, 60*time.Second)
+	b, err := os.ReadFile(filepath.Join(r.home, "ai", "sessions", string(s.ID), "host.log"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "secret-free diff") || strings.Contains(string(b), "session/prompt") {
+		t.Errorf("the host log holds the harness's stderr:\n%s", b)
+	}
+	if !strings.Contains(string(b), "bytes on standard error") {
+		t.Errorf("the host log does not count the stderr:\n%s", b)
 	}
 }
 
