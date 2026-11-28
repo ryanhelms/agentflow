@@ -12,6 +12,7 @@ import (
 
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/app"
+	"github.com/ryanhelms/agentflow/internal/harness/harnessdef"
 )
 
 // The Template Method of one draft ("Phase 8 feature framework"): Prepare
@@ -73,6 +74,17 @@ func ValidateRequest(r Request) error {
 		return refuse(CodeUsage, msg, "Run agentflow help ai to see which inputs each feature takes.")
 	}
 	ticket := r.Text != "" || r.Template != "" || r.TemplateRevision != "" || r.Project != "" || r.Type != "" || r.LinkTo != ""
+	// A review names its harness, so it is its own command: ai draft and
+	// agentflow_ai_draft keep "no input names a harness".
+	switch {
+	case r.Feature == FeatureReview && r.With == "":
+		return refuse(CodeUsage, "A second opinion is not a draft: it names the harness that gives it.",
+			"Run agentflow ai review --with H (or agentflow_ai_review) with a harness you listed for second opinions.")
+	case r.With != "" && r.Feature != FeatureReview:
+		return usage("A harness is named only for a second opinion (ai review --with).")
+	case r.Feature == FeatureReview && harnessdef.SafeID(r.With) != r.With:
+		return usage("The harness is not a valid harness ID: use lowercase letters, digits and hyphens.")
+	}
 	switch {
 	case len(r.Paths) > 0 && r.Feature != FeatureCommit:
 		return usage("Paths are only for commit drafts.")
@@ -123,7 +135,7 @@ func Prepare(ctx context.Context, a *app.App, o aisession.Options, r Request) (P
 	if a == nil || a.Repo == nil || a.Repo.Dir == "" {
 		return Prepared{}, refuse(aisession.RefuseNotWorktree, "A draft needs a git worktree.", "Run the command inside the repository.")
 	}
-	harnessID, err := Route(a.User, r.Feature)
+	harnessID, err := route(a, o, r)
 	if err != nil {
 		return Prepared{}, err
 	}
@@ -198,6 +210,22 @@ func Prepare(ctx context.Context, a *app.App, o aisession.Options, r Request) (P
 		man.Parts = []Part{}
 	}
 	return Prepared{Manifest: man, feature: r.Feature, harness: plan.Harness, prompt: built.Prompt, targets: tf, limit: plan.Limits.MaxDuration}, nil
+}
+
+// route is the feature's harness: the person's ai.features.<id>.harness for
+// a draft, or for a review the --with harness when both layers list it.
+func route(a *app.App, o aisession.Options, r Request) (string, error) {
+	if r.Feature != FeatureReview {
+		return Route(a.User, r.Feature)
+	}
+	h, err := RouteReview(a.User, r.With)
+	if err != nil {
+		return "", err
+	}
+	if err := RouteReviewAccount(o, h); err != nil {
+		return "", err
+	}
+	return h, nil
 }
 
 // Start starts the draft session for p: hosted in this process by a person
