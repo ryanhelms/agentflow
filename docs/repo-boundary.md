@@ -153,8 +153,8 @@ above are unchanged; `--harness` takes a third path:
   branch, with hidden characters shown as `<U+XXXX>`, asks y/N (`--yes` is ignored),
   then removes the worktree, the `delegate/<id>` branch (only at the commit it showed)
   and the record. The changed files include edits git status hides (a file marked
-  assume-unchanged or skip-worktree that differs from the index, marked
-  `(hidden from git status: ...)`), and the commits include those held only by the
+  assume-unchanged or skip-worktree, or whose index entry says it is unchanged, that
+  differs from the commit, marked `(hidden from git status: ...)`), and the commits include those held only by the
   worktree's own refs (`refs/worktree/*`, `refs/bisect/*`, `refs/rewritten/*`). If
   any path or commit it listed changed before you answered, it removes nothing; it
   does not bind what is in the files. It also removes nothing when anything inside the

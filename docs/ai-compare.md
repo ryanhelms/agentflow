@@ -145,8 +145,9 @@ commits, and then removes each worktree and its branch, and the record.
 What it lists:
 
 - **Changed files**, including edits git status hides: a file marked assume-unchanged
-  or skip-worktree that differs from the index ends in
-  `(hidden from git status: assume-unchanged)` or `(... skip-worktree)`.
+  or skip-worktree, or whose index entry says it is unchanged, that differs from the
+  commit. It ends in `(hidden from git status: <why>)`. A file that uses a filter, such
+  as Git LFS, may be listed though unchanged.
 - **Commits** that no branch or remote reaches, on the run's branch or held only by the
   worktree's own refs (`refs/worktree/*`, `refs/bisect/*`, `refs/rewritten/*`).
 
