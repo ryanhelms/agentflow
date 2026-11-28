@@ -1,21 +1,34 @@
 package gitx
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // Safe worktree creation and removal (ADR "Phase 9 safe worktree
 // creation"). Delegations and compares create worktrees only through
 // PlanSafeAdd and ApplySafeAdd, remove them only through PlanSafeRemove and
-// ApplySafeRemove, and run every other git command through SafeGit. Each
-// reads the effective configuration first, refuses what a -c cannot
-// override, and runs git with a fixed environment and -c list so that no
-// hook, filter or other configured program starts. `agentflow start
-// --worktree` does not use them.
+// ApplySafeRemove, and run every other git command through SafeGit and
+// SafeDiff. Each reads the effective configuration first, refuses what a -c
+// cannot override, and runs git with a fixed environment and -c list so
+// that no hook, filter or other configured program starts. `agentflow
+// start --worktree` does not use them.
 //
-// Lane 9.1 lands these declarations first. Until it implements them, every
-// function returns ErrSafeNotImplemented and runs and writes nothing.
+// The runtime (the git program, the account HOME, the session PATH and the
+// empty hooks folder) comes from the caller through WithSafeEnv: gitx sits
+// below config and harness, which hold the phase 7 PATH and home rules.
+// Without a SafeEnv every safe command refuses (git_config) and runs nothing.
 
 // SafeAdd is one new worktree on one new branch.
 type SafeAdd struct {
@@ -35,6 +48,9 @@ type SafePlan struct {
 	Filters  []string `json:"filters"`   // filter drivers configured, all emptied
 	Writes   []string `json:"writes"`    // the worktree, .git/worktrees/<name>, refs/heads/<branch> and its reflog
 	Notes    []string `json:"notes"`     // e.g. "Git LFS files are checked out as pointers"
+	// Then is the second command line of a removal (branch -D), run with
+	// the -c list computed again (integration amendment).
+	Then []string `json:"then,omitempty"`
 }
 
 // Loss is what discarding a worktree and its branch loses.
@@ -53,17 +69,21 @@ const (
 	// "=" or a line break, so -c cannot override it.
 	CodeGitConfigName = "git_config_name"
 	// CodeGitConfigUnsafe: in local or worktree scope, core.worktree set,
-	// or core.bare true.
+	// or core.bare true; or a reference store other than files.
 	CodeGitConfigUnsafe = "git_config_unsafe"
 	// CodeGitPartialClone: extensions.partialClone, or a true remote.*.promisor.
 	CodeGitPartialClone = "git_partial_clone"
-	// CodeGitConfig: the configuration cannot be listed or parsed.
+	// CodeGitConfig: the configuration cannot be listed or parsed, or the
+	// safe environment is missing or not empty.
 	CodeGitConfig = "git_config"
 	// Safe add and remove only.
 	CodeBranchExists     = "branch_exists"
 	CodeWorktreeExists   = "worktree_exists"
 	CodePathInRepository = "path_in_repository" // the path or its nearest existing parent is inside a git working tree
 	CodeChanged          = "changed"            // the fresh plan differs from the confirmed one
+	// CodeGitArgs: a command, flag, branch or start outside what the safe
+	// commands run.
+	CodeGitArgs = "git_args"
 )
 
 // SafeRefusal is the error a safe command returns for a rule that refuses,
@@ -78,38 +98,983 @@ type SafeRefusal struct {
 
 func (r *SafeRefusal) Error() string { return r.Message }
 
-// ErrSafeNotImplemented is what every safe command returns until lane 9.1
-// implements it. Nothing runs and nothing is written.
-var ErrSafeNotImplemented = errors.New("gitx: safe worktree commands are not implemented in this build")
+// SafeEnv is the runtime of the safe commands. aisession.SafeGitEnv builds
+// it from the phase 7 rules; gitx's own tests build their own.
+type SafeEnv struct {
+	// Git is the git program, absolute, found on the session PATH rules.
+	Git string
+	// Home is the account HOME; XDGConfigHome is passed only when set.
+	Home          string
+	XDGConfigHome string
+	// PATH is the session PATH (entries inside any repository dropped).
+	PATH []string
+	// Locale holds LANG, LC_* and TZ as NAME=value; other names are dropped.
+	Locale []string
+	// HooksDir is an empty 0700 folder in the agentflow home, passed as
+	// core.hooksPath. Every command checks that it is still empty.
+	HooksDir string
+	// Scratch is a private 0700 folder in the agentflow home for SafeDiff's
+	// index and objects.
+	Scratch string
+	// NoSystemConfig sets GIT_CONFIG_NOSYSTEM=1. Tests only, so a runner's
+	// /etc/gitconfig cannot change what they prove; it shows in env_names.
+	NoSystemConfig bool
+	// Timeout bounds each git command; 0 means DefaultSafeTimeout.
+	Timeout time.Duration
+}
+
+// DefaultSafeTimeout bounds one safe git command.
+const DefaultSafeTimeout = 2 * time.Minute
+
+type safeEnvKey struct{}
+
+// WithSafeEnv carries e to the safe commands.
+func WithSafeEnv(ctx context.Context, e SafeEnv) context.Context {
+	return context.WithValue(ctx, safeEnvKey{}, e)
+}
+
+// SafeEnvFrom returns the SafeEnv in ctx.
+func SafeEnvFrom(ctx context.Context) (SafeEnv, bool) {
+	e, ok := ctx.Value(safeEnvKey{}).(SafeEnv)
+	return e, ok
+}
+
+func safeEnv(ctx context.Context) (SafeEnv, error) {
+	e, ok := SafeEnvFrom(ctx)
+	if !ok || e.Git == "" || !filepath.IsAbs(e.Git) || e.Home == "" || !filepath.IsAbs(e.Home) ||
+		e.HooksDir == "" || !filepath.IsAbs(e.HooksDir) {
+		return SafeEnv{}, &SafeRefusal{Code: CodeGitConfig, Message: "agentflow has no safe git environment for this command, so it runs nothing."}
+	}
+	if err := emptyPrivateDir(e.HooksDir); err != nil {
+		return SafeEnv{}, &SafeRefusal{Code: CodeGitConfig, Message: "agentflow's empty hooks folder " + e.HooksDir + " " + err.Error() + ", so it runs nothing."}
+	}
+	return e, nil
+}
+
+// emptyPrivateDir reports an error unless dir is a real folder, not a
+// symlink, with no entries and no permission for group or others.
+func emptyPrivateDir(dir string) error {
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return errors.New("cannot be read")
+	}
+	if !fi.IsDir() {
+		return errors.New("is not a folder")
+	}
+	if !isWindows() && fi.Mode().Perm()&0o077 != 0 {
+		return errors.New("can be used by other accounts")
+	}
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return errors.New("cannot be read")
+	}
+	if len(ents) != 0 {
+		return errors.New("is not empty")
+	}
+	return nil
+}
+
+// ---- the configuration listing ----
+
+// cfgEntry is one record of git config --list --show-scope --show-origin -z.
+type cfgEntry struct {
+	Scope, Origin, Key string // Key as git prints it: section and variable lowercased, subsection as written
+	Value              string
+	HasValue           bool // false: "key" with no "=", which git reads as boolean true
+}
+
+func (c cfgEntry) String() string {
+	return c.Scope + " " + strings.TrimPrefix(c.Origin, "file:") + " " + c.Key
+}
+
+// split returns the section, subsection and variable of a key. The
+// subsection is the text between the first and the last dot; hasSub is
+// false for a two-part key such as hook.jobs.
+func (c cfgEntry) split() (sec, sub, name string, hasSub bool) {
+	first := strings.IndexByte(c.Key, '.')
+	last := strings.LastIndexByte(c.Key, '.')
+	if first < 0 {
+		return c.Key, "", "", false
+	}
+	if first == last {
+		return c.Key[:first], "", c.Key[last+1:], false
+	}
+	return c.Key[:first], c.Key[first+1 : last], c.Key[last+1:], true
+}
+
+func parseListing(out []byte) ([]cfgEntry, error) {
+	if len(out) == 0 {
+		return nil, nil
+	}
+	if out[len(out)-1] != 0 {
+		return nil, errors.New("the listing does not end with NUL")
+	}
+	parts := strings.Split(string(out[:len(out)-1]), "\x00")
+	if len(parts)%3 != 0 {
+		return nil, errors.New("the listing does not split into scope, origin and key")
+	}
+	var es []cfgEntry
+	for i := 0; i < len(parts); i += 3 {
+		e := cfgEntry{Scope: parts[i], Origin: parts[i+1]}
+		switch e.Scope {
+		case "system", "global", "local", "worktree", "command":
+		default:
+			return nil, fmt.Errorf("unknown scope %q", e.Scope)
+		}
+		k, v, ok := strings.Cut(parts[i+2], "\n")
+		if k == "" || strings.ContainsRune(k, '\r') || !strings.Contains(k, ".") {
+			return nil, errors.New("an empty or broken key")
+		}
+		e.Key, e.Value, e.HasValue = k, v, ok
+		es = append(es, e)
+	}
+	return es, nil
+}
+
+// gitBool is git's boolean rule: known says git reads the value as a
+// boolean, and v is that boolean.
+func gitBool(e cfgEntry) (v, known bool) {
+	if !e.HasValue {
+		return true, true
+	}
+	s := strings.ToLower(strings.TrimSpace(e.Value))
+	switch s {
+	case "true", "yes", "on":
+		return true, true
+	case "false", "no", "off", "":
+		return false, true
+	}
+	if n, err := strconv.ParseInt(s, 0, 64); err == nil {
+		return n != 0, true
+	}
+	return false, false
+}
+
+// definitelyFalse: anything git might read as true, or cannot read, is not.
+func definitelyFalse(e cfgEntry) bool {
+	v, known := gitBool(e)
+	return known && !v
+}
+
+// fixedOverrides is the part of the -c list that does not depend on the
+// listing.
+func fixedOverrides(hooksDir string) []string {
+	cs := []string{
+		"core.hooksPath=" + hooksDir,
+		"core.fsmonitor=false", "core.untrackedCache=false", "core.splitIndex=false",
+		"submodule.recurse=false", "submodule.propagateBranches=false", "status.submoduleSummary=false", "diff.ignoreSubmodules=all",
+		"worktree.useRelativePaths=false", "worktree.guessRemote=false", "branch.autoSetupMerge=false", "branch.autoSetupRebase=never",
+		"log.showSignature=false", "diff.external=",
+		"protocol.allow=never", "gc.auto=0", "maintenance.auto=false",
+		// protocol.<name>.allow wins over protocol.allow, so each is set too
+		// (lane 9.1 sweep: a local protocol.ext.allow=always ran ext::).
+		"protocol.file.allow=never", "protocol.git.allow=never", "protocol.ssh.allow=never",
+		"protocol.http.allow=never", "protocol.https.allow=never", "protocol.ext.allow=never",
+		// Added by the lane 9.1 sweep (integration amendment).
+		"diff.autoRefreshIndex=false", "core.protectHFS=true", "core.protectNTFS=true",
+	}
+	return cs
+}
+
+// analysis is what one listing gives: the -c list and what it stops.
+type analysis struct {
+	overrides []string
+	hooks     []string // configured hook names
+	filters   []string
+	entries   []cfgEntry
+}
+
+func analyze(es []cfgEntry, hooksDir string) (analysis, error) {
+	a := analysis{entries: es}
+	refuse := func(code, msg string, bad []cfgEntry) error {
+		r := &SafeRefusal{Code: code, Message: msg}
+		for _, b := range bad {
+			r.Keys = append(r.Keys, b.String())
+		}
+		return r
+	}
+	var leaked, inc, names, unsafe, partial []cfgEntry
+	hooks, filters, protocols := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, e := range es {
+		sec, sub, name, hasSub := e.split()
+		localish := e.Scope == "local" || e.Scope == "worktree"
+		switch {
+		case e.Scope == "command":
+			leaked = append(leaked, e)
+		case (sec == "include" || sec == "includeif") && localish:
+			inc = append(inc, e)
+		case localish && e.Key == "core.worktree":
+			unsafe = append(unsafe, e)
+		case localish && e.Key == "core.bare" && !definitelyFalse(e):
+			unsafe = append(unsafe, e)
+		case e.Key == "extensions.refstorage" && strings.ToLower(strings.TrimSpace(e.Value)) != "files":
+			unsafe = append(unsafe, e)
+		case e.Key == "extensions.partialclone":
+			partial = append(partial, e)
+		case sec == "remote" && hasSub && name == "promisor" && !definitelyFalse(e):
+			partial = append(partial, e)
+		}
+		if sec == "protocol" && hasSub && name == "allow" {
+			if sub == "" || strings.ContainsAny(sub, "=\n\r") {
+				names = append(names, e)
+				continue
+			}
+			protocols[sub] = true
+		}
+		if (sec == "filter" || sec == "hook") && hasSub {
+			if sub == "" || strings.ContainsAny(sub, "=\n\r") {
+				names = append(names, e)
+				continue
+			}
+			if sec == "filter" {
+				filters[sub] = true
+			} else {
+				hooks[sub] = true
+			}
+		}
+	}
+	switch {
+	case len(leaked) > 0:
+		return a, refuse(CodeGitConfig, "git reports command-line configuration that agentflow did not set.", leaked)
+	case len(inc) > 0:
+		return a, refuse(CodeGitInclude, "The repository's own git configuration includes other files, which can add settings agentflow cannot see in advance.", inc)
+	case len(names) > 0:
+		return a, refuse(CodeGitConfigName, "The git configuration has a filter, hook or protocol whose name is empty or holds \"=\" or a line break, which agentflow cannot switch off.", names)
+	case len(unsafe) > 0:
+		return a, refuse(CodeGitConfigUnsafe, "The repository's git configuration changes which working tree or reference store git uses.", unsafe)
+	case len(partial) > 0:
+		return a, refuse(CodeGitPartialClone, "The repository is a partial clone, so reading a missing object would fetch over the network.", partial)
+	}
+	a.overrides = fixedOverrides(hooksDir)
+	for _, h := range sortedKeys(hooks) {
+		a.hooks = append(a.hooks, h)
+		a.overrides = append(a.overrides, "hook."+h+".enabled=false")
+	}
+	for _, pr := range sortedKeys(protocols) {
+		a.overrides = append(a.overrides, "protocol."+pr+".allow=never")
+	}
+	for _, f := range sortedKeys(filters) {
+		a.filters = append(a.filters, f)
+		a.overrides = append(a.overrides, "filter."+f+".smudge=", "filter."+f+".clean=", "filter."+f+".process=", "filter."+f+".required=false")
+	}
+	return a, nil
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// ---- running git ----
+
+// runner runs git for one safe command.
+type runner struct {
+	env   SafeEnv
+	extra []string // agentflow's own GIT_INDEX_FILE and object directories
+}
+
+func (r runner) environ() []string {
+	env := []string{
+		"PATH=" + strings.Join(r.env.PATH, string(filepath.ListSeparator)),
+		"HOME=" + r.env.Home,
+		"GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1", "GIT_OPTIONAL_LOCKS=0",
+	}
+	if r.env.XDGConfigHome != "" {
+		env = append(env, "XDG_CONFIG_HOME="+r.env.XDGConfigHome)
+	}
+	for _, kv := range r.env.Locale {
+		k, _, _ := strings.Cut(kv, "=")
+		if k == "LANG" || k == "TZ" || strings.HasPrefix(k, "LC_") {
+			env = append(env, kv)
+		}
+	}
+	if r.env.NoSystemConfig {
+		env = append(env, "GIT_CONFIG_NOSYSTEM=1")
+	}
+	env = append(env, r.extra...)
+	if isWindows() {
+		// git for Windows needs SystemRoot to start.
+		if v := os.Getenv("SystemRoot"); v != "" {
+			env = append(env, "SystemRoot="+v)
+		}
+	}
+	sort.Strings(env)
+	return env
+}
+
+func (r runner) envNames() []string {
+	var names []string
+	for _, kv := range r.environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		names = append(names, k)
+	}
+	return names
+}
+
+// exec runs git with argv (the program excluded) in dir.
+func (r runner) exec(ctx context.Context, dir string, argv []string) (string, error) {
+	timeout := r.env.Timeout
+	if timeout <= 0 {
+		timeout = DefaultSafeTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, r.env.Git, argv...)
+	cmd.Dir = dir
+	cmd.Env = r.environ() // never nil: nothing of the parent passes
+	cmd.Stdin = nil       // the null device
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	setProcessGroup(cmd)
+	cmd.WaitDelay = 2 * time.Second
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return stdout.String(), fmt.Errorf("git %s: %w", firstWord(argv), ctx.Err())
+		}
+		msg := strings.TrimSpace(stderr.String())
+		if len(msg) > 2000 {
+			msg = msg[:2000]
+		}
+		return stdout.String(), fmt.Errorf("git %s: %w: %s", firstWord(argv), err, msg)
+	}
+	return stdout.String(), nil
+}
+
+func firstWord(argv []string) string {
+	for i := 0; i < len(argv); i++ {
+		if argv[i] == "-c" {
+			i++
+			continue
+		}
+		if !strings.HasPrefix(argv[i], "-") {
+			return argv[i]
+		}
+	}
+	return ""
+}
+
+// listing reads dir's effective configuration with the fixed environment.
+func (r runner) listing(ctx context.Context, dir string) ([]cfgEntry, error) {
+	out, err := r.exec(ctx, dir, []string{"--no-pager", "--no-replace-objects", "config", "--list", "--show-scope", "--show-origin", "-z"})
+	if err != nil {
+		return nil, &SafeRefusal{Code: CodeGitConfig, Message: "agentflow cannot list the repository's git configuration: " + err.Error()}
+	}
+	es, perr := parseListing([]byte(out))
+	if perr != nil {
+		return nil, &SafeRefusal{Code: CodeGitConfig, Message: "agentflow cannot read the repository's git configuration: " + perr.Error()}
+	}
+	return es, nil
+}
+
+// prepared is one directory's refusals checked and -c list computed.
+type prepared struct {
+	runner
+	a    analysis
+	head []string // --no-pager --no-replace-objects and every -c
+}
+
+func prepare(ctx context.Context, dir string, extra ...string) (prepared, error) {
+	env, err := safeEnv(ctx)
+	if err != nil {
+		return prepared{}, err
+	}
+	r := runner{env: env, extra: extra}
+	es, err := r.listing(ctx, dir)
+	if err != nil {
+		return prepared{}, err
+	}
+	a, err := analyze(es, env.HooksDir)
+	if err != nil {
+		return prepared{}, err
+	}
+	head := []string{"--no-pager", "--no-replace-objects"}
+	for _, c := range a.overrides {
+		head = append(head, "-c", c)
+	}
+	return prepared{runner: r, a: a, head: head}, nil
+}
+
+func (p prepared) run(ctx context.Context, dir string, args ...string) (string, error) {
+	return p.exec(ctx, dir, append(slices.Clone(p.head), args...))
+}
+
+// ---- SafeGit ----
+
+// safeCommands are SafeGit's fixed set, each with the flags it always
+// gets, placed right after the command.
+var safeCommands = map[string][]string{
+	"status":       {"--ignore-submodules=all"},
+	"diff":         {"--no-ext-diff", "--no-textconv", "--ignore-submodules=all"},
+	"rev-list":     nil,
+	"log":          {"--no-show-signature", "--no-ext-diff", "--no-textconv"},
+	"cat-file":     nil,
+	"ls-tree":      nil,
+	"ls-files":     nil,
+	"rev-parse":    nil,
+	"for-each-ref": nil,
+}
+
+// refusedFlags are flags SafeGit never passes, as given or with "=...":
+// they run a program, write a file, leave the repository or reach into a
+// submodule.
+var refusedFlags = []string{
+	"--output", "--ext-diff", "--textconv", "--filters", "--show-signature", "--no-index",
+	"--recurse-submodules", "--ignore-submodules", "--submodule", "--exec-path", "--git-dir",
+	"--work-tree", "--namespace", "--batch-command", "--open-files-in-pager", "--paginate",
+	"--verbose", "-v", "-O",
+}
+
+func checkArgs(args []string) error {
+	bad := func(why string) error {
+		return &SafeRefusal{Code: CodeGitArgs, Message: "agentflow does not run that git command: " + why + "."}
+	}
+	if len(args) == 0 {
+		return bad("no command")
+	}
+	if _, ok := safeCommands[args[0]]; !ok {
+		return bad("git " + args[0] + " is not in the fixed set")
+	}
+	for _, a := range args[1:] {
+		if a == "--" {
+			break
+		}
+		for _, r := range refusedFlags {
+			if a == r || strings.HasPrefix(a, r+"=") || (strings.HasPrefix(r, "--") && strings.HasPrefix(a, r)) {
+				return bad("the flag " + a)
+			}
+		}
+		if args[0] == "cat-file" && strings.HasPrefix(a, "--path") {
+			return bad("the flag " + a)
+		}
+		if strings.Contains(a, "%G") || strings.Contains(a, "%(signature") || strings.Contains(a, "%(trailers") {
+			return bad("a format that verifies signatures or reads trailers")
+		}
+	}
+	return nil
+}
+
+// SafeGit runs one git command of the fixed set in "the commands" below
+// (status, diff, rev-list, log, cat-file, ls-tree, ls-files, rev-parse,
+// for-each-ref) in dir, with the refusals, environment and -c list
+// computed again from dir's configuration as it is now. The private-index
+// add and diff of a compare is SafeDiff.
+func SafeGit(ctx context.Context, dir string, args ...string) (string, error) {
+	if err := checkArgs(args); err != nil {
+		return "", err
+	}
+	p, err := prepare(ctx, dir)
+	if err != nil {
+		return "", err
+	}
+	full := append([]string{args[0]}, safeCommands[args[0]]...)
+	full = append(full, args[1:]...)
+	return p.run(ctx, dir, full...)
+}
+
+// ---- SafeDiff ----
+
+// SafeDiffResult is a worktree's changes against a base.
+type SafeDiffResult struct {
+	Diff     string   `json:"diff"`     // diff --cached --no-ext-diff --no-textconv against the base
+	Files    []string `json:"files"`    // changed paths
+	Gitlinks []string `json:"gitlinks"` // submodule paths left out
+	Nested   []string `json:"nested"`   // untracked folders holding .git: "nested repository, not diffed"
+}
+
+// SafeDiff reads dir's changes against base, untracked files included, on
+// a private index with private objects in SafeEnv.Scratch: the worktree's
+// own index and the repository's object store are not written. Every
+// gitlink and every untracked nested repository is left out of the add, so
+// no submodule's filter runs (evidence case 5). Each step lists the
+// configuration again.
+func SafeDiff(ctx context.Context, dir, base string) (SafeDiffResult, error) {
+	var res SafeDiffResult
+	env, err := safeEnv(ctx)
+	if err != nil {
+		return res, err
+	}
+	if !shaRe.MatchString(base) {
+		return res, &SafeRefusal{Code: CodeGitArgs, Message: "agentflow needs a full commit SHA as the base of a diff."}
+	}
+	if env.Scratch == "" || !filepath.IsAbs(env.Scratch) {
+		return res, &SafeRefusal{Code: CodeGitConfig, Message: "agentflow has no private folder for the diff's index."}
+	}
+	if err := os.MkdirAll(env.Scratch, 0o700); err != nil {
+		return res, err
+	}
+	tmp, err := os.MkdirTemp(env.Scratch, "diff-")
+	if err != nil {
+		return res, err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	common, err := SafeGit(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return res, err
+	}
+	priv := filepath.Join(tmp, "objects")
+	if err := os.MkdirAll(priv, 0o700); err != nil {
+		return res, err
+	}
+	extra := []string{
+		"GIT_INDEX_FILE=" + filepath.Join(tmp, "index"),
+		"GIT_OBJECT_DIRECTORY=" + priv,
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + filepath.Join(strings.TrimSpace(common), "objects"),
+	}
+	step := func(args ...string) (string, error) {
+		p, err := prepare(ctx, dir, extra...)
+		if err != nil {
+			return "", err
+		}
+		return p.run(ctx, dir, args...)
+	}
+	links := map[string]bool{}
+	out, err := SafeGit(ctx, dir, "ls-files", "-s", "-z")
+	if err != nil {
+		return res, err
+	}
+	addLinks(links, out)
+	if out, err = SafeGit(ctx, dir, "ls-tree", "-r", "-z", base); err != nil {
+		return res, err
+	}
+	addLinks(links, out)
+	if out, err = SafeGit(ctx, dir, "status", "--porcelain=v1", "-z", "--untracked-files=normal"); err != nil {
+		return res, err
+	}
+	nested := map[string]bool{}
+	for _, rec := range strings.Split(out, "\x00") {
+		if strings.HasPrefix(rec, "?? ") && strings.HasSuffix(rec, "/") {
+			p := strings.TrimSuffix(rec[3:], "/")
+			if _, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(p), ".git")); err == nil {
+				nested[p] = true
+			}
+		}
+	}
+	res.Gitlinks, res.Nested = sortedKeys(links), sortedKeys(nested)
+	if _, err := step("read-tree", base); err != nil {
+		return res, err
+	}
+	add := []string{"add", "-A", "--", "."}
+	for _, l := range append(slices.Clone(res.Gitlinks), res.Nested...) {
+		add = append(add, ":(exclude,literal)"+l)
+	}
+	if _, err := step(add...); err != nil {
+		return res, err
+	}
+	diff := []string{"diff", "--cached", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--no-color", "--no-renames"}
+	if res.Diff, err = step(append(slices.Clone(diff), base)...); err != nil {
+		return res, err
+	}
+	names, err := step(append(slices.Clone(diff), "--name-only", "-z", base)...)
+	if err != nil {
+		return res, err
+	}
+	res.Files = []string{}
+	for _, n := range strings.Split(names, "\x00") {
+		if n != "" {
+			res.Files = append(res.Files, n)
+		}
+	}
+	return res, nil
+}
+
+// addLinks adds the 160000 entries of ls-files -s -z or ls-tree -r -z.
+func addLinks(m map[string]bool, out string) {
+	for _, rec := range strings.Split(out, "\x00") {
+		meta, path, ok := strings.Cut(rec, "\t")
+		if ok && strings.HasPrefix(meta, "160000 ") {
+			m[path] = true
+		}
+	}
+}
+
+// ---- add ----
+
+var (
+	shaRe    = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+	branchRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$`)
+)
+
+func validBranch(b string) bool {
+	return branchRe.MatchString(b) && !strings.Contains(b, "..") && !strings.HasSuffix(b, ".lock") &&
+		!strings.HasSuffix(b, ".") && !strings.Contains(b, "/.")
+}
+
+// primary checks that checkout is a primary checkout: its .git is a folder
+// that is the common git directory, and its top level is checkout. It
+// returns the resolved checkout and common directory.
+func primary(ctx context.Context, p prepared, checkout string) (string, string, error) {
+	refuse := func(msg string) error { return &SafeRefusal{Code: CodeGitConfig, Message: msg} }
+	if !filepath.IsAbs(checkout) {
+		return "", "", refuse("The checkout path is not absolute.")
+	}
+	fi, err := os.Lstat(filepath.Join(checkout, ".git"))
+	if err != nil || !fi.IsDir() {
+		return "", "", refuse("The checkout " + checkout + " is not a primary checkout: its .git is not a folder.")
+	}
+	out, err := p.run(ctx, checkout, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir")
+	if err != nil {
+		return "", "", refuse("git cannot read the checkout " + checkout + ".")
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 3 {
+		return "", "", refuse("git gave an unexpected answer for the checkout " + checkout + ".")
+	}
+	top, gitDir, common := resolve(lines[0]), resolve(lines[1]), resolve(lines[2])
+	if top != resolve(checkout) || gitDir != common || common != resolve(filepath.Join(checkout, ".git")) {
+		return "", "", refuse("The checkout " + checkout + " is not a primary checkout.")
+	}
+	return top, common, nil
+}
+
+func resolve(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return filepath.Clean(p)
+}
+
+// insideRepository reports whether path or its nearest existing parent is
+// inside a git working tree or a git directory.
+func insideRepository(path string) bool {
+	d := filepath.Clean(path)
+	for {
+		if _, err := os.Lstat(d); err == nil {
+			break
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return false
+		}
+		d = parent
+	}
+	d = resolve(d)
+	for {
+		if filepath.Base(d) == ".git" || isGitDir(d) {
+			return true
+		}
+		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+			return true
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return false
+		}
+		d = parent
+	}
+}
+
+func isGitDir(d string) bool {
+	for _, n := range []string{"HEAD", "objects", "refs"} {
+		if _, err := os.Lstat(filepath.Join(d, n)); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// tilde shortens p under home to "~/...".
+func tilde(p, home string) string {
+	for _, h := range []string{home, resolve(home)} {
+		if h == "" {
+			continue
+		}
+		if rel, err := filepath.Rel(h, p); err == nil && rel != "." && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel) {
+			return "~/" + filepath.ToSlash(rel)
+		}
+	}
+	return p
+}
+
+// hookFiles lists the hook programs present that will not run: the files
+// in the repository's hooks folder (or its own core.hooksPath) that are
+// not samples, and every configured hook name.
+func hookFiles(a analysis, top, common, home string) []string {
+	dir := filepath.Join(common, "hooks")
+	for _, e := range a.entries {
+		if e.Key == "core.hookspath" && e.HasValue && e.Value != "" {
+			dir = e.Value
+			if !filepath.IsAbs(dir) {
+				dir = filepath.Join(top, dir)
+			}
+		}
+	}
+	out := []string{}
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		if e.IsDir() || strings.HasSuffix(e.Name(), ".sample") {
+			continue
+		}
+		out = append(out, "file "+tilde(filepath.Join(dir, e.Name()), home))
+	}
+	for _, h := range a.hooks {
+		out = append(out, "config "+h)
+	}
+	return out
+}
+
+func filterNotes(a analysis) []string {
+	notes := []string{}
+	if slices.Contains(a.filters, "lfs") {
+		notes = append(notes, "Git LFS files are checked out as pointers.")
+	}
+	if len(a.filters) > 0 {
+		notes = append(notes, "Files with a filter attribute are checked out as stored, without the filter.")
+	}
+	return notes
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
 
 // PlanSafeAdd works out the command that adds a's worktree and branch, and
 // what it writes, without running or writing anything.
 func PlanSafeAdd(ctx context.Context, a SafeAdd) (SafePlan, error) {
-	return SafePlan{}, ErrSafeNotImplemented
+	if !filepath.IsAbs(a.Path) || filepath.Clean(a.Path) != a.Path {
+		return SafePlan{}, &SafeRefusal{Code: CodePathInRepository, Message: "The new worktree's path is not a clean absolute path."}
+	}
+	if !validBranch(a.Branch) {
+		return SafePlan{}, &SafeRefusal{Code: CodeGitArgs, Message: "The new branch name " + a.Branch + " is not one agentflow creates."}
+	}
+	if !shaRe.MatchString(a.Start) {
+		return SafePlan{}, &SafeRefusal{Code: CodeGitArgs, Message: "The start must be a full commit SHA."}
+	}
+	p, err := prepare(ctx, a.Checkout)
+	if err != nil {
+		return SafePlan{}, err
+	}
+	top, common, err := primary(ctx, p, a.Checkout)
+	if err != nil {
+		return SafePlan{}, err
+	}
+	if _, err := os.Lstat(a.Path); err == nil {
+		return SafePlan{}, &SafeRefusal{Code: CodeWorktreeExists, Message: "The path " + a.Path + " already exists."}
+	}
+	if insideRepository(a.Path) {
+		return SafePlan{}, &SafeRefusal{Code: CodePathInRepository, Message: "The path " + a.Path + " is inside a git working tree or git directory."}
+	}
+	admin := filepath.Join(common, "worktrees", filepath.Base(a.Path))
+	if _, err := os.Lstat(admin); err == nil {
+		return SafePlan{}, &SafeRefusal{Code: CodeWorktreeExists, Message: "The repository already has a worktree named " + filepath.Base(a.Path) + "."}
+	}
+	if _, err := p.run(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+a.Branch); err == nil {
+		return SafePlan{}, &SafeRefusal{Code: CodeBranchExists, Message: "The branch " + a.Branch + " already exists."}
+	}
+	if typ, err := p.run(ctx, top, "cat-file", "-t", a.Start); err != nil || strings.TrimSpace(typ) != "commit" {
+		return SafePlan{}, &SafeRefusal{Code: CodeGitArgs, Message: "The start " + a.Start + " is not a commit of the repository."}
+	}
+	home := p.env.Home
+	exe := tilde(p.env.Git, home)
+	return SafePlan{
+		Git:      exe,
+		Argv:     append(append([]string{exe}, p.head...), "worktree", "add", "-b", a.Branch, a.Path, a.Start),
+		EnvNames: p.envNames(),
+		Hooks:    hookFiles(p.a, top, common, home),
+		Filters:  nonNil(p.a.filters),
+		Writes: []string{
+			tilde(a.Path, home) + " (the new worktree; missing parent folders are created 0700)",
+			tilde(admin, home) + "/ (the worktree's admin folder)",
+			tilde(filepath.Join(common, "refs", "heads", filepath.FromSlash(a.Branch)), home) + " (the new branch)",
+			tilde(filepath.Join(common, "logs", "refs", "heads", filepath.FromSlash(a.Branch)), home) + " (its reflog)",
+		},
+		Notes: filterNotes(p.a),
+	}, nil
 }
 
 // ApplySafeAdd plans a again, refuses changed when the plan differs from p,
 // and runs it.
 func ApplySafeAdd(ctx context.Context, a SafeAdd, p SafePlan) error {
-	return ErrSafeNotImplemented
+	fresh, err := PlanSafeAdd(ctx, a)
+	if err != nil {
+		return err
+	}
+	if !samePlan(fresh, p) {
+		return &SafeRefusal{Code: CodeChanged, Message: "What creating the worktree would run or write changed since it was confirmed."}
+	}
+	if err := os.MkdirAll(filepath.Dir(a.Path), 0o700); err != nil {
+		return fmt.Errorf("create the worktree's parent folder: %w", err)
+	}
+	pr, err := prepare(ctx, a.Checkout)
+	if err != nil {
+		return err
+	}
+	argv := append(slices.Clone(pr.head), "worktree", "add", "-b", a.Branch, a.Path, a.Start)
+	if !slices.Equal(argv, p.Argv[1:]) {
+		return &SafeRefusal{Code: CodeChanged, Message: "The git command line changed since it was confirmed."}
+	}
+	_, err = pr.exec(ctx, a.Checkout, argv)
+	return err
+}
+
+func samePlan(a, b SafePlan) bool {
+	return a.Git == b.Git && slices.Equal(a.Argv, b.Argv) && slices.Equal(a.EnvNames, b.EnvNames) &&
+		slices.Equal(a.Hooks, b.Hooks) && slices.Equal(a.Filters, b.Filters) && slices.Equal(a.Writes, b.Writes) &&
+		slices.Equal(a.Notes, b.Notes) && slices.Equal(a.Then, b.Then)
+}
+
+// ---- remove ----
+
+// MaxLossEntries caps each list of a Loss.
+const MaxLossEntries = 50
+
+// linkedWorktree checks, from its files alone, that path is a linked
+// worktree of common on branch, and returns its admin folder.
+func linkedWorktree(path, common, branch string) (string, error) {
+	changed := func(why string) error {
+		return &SafeRefusal{Code: CodeChanged, Message: "The path " + path + " is no longer the worktree agentflow created: " + why + "."}
+	}
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.IsDir() {
+		return "", changed("it is missing or not a folder")
+	}
+	b, err := os.ReadFile(filepath.Join(path, ".git"))
+	if err != nil {
+		return "", changed("its .git file cannot be read")
+	}
+	gd, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "gitdir: ")
+	if !ok {
+		return "", changed("its .git is not a link to the repository")
+	}
+	if !filepath.IsAbs(gd) {
+		gd = filepath.Join(path, gd)
+	}
+	admin := resolve(gd)
+	if filepath.Dir(admin) != filepath.Join(common, "worktrees") {
+		return "", changed("it belongs to another repository")
+	}
+	back, err := os.ReadFile(filepath.Join(admin, "gitdir"))
+	if err != nil || resolve(strings.TrimSpace(string(back))) != resolve(filepath.Join(path, ".git")) {
+		return "", changed("the repository does not list it")
+	}
+	head, err := os.ReadFile(filepath.Join(admin, "HEAD"))
+	if err != nil || strings.TrimSpace(string(head)) != "ref: refs/heads/"+branch {
+		return "", changed("it is not on the branch " + branch)
+	}
+	return admin, nil
 }
 
 // PlanSafeRemove works out the commands that remove the worktree at path
 // and its branch, and what removing them loses.
 func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePlan, Loss, error) {
-	return SafePlan{}, Loss{}, ErrSafeNotImplemented
+	loss := Loss{Changed: []string{}, Untracked: []string{}, Commits: []string{}}
+	if !validBranch(branch) || !filepath.IsAbs(path) {
+		return SafePlan{}, loss, &SafeRefusal{Code: CodeGitArgs, Message: "The worktree path or branch is not one agentflow removes."}
+	}
+	p, err := prepare(ctx, checkout)
+	if err != nil {
+		return SafePlan{}, loss, err
+	}
+	top, common, err := primary(ctx, p, checkout)
+	if err != nil {
+		return SafePlan{}, loss, err
+	}
+	admin, err := linkedWorktree(path, common, branch)
+	if err != nil {
+		return SafePlan{}, loss, err
+	}
+	// The worktree's own view, its worktree-scope configuration included.
+	st, err := SafeGit(ctx, path, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	if err != nil {
+		return SafePlan{}, loss, err
+	}
+	recs := strings.Split(st, "\x00")
+	for i := 0; i < len(recs); i++ {
+		rec := recs[i]
+		if len(rec) < 4 {
+			continue
+		}
+		xy, name := rec[:2], rec[3:]
+		if xy[0] == 'R' || xy[0] == 'C' {
+			i++ // the source path follows
+		}
+		if xy == "??" {
+			loss.Untracked = capAppend(loss.Untracked, name, &loss.More)
+		} else {
+			loss.Changed = capAppend(loss.Changed, name, &loss.More)
+		}
+	}
+	log, err := SafeGit(ctx, top, "log", "-z", "--format=%h %s", "refs/heads/"+branch, "--not", "--exclude="+branch, "--branches", "--remotes")
+	if err != nil {
+		return SafePlan{}, loss, err
+	}
+	for _, c := range strings.Split(log, "\x00") {
+		if c = strings.TrimSpace(c); c != "" {
+			loss.Commits = capAppend(loss.Commits, c, &loss.More)
+		}
+	}
+	home := p.env.Home
+	exe := tilde(p.env.Git, home)
+	plan := SafePlan{
+		Git:      exe,
+		Argv:     append(append([]string{exe}, p.head...), "worktree", "remove", "--force", path),
+		Then:     append(append([]string{exe}, p.head...), "branch", "-D", branch),
+		EnvNames: p.envNames(),
+		Hooks:    hookFiles(p.a, top, common, home),
+		Filters:  nonNil(p.a.filters),
+		Writes: []string{
+			tilde(path, home) + " (removed, with every change and untracked file in it)",
+			tilde(admin, home) + "/ (removed)",
+			tilde(filepath.Join(common, "refs", "heads", filepath.FromSlash(branch)), home) + " (deleted)",
+			tilde(filepath.Join(common, "logs", "refs", "heads", filepath.FromSlash(branch)), home) + " (deleted)",
+		},
+		Notes: []string{fmt.Sprintf("loses %d changed and %d untracked paths and %d commits, and %d more", len(loss.Changed), len(loss.Untracked), len(loss.Commits), loss.More)},
+	}
+	if packed, err := os.ReadFile(filepath.Join(common, "packed-refs")); err == nil && bytes.Contains(packed, []byte(" refs/heads/"+branch+"\n")) {
+		plan.Writes = append(plan.Writes, tilde(filepath.Join(common, "packed-refs"), home)+" (rewritten without the branch)")
+	}
+	for _, e := range p.a.entries {
+		if e.Scope == "local" && strings.HasPrefix(e.Key, "branch."+branch+".") {
+			plan.Writes = append(plan.Writes, tilde(filepath.Join(common, "config"), home)+" (its [branch \""+branch+"\"] section is removed)")
+			break
+		}
+	}
+	return plan, loss, nil
+}
+
+func capAppend(list []string, v string, more *int) []string {
+	if len(list) >= MaxLossEntries {
+		*more++
+		return list
+	}
+	return append(list, v)
 }
 
 // ApplySafeRemove plans the removal again, refuses changed when the plan
 // differs from p, and runs it.
 func ApplySafeRemove(ctx context.Context, checkout, path, branch string, p SafePlan) error {
-	return ErrSafeNotImplemented
-}
-
-// SafeGit runs one git command of the fixed set in "the commands" below
-// (status, private-index add and diff, rev-list, log, cat-file, ls-tree,
-// ls-files, rev-parse, for-each-ref) in dir, with the refusals, environment
-// and -c list computed again from dir's configuration as it is now.
-func SafeGit(ctx context.Context, dir string, args ...string) (string, error) {
-	return "", ErrSafeNotImplemented
+	fresh, _, err := PlanSafeRemove(ctx, checkout, path, branch)
+	if err != nil {
+		return err
+	}
+	if !samePlan(fresh, p) {
+		return &SafeRefusal{Code: CodeChanged, Message: "What removing the worktree would run, write or lose changed since it was confirmed."}
+	}
+	pr, err := prepare(ctx, checkout)
+	if err != nil {
+		return err
+	}
+	argv := append(slices.Clone(pr.head), "worktree", "remove", "--force", path)
+	if !slices.Equal(argv, p.Argv[1:]) {
+		return &SafeRefusal{Code: CodeChanged, Message: "The git command line changed since it was confirmed."}
+	}
+	if _, err := pr.exec(ctx, checkout, argv); err != nil {
+		return err
+	}
+	// The configuration is listed again for the second command.
+	if pr, err = prepare(ctx, checkout); err != nil {
+		return err
+	}
+	argv = append(slices.Clone(pr.head), "branch", "-D", branch)
+	if !slices.Equal(argv, p.Then[1:]) {
+		return &SafeRefusal{Code: CodeChanged, Message: "The worktree is removed, but the command that deletes its branch changed, so the branch " + branch + " is kept."}
+	}
+	_, err = pr.exec(ctx, checkout, argv)
+	return err
 }
