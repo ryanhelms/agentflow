@@ -127,32 +127,35 @@ func (d Deps) layers() (user, account *config.User, err error) {
 	return user, account, nil
 }
 
-// running counts the sessions not ended: in the account store when
-// AGENTFLOW_HOME names another home (it holds a stub of every session of
-// every home), else in this home's store.
+// running counts the sessions not ended in this home's store and, when
+// AGENTFLOW_HOME names another home, in the account's own store. Store.List
+// leaves out the account store's stubs of other homes' sessions, so no
+// session is counted twice.
 func (d Deps) running(ctx context.Context) (int, error) {
 	if d.Running != nil {
 		return d.Running(ctx)
 	}
-	home := d.Home
+	homes := []string{d.Home}
 	if d.AccountHome != "" && filepath.IsAbs(d.AccountHome) && !sameDir(d.AccountHome, d.Home) {
-		home = d.AccountHome
-	}
-	if _, err := os.Stat(filepath.Join(home, "ai")); err != nil {
-		return 0, nil
-	}
-	st, err := aisession.OpenStore(home)
-	if err != nil {
-		return 0, err
-	}
-	list, err := st.List()
-	if err != nil {
-		return 0, err
+		homes = append(homes, d.AccountHome)
 	}
 	n := 0
-	for _, s := range list {
-		if s.State != aisession.StateEnded {
-			n++
+	for _, home := range homes {
+		if _, err := os.Stat(filepath.Join(home, "ai")); err != nil {
+			continue
+		}
+		st, err := aisession.OpenStore(home)
+		if err != nil {
+			return 0, err
+		}
+		list, err := st.List()
+		if err != nil {
+			return 0, err
+		}
+		for _, s := range list {
+			if s.State != aisession.StateEnded {
+				n++
+			}
 		}
 	}
 	return n, nil
