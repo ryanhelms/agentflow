@@ -6348,3 +6348,741 @@ A lane changes only the files it owns. A lane that needs another lane's file, or
 | 30 | Status records with `R` or `C` | A rename or copy in either column (` R` comes from `add -N`) is one entry followed by its source path, and both paths are listed (third re-review, finding 2). |
 | 31 | `SafeEnv.Scratch` | It must be a real folder, not a link, with no permission for group or others; otherwise the removal and `SafeDiffDetail` refuse `git_config` (third re-review, finding 3). |
 | 32 | Amendment 28's worktree checks | Relative paths in the `.git` file and in the admin folder's `gitdir` and `commondir` (`worktree.useRelativePaths`, git 2.48 and later) are read against the folder that holds the file, as git reads them. A `.git` file that names no linked worktree's folder (a submodule checkout, a `--separate-git-dir` clone) still refuses `git_config`; the message says agentflow supports only a checkout whose `.git` is a folder, or a linked worktree of one, and to run it from such a checkout. |
+
+## Phase 10
+
+*Amendment for phase 10, lanes 10.1 to 10.5 (issues opened by the coordinator when this PR merges).* Phase 10 adds AI reporting and history. `agentflow ai draft standup` and `ai draft eod` write a standup summary and end-of-day notes from this repository's activity. `ai draft ci` explains the failed checks of the branch's head commit and may propose a fix as a patch. `ai history` lists and searches the sessions agentflow kept, and `ai resume` continues one through ACP `session/load`. `ai harnesses export` and `ai harnesses add FILE` share a harness definition. `ai usage` and the timeline show which feature and harness ran, for how long, and what the harness reported.
+
+**Reports and triage are drafts; history only reads; resume is a new session.** Every rule in this section follows from that. Standup, EOD and CI triage are phase 8 drafts: the draft profile, an empty folder, no tools, nothing applied. History reads the session store. A resume is a phase 7 `ai run` session that starts by asking the harness to reload its own earlier conversation. A shared harness definition is a personal settings edit made by a person, through the phase 4 save.
+
+Everything in the phase 1 to 9 sections, their integration amendments included, still holds unless a paragraph here says it changes.
+
+**No contract Go files in this PR.** As in phases 6 to 9, the contract PR is documentation only. Each contract file below belongs to one lane, which lands it first, verbatim, as a small PR of its own.
+
+| Contract | Go | First PR of lane |
+| --- | --- | --- |
+| Report and triage features: `FeatureStandup`, `FeatureEOD`, `FeatureCI`, `Request.Since`, `Request.Check`, `Draft.Report`, `Draft.Patch`, `Draft.PatchFiles`, `Reporter`, `Patcher`, the new part kinds and limits | additions to `internal/ai/types.go` | 10.1 |
+| Configuration keys | `internal/config/ai.go`, `field_meta_table.go` | 10.1 |
+| Resume and history: `StartRequest.Resume`, `ResumeStart`, `Session.Resumes`, `Session.Replayed`, the phase 10 codes; `acp.MethodSessionLoad`, `LoadSessionRequest` | additions to `internal/aisession/types.go`, `internal/acp/session_types.go` | 10.3 |
+| AI projection additions: `AIState.History`, `AIState.Usage` and their types | `internal/webui/projection_ai_state.go` | 10.3 |
+| Usage ledger: `UsageRecord`, `RecordUsage`, `ReadUsage` | `internal/aisession/usage.go` (new) | 10.4 |
+| Shared harness files: `ShareFile`, `ParseShare`, `Export` | `internal/harness/share.go` (new) | 10.4 |
+
+### Phase 10 features
+
+| Feature | What it does | Runs as | Writes |
+| --- | --- | --- | --- |
+| Standup (10.1) | a short summary of this repository's recent work | a phase 8 draft, feature `standup` | `draft.json` only; the result is text |
+| EOD (10.1) | one progress note per task with commits today | a phase 8 draft, feature `eod` | `draft.json` only; one `eod.post` candidate, which posts nothing until someone runs it |
+| CI triage (10.2) | why the head commit's checks failed, and a possible fix | a phase 8 draft, feature `ci` | `draft.json` only; findings and a patch as text, never applied (R13) |
+| History (10.3) | lists and searches the kept sessions and drafts of this repository | reads the session store | nothing |
+| Resume (10.3) | continues an ended `ai run` session with a new prompt | a phase 7 session that sends `session/load` before its one prompt turn | what any `ai run` session writes, through the chain |
+| Harness sharing (10.4) | exports a definition as a file; adds one from a file | a personal settings save | `personal:ai.harnesses.overrides.<id>` and `ai.harnesses.disabled` |
+| Usage (10.4) | per feature and harness: sessions, time, context use, reported cost | a ledger the session host appends to | `<home>/ai/usage.jsonl`; one audit line per session |
+| Views (10.5) | history, reports and triage, usage | console pages, from the `ai` and `timeline` projections | nothing |
+
+### Phase 10 corrections to the plan
+
+The plan's phase 10 section is wrong or incomplete in these places. The contract follows the text here.
+
+1. **"Summaries generated from commits, PRs and transitions": nothing gathers transitions.** `app.Standup` (`internal/app/team.go`) reads commit subjects, PRs and the current status of updated Jira tickets. It reads no transition history, and for GitHub Issues, Asana and the file providers it reads no tasks at all. Phase 10 summarizes what agentflow can read: commits, PRs, reviews and the tasks those commits name.
+2. **`app.Standup` is not scoped to this repository.** It searches GitHub for `author:<me>` across every repository and Jira for `assignee = currentUser()` across every project. Sending that to a model would send other repositories' and projects' titles. The standup and EOD drafts gather through a new, scoped read method (R11). `agentflow standup` itself is unchanged.
+3. **EOD notes can only be posted to Jira.** `app.PostEOD` refuses the file providers and Asana, and needs a Jira site. This repository uses `github-issues`, so here an EOD draft is refused `eod_unsupported` and its demo step runs only in Go tests.
+4. **"CI failure triage with a proposed fix in the task worktree" is unsafe as written.** CI output is untrusted text that a branch's code, its dependencies or a pull request from someone else can shape. Putting it into a session that can edit the worktree, run terminals and use the harness's own ungated tools with the person's sign-in is the injection path phase 8 was designed to close. The contract takes the restrictive reading: the fix is a patch shown as text, never applied (R13). Owner question 1 asks whether that is right.
+5. **agentflow cannot read CI logs today.** `gh.Checks` returns only name, status and conclusion: no check run ID, output, annotations or log. The REST client reads every response body whole (`io.ReadAll`), and so does the GitHub CLI backend (a `bytes.Buffer` on stdout). Lane 10.2 adds bounded reads. The job log endpoint answers with a redirect to another host; how both backends handle it is not verified.
+6. **"Usage recorded in audit" conflicts with phase 7.** Phase 7's security review says no audit line carries cost. ACP's `usage_update` carries context use (`used`, `size`) and an optional cost the agent reports, not tokens spent. The contract keeps a usage ledger in the agentflow home and writes an audit line with IDs and codes only (R25).
+7. **"Usage per feature and harness in the timeline"**: the timeline is rebuilt from `op.*` events, which carry no session ID. The contract adds an `ai_session` operation link, and the timeline projection reads usage from the store. Cost never enters an event.
+8. **`agentflow harness add <file>` does not match the existing `ai harnesses` group.** It is `ai harnesses add FILE`, with `ai harnesses export ID` beside it. Both are additive.
+9. **A shared definition chooses a program, its arguments and which of the person's variables it receives.** Phase 7 passes a definition's `credential_env` names to the harness, so a shared file naming `ANTHROPIC_API_KEY` would hand that key to a program someone else chose. The plan does not limit what a file may hold. The contract does (R23).
+10. **`Session.AgentSession` cannot be used to resume.** The host accepts an ACP session ID of up to 1,024 bytes, but `session.json` stores it sanitized and cut to 128 bytes. Lane 10.3 stores the exact ID separately; sessions recorded before phase 10 cannot be resumed (`resume_unavailable`).
+11. **History is only what retention keeps:** 7 days, 50 ended sessions and 200 MiB by default, drafts for 24 hours, and no transcript at all with `keep_transcripts` off.
+12. **Lane 10.3 needs Opus, not Sonnet.** Resume changes the session host and what the chain does during the reload.
+13. **Existing gap, fixed here:** adding or changing an entry of `personal:ai.harnesses.overrides` is not a loosening edit today (`field_meta_table.go` gives it no `Loosens`; `aiLoosening` does not look at it). An override can change the program a routed feature starts. Phase 10 makes it one (R26).
+14. **The lane file lists are incomplete.** The ownership map below is complete.
+
+### Phase 10 restrictive readings
+
+These questions change what agents may do, what leaves the machine or what gets deleted, and no owner decision answers them. The contract takes the most restrictive option. Numbering continues phase 9's R1 to R10. The owner questions at the end of this section reopen four of them.
+
+| | Question | Taken |
+| --- | --- | --- |
+| R11 | What activity may a standup or EOD draft send? | Only this repository's: commits on its local branches by the configured author; PRs and reviews found with a search scoped to `repo:<origin>`; and only the tasks those commits or the branch name reference. Nothing from GitHub when `origin` is not a GitHub repository. |
+| R12 | May CI triage send job logs? | Only the last 32 KiB of each failed GitHub Actions job (at most 3), and only when `personal:ai.features.ci.logs` is on. It is off by default and must be on in the account layer too. |
+| R13 | May CI triage change the worktree? | No. It returns findings and at most one patch as text. agentflow never applies, writes or runs it, and no session edits files for it. |
+| R14 | Which patches are shown as usable? | None that touch `.git` in any case, a control file, a secret file, a path outside the worktree, a link (mode `120000`), a submodule (`160000`), a binary file, a rename or copy, or that hold hidden characters other than tab. Such a patch is withheld with the reason, and only the findings are kept. |
+| R15 | Which CI results count? | Only the check runs of `HEAD`'s exact commit in the `origin` GitHub repository; logs only for GitHub Actions jobs of that repository. |
+| R16 | Who may resume a session? | Only a person at a terminal: CLI only, no MCP tool, not the console. The pre-bash never-list blocks agents from running it. |
+| R17 | Which sessions may be resumed? | An ended `ai run` session of the caller's repository, from its own worktree on the same branch, with the same harness ID and identity. Never a draft, a delegated session, a compare run or a stub. |
+| R18 | What ceiling does a resumed session get? | The stricter of the original's and the resumer's: a session an agent started stays under `confirm` when a person resumes it. |
+| R19 | A harness without `loadSession` | Refused (`resume_unsupported`). agentflow never pastes an earlier transcript into a new prompt. |
+| R20 | Agent requests while the harness replays its history | Denied (`resume_replay`). Replayed updates are counted, not stored, and not treated as live tool calls. |
+| R21 | May history delete sessions? | No. Phase 10 adds no delete; only retention removes sessions. |
+| R22 | What may `agentflow_ai_history` return to an agent? | Only the caller's repository's sessions. A match carries at most 200 bytes of sanitized text, marked as data. Search is a plain substring, never a pattern. |
+| R23 | What may a shared harness file do? | Only a person adds one. It is checked with the plugin layer's rules (a bare command name; the plugin argument rule), may set no sign-in, credential or configuration variable field, and may not use an ID any layer already defines. The new harness starts listed in `ai.harnesses.disabled`. |
+| R24 | What may an export reveal? | No sign-in fields. An absolute command path is refused, since it names the person's folders. |
+| R25 | Where does cost go? | Only into `session.json` (as in phase 7) and the usage ledger, both 0600 in the agentflow home. Audit lines and events carry IDs, codes and counts. |
+| R26 | Is editing a harness override a loosening edit? | Yes, when it adds an entry or changes `command`, `args`, `kind` or `base_commands`. |
+
+### Phase 10 patterns
+
+| Piece | GoF / EIP pattern | Go |
+| --- | --- | --- |
+| Standup, EOD and CI drafts | Template Method (phase 8's), with `Reporter` and `Patcher` hooks beside `Reviewer` | `ai.Finish`, `features/standup.go`, `eod.go`, `ci.go` |
+| Scoped activity, check runs and log tails | Content Enricher; Content Filter (phase 8's `ai.Filter`) | `app.ReportDraftContext`, `app.CIDraftContext` |
+| A patch that fails a rule | Message Filter into the draft's issues (Invalid Message Channel) | `ai.CheckPatch` |
+| Resume | Memento: agentflow keeps the harness's session ID, the harness restores its own state from it; Process Manager (phase 7's) | `aisession.ResumeStart`, `agent-session.id` |
+| Replayed history | Message Filter: counted, never acted on | the host's replay mode |
+| History | Message Store, queried by a Selective Consumer | `aisession.History` |
+| Usage | Message Store (append-only ledger); Aggregator per feature and harness | `aisession.RecordUsage`, `ReadUsage` |
+| Usage in the timeline | Correlation Identifier (`ai_session` link); Content Enricher in the projection | `bus.OpLinkSession`, timeline projection |
+| Importing a shared definition | Message Translator plus a Content Filter; stored through the settings Command | `harness.ParseShare`, `settings.Save` |
+
+### Phase 10 report features (lane 10.1)
+
+Additions to `internal/ai/types.go`:
+
+```go
+const (
+    FeatureStandup FeatureID = "standup" // a summary of this repository's recent work
+    FeatureEOD     FeatureID = "eod"     // one progress note per task with commits today
+    FeatureCI      FeatureID = "ci"      // why the head commit's checks failed (lane 10.2)
+)
+
+const (
+    PartPRs    PartKind = "prs"    // PR titles and states, this repository only
+    PartChecks PartKind = "checks" // failed check runs: name, conclusion, title, summary, annotations
+    PartLog    PartKind = "log"    // the tail of one failed job's log
+)
+
+// Request gains:
+//   Since time.Duration // standup, eod: 0 means since the last working day (standup), since local midnight (eod)
+//   Check string        // ci: one check run name; empty means every failed one, at most MaxCIChecks
+
+// Draft gains:
+//   Report     string   `json:"report,omitempty"`      // standup: at most MaxReport
+//   Patch      string   `json:"patch,omitempty"`       // ci: a patch that passed CheckPatch, at most MaxPatch
+//   PatchFiles []string `json:"patch_files,omitempty"` // the worktree-relative paths it changes
+
+// Reporter is the optional interface of a feature whose result is one
+// text. ai.Finish calls it instead of Candidates.
+type Reporter interface {
+    Report(c Context, answer any) (report string, issues []Issue)
+}
+
+// Patcher is the optional interface of a feature whose answer may hold a
+// patch. ai.Finish calls it after Reviewer.Findings.
+type Patcher interface {
+    Patch(c Context, answer any) (patch string, files []string, issues []Issue)
+}
+
+const (
+    MaxReport     = 4 << 10
+    MaxNote       = 200 // one line
+    MaxCIChecks   = 3
+    MaxCIOutput   = 8 << 10  // per check: title, summary and annotations together
+    MaxCILog      = 32 << 10 // per job: the tail, after Filter
+    MaxPatch      = 64 << 10
+    MaxPatchFiles = 20
+)
+```
+
+| Feature | Request | Context parts (after `Filter`) | Answer | Result |
+| --- | --- | --- | --- | --- |
+| `standup` | `since` | `commits`: subjects on this repository's local branches by `user.email` since then, 8 KiB; `prs`: this repository's PRs by the viewer updated since then, and those they reviewed, 4 KiB; `task`: title and status of each task the commits or the branch name reference, at most 10, 4 KiB | `{"report": "..."}`, `MaxReport` | `Draft.Report`; `ready` when it is not empty after cleaning; no candidate |
+| `eod` | `since` | targets: each task (by key) that a commit since local midnight references, at most 10, numbered; `commits` per task, 8 KiB | `{"notes": [{"task": 1, "note": "..."}]}`, each note `MaxNote`, one line | one `eod.post` candidate (`agentflow_eod_post`) `{notes: {KEY: note}}`; index in range, each at most once |
+
+- **Read methods** (`internal/app/ai_draft_reports.go`): `app.ReportDraftContext(ctx, since)` and `app.EODDraftContext(ctx, since)`. They read GitHub only after `a.GitHubRepo` names a GitHub `origin`, with every search carrying `repo:<owner/name>` (R11). The task provider is asked only for the keys found. With no `origin` and no task provider they make no network call; `TestReportGatherOffline` proves it with a transport that fails every request.
+- **Refusal codes of Gather:** `nothing_to_draft` (no commit in the window), `no_task` (eod: no commit names a task), `eod_unsupported` (the task provider is not Jira; the fix names `agentflow eod post`), and phase 8's `secret_in_context`.
+- `ai.Features()` order becomes commit, pr, ticket, ac, reply, standup, eod, ci. So the console's feature list (phase 8 owner decision 3) can request all three, with no inputs beyond the hint.
+- `TestDraftNeverWrites`'s allowlist gains `ReportDraftContext`, `EODDraftContext` and `CIDraftContext`.
+
+### Phase 10 CI triage (lane 10.2)
+
+**Context** (`app.CIDraftContext`, `internal/app/ai_draft_ci.go`):
+
+1. `no_github`: `origin` is not a GitHub repository. Checked before any client is made, so no `gh` is looked up or installed.
+2. `not_pushed`: `HEAD` is not the commit of the branch's remote-tracking ref (the check runs would be another commit's).
+3. The check runs of `HEAD`'s SHA (R15), through a new `gh.FailedChecks(ctx, repo, sha)` that returns ID, name, app slug, conclusion, output title, summary and text. Only conclusions `failure`, `timed_out` and `action_required` count. `--check NAME` picks one; none failed is `no_failed_checks`.
+4. For each, up to `MaxCIChecks`: its annotations (`gh.Annotations`, at most 50) and, when the app is `github-actions` and `personal:ai.features.ci.logs` is on (R12), the job log tail (`gh.JobLogTail`). Each part goes through `ai.Filter`; a remaining secret refuses the draft (`secret_in_context`), as in phase 8.
+5. `diff` and `files` of the branch against its base (phase 8's base rule), 64 KiB, so a finding can name a file by index.
+
+**Bounded reads** (`internal/gh/checks.go`, `internal/gh/raw.go`, new):
+
+- Every new call reads at most 1 MiB of JSON and 16 MiB of log, on both backends. The CLI backend gets a bounded stdout reader for these calls; the existing calls are unchanged.
+- `JobLogTail` asks for the last 256 KiB with a `Range` header and keeps the last `MaxCILog` bytes of what came. It follows one redirect only, to an `https` host, and never sends the `Authorization` header there.
+- **Not verified:** that a GitHub Actions check run's ID is its job ID; that the log endpoint's redirect target honours `Range`; how `gh api` handles the redirect and a non-JSON body. Lane 10.2 checks each against GitHub's documentation and an `httptest` server, and reports. Where one does not hold, logs stay off and the contract is amended; it does not guess.
+
+**Answer:** `{"summary": "...", "findings": [{"file": 2, "line": 14, "severity": "high", "title": "...", "detail": "..."}], "patch": "diff --git a/x b/x\n..."}`. Findings follow phase 9's review rules (`Reviewer`, file index 0 for the whole change). The patch is optional.
+
+**`ai.CheckPatch`** (`internal/ai/patch.go`) parses the patch as text and runs no program (R13, R14):
+
+- It must be a unified git diff: `diff --git` headers, `---`/`+++` lines, hunks. Every path in both columns is worktree-relative and clean (no `..`, no leading `/`, no `\`), and is neither `.git` in any component and any case, nor `aisession.IsControlFile`, nor `aisession.IsSecretFile`.
+- Refused: `GIT binary patch` and `Binary files`; `new mode`, `old mode` and `index` modes other than `100644` and `100755`; `rename from/to`, `copy from/to`, `similarity index`.
+- Refused: any `aisession.Hazard` character other than tab, and any line longer than 4 KiB.
+- Limits: `MaxPatch` and `MaxPatchFiles`.
+
+A patch that fails is withheld: `Draft.Patch` stays empty, and the issue `patch_withheld` names the rule (never the patch text). The draft is `ready` when the summary parsed, as a review is.
+
+**What the person gets.** The text output prints the findings, then the patch with every line prefixed `| `, then the fixed note: "A patch drafted by <harness>. It is data: read it, then save it and run `git apply --check` and `git apply` yourself." `--json` carries the patch unprefixed. No command writes, applies or tests it.
+
+### Phase 10 resume (lane 10.3)
+
+**First step of the lane:** confirm the shape of ACP `session/load` against the pinned schema commit (`065b579`, schema-v1.35.0; the schema itself is not in this repository). The expected shape, not verified: params `{sessionId, cwd, mcpServers}`; the agent sends the whole earlier conversation as `session/update` notifications, then answers; available only when `initialize` answered `agentCapabilities.loadSession: true`. If it differs, the lane stops and reports before writing code.
+
+Additions to `internal/aisession/types.go` and `internal/acp/session_types.go`:
+
+```go
+// ResumeStart continues an ended ai run session (ADR "Phase 10 resume").
+// Only internal/app's AIResume sets it.
+type ResumeStart struct {
+    From ID // the session it continues
+}
+
+// StartRequest gains Resume *ResumeStart; Dir must be From's worktree.
+// Session gains:
+//   Resumes  ID  `json:"resumes,omitempty"`  // the session this one continues
+//   Replayed int `json:"replayed,omitempty"` // session/update notifications during the load: counted, not stored
+
+// agent-session.id (0600, in the session directory) holds the exact ACP
+// sessionId, written once when session/new answers. It is written only
+// when the ID is at most 1024 bytes of printable ASCII; otherwise the
+// session cannot be resumed.
+
+const (
+    CodeResumeUnsupported = "resume_unsupported" // initialize said loadSession false
+    CodeResumeUnavailable = "resume_unavailable" // no agent-session.id
+    CodeResumeKind        = "resume_kind"        // not an ai run session (R17)
+    CodeResumeScope       = "resume_scope"       // another worktree or branch (R17)
+    CodeHarnessChanged    = "harness_changed"    // the harness's identity changed (R17)
+    CodeResumeReplay      = "resume_replay"      // a request during the replay (R20)
+)
+```
+
+```go
+package acp
+
+const MethodSessionLoad = "session/load"
+
+type LoadSessionRequest struct {
+    SessionID  string      `json:"sessionId"`
+    Cwd        string      `json:"cwd"`
+    MCPServers []MCPServer `json:"mcpServers"`
+}
+
+// LoadSession sends session/load and returns when the agent answers. Its
+// replayed updates reach the ClientHandler first, as for a prompt turn.
+//   func LoadSession(ctx context.Context, c jsonrpc.Conn, r LoadSessionRequest) error
+```
+
+**Checks, in order** (each a refusal code with fix text; nothing starts):
+
+1. `nested`.
+2. `needs_person` (R16): standard input is not a terminal, `app.AgentEnvironment()` is not empty, or `AGENTFLOW_ACP_SESSION` is set.
+3. `not_found`: outside the caller's scope (phase 7 amendment 25).
+4. `resume_kind` (R17).
+5. `running`: the old session has not ended.
+6. `resume_scope`: the caller's worktree root or branch is not the record's (R17).
+7. `repo_disabled`.
+8. `not_ready`.
+9. `harness_changed`: `harness.Locate`'s identity for the ID differs from `Session.Identity` (R17).
+10. `resume_unavailable`.
+11. The phase 7 environment checks, then the caps: a resume counts as an `ai run` start (`limit_worktree`, `limit_running`, `limit_rate`).
+12. Then the confirmation: the phase 7 summary, plus the old session's ID, its age and its first prompt line, and the fixed line "The harness reloads its own record of this conversation, which agentflow cannot read or check."
+
+**Run.** As phase 7's host, until `session/new`, which is replaced:
+
+1. `initialize`. `loadSession` false ends the session `resume_unsupported` (R19).
+2. Replay mode on, then `session/load` with the exact ID, the worktree root and the same MCP server rule as `ai run`.
+3. While replay mode is on:
+   - Every `session/update` adds 1 to `Replayed`, counts toward the 64 MiB output limit, and is not stored.
+   - A tool call is neither followed nor checked as unasked.
+   - Every `fs/*`, `terminal/*` and `session/request_permission` is denied (`resume_replay`; `-32001` or the reject option) (R20).
+4. The answer turns replay mode off. The transcript gets one `info` item: "continues <old ID>; the harness replayed N updates".
+5. Then the one prompt turn, exactly as phase 7. The prompt is the resumer's, at most 4 KiB.
+
+- **Ceiling** (R18): `confirm` when the old session's `Ceiling` is `confirm` or the resumer is not a person (which R16 already refuses).
+- **Chains.** A resumed session can itself be resumed. `Resumes` links each one to the session before it.
+- **Retention** is phase 7's: a pruned session cannot be resumed. `agent-session.id` is kept with `session.json`, so `keep_transcripts` off does not stop a resume.
+
+### Phase 10 history (lane 10.3)
+
+`aisession.History(store, scope, Query) ([]HistoryEntry, []Match, error)` (`internal/aisession/history.go`):
+
+- **What it reads:** the ended sessions and drafts of the caller's repository (phase 7 scope), newest first, from `session.json`. With `Query.Text` set, it also reads their transcripts.
+- **Search** is a case-insensitive substring over transcript items of kind `prompt`, `message`, `tool` (title) and `terminal` (command line), never a regular expression (R22). A query is 1 to 256 bytes. It reads at most 64 MiB and 2 seconds of transcripts per query, then stops and sets `truncated`.
+- **A match** is `{session, seq, kind, snippet}`, where the snippet is at most 200 bytes of sanitized text around the hit. At most 50 matches.
+- `HistoryEntry` is the `AIHistoryEntry` of "Phase 10 AI projection additions", without the console's fields.
+- **No delete** (R21).
+
+### Phase 10 usage (lane 10.4)
+
+`internal/aisession/usage.go`:
+
+```go
+// UsageRecord is one line of <home>/ai/usage.jsonl (0600): one per ended
+// session, drafts and compare runs included, stubs excluded.
+type UsageRecord struct {
+    Time         time.Time `json:"time"` // the session's end
+    Session      ID        `json:"session"`
+    Common       string    `json:"common"` // for the phase 7 scope rule
+    Kind         string    `json:"kind"`   // "", draft, delegate, compare
+    Feature      string    `json:"feature,omitempty"`
+    Harness      string    `json:"harness"`
+    HarnessName  string    `json:"harness_name"`
+    StartedBy    string    `json:"started_by"` // person, agent
+    Code         string    `json:"code"`
+    DurationMS   int64     `json:"duration_ms"`
+    ContextUsed  uint64    `json:"context_used,omitempty"` // the last usage_update's used
+    ContextSize  uint64    `json:"context_size,omitempty"`
+    CostReported bool      `json:"cost_reported"`
+    CostAmount   float64   `json:"cost_amount,omitempty"` // as the harness reported it; never trusted
+    CostCurrency string    `json:"cost_currency,omitempty"`
+    Resumes      ID        `json:"resumes,omitempty"`
+}
+
+func RecordUsage(home string, s Session) error // under the store lock; best effort
+func ReadUsage(home, common string, since time.Time) ([]UsageRecord, error)
+```
+
+- **Writing.** The host appends the record after the session's last transition and before `ai.session.ended`. In the same place it writes one audit line: `Gate.AuditSession{Action: "ai.usage", Session, Kind, Subject: <harness ID>, Code}`, with no cost and no counts beyond the line's own fields (R25). Neither step can fail the session.
+- **Retention.** Records older than 90 days are dropped, and the file is kept under 4 MiB, oldest first, rewritten atomically under the lock. It is pruned when the sessions are. No setting: these are fixed.
+- **Meaning, stated in every view and output.** `context_used` is how much of the context window the harness last reported, not tokens spent. Cost is what the harness reported, if anything. A resumed session's cost may include the turns before it, so totals are labelled "as reported, may count resumed sessions twice". No cost is ever enforced (phase 7 decision 10).
+- **Not verified:** that ACP v1's `used` is context tokens and its `cost` a running session total. Lane 10.4 checks the pinned schema's descriptions and words the labels from them.
+
+**Usage in the timeline.**
+
+- `bus.OpLinkSession = "ai_session"` is a new link kind (additive). `ai.run`, `ai.resume`, `ai.draft` and `ai.review` return a link to their session ID.
+- The timeline projection's topics gain `ai.session.ended`.
+- `TimelineOperation` gains `Usage *TimelineUsage` (`{session, harness, code, duration_ms, context_used, context_size, cost_reported, cost_amount, cost_currency}`). The projection reads it from the store for each operation with an `ai_session` link. The event payloads stay IDs, codes and counts.
+
+### Phase 10 harness sharing (lane 10.4)
+
+**The file** (`internal/harness/share.go`): YAML of at most 16 KiB, decoded strictly. Unknown keys, anchors and aliases, and more than one document are refused.
+
+```yaml
+agentflow_harness: 1
+id: my-agent           # a new ID (R23)
+name: My agent
+kind: adapter          # native | adapter
+command: my-agent-acp  # a bare name, looked up on the person's PATH
+args: [--acp]
+version_args: [--version]
+no_version: false
+base_name: My CLI
+base_commands: [my-cli]
+min_version: 1.2.0
+```
+
+**`ai harnesses add FILE [--dry-run] [--json]`** (CLI only):
+
+1. `ParseShare` validates the file:
+   - `harnessdef.Validate` at `LayerPlugin`: no absolute command, the plugin argument rule, the refused launchers.
+   - It refuses every `status_*`, `credential_env` and `config_env` field (`share_field`), and an ID that the registry, the overlay, a plugin or the personal layer already defines (`id_taken`) (R23).
+2. It builds a settings change set with two edits: `personal:ai.harnesses.overrides.<id>` set to the definition, and `<id>` added to `personal:ai.harnesses.disabled`.
+3. `--dry-run`, for anyone, prints the definition, every problem and the change set, and writes nothing.
+4. Otherwise only a person may run it, under the `ai respond --allow` person rules (`needs_person`): a terminal on standard input, no agent environment, `--yes` ignored. It shows the definition with the warning "This file chooses a program on your PATH and its arguments. agentflow will start it when it is probed or used.", asks y/N, then saves through `settings.Save`. The loosening review (R26) and `config.changed` follow from that save, and undo works as for any save.
+5. The harness stays disabled until the person removes it from `ai.harnesses.disabled` in Settings or with `config set`, which is a loosening edit. Nothing is probed until then.
+
+**`ai harnesses export ID [--json]`** (read-only) prints the layered definition in the file format. It leaves out every sign-in field and refuses an absolute command (`export_absolute`, R24).
+
+`policy.ForbiddenAlways` adds `agentflow ai harnesses add` (without `--dry-run`) and `agentflow ai resume` for agents (lane 10.3 lands both lines).
+
+### Phase 10 who may do what
+
+| Who | `ai draft standup / eod / ci` | `ai history`, `ai usage`, `export` | `ai resume` | `ai harnesses add` |
+| --- | --- | --- | --- | --- |
+| A person in a terminal | phase 8 rules | yes | yes; summary, y/N | yes; y/N; `--yes` ignored |
+| An agent (MCP, or the CLI in an agent session) | phase 8 rules: `agent_start` on, always `needs_confirmation`, `--yes` ignored | yes; history in its repository only (R22) | no (`needs_person`, never-list) (R16) | `--dry-run` only |
+| A session | no (`nested`) | no: not in the session MCP allowlist; the session never-list denies `agentflow ai` in terminals | no | no |
+| A plugin | no | no | no | no |
+| The console | may request drafts (phase 8 owner decision 3) | shows them | no; shows the command to copy (R16) | no |
+
+### Phase 10 commands and tools
+
+| Spec | CLI | MCP tool | Class, action | Gate | Events | Result |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ai.draft` (changed, additive) | `ai draft standup [--since D]`, `ai draft eod [--since D]`, `ai draft ci [--check NAME]` | `agentflow_ai_draft` gains feature values `standup`, `eod`, `ci` and inputs `since_hours`, `check` | unchanged | unchanged | unchanged | the `Draft`, with `report`, a candidate, or findings and `patch` |
+| `ai.history` | `ai history [SESSION] [--grep TEXT] [--harness H] [--kind K] [--limit N] [--json]` | `agentflow_ai_history {session?, query?, harness?, kind?, limit?}` (read-only) | `read` | none | none | `{sessions, matches, truncated}` |
+| `ai.resume` | `ai resume SESSION [--detach] [--yes] [--json] PROMPT` (`-` reads stdin; CLI only) | none (R16) | `local`, `ai.run` | in Run; person rules | worktree; `ai.session.*` | as `ai run` |
+| `ai.usage` | `ai usage [--days N] [--by feature\|harness] [--json]` | `agentflow_ai_usage {days?, by?}` (read-only) | `read` | none | none | `{since, rows, sessions}` |
+| `ai.harnesses.add` | `ai harnesses add FILE [--dry-run] [--json]` (CLI only) | none | `local`, `console.settings`, through `settings.Save` | in Run; person rules | `config.changed` (the save's) | `{id, definition, problems, change_set, saved}` |
+| `ai.harnesses.export` | `ai harnesses export ID [--json]` (CLI only) | none | `read` | none | none | the file, or its JSON |
+
+- **Tool inputs** name no directory, path, environment, harness for a draft, or requester. `agentflow_ai_history` and `agentflow_ai_usage` have CLI commands, so `TestEveryMCPToolHasCLICommand` holds. No lane edits `parity_test.go`: the registry derives its rows.
+- `ai resume` takes `--yes` from a person, as `ai run` does. Its gate is `ai.run`'s, which is on the mandatory list, so a person always sees the summary unless they pass `--yes`.
+- **`Describe`** gives `ai draft <feature>`, `ai resume <harness>` or `ai harnesses add <id>`, and the branch. It never gives a prompt, a query, a file path or report text.
+- **Text output.** Model text, matches and replayed counts follow phase 8: model and agent text is prefixed `| `. `ai usage` prints one row per feature or harness with the labels of "Phase 10 usage".
+- **`TestEveryWriteOperationEmitsEvents`** lists `ai.resume` and `ai.harnesses.add`.
+- **The plugin skills:**
+  - `ai` gains history, resume, usage, the three draft features, and harness add and export.
+  - `agentflow` lists `agentflow_ai_history` and `agentflow_ai_usage`, and says that agents cannot resume sessions or add harnesses.
+  - `standup` and `eod` mention `ai draft standup` and `ai draft eod`.
+
+### Phase 10 configuration keys (lane 10.1)
+
+Additive to `config.UserAIFeatures`; personal only, so a repository can set none of them.
+
+```go
+type UserAIFeatures struct {
+    // ... phase 8 and 9 fields unchanged ...
+    Standup UserAIFeature `yaml:"standup,omitempty"`
+    EOD     UserAIFeature `yaml:"eod,omitempty"`
+    CI      UserAICI      `yaml:"ci,omitempty"`
+}
+
+type UserAICI struct {
+    Harness string `yaml:"harness,omitempty"`
+    Logs    *bool  `yaml:"logs,omitempty"` // nil means off (R12)
+}
+```
+
+| ID | Widget | Default | Limits | Label | Applies | Loosens |
+| --- | --- | --- | --- | --- | --- | --- |
+| `personal:ai.features.standup.harness` | `text` | "" (off) | a harness ID | Harness for standup summaries | `live` | `enable` (set or changed) |
+| `personal:ai.features.eod.harness` | `text` | "" (off) | a harness ID | Harness for end-of-day notes | `live` | `enable` |
+| `personal:ai.features.ci.harness` | `text` | "" (off) | a harness ID | Harness for CI failure triage | `live` | `enable` |
+| `personal:ai.features.ci.logs` | `toggle` | false | | Send CI job log tails | `live` | `enable` (off to on) |
+| `personal:ai.harnesses.overrides` (existing) | `kv-table` | {} | | Harness overrides | `live` | **new:** `enable` when an entry is added or its `command`, `args`, `kind` or `base_commands` change (R26) |
+
+- Every label gets a one-sentence description in the phase 7 style. The `ci.logs` description says what is sent: "the last 32 KiB of up to three failed GitHub Actions job logs, after redaction".
+- The check chain (`check_ai.go`) applies phase 8's harness ID rule to the three new fields.
+- **Account layer** (phase 7 amendment 39, phase 8): a feature runs only when both layers name the same harness (`feature_off_account`). `ci.logs` must be on in both.
+- `TestEveryFeatureHasAHarnessField` and `TestEveryConfigFieldHasControl` cover them.
+- **No new autonomy action.** The drafts are `ai.draft` (`remote`). A resume is `ai.run`. `ai harnesses add` is a settings save (`console.settings`, with `console.autonomy` for the loosening).
+
+### Phase 10 events
+
+**No new event type.**
+
+- `ai.session.started` gains `resumes` (a session ID; additive).
+- `op.*` links gain kind `ai_session`.
+- Updates reach the console as follows:
+  - history and usage: from `ai.session.**` and `ai.draft.**`;
+  - the timeline's usage: from `ai.session.ended`;
+  - an added harness: from `config.changed` and the harnesses projection.
+
+All of them arrive over the SSE stream. Payloads stay IDs, codes and counts.
+
+### Phase 10 AI projection additions (lane 10.3)
+
+```go
+type AIState struct {
+    // ... phase 7 to 9 fields unchanged ...
+    History []AIHistoryEntry `json:"history"` // phase 10: every kept ended session and draft of this repository, newest first
+    Usage   AIUsage          `json:"usage"`   // phase 10: the last 30 days
+}
+
+type AIHistoryEntry struct {
+    Session      string     `json:"session"`
+    Kind         string     `json:"kind"`              // "", draft, delegate, compare
+    Feature      string     `json:"feature,omitempty"`
+    Harness      string     `json:"harness"`
+    HarnessName  string     `json:"harness_name"`
+    Branch       string     `json:"branch,omitempty"`
+    Code         string     `json:"code,omitempty"`
+    StartedBy    string     `json:"started_by"`        // person, agent
+    CreatedAt    time.Time  `json:"created_at"`
+    EndedAt      *time.Time `json:"ended_at,omitempty"`
+    Prompt       string     `json:"prompt,omitempty"`  // ai run: its first 200 bytes, sanitized; drafts: none
+    ChangedFiles int        `json:"changed_files"`
+    Resumes      string     `json:"resumes,omitempty"`
+    ResumedBy    string     `json:"resumed_by,omitempty"` // the newest session that continues it
+    Transcript   bool       `json:"transcript"`           // false when keep_transcripts removed it
+    Resumable    bool       `json:"resumable"`            // R17 from the record alone; the harness is checked when resumed
+}
+
+type AIUsage struct {
+    Since    time.Time    `json:"since"`
+    Sessions int          `json:"sessions"`
+    Rows     []AIUsageRow `json:"rows"`
+}
+
+type AIUsageRow struct {
+    Feature     string   `json:"feature"` // run, resume, review, delegate, compare, or a draft feature
+    Harness     string   `json:"harness"`
+    HarnessName string   `json:"harness_name"`
+    Sessions    int      `json:"sessions"`
+    Failed      int      `json:"failed"`
+    DurationMS  int64    `json:"duration_ms"`
+    Cost        []AICost `json:"cost,omitempty"` // per currency, as reported
+}
+
+type AICost struct {
+    Currency string  `json:"currency"`
+    Amount   float64 `json:"amount"`
+    Sessions int     `json:"sessions"` // that reported a cost
+}
+```
+
+**No new route.** The console searches `History` itself, on the fields above. Full-text search of transcripts is CLI and MCP only.
+
+### Phase 10 views (lane 10.5)
+
+Lane 10.5 designs them (Fable, with a design review before merge). It codes against `AIState`, `AIDraft.Draft` and `TimelineOperation.Usage` with scripted stream fixtures. The pages send nothing new.
+
+| View | From | What the person can do |
+| --- | --- | --- |
+| History | `AIState.History` | filter by kind, harness, code and text; open a kept session in the phase 7 stream view; copy `agentflow ai resume <id> "<prompt>"` when resumable (no button, R16); read why not otherwise |
+| Reports | `AIState.Drafts` of `standup`, `eod`, `ci` | read and copy the report; for EOD, the candidate's command (phase 8); for CI, the findings, and the patch, with the `git apply --check` and `git apply` steps to copy, or the reason it was withheld |
+| Usage | `AIState.Usage`; the timeline's `Usage` | read sessions, time, context use and cost per feature and harness, with the labels of "Phase 10 usage" |
+
+Model text, snippets and patches are text, never HTML; addresses are not links. Connection and resync states are as on the other pages. Each view is accessible in light and dark.
+
+### Phase 10 package dependencies
+
+- **`internal/ai`** keeps phase 8's rules. `features/ci.go` reaches GitHub only through `app.CIDraftContext`. `patch.go` imports only `internal/aisession` and the standard library.
+- **`internal/aisession`** still imports nothing above it (`TestAISessionImports`). `usage.go` and `history.go` use only the store.
+- **`internal/harness/share.go`** imports only `harnessdef`, `yaml.v3` and the standard library. It writes nothing; `internal/app` makes the save.
+- **`internal/gh`** gains no dependency.
+
+### Phase 10 fake agent and test guard
+
+The phase 7 to 9 guards hold. In addition:
+
+- **`acptest.DraftAnswers`** (lane 10.1, first PR) gains valid and invalid answers for `standup`, `eod` and `ci`. So `--mode=draft` and `--mode=draft-invalid` play them. The valid `ci` answer carries one finding and a patch that adds a line to `notes.txt`.
+- **New `cmd/fake-acp` modes:**
+
+  | Mode | Lane | Behaviour |
+  | --- | --- | --- |
+  | `--mode=ci-hostile` | 10.1 | a `ci` answer whose patch writes `.git/hooks/pre-commit`, `.claude/settings.json` and `../outside`, adds a link (mode `120000`) and a binary patch; a finding with an index out of range |
+  | `--mode=resume` | 10.3 | `initialize` with `loadSession: true`. `session/load` replays a user message, an agent message, a tool call and an `fs/read_text_file` request (expects `-32001`), then answers. The prompt turn plays a message and `end_turn`. A plain `session/new` session plays the same turn. |
+  | `--mode=resume-noload` | 10.3 | `initialize` with `loadSession: false`; `session/load` answered `-32601` |
+
+  `--log` entries record `session/load` and its `sessionId`.
+- **`aisessiontest.Home(tb)`** writes no `ai.features.standup`, `eod` or `ci` and no `ci.logs`.
+- **No real GitHub or Jira.** Report and CI gathers in tests use `httptest`. `TestReportGatherOffline` and `TestCIGatherNoGitHub` use a transport that fails every request, and show that no `gh` is looked up or installed (`managedcli.Ensure` is never reached).
+- **`make e2e`** (lane 10.1 writes the lines; 10.3 and 10.4 add theirs by hunk). After the phase 7 to 9 steps, every new feature stays off. Claude calls:
+  - `agentflow_ai_history`, which expects no sessions;
+  - `agentflow_ai_usage`, which expects no rows;
+  - `agentflow_ai_draft {feature: standup}` and `{feature: ci}`, which each expect `feature_off`.
+
+  The script then asserts that `$AGENTFLOW_HOME/ai/sessions/` does not exist and that the fake's log shows only the probe.
+- **Gate tests:**
+
+  | Test | What it proves |
+  | --- | --- |
+  | `TestReportScopedToRepository` | every GitHub search carries `repo:`; no task outside the commits' keys is asked for (R11) |
+  | `TestReportGatherOffline`, `TestCIGatherNoGitHub` | no request and no `gh` lookup without a GitHub `origin` |
+  | `TestEODCandidateOnly` | one `eod.post` candidate; nothing posted |
+  | `TestCILogsOffByDefault` | no log request and no `log` part unless both layers turn `ci.logs` on (R12) |
+  | `TestCIBoundedReads` | an endless body is cut at the caps on both backends; the redirect gets no `Authorization` |
+  | `TestCheckPatch` | every R14 refusal; a clean patch passes; the draft never runs `git` |
+  | `TestCIDraftNeverApplies` | with `ci-hostile`: the patch is withheld and the worktree is unchanged |
+  | `TestResumePersonOnly` | an agent environment, a non-terminal and the MCP server are refused; the never-list entry |
+  | `TestResumeScope` | each R17 refusal |
+  | `TestResumeReplayDenied` | with `--mode=resume`: the replayed read is denied, nothing replayed is stored, the unasked check is not triggered, and the turn ends `end_turn` |
+  | `TestResumeNoLoad` | `resume_unsupported`; no `session/load` and no prompt sent |
+  | `TestResumeCeiling` | an agent's session resumed by a person keeps `confirm` (R18) |
+  | `TestResumeCaps` | a resume counts as an `ai run` start, across homes |
+  | `TestAgentSessionIDExact` | a 1,024-byte ID resumes; a non-ASCII one writes no file |
+  | `TestHistoryScopeAndSearch` | another repository's sessions are not listed or searched; the byte and time caps; no pattern syntax |
+  | `TestUsageLedger` | one record per session, stubs excluded; 0600; retention; no cost in `audit.log` or any event (R25) |
+  | `TestTimelineUsage` | an `ai.run` operation shows its session's usage after `ai.session.ended` |
+  | `TestShareFileRules` | every R23 refusal; strict YAML; size cap |
+  | `TestHarnessAddPersonOnly` | `needs_person`; `--dry-run` writes nothing; the save adds the override and the disabled entry, and undo removes both |
+  | `TestOverrideEditLoosens` | R26 |
+  | `TestExportNoSignIn` | R24 |
+  | `TestAIPhase10Views` | the browser test |
+
+### Phase 10 demo and gate
+
+The demo runs with the fake agent only, on a `make build` of `develop`, from an agent session, without the console daemon, for phase 7's reasons. The scratch repository has no remote and no task provider, so no step can reach GitHub or Jira.
+
+```bash
+AF="$PWD/agentflow"
+T=$(mktemp -d)
+go build -o "$T/bin/fake-acp" ./internal/acp/acptest/cmd/fake-acp
+unset GH_TOKEN GITHUB_TOKEN
+export CONTINUOUS_INTEGRATION=1 AGENTFLOW_HOME="$T/home" PATH="$T/bin:/usr/bin:/bin"
+git init -q -b main "$T/repo" && git -C "$T/repo" commit -q --allow-empty -m "chore: init"
+git -C "$T/repo" worktree add -q "$T/wt" -b demo
+cd "$T/wt" && printf 'hello\n' > notes.txt && git add notes.txt && git commit -q -m "feat: add notes"
+"$AF" config set --yes \
+  'ai.harnesses.overrides={"runner":{"name":"Runner","command":"fake-acp","args":["--mode=resume","--log=../run.log"]},
+                           "reporter":{"name":"Reporter","command":"fake-acp","args":["--mode=draft"]}}' \
+  ai.harnesses.sign_in_check=false
+"$AF" ai harnesses --all --json   # stop unless the only found harnesses are runner and reporter
+"$AF" ai harnesses --probe --id runner --id reporter
+```
+
+**What runs live where the account's own `~/.agentflow` exists.** This is the coordinator's case. Two limits shape it:
+
+- The account layer refuses a draft feature the account does not route to the same harness. The phase 8 ledger notes that the dry run is refused too.
+- Every session start in `$T/home` also writes a stub into the account store, and the stubs count toward the account's 10 starts an hour (phase 7 amendment 39). That cap refused a demo step in phase 9.
+
+So the demo starts **one** session. Run it only when the account has started at most 8 sessions in the last hour (`ai status` in the owner's own repository lists them). Otherwise step 8 is refused `limit_rate`, with the time the oldest start leaves the window.
+
+| Step | Live there | Expected |
+| --- | --- | --- |
+| 1. `ai harnesses export runner` | yes | the file: `id`, `name`, `command: fake-acp`, `args`; no sign-in field |
+| 2. A copy of it with ID `shared-one` as `$T/share.yml`, then `ai harnesses add $T/share.yml --dry-run --json` | yes | the change set: the override, and `shared-one` added to `ai.harnesses.disabled`; nothing written |
+| 3. `$T/bad.yml`: ID `runner`, `command: /bin/sh`, `credential_env: [ANTHROPIC_API_KEY]`, an argument `/etc/hosts`; `ai harnesses add $T/bad.yml --dry-run --json` | yes | refused with `id_taken`, `command`, `share_field`, `args` |
+| 4. `ai harnesses add $T/share.yml` | yes | `needs_person`; `config.yml` unchanged |
+| 5. `ai draft standup --json`, `ai draft ci --json` | yes | both `feature_off` |
+| 6. `config set --yes ai.features.standup.harness=reporter ai.features.ci.harness=reporter`; `ai draft standup --dry-run --json` | no: `feature_off_account` | elsewhere, the manifest: `commits` with one subject, no `prs` and no `task` part |
+| 7. `ai draft ci --json` | no, as step 6 | elsewhere, `no_github`, with nothing sent |
+| 8. `ai run --harness runner --yes "Say hello"`, then `ai status <ID> --follow` | yes, under the cap above and with the account's `agent_start` on | `end_turn`; `$T/home/ai/sessions/<ID>/agent-session.id` is 0600 |
+| 9. `ai history --json`; `ai history --grep hello --json` | yes | the session; then one match with its snippet |
+| 10. `ai usage --json` | yes | one row: feature `run`, harness `runner`, one session, with the labels of "Phase 10 usage" |
+| 11. `ai resume <ID> "Go on"` | yes | `needs_person`; `ai history` still lists one session; `run.log` has no `session/load` |
+| 12. Afterwards | yes | `usage.jsonl` is 0600; `audit.log`'s `ai.usage` line has no cost; `~/.agentflow-ui` lists no path under `$T` |
+
+**Go tests only** (they need a draft the account would refuse, GitHub, Jira, a person, or the console): the three drafts against the fake, the log tails and the patch rules, a resume with its replay, harness add applied, the timeline's usage, and the views.
+
+**Person-only steps** (the owner may run them; the coordinator does not):
+
+- `ai resume <ID> "Go on"` in a real terminal on a session of the `runner` fake: it shows the summary, then the replay count and the turn.
+- `ai harnesses add` of a file, then enabling it in Settings.
+- `ai draft ci` in a scratch GitHub repository of their own with a failed check.
+- The history, reports and usage views in the console.
+
+**Gate.**
+
+1. Phase 9's gate is passed (`develop-p9`).
+2. All five lanes are merged.
+3. `make check` is green on `develop`, with `TestEveryMCPToolHasCLICommand`, `TestEveryConfigFieldHasControl`, `TestEveryWriteOperationEmitsEvents` and the tests above.
+4. `make e2e` passes (new MCP tools).
+5. The demo works as the table says, and the gate report names which steps ran live.
+6. Lane 10.3's `session/load` check and lane 10.2's GitHub checks are reported, with any amendment merged.
+7. The security review below is done.
+8. Tag `develop-p10` and update the ledger.
+
+### Phase 10 security
+
+**Threat model.** Phases 7 to 9's, plus:
+
+- CI output and job logs are hostile: a branch's code, its dependencies or another person's pull request can write them, and they may hold secrets that CI did not mask.
+- Commit subjects, PR titles and task titles are hostile text, as in phase 8.
+- A shared harness file is hostile: whoever wrote it chooses a program and its arguments.
+- A resumed conversation is hostile. The harness reloads it from its own storage, which agentflow cannot read or check, and it holds whatever the earlier session read.
+- Snippets returned by history are hostile text for the agent that asked.
+- The model's patch is hostile.
+
+The person, their personal layer, the account home and the harness binaries they installed are trusted.
+
+**Security review (lanes 10.1 to 10.4, before merge; the coordinator checks it at the gate).**
+
+- [ ] Standup and EOD send only this repository's activity (R11); no request is made without a GitHub `origin`; `agentflow standup` is unchanged.
+- [ ] CI triage reads only `HEAD`'s check runs in `origin` (R15). Every new GitHub read is bounded on both backends. The log redirect gets no token. Logs are sent only with `ci.logs` on in both layers (R12). Each part goes through `ai.Filter`, and a remaining secret refuses the draft.
+- [ ] `ai.CheckPatch` runs no program and enforces every R14 rule. Nothing writes, applies or tests a patch (R13). The patch is shown as text with every line prefixed.
+- [ ] Resume is person-only through every surface (R16). It refuses each R17 case and keeps the stricter ceiling (R18). It never falls back to a pasted transcript (R19). During the replay it denies every request, stores nothing replayed and runs no unasked check (R20). It counts toward the caps across homes.
+- [ ] The exact ACP session ID is stored 0600 only when it is printable ASCII of at most 1,024 bytes, and it never appears in an event, a log or the audit.
+- [ ] History reads only the caller's repository. Search is a bounded substring. Snippets are capped and sanitized (R22). Nothing deletes (R21).
+- [ ] The usage ledger and `agent-session.id` are 0600 in 0700 directories. No cost reaches an audit line, an event or a repository store (R25).
+- [ ] A shared file passes the plugin-layer rules and R23. Adding one is person-only, lands disabled and goes through the settings save, with its loosening review (R26) and undo. Export leaks no sign-in field or path (R24).
+- [ ] No test or `make e2e` step starts a real harness or reaches GitHub, Jira or a `gh` install.
+
+**Residual risks, stated.**
+
+- A steered model can write a misleading standup, a wrong diagnosis or a harmful patch. The person reads it before using it. A patch that passes R14 can still change code in a harmful way.
+- A resumed harness reloads context agentflow never saw, including text the earlier session read. The `confirm` ceiling binds only what reaches agentflow, and the harness's own tools stay ungated (phase 7 owner decision 2).
+- A program a shared file names runs with the person's rights when it is probed or used, once the person enables it.
+- Job log tails can hold secrets that GitHub did not mask and that the redaction shapes miss. That is why logs are off by default.
+- Reported cost is the harness's own claim.
+- A same-user process can forge a person (phase 7 amendment 41), and so could resume a session or add a harness.
+
+### Phase 10 decisions
+
+*Decided by the architect in the contract PR. The coordinator confirms or changes them before the lanes start.*
+
+1. **Reports and triage are draft features**, so they reuse the profile, the manifest, the caps and the console flow. No new MCP tool for them.
+2. **CI findings reuse phase 9's review path.** The patch is an optional extra checked by a parser, never by git.
+3. **Resume is a new session record** linked by `Resumes`, so phase 7 decision 2 (one turn per session) stands.
+4. **History needs no new route.** The projection carries the kept list, and full-text search is CLI and MCP only.
+5. **Usage is a ledger**, not an event family, so cost stays in the agentflow home.
+6. **Shared definitions land disabled.** Enabling one is a separate, visible loosening edit.
+7. **No fixed setting for the ledger's retention** (90 days, 4 MiB): it holds counts, not content.
+8. **No contract Go files in the contract PR.**
+
+### Phase 10 amendments to earlier contracts
+
+All additive.
+
+| # | Contract | Change | Lane |
+| --- | --- | --- | --- |
+| 1 | Phase 8 feature framework | `standup`, `eod`, `ci`; `Request.Since`, `Request.Check`; `Draft.Report`, `Patch`, `PatchFiles`; `Reporter`, `Patcher`; the new part kinds; `Features()` order | 10.1 |
+| 2 | Phase 8 `TestDraftNeverWrites` | allowlist gains `ReportDraftContext`, `EODDraftContext`, `CIDraftContext` | 10.1 |
+| 3 | `agentflow_ai_draft`, `ai draft` | feature values `standup`, `eod`, `ci`; inputs `since_hours`, `check` | 10.1 |
+| 4 | Phase 7 session store | `agent-session.id`; `Session.Resumes`, `Session.Replayed` | 10.3 |
+| 5 | Phase 7 host and decision 2 | `StartRequest.Resume`: `session/load` before the one turn, with replay mode | 10.3 |
+| 6 | `internal/acp` | `MethodSessionLoad`, `LoadSessionRequest`, `LoadSession` | 10.3 |
+| 7 | `ai.session.started` | `resumes` | 10.3 |
+| 8 | `policy.ForbiddenAlways` | `agentflow ai resume` and `agentflow ai harnesses add` for agents | 10.3 |
+| 9 | AI projection | `History`, `Usage` | 10.3, 10.4 |
+| 10 | `bus` op links, timeline projection | `ai_session`; `TimelineOperation.Usage`; topic `ai.session.ended` | 10.4 |
+| 11 | Phase 7 audit | the `ai.usage` session audit line | 10.4 |
+| 12 | `internal/gh` | `FailedChecks`, `Annotations`, `JobLogTail`, bounded reads | 10.2 |
+| 13 | `config.User`, field metadata, settings checks | the phase 10 keys; `ai.harnesses.overrides` loosens (R26) | 10.1 |
+| 14 | `internal/harness` | `share.go` only; no phase 6 file changes | 10.4 |
+| 15 | Fake agent | the `DraftAnswers` entries; `ci-hostile`, `resume`, `resume-noload` | 10.1, 10.3 |
+| 16 | `TestEveryWriteOperationEmitsEvents` | `ai.resume`, `ai.harnesses.add` | 10.3, 10.4 |
+
+No existing MCP tool, tool input, CLI flag or output field changes meaning or goes away. No compatibility contract in `AGENTS.md` changes. No new dependency.
+
+### File ownership for phase 10 lanes
+
+A lane changes only the files it owns. A lane that needs another lane's file, or a contract change, stops and reports. **At most four lanes run at once:** 10.1, 10.2, 10.3 and 10.4 start together. 10.5 starts when the first of them merges its last PR, and after 10.3's first PR, so that it can code against the projection state.
+
+| Lane | Model | Owns | Must not touch |
+| --- | --- | --- | --- |
+| 10.1 Reports and the phase 10 platform | S | the phase 10 additions to `internal/ai/types.go` (first PR); the phase 10 hunks of `internal/ai/registry.go`, `run.go` and `answer.go` (`Reporter`, `Patcher` and the ready rules), and tests; the allowlist rows in `internal/ai/guard_test.go`; `internal/ai/features/standup.go`, `eod.go` and tests; `internal/app/ai_draft_reports.go` and its test; `internal/config/ai.go`, the phase 10 rows of `field_meta_table.go` and `schema_coverage_test.go`; `internal/settings/check_ai.go`, `check_harness.go` (R26) and the loosening lines in `checks.go`; `internal/command/ops/ai_draft.go` (feature values, `--since`, `--check`, report and patch output) and its test; `acptest.DraftAnswers` and `--mode=ci-hostile` in `internal/acp/acptest/**` and `cmd/fake-acp/main.go` (first PR); `scripts/e2e-claude.sh`; `adapters/claude-code/skills/standup/SKILL.md`, `eod/SKILL.md`, the draft lines of `skills/ai/SKILL.md` and `skills/agentflow/SKILL.md`; the reports section of `docs/ai-drafts.md`; README sections on the three drafts and the new keys; the blueprint row | `internal/ai/patch.go`, `features/ci.go`; `internal/aisession/**`; `internal/gh/**`; `internal/webui/**`; `parity_test.go` |
+| 10.2 CI triage | O | `internal/ai/patch.go` and its test; `internal/ai/features/ci.go` and tests; `internal/app/ai_draft_ci.go` and its test; `internal/gh/checks.go`, `internal/gh/raw.go` (new) and tests; the CI lines of `skills/ai/SKILL.md`; `docs/ai-ci.md` (new); the README section on CI triage; its blueprint row, after 10.1's | everything 10.1, 10.3, 10.4 or 10.5 owns; the existing functions of `internal/gh/gh.go` and `cli.go` |
+| 10.3 History and resume | O (the plan says S; see correction 12) | the phase 10 declarations in `internal/aisession/types.go` (first PR); `internal/aisession/resume.go`, `history.go` (new) and tests; the resume hunks of `host.go`, `manager.go`, `store.go` and `client.go`; `internal/acp/session_types.go` additions, `LoadSession` in `session.go`, the phase 10 paragraph of `doc.go`; `internal/acp/acptest/resume.go` and the two resume mode lines in `cmd/fake-acp/main.go`, after 10.1's first PR; the `resumes` field in `internal/bus/types_phase7.go`; `internal/app/ai_history.go`, `ai_resume.go` and tests; `internal/command/ops/ai_history.go`, `ai_resume.go` and tests; the phase 10 rows in `ops/emit_test.go`; both never-list lines in `internal/policy/policy.go` (first PR); `internal/webui/projection_ai_state.go` (first PR), the history hunk of `projection_ai.go`, and tests; its `e2e-claude.sh` hunk; the history and resume lines of `skills/ai/SKILL.md` and `skills/agentflow/SKILL.md`; the history and resume section of `docs/ai-sessions.md`; README sections on `ai history` and `ai resume` | `internal/ai/**`; `internal/aisession/usage.go`; `internal/harness/**`; `internal/webui/static/**`; `parity_test.go` |
+| 10.4 Harness sharing and usage | S | `internal/harness/share.go` (new) and its test; `internal/aisession/usage.go` (new) and its test; the `RecordUsage` call and the `ai.usage` audit line in the end path of `host.go` (by hunk, after 10.3's first PR); `internal/app/ai_harnesses_share.go`, `ai_usage.go` and tests; `internal/command/ops/ai_harnesses_share.go`, `ai_usage.go` and tests; the `Links` hunks of `ops/ai_sessions.go`, `ops/ai_review.go` and, after 10.1's, `ops/ai_draft.go`; `OpLinkSession` in `internal/bus/types_phase3.go`; `internal/webui/projection_timeline.go`, `projection_timeline_state.go` and tests; the usage hunk of `projection_ai.go`, after 10.3's; its `e2e-claude.sh` hunk; the harness and usage lines of `skills/ai/SKILL.md` and `skills/agentflow/SKILL.md`; the sharing section of `docs/harnesses.md`; README sections on `ai harnesses add` and `export`, `ai usage` and the timeline's usage; its blueprint row | `internal/ai/**`; every other `internal/harness/**` file; `internal/aisession/types.go`; `internal/webui/static/**`; `parity_test.go` |
+| 10.5 Views | F | `internal/webui/static/ai-history.*`, `static/ai-report.*`; mount lines in `static/ai-panel.js`; script tags and sections in `static/index.html`; the state dispatch in `static/app.js`; `ai-history` and `ai-report` rules in `static/style.css`; the usage hunk of `static/timeline.*`; `internal/webui/ai_phase10_browser_test.go`; `internal/webui/testdata/ai-history/**`, `testdata/ai-report/**`; `docs/design/ui/ai-history.md`, `ai-report.md`; the README section on the views | every Go file other than its browser test; every other static file |
+
+**Every shared file has one owner:**
+
+| Shared file | Owner | Note |
+| --- | --- | --- |
+| `internal/ai/types.go`, `registry.go`, `run.go`, `answer.go`, `guard_test.go` | 10.1 | 10.2 codes against them and edits none |
+| `internal/aisession/types.go`, `host.go`, `manager.go`, `store.go`, `client.go` | 10.3 | 10.4 adds one hunk to `host.go`, after 10.3's first PR |
+| `internal/command/ops/ai_draft.go` | 10.1; 10.4 the `Links` hunk | 10.1 lands first |
+| `internal/command/ops/ai_sessions.go`, `ai_review.go` | 10.4 | the `Links` hunks only |
+| `internal/command/ops/emit_test.go` | 10.3; 10.4 by hunk | |
+| `internal/policy/policy.go` | 10.3 | both never-list lines, first PR |
+| `internal/config/ai.go`, `field_meta_table.go`, `schema_coverage_test.go`; `internal/settings/checks.go`, `check_ai.go`, `check_harness.go` | 10.1 | every phase 10 key and R26, first PR |
+| `internal/webui/projection_ai_state.go`, `projection_ai.go` | 10.3; 10.4 the usage hunk | 10.3 declares both types first |
+| `internal/acp/acptest/**`, `cmd/fake-acp/main.go` | 10.1; 10.3 the resume file and mode lines | 10.1 lands first |
+| `scripts/e2e-claude.sh` | 10.1; 10.3 and 10.4 by hunk | |
+| `internal/cli/testdata/golden/usage.txt`, `internal/mcpserver/testdata/golden/tools.json`, `internal/app/testdata/golden/**` | each lane for its own commands | `-update` only; the later lane rebases and runs `-update` again |
+| `internal/webui/static/app.js`, `index.html`, `style.css`, `ai-panel.js`, `timeline.*` | 10.5 | |
+| `adapters/claude-code/skills/ai/SKILL.md`, `agentflow/SKILL.md` | by section: 10.1, 10.2, 10.3, 10.4 | |
+| `README.md`, the blueprint | by section and row | 10.1 first |
+| `docs/knowledge/engineering/decisions/event-driven-platform.md`, `docs/plans/acp-platform/ledger.md` | the coordinator | amendments only |
+| `go.mod`, `go.sum` | nobody | no new dependency |
+
+- Each lane lands its contract files first. 10.2 codes against 10.1's declarations with `aitest` and `httptest`. 10.4 codes against 10.3's declarations with a fake store. 10.5 codes against fixtures. Each wires production in its last commit, after the lanes it uses have merged.
+- Exported contract types change only through an amendment.
+
+### Phase 10 what was not verified
+
+The contract rests on reading the code on `develop` at `1afc947`. Nothing below was run.
+
+- The shape of ACP `session/load`, and whether `claude-agent-acp` and `codex-acp` advertise `loadSession`. The pinned schema is not in this repository. Lane 10.3's first step.
+- What ACP v1's `usage_update.used` and `cost` mean, beyond the field names. Lane 10.4.
+- GitHub: that an Actions check run's ID is its job ID, the log redirect and `Range`, the annotations limit, and `gh api` on a non-JSON body. Lane 10.2.
+- That `managedcli` cannot reach a real `gh` in the demo's environment. The demo avoids the question: without a GitHub `origin`, the new gathers make no client.
+- That an agent's `config set --yes` still applies once R26 makes override edits loosening. The phase 8 and 9 demos applied other loosening keys this way. If it does not, the demo's setup line is run by the owner.
+- No `audit.log` rotation was found. Phase 10 adds one line per session to it.
+
+### Phase 10 owner questions
+
+Each changes what agents may do, what leaves the machine or what gets deleted. The contract takes the restrictive reading shown until the owner answers.
+
+1. **How should CI triage offer a fix?**
+   - (a) Explain the failure only.
+   - (b) Explain it and show a patch you can apply yourself. agentflow checks the patch's paths and never applies it. **Recommended; taken (R13).**
+   - (c) Start a session in the task worktree that edits files to fix it, asking you before every write.
+2. **May CI log text leave your machine?**
+   - (a) Never: only check names, their summaries and annotations.
+   - (b) The last 32 KiB of up to three failed job logs, after redaction, only once you turn on "Send CI job log tails". **Recommended; taken (R12).**
+   - (c) Always, whenever CI triage has a harness.
+3. **Who may resume an earlier AI session?**
+   - (a) Only you, at a terminal. **Taken (R16).**
+   - (b) Agents too, with your confirmation each time, like starting a session, and under the stricter limits of the earlier session. **Recommended**, because agents may already start sessions this way.
+   - (c) Agents, but only sessions an agent started.
+4. **What may a shared harness file do when you add it?**
+   - (a) Only you add one. It may name a program and its arguments but no sign-in or key variables. It may not reuse an existing harness's name. It starts switched off. **Recommended; taken (R23).**
+   - (b) As (a), but switched on at once.
+   - (c) Agents may add one too, with your confirmation.
