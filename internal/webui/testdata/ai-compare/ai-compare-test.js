@@ -229,6 +229,32 @@
     await until(() => rows().length === 1,"the dropped compare stayed");
     check(aiPage.compares.selected === aic(1) && document.activeElement === byID("ai-compare-title"),"a compare that went away took focus with it");
 
+    // A harness that acted without asking Agentflow first: the run says so before its diff, with the command that
+    // shows the session, at the top of the compare too, while it runs and after it ended. An odd count is no warning.
+    check(bare({unasked:2}).unasked === 2 && bare({}).unasked === 0 && [0,-1,1.5,"2",true,null,NaN,Infinity,{},[3]].every(value => bare({unasked:value}).unasked === 0),"unasked is not read as a count");
+    const note = () => body.querySelector(".ai-compare-unasked");
+    check(!visible(note()) && !body.querySelector(".ai-unasked, .ai-warn"),"a run that asked first carries the warning");
+    await post("emit",delta(22,"ai.compare.changed",[entry(state([record(1,"done",[run("one",1,{unasked:2,test_code:"passed"}),run("two",2,{harness_name:hostile,unasked:"7"}),run("three",3,{unasked:1,session:"ais_1; rm"})]),
+      record(6,"running",[run("one",4,{state:"running",code:"",unasked:1}),run("two",5,{state:"running",code:""})])]))]));
+    await until(() => rows().length === 2 && cards().length === 3,"the runs that acted without asking did not show");
+    const [acted, asked, unnamed] = cards();
+    check(acted.querySelector(".ai-unasked").textContent === "Ran without asking" && acted.dataset.tone === "warn" && acted.querySelector(".ai-compare-run-head .ai-warn").textContent === "The harness acted 2 times with its own tools without asking Agentflow first, so Agentflow's checks never saw it. Agentflow could not stop it. Review the changes in the worktree before you rely on this run's diff or run its tests."
+      && JSON.stringify(commands(acted)) === JSON.stringify(["agentflow ai status " + ais(1)]) && acted.textContent.includes("To see what it did, in a terminal in this repository:")
+      && acted.querySelector(".ai-warn").compareDocumentPosition(acted.querySelector(".ai-compare-run-diff")) & Node.DOCUMENT_POSITION_FOLLOWING,"a run that acted without asking is not marked: " + acted.textContent.slice(0,600));
+    check(!asked.querySelector(".ai-unasked, .ai-warn") && asked.dataset.tone !== "warn" && commands(asked).length === 0,"an odd count shows a warning");
+    check(unnamed.querySelector(".ai-warn").textContent.startsWith("The harness acted once with its own tools") && commands(unnamed).length === 0,"a run without a session ID offers a command: " + JSON.stringify(commands(unnamed)));
+    check(visible(note()) && note().textContent === "The harnesses of 2 runs acted without asking Agentflow first. Each one's card below says more. Review those changes before you rely on the diffs or run tests."
+      && note().compareDocumentPosition(body.querySelector(".ai-compare-tests")) & Node.DOCUMENT_POSITION_FOLLOWING,"the compare does not say at its top that a harness acted without asking: " + note().textContent);
+    row(6).click();
+    check(cards()[0].querySelector(".ai-unasked") && cards()[0].querySelector(".ai-warn").textContent.startsWith("The harness has acted once with its own tools") && cards()[0].dataset.tone === "warn" && cards()[0].querySelector(".ai-state").textContent === "Running"
+      && JSON.stringify(commands(cards()[0])) === JSON.stringify(["agentflow ai status " + ais(4),"agentflow ai status " + ais(4) + " --follow"]) && !cards()[1].querySelector(".ai-unasked, .ai-warn")
+      && note().textContent === "1 run's harness acted without asking Agentflow first. Its card below says more. Review those changes before you rely on the diffs or run tests.","a live run that acted without asking is not marked: " + cards()[0].textContent.slice(0,400));
+    // The count grows while the run goes on, and the warning follows it.
+    await post("emit",delta(23,"ai.compare.changed",[entry(state([record(1,"done",finished()),record(6,"running",[run("one",4,{state:"running",code:"",unasked:3}),run("two",5,{state:"running",code:""})])]))]));
+    await until(() => cards()[0].querySelector(".ai-warn")?.textContent.startsWith("The harness has acted 3 times"),"the warning did not follow the count");
+    row(1).click();
+    check(!visible(note()) && !body.querySelector(".ai-unasked, .ai-warn") && cards()[0].dataset.tone !== "warn","the warning stayed after the count went away");
+
     // The page sent only the cancels, and nothing made untrusted text an element.
     const all = await sent();
     check(all.length === 2 && all.every(item => item.route === "cancel"),"the view sent another request: " + JSON.stringify(all));

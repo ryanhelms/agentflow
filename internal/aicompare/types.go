@@ -69,8 +69,9 @@ type Run struct {
 	Session     aisession.ID `json:"session"`
 	Worktree    string       `json:"worktree"`
 	Branch      string       `json:"branch"`
-	Code        string       `json:"code,omitempty"` // the session's end code
-	Files       []string     `json:"files"`          // changed paths against Base, untracked included
+	Code        string       `json:"code,omitempty"`    // the session's end code
+	Unasked     int          `json:"unasked,omitempty"` // times the harness acted without asking
+	Files       []string     `json:"files"`             // changed paths against Base, untracked included
 	DiffStat    string       `json:"diffstat"`
 	DiffBytes   int          `json:"diff_bytes"`
 	Cut         bool         `json:"cut,omitempty"`

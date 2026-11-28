@@ -59,6 +59,7 @@ func Finish(ctx context.Context, d Deps, s aisession.Session) {
 			return errAlready
 		}
 		r.Code = code
+		r.Unasked = s.Counters.Unasked
 		r.Files, r.DiffStat, r.DiffBytes, r.Cut = res.files, res.stat, res.bytes, res.cut
 		r.DiffCode = res.code
 		if res.code != "" {

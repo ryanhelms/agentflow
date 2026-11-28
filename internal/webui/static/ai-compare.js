@@ -114,6 +114,8 @@
         harness, name: shared.named(k, raw.harness_name, 64) || harness, session: sessionForm.test(text(raw.session)) ? raw.session : "",
         worktree: shown(raw.worktree, 1024), branch: shown(raw.branch, 256), state: pick(raw.state, runStates, "unknown"), code: plainCode.test(text(raw.code)) ? raw.code : "",
         diffCode: plainCode.test(text(raw.diff_code)) ? raw.diff_code : "", asks: count(raw.asks),
+        // The times the harness acted with its own tools without asking Agentflow first. Anything but a whole number above 0 reads as none.
+        unasked: count(raw.unasked),
         files: paths.slice(0, maxFiles).map(path => exact(path, 1024)), moreFiles: Math.max(0, paths.length - maxFiles),
         stat: text(raw.diffstat).slice(0, maxStat), rows, diffBytes: k.bytes(diff), shownBytes: k.bytes(rows.map(row => row.text).join("\n")),
         added: rows.filter(row => row.op === "add").length, removed: rows.filter(row => row.op === "remove").length,
@@ -210,6 +212,8 @@
     glance.setAttribute("aria-label", "The runs at a glance");
     // Runs that wait are said at the top of the compare, not only on their cards.
     const waits = element("p", "", "ai-ask-warn ai-compare-waits");
+    // Runs whose harness acted without asking are said at the top too: the tests are offered above the cards.
+    const unasked = element("p", "", "ai-ask-warn ai-compare-unasked");
     const tests = element("section", "", "ai-compare-tests");
     tests.setAttribute("aria-labelledby", "ai-compare-tests-title");
     const side = element("section", "", "ai-part ai-compare-side");
@@ -226,7 +230,7 @@
     keepTitle.id = "ai-compare-keep-title";
     const keepBody = element("div");
     keep.append(keepTitle, keepBody);
-    find("ai-compare-item-body").append(lost, cancel.box, waits, tests, glance, side, facts, keep);
+    find("ai-compare-item-body").append(lost, cancel.box, waits, unasked, tests, glance, side, facts, keep);
 
     // ---- The list ----
 
@@ -329,9 +333,16 @@
       const head = element("header", "", "ai-compare-run-head");
       const name = element("h5", run.name, "ai-compare-run-name");
       head.append(name, stateTag(run.view.label, run.view.tone));
+      if (run.unasked) head.append(stateTag("Ran without asking", "warn", "ai-unasked"));
       const out = [head];
       if (run.harness !== run.name) out.push(element("p", "Harness ID " + run.harness, "ai-compare-run-id"));
       out.push(element("p", run.view.detail, "ai-session-detail"));
+      // Said before the diff and the tests: Agentflow's checks never saw what the harness did.
+      if (run.unasked) {
+        const times = run.unasked === 1 ? "once" : number(run.unasked) + " times";
+        out.push(element("p", "The harness " + (run.view.live ? "has acted " : "acted ") + times + " with its own tools without asking Agentflow first, so Agentflow's checks never saw it. Agentflow could not stop it. Review the changes in the worktree before you rely on this run's diff or run its tests.", "ai-warn"));
+        if (run.session) out.push(...draw.offer("To see what it did, in a terminal in this repository:", "agentflow ai status " + run.session, "Command that shows the session of " + run.name, ""));
+      }
       return out;
     }
     function buildMeta(run) {
@@ -429,8 +440,8 @@
           for (const name of ["head", "meta", "files", "diff", "test"]) card.node.append(card[name] = element("div", "", "ai-compare-run-" + name));
           cards.set(run.harness, card);
         }
-        card.node.dataset.tone = run.view.tone;
-        held = draw.refill(card.head, JSON.stringify([run.name, run.harness, run.view]), () => buildHead(run)) || held;
+        card.node.dataset.tone = run.unasked && run.view.tone !== "bad" ? "warn" : run.view.tone;
+        held = draw.refill(card.head, JSON.stringify([run.name, run.harness, run.view, run.unasked, run.session]), () => buildHead(run)) || held;
         held = draw.refill(card.meta, JSON.stringify([run.state, run.view.live, run.waits, run.session, run.worktree, run.branch, run.name]), () => buildMeta(run)) || held;
         held = draw.refill(card.files, JSON.stringify([run.view.live, run.files, run.moreFiles, run.unlisted, run.name]), () => buildFiles(run)) || held;
         held = draw.refill(card.diff, JSON.stringify([run.view.live, run.view.label, run.stat, run.rows, run.rows.left, run.cut, run.clipped, run.diffBytes, run.unlisted, run.name, run.files.length]), () => buildDiff(run)) || held;
@@ -461,6 +472,9 @@
       const requests = entry.runs.reduce((sum, run) => sum + run.waits, 0);
       put(waits, entry.waiting ? plural(entry.waiting, "run waits", "runs wait") + " for your answer" + (requests > entry.waiting ? " (" + requests + " requests)" : "") + ". " + (entry.waiting === 1 ? "Its card" : "Each one's card") + " below has the command that lists the request." : "");
       waits.hidden = !entry.waiting;
+      const acted = entry.runs.filter(run => run.unasked).length;
+      put(unasked, acted ? (acted === 1 ? "1 run's harness" : "The harnesses of " + acted + " runs") + " acted without asking Agentflow first. " + (acted === 1 ? "Its card" : "Each one's card") + " below says more. Review those changes before you rely on the diffs or run tests." : "");
+      unasked.hidden = !acted;
       let held = draw.refill(tests, JSON.stringify([entry.id, entry.state, entry.tests, view.live, entry.runs.map(run => run.test)]), () => buildTests(entry));
       held = draw.refill(glance, JSON.stringify([entry.id, entry.state, entry.moreRuns, entry.runs.map(run => [run.name, run.view.label, run.view.live, run.files.length + run.moreFiles, run.unlisted, run.added, run.removed, run.rows.length, run.cut, run.clipped, run.test])]), () => buildGlance(entry)) || held;
       side.hidden = !entry.runs.length;

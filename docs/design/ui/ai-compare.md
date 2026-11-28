@@ -98,6 +98,7 @@ terminal and stop there.
 | Heading, tag, one sentence | "Compare of 2 harnesses", the state and what it means |
 | Offline note, **Cancel compare** | as on the delegated-session view |
 | Runs that wait | "1 run waits for your answer. Its card below has the command that lists the request." The compare's own tag stays **Running**, so this line says what waits on you |
+| Runs that acted without asking | "1 run's harness acted without asking Agentflow first. Its card below says more. Review those changes before you rely on the diffs or run tests." It stands above the tests, while the compare runs and after it ended |
 | **Tests** | whether tests ran, and the command that runs them (below) |
 | **The runs at a glance** | a table: for each harness the run's state, the number of changed files, the lines put in and taken out, and the test result. A run that still goes reads "Not yet" |
 | **The runs, side by side** | one card for each run |
@@ -134,6 +135,7 @@ The view reads four run fields of `AICompareRun`:
 | --- | --- |
 | `asks` | the run's waiting requests. A run with one or more reads **Waiting for you**, and the counts in the row, the summary, the jump button and the line at the top come from it. A daemon that sends no count says it with the state `waiting` alone |
 | `diff_code` | git's refusal code when the diff was refused. The run reads **No diff kept** with the reason in words. `code` stays the session's end code. An older daemon sent the refusal as `code`, which is still read |
+| `unasked` | the times the run's harness acted with its own tools without asking Agentflow first. A run with one or more carries the tag **Ran without asking**, a warning above its diff ("The harness acted 2 times with its own tools without asking Agentflow first, so Agentflow's checks never saw it. …") and the command `agentflow ai status <session>`. Anything but a whole number above 0 reads as none |
 | `files_listed` | whether an empty `files` means no change. `true`: "Agentflow found no file that differs from the base commit." `false`: "Not listed", with the reason: git refused, the run did not start, or "Agentflow did not read this run's changes." |
 | `branch` | shown as text beside the worktree. No command holds it |
 

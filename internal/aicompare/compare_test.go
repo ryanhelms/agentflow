@@ -230,11 +230,16 @@ func TestStartAndFinish(t *testing.T) {
 		if i == 1 {
 			_ = os.WriteFile(filepath.Join(r.Worktree, "new.txt"), []byte("new\n"), 0o600)
 		}
-		Finish(context.Background(), d, f.mgr.end(r.Session, aisession.CodeEndTurn))
+		ended := f.mgr.end(r.Session, aisession.CodeEndTurn)
+		ended.Counters.Unasked = i // the second run acted without asking
+		Finish(context.Background(), d, ended)
 		after, _ := os.ReadFile(filepath.Join(f.common(), "worktrees", filepath.Base(r.Worktree), "index"))
 		if string(wtIndex) != string(after) {
 			t.Errorf("run %d: Finish changed the worktree's own index", i)
 		}
+	}
+	if r, err := Load(f.home, c.ID); err != nil || r.Runs[0].Unasked != 0 || r.Runs[1].Unasked != 1 {
+		t.Errorf("unasked runs %+v %v", r.Runs, err)
 	}
 	got, err := Load(f.home, c.ID)
 	if err != nil {

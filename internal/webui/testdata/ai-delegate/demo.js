@@ -97,7 +97,7 @@
     id: aic(1), base: "1ddddfe", branch: "issue-173-views", state: "done", started_by: "person", created_at: at(-3600000), ended_at: at(-3300000), tests: "done",
     runs: [
       run("claude-acp", "Claude Agent", 5, {compare: aic(1), files: ["internal/greet/greet.go", "internal/greet/greet_test.go"], diffstat: statA, diff: diffA, test_code: "passed", test_output: "ok  \texample.com/demo/internal/greet\t0.214s\nok  \texample.com/demo/cmd/greet\t0.301s\n"}),
-      run("codex-acp", "Codex CLI", 6, {compare: aic(1), files: ["internal/greet/greet.go"], diffstat: statB, diff: diffB, test_code: "failed",
+      run("codex-acp", "Codex CLI", 6, {compare: aic(1), unasked: 2, files: ["internal/greet/greet.go"], diffstat: statB, diff: diffB, test_code: "failed",
         test_output: "--- FAIL: TestMain (0.00s)\n    main_test.go:14: Hello() prints nothing without a name\nFAIL\nFAIL\texample.com/demo/cmd/greet\t0.188s\nok  \texample.com/demo/internal/greet\t0.201s\nFAIL\n"})
     ]
   };
@@ -105,7 +105,7 @@
     id: aic(2), base: "0daa264", branch: "issue-173-views", state: "running", started_by: "agent", created_at: at(-90000), tests: "not_run: needs_person",
     runs: [
       run("claude-acp", "Claude Agent", 7, {compare: aic(2), state: "waiting", code: "", asks: 2, files_listed: false}),
-      run("gemini", "Gemini CLI", 8, {compare: aic(2), state: "running", code: "", files_listed: false})
+      run("gemini", "Gemini CLI", 8, {compare: aic(2), state: "running", code: "", unasked: 1, files_listed: false})
     ]
   };
   const long = "diff --git a/docs/notes.md b/docs/notes.md\nindex 1111111..2222222 100644\n--- a/docs/notes.md\n+++ b/docs/notes.md\n@@ -1,3 +1,400 @@\n # Notes\n" + Array.from({length: 400}, (_, i) => "+Line " + (i + 1) + " of the generated notes.").join("\n") + "\n";

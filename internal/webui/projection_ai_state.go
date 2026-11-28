@@ -71,6 +71,7 @@ type AICompareRun struct {
 	Code        string   `json:"code,omitempty"`      // the run session's end code
 	DiffCode    string   `json:"diff_code,omitempty"` // the git refusal code when the diff was refused
 	Asks        int      `json:"asks"`                // waiting requests of the run
+	Unasked     int      `json:"unasked"`             // times the harness acted without asking
 	Files       []string `json:"files"`
 	FilesListed bool     `json:"files_listed"` // false when DiffCode is set: Files is then empty
 	DiffStat    string   `json:"diffstat"`

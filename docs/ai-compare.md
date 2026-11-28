@@ -87,6 +87,9 @@ agentflow ai compare status ID         # one block per run: harness, end code, f
 agentflow ai compare status ID --json  # the record, with each diff and test tail
 ```
 
+A run whose harness acted without asking carries a warning with the command that
+shows what it did. Agentflow's checks did not see that action first.
+
 Lines the harnesses wrote are prefixed `| `.
 
 ## Tests

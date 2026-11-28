@@ -426,6 +426,13 @@ func printCompareView(w io.Writer, v aicompare.View) {
 			end = "running"
 		}
 		fmt.Fprintf(w, "Ended:     %s\n", printable(end))
+		if r.Unasked > 0 {
+			times := "once"
+			if r.Unasked > 1 {
+				times = fmt.Sprintf("%d times", r.Unasked)
+			}
+			fmt.Fprintf(w, "Warning:   the harness acted without asking (%s); see agentflow ai status %s\n", times, printable(string(r.Session)))
+		}
 		if r.DiffCode != "" {
 			fmt.Fprintf(w, "Changes:   not listed (%s)\n", printable(r.DiffCode))
 		} else {

@@ -156,6 +156,7 @@ type compareFile struct {
 		DiffBytes   int          `json:"diff_bytes"`
 		Cut         bool         `json:"cut"`
 		DiffCode    string       `json:"diff_code"`
+		Unasked     int          `json:"unasked"`
 		Test        *struct {
 			Code string `json:"code"`
 		} `json:"test"`
@@ -210,7 +211,7 @@ func aiComparesOf(store aisession.Store, home, common, osHome string) []AICompar
 		}
 		for _, r := range c.Runs {
 			run := AICompareRun{Harness: r.Harness, HarnessName: r.HarnessName, Session: string(r.Session), Worktree: tildePath(r.Worktree, osHome),
-				Branch: r.Branch, Code: r.Code, DiffCode: r.DiffCode, Files: []string{}, DiffStat: r.DiffStat}
+				Branch: r.Branch, Code: r.Code, DiffCode: r.DiffCode, Unasked: r.Unasked, Files: []string{}, DiffStat: r.DiffStat}
 			ended := false
 			if s, err := store.Get(r.Session); r.Session != "" && err == nil {
 				run.State = string(s.State)
@@ -219,6 +220,7 @@ func aiComparesOf(store aisession.Store, home, common, osHome string) []AICompar
 					run.Code = s.Code
 				}
 				if !ended {
+					run.Unasked = s.Counters.Unasked
 					if asks, err := store.Asks(s.ID); err == nil {
 						run.Asks = len(asks)
 					}

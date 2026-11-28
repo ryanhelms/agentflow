@@ -391,3 +391,16 @@ func TestAIDiscardWiresCompares(t *testing.T) {
 		t.Error("the record is still there")
 	}
 }
+
+// A harness that acted without asking is named beside its run's changes.
+func TestPrintCompareViewUnasked(t *testing.T) {
+	var out strings.Builder
+	v := aicompare.View{Compare: aicompare.Compare{ID: "aic_00112233445566ff", Runs: []aicompare.Run{
+		{Harness: "editor", Session: "ais_1", Code: aisession.CodeEndTurn, Unasked: 2},
+		{Harness: "editor2", Session: "ais_2", Code: aisession.CodeEndTurn},
+	}}}
+	ops.PrintCompareViewForTest(&out, v)
+	if want := "Warning:   the harness acted without asking (2 times); see agentflow ai status ais_1\n"; strings.Count(out.String(), "Warning:") != 1 || !strings.Contains(out.String(), want) {
+		t.Errorf("%s", out.String())
+	}
+}
