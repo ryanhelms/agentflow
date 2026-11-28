@@ -9,12 +9,15 @@ import (
 	"testing"
 
 	"github.com/ryanhelms/agentflow/internal/ai"
+	"github.com/ryanhelms/agentflow/internal/aisession"
 )
 
 // A secret split by a hidden character: each half passes the secret check.
 var (
 	hiddenSplit  = "pass\u200bword = \"abcdefghijklmnop\""
 	hiddenJoined = "password = \"abcdefghijklmnop\""
+	// hiddenJoinedJSON is hiddenJoined inside a JSON string.
+	hiddenJoinedJSON = `password = \"abcdefghijklmnop\"`
 )
 
 // hiddenNotJoined fails when anything a prepared draft sends or stores holds
@@ -23,8 +26,11 @@ var (
 func hiddenNotJoined(t *testing.T, what string, p ai.Prepared) {
 	t.Helper()
 	m, _ := json.Marshal(p.Manifest)
-	for name, s := range map[string]string{"prompt": p.Prompt(), "manifest": string(m), "targets file": string(p.Targets()), "record": ai.Record(p.Manifest)} {
-		if strings.Contains(s, hiddenJoined) {
+	stored := map[string]string{"prompt": p.Prompt(), "manifest": string(m), "targets file": string(p.Targets()), "record": ai.Record(p.Manifest),
+		// The transcript keeps the record as aisession.Sanitize leaves it.
+		"stored record": aisession.Sanitize(ai.Record(p.Manifest), 0), "stored prompt": aisession.Sanitize(p.Prompt(), 0)}
+	for name, s := range stored {
+		if strings.Contains(s, hiddenJoined) || strings.Contains(s, hiddenJoinedJSON) || ai.SecretText(s) {
 			t.Errorf("%s: the %s holds the joined secret", what, name)
 		}
 	}
@@ -42,9 +48,36 @@ func TestHiddenCharacterCriterion(t *testing.T) {
 	git(t, r.wt, "add", "notes.txt")
 	p := r.mustPrepare(t, ai.Request{Feature: ai.FeatureAC})
 	hiddenNotJoined(t, "ac", p)
-	if !strings.Contains(p.Manifest.Targets[0].Label, "<U+200B>") {
-		t.Errorf("label %q", p.Manifest.Targets[0].Label)
+	shownID(t, "ac", p, "Keep "+hiddenSplit+" out")
+}
+
+// shownID fails unless the manifest shows the first target's ID with its
+// hidden character visible and the targets file, which Finish reads to
+// apply the answer, keeps the exact ID.
+func shownID(t *testing.T, what string, p ai.Prepared, exact string) {
+	t.Helper()
+	got := p.Manifest.Targets[0]
+	if !strings.Contains(got.ID, "<U+200B>") || !strings.Contains(got.Label, "<U+200B>") {
+		t.Errorf("%s: manifest target %+v does not show the hidden character", what, got)
 	}
+	var tf struct {
+		Targets []ai.Target `json:"targets"`
+	}
+	if err := json.Unmarshal(p.Targets(), &tf); err != nil || len(tf.Targets) == 0 || tf.Targets[0].ID != exact {
+		t.Errorf("%s: targets file %s (%v) does not keep the exact ID", what, p.Targets(), err)
+	}
+}
+
+// A template heading with a hidden character is shown in the manifest and
+// stored in the transcript without joining, and kept exact for Finish.
+func TestHiddenCharacterTicketHeading(t *testing.T) {
+	r := newRig(t)
+	heading, _ := json.Marshal(hiddenSplit)
+	write(t, r.wt, "catalog.json", `[{"name":"bug","revision":"1","sections":[{"heading":`+string(heading)+`}]}]`)
+	write(t, r.wt, ".agentflow/config.yml", "commit: {require_key: false}\ntask_management:\n  provider: filesystem\n  templates: {catalog: catalog.json, default: {name: bug, revision: '1'}}\n")
+	p := r.mustPrepare(t, ai.Request{Feature: ai.FeatureTicket, Text: "Greet people"})
+	hiddenNotJoined(t, "ticket", p)
+	shownID(t, "ticket", p, hiddenSplit)
 }
 
 // A changed file whose name holds a hidden character, left out of the

@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"encoding/json"
 	"fmt"
 	"path"
 	"slices"
@@ -185,6 +186,35 @@ func ShownLine(s string, max int) string {
 // finds one, or a known token shape would be redacted.
 func SecretText(s string) bool {
 	return app.ContainsSecret(s) || aisession.Redact(s) != s
+}
+
+// secretInJSON reports whether s, or any string in it when it is JSON,
+// looks like a secret. JSON that does not decode is checked as text.
+func secretInJSON(s string) bool {
+	if SecretText(s) {
+		return true
+	}
+	var v any
+	if json.Unmarshal([]byte(s), &v) != nil {
+		return false
+	}
+	return secretValue(v)
+}
+
+func secretValue(v any) bool {
+	switch v := v.(type) {
+	case string:
+		return SecretText(v)
+	case []any:
+		return slices.ContainsFunc(v, secretValue)
+	case map[string]any:
+		for k, e := range v {
+			if SecretText(k) || secretValue(e) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // labelText is agentflow's label or source as it may stand in a fence
