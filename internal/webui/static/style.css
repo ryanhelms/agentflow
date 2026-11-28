@@ -766,6 +766,8 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-delegate-asks > h4 { font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
 .ai-delegate-ask .ai-ask-title { margin: 0; }
 .ai-delegate-ask .ai-quote { font-style: italic; }
+/* A card that moved waits a moment before its Copy buttons copy, so a click aimed at one request's command cannot copy another's. */
+.ai-delegate-ask .ai-command .button[aria-disabled=true] { opacity: .57; cursor: not-allowed; }
 
 /* A compare. The list sits above the compare, so the runs get the whole width. */
 .ai-compare-list .ai-session-list { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
@@ -805,7 +807,8 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-compare-diff .ai-diff-row[data-op=hunk] { color: var(--info); background: var(--info-bg); }
 .ai-compare-test { margin-top: var(--s-1); }
 #page-ai .ai-compare-output { max-height: 16rem; }
-.ai-compare-files:focus-visible { outline-offset: -2px; }
+.ai-compare-files:focus-visible, .ai-compare-glance:focus-visible { outline-offset: -2px; }
+.ai-compare-waits { margin-top: var(--s-3); }
 @media (max-width: 38rem) {
   .ai-compare-tests, .ai-compare-run { padding: var(--s-3); }
   .ai-compare-table th, .ai-compare-table td { padding: var(--s-1) var(--s-2); }

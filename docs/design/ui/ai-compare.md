@@ -43,6 +43,8 @@ The compares are `AIState.Compares` of the repository's `ai` state
   markup as text; no address becomes a link.
 - A hidden character Agentflow wrote as `<U+XXXX>` is drawn as a mark. One that arrives
   as itself shows as `�`.
+- A harness's name is shown without emoji, so no name can put a mark such as ✅ beside a
+  run's state or test result.
 - The lead of the runs says whose text it is: "A harness's name, the paths, a diff and
   test output are text from the harness, the model and the repository, shown as plain
   text. Agentflow did not check them, and no address in them is a link."
@@ -54,7 +56,7 @@ The compares are `AIState.Compares` of the repository's `ai` state
 | Command | Said about it |
 | --- | --- |
 | `agentflow ai compare test <id>` | "It shows the test command from your own settings and asks y/N. Then it runs that command in each worktree, without a shell. The command runs code a model wrote, with your rights and without a sandbox. This page runs nothing." |
-| `agentflow ai discard <id>` | "It lists what would be lost in each worktree (changed and untracked files, and commits on no other branch), then asks y/N. Only you can run it. This page removes nothing." |
+| `agentflow ai discard <id>` | "It lists what would be lost in each worktree (changed and untracked files, and commits on no other branch), then asks y/N. When it cannot read a worktree safely, it removes nothing and says what to do by hand. Only you can run it. This page removes nothing." |
 | `agentflow ai status <session> --follow` | follows one run in a terminal |
 | `agentflow ai status` | lists every waiting request with the commands that answer it |
 
@@ -62,7 +64,9 @@ The compares are `AIState.Compares` of the repository's `ai` state
 
 Compares come newest first, at most 20. The list sits above the selected compare, not
 beside it, so the runs get the whole width. The view chooses a compare only when you have
-none: the first that still runs, else the newest.
+none: the first with a run that waits, else the first that still runs, else the newest.
+The summary and the **Compares** jump button count the runs that wait ("1 compare · 1
+running · 1 run waits for your answer.").
 
 | State | Tag | Tone | You can |
 | --- | --- | --- | --- |
@@ -86,11 +90,12 @@ terminal and stop there.
 | --- | --- |
 | Heading, tag, one sentence | "Compare of 2 harnesses", the state and what it means |
 | Offline note, **Cancel compare** | as on the delegated-session view |
+| Runs that wait | "1 run waits for your answer. Its card below has the command that lists the request." The compare's own tag stays **Running**, so this line says what waits on you |
 | **Tests** | whether tests ran, and the command that runs them (below) |
-| **The runs at a glance** | a table: for each harness the run's state, the number of changed files, the lines put in and taken out, and the test result |
+| **The runs at a glance** | a table: for each harness the run's state, the number of changed files, the lines put in and taken out, and the test result. A run that still goes reads "Not yet" |
 | **The runs, side by side** | one card for each run |
-| Facts | the compare's ID, who started it, the base commit ("Every run started from it. Changes that were not committed then are not in the runs."), the branch, the times |
-| **The worktrees are kept** | once it is over: the discard command |
+| Facts | the compare's ID, who started it (for an agent: "Agentflow asks you before anything its runs do through it, except reading inside their worktree. A harness can also act with its own tools, which Agentflow cannot stop."), the base commit ("Every run started from it. Changes that were not committed then are not in the runs."), the branch, the times |
+| **The worktrees are kept** | once it is over: the discard command. A failed compare reads **What was created is kept**: not every worktree may exist |
 
 ### Tests
 
@@ -118,8 +123,9 @@ at the same height in each run and two diffs can be read across:
 
 A run's tag is its session's (Finished, Cancelled, Stopped, Failed, …). A run that ended
 with a git refusal reads **No diff kept**, with the reason in words, and its files read
-"Not listed: Agentflow ran no git command to read this run's changes." The view never
-says that such a run changed nothing.
+"Not listed: Agentflow ran no git command to read this run's changes." A run that did
+not start reads "Not listed: this run did not start." The view never says that such a run
+changed nothing.
 
 In a diff, every line keeps its first character (`+`, `-` or a space). Put-in lines are
 green, taken-out lines red, `@@` lines blue and a file's header lines bold, so colour only
@@ -136,7 +142,7 @@ what happened in a sentence.
 | --- | --- |
 | More than 20 compares | "Only the 20 newest are shown." |
 | A diff Agentflow cut (`cut`) | above the diff: "This diff is cut to fit: it is longer than Agentflow shows. The rest is in the worktree." |
-| A diff longer than the page draws (6,000 lines or 70,000 characters) | above the diff: "This page shows the first 6,000 lines of what it received. The rest is in the worktree." |
+| A diff longer than the page draws (6,000 lines or 70,000 characters) | above the diff: "This page shows the first 6,000 lines of what it received. The rest is in the worktree." The size beside the heading reads "17.6 KiB of 20.5 KiB shown" |
 | Counts from a cut diff | the table reads "+5,999 −0, in the part shown" |
 | More than 200 files | "and 50 more files that this page does not list." |
 | Test output | "The end of the output. Agentflow keeps only the end of a long output." The page keeps the end too, and says so when it cuts |
@@ -163,7 +169,8 @@ stays where it is when a test result arrives beside it.
   row has `aria-current="true"`. The selected compare is an `article` named by its `h3`;
   its parts have `h4`, and each run is a list item with an `h5`.
 - The table has a caption, column headers and a row header for each harness. It gives a
-  screen reader the comparison that the grid gives the eye.
+  screen reader the comparison that the grid gives the eye. Its box takes focus, so the
+  keyboard can scroll it sideways at narrow widths.
 - The file list, the summary, the diff and the test output take focus, so the keyboard
   can scroll them. Each has a name with the harness in it.
 - Announced through `#live-announcer`: on every page, "A compare run waits for your

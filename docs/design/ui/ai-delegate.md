@@ -49,6 +49,8 @@ are untrusted. So:
   check this text.**, as on the sessions page.
 - A hidden character that Agentflow wrote as `<U+XXXX>` is drawn as a mark. One that
   arrives as itself shows as `�`.
+- A target's name and a harness's name are shown without emoji, as the agent's words on a
+  request card are. So no name can put a mark such as ✅ beside a state.
 - Agentflow's own words (headings, labels, state names, what a command does) never
   contain it.
 
@@ -63,7 +65,7 @@ is only what the command itself does.
 | `agentflow ai respond <session> <ask> --reject` | the same | nothing: it rejects, and the view does not say that it asks |
 | `agentflow ai status` | fixed words | lists every waiting request with the commands that answer it |
 | `agentflow ai status <session> --follow` | one ID | prints the whole session, when older output is not shown |
-| `agentflow ai discard <id>` | one ID | "It lists what would be lost (changed and untracked files, and commits on no other branch), then asks y/N. Only you can run it. This page removes nothing." |
+| `agentflow ai discard <id>` | one ID | "It lists what would be lost (changed and untracked files, and commits on no other branch), then asks y/N. When it cannot read a worktree safely, it removes nothing and says what to do by hand. Only you can run it. This page removes nothing." |
 | `cd <worktree>` | the path, quoted | goes to the delegation's worktree |
 
 Every command but the last holds only Agentflow's words and IDs the reader accepted by
@@ -132,8 +134,17 @@ From top to bottom:
 | **Changed files** | once the session ended |
 | **The worktree is kept** | once it is over: the `cd` line and the discard command |
 
-**Limits** reads "Every delegated session asks before anything but reading inside its
-worktree, whoever started it. Only you can allow, in the other repository." (R1).
+**Limits** reads "Agentflow asks before anything a delegated session does through it,
+except reading inside its worktree, whoever started it. Only you can allow, in the other
+repository. A harness can also act with its own tools, which Agentflow cannot stop." (R1,
+and the residual risk of "Phase 9 security"). The view does not say that a session asks
+before everything: the ceiling binds only what reaches Agentflow.
+
+A failed delegation may have created nothing. Its last part is headed **What was created
+is kept**. It reads "A worktree and a branch that were created before the failure stay in
+the other repository until you discard them. The failure may have come before either was
+created.", and the `cd` line is offered "if the folder was created". The view never says
+that a failed delegation's worktree exists.
 
 ## Requests that wait
 
@@ -152,6 +163,17 @@ choices. The allow command prints the whole request in the terminal before it as
 
 When the state counts more requests than it carries, the box says how many the page
 cannot show and offers `agentflow ai status`, which lists them in the worktree.
+
+**A card stays where it is while its request waits.** A card is the same element across
+updates, keyed by the session, the request and its fingerprint, and a new request goes
+below the others. So an update takes no focus from a card, and a card moves only when one
+above it went away. When a card does move, by an update or by anything else on the page,
+its **Copy** buttons wait 1.2 seconds before they copy (`aria-disabled`, as the answer
+buttons of the sessions page). A click in that time copies nothing and is answered with
+"The requests moved, so nothing was copied. Check the command, then press Copy again."
+Without this, a click aimed at one request could copy the allow command of the request
+that moved up under the pointer. Focus in a card that went away lands on the delegation's
+heading.
 
 ## What is cut
 
@@ -210,7 +232,8 @@ cannot show and offers `agentflow ai status`, which lists them in the worktree.
 against a scripted stream and the fake cancel endpoint. It covers the quoting (each `cd`
 line is read back by a real bash, zsh and fish when they are installed, as an argument of
 `printf`), when no line is offered, the reader, every state, the stream, the requests
-with their commands, a path with a hidden character, Windows, Cancel and its refusal,
+with their commands, cards that keep focus across an update and wait after they moved, a
+failed delegation, a path with a hidden character, Windows, Cancel and its refusal,
 hostile names and agent text, a lost connection, and that the view sends nothing but the
 cancel. No test starts a harness, a session or a worktree. To look at both views without
 a backend:

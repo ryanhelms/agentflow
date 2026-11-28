@@ -56,6 +56,11 @@
     // "~/" stays outside the quotes, so the shell puts the home folder there.
     return "cd " + (home ? "~/" : "") + (bareWord.test(rest) ? rest : quoteWord(rest));
   }
+  // A name on one line without an emoji, so no name can pass for a mark of
+  // the console beside a state (as the agent's words on a request card).
+  const named = (k, value, max) => k.shown(k.shown(value, max).replace(/\p{Extended_Pictographic}/gu, " "), max);
+  // What agentflow ai discard does, for both views. what: "" or " in each worktree".
+  const discardEffect = what => "It lists what would be lost" + what + " (changed and untracked files, and commits on no other branch), then asks y/N. When it cannot read a worktree safely, it removes nothing and says what to do by hand. Only you can run it. This page removes nothing.";
   const onWindows = nav => /win/i.test(nav?.userAgentData?.platform || nav?.platform || "") || /Windows/.test(nav?.userAgent || "");
 
   // Why Agentflow ran no git command in a repository, or created nothing
@@ -109,14 +114,14 @@
       raw = record(raw);
       const id = text(raw?.id);
       if (!raw || !delegationForm.test(id)) return null;
-      const harness = shown(raw.harness, 64);
+      const harness = named(k, raw.harness, 64);
       const path = text(raw.worktree);
       const session = record(raw.session) ? k.sessionState(raw.session) : null;
       const item = {
-        id, target: shown(raw.target, 128), worktree: shown(path, maxPath), branch: shown(raw.branch, 256), start: shown(raw.start, 64),
+        id, target: named(k, raw.target, 128), worktree: shown(path, maxPath), branch: shown(raw.branch, 256), start: shown(raw.start, 64),
         // The worktree as it is, for the line that goes there; "" when the page cannot show it as it is.
         path: whole(path, maxPath) && !parts(path).some(part => part.code !== undefined) ? path : "",
-        harness, name: shown(raw.harness_name, 64) || harness || "Harness",
+        harness, name: named(k, raw.harness_name, 64) || harness || "Harness",
         state: pick(raw.state, delegationStates, "unknown"), code: plainCode.test(text(raw.code)) ? raw.code : "",
         startedBy: pick(raw.started_by, ["person", "agent"]), created: time(raw.created_at), session
       };
@@ -279,7 +284,11 @@
     const read = reader(k);
     const find = id => options.root.querySelector("#" + id);
     const blocks = new Map(); // stream block key -> its node
+    const cards = new Map();  // request key -> its card, in the order the requests arrived
     const told = new Map();   // delegation ID -> the waiting requests already announced
+    // How long a card's Copy buttons wait after the card moved (armAfter in ai-panel.js).
+    const armFor = Number.isFinite(options.arm) ? options.arm : 1200;
+    let watching = 0;
     let current = null, live = {state: "connecting"}, selected = "", shownItem = "";
     let follow = true, unread = 0, windows = onWindows(globalThis.navigator);
 
@@ -307,6 +316,11 @@
     const early = element("p", "Cancel appears here once the session has started.", "muted ai-hint");
     const asks = element("section", "", "ai-asks ai-delegate-asks");
     asks.setAttribute("aria-labelledby", "ai-delegate-asks-title");
+    const asksTitle = element("h4", "");
+    asksTitle.id = "ai-delegate-asks-title";
+    const asksWay = element("div"), asksStep = element("p", "2. Answer there, with the command under each request.", "ai-delegate-step");
+    const askList = element("ul", "", "ai-ask-list"), asksRest = element("div");
+    asks.append(asksTitle, element("p", "This page cannot answer. An answer counts only when it is given in the other repository, and only you can allow a request. Use a terminal:", "ai-asks-lead"), asksWay, asksStep, askList, asksRest);
     const facts = element("dl", "", "ai-facts");
     const more = element("details", "", "ai-more ai-session-more");
     const details = element("dl", "", "ai-facts");
@@ -330,6 +344,7 @@
     const changedBody = element("div");
     changed.append(changedBody);
     const keep = part("The worktree is kept", "ai-delegate-keep-title");
+    const keepTitle = keep.firstChild;
     const keepBody = element("div");
     keep.append(keepBody);
     find("ai-delegate-item-body").append(lost, cancel.box, early, asks, facts, more, task, did, changed, keep);
@@ -428,30 +443,83 @@
       card.append(...draw.offer("To reject it:", "agentflow ai respond " + session.id + " " + ask.id + " --reject", "Command that rejects this request", ""));
       return card;
     }
-    function renderAsks(entry) {
+    // A card stays the same node while its request waits, and a new one goes
+    // below the others: an update takes no focus from a card, and a card
+    // moves only when one above it went away. A Copy button copies only
+    // when its card has stood still for a moment, as the answer buttons of
+    // the sessions page do: a card that moved up could put the allow
+    // command of another request under a click.
+    const frame = callback => (options.view || scope).requestAnimationFrame(callback);
+    function place(card) {
+      const rect = card.node.getBoundingClientRect();
+      const view = options.view || scope;
+      return Math.round(rect.left + view.scrollX) + ":" + Math.round(rect.top + view.scrollY) + ":" + Math.round(rect.width);
+    }
+    function settle() {
+      const at = now();
+      for (const card of cards.values()) {
+        const where = place(card);
+        // A card's first place arms nothing: nothing was there before it.
+        if (card.place !== undefined && card.place !== where) card.armed = at + armFor;
+        card.place = where;
+        const off = at < card.armed;
+        if (off === card.off) continue;
+        card.off = off;
+        for (const copy of card.node.querySelectorAll(".ai-command button")) {
+          // A button that waits stays in the tab order; pressing it says why.
+          if (off) copy.setAttribute("aria-disabled", "true");
+          else copy.removeAttribute("aria-disabled");
+        }
+      }
+    }
+    // Look once a frame while the cards are on screen, and not otherwise.
+    const onScreen = () => cards.size > 0 && open() && !asks.hidden && !find("ai-delegate-item").hidden;
+    function watch() {
+      watching = 0;
+      if (!onScreen()) return;
+      settle();
+      watching = frame(watch);
+    }
+    asks.addEventListener("click", event => {
+      const copy = event.target.closest?.(".ai-command button");
+      const card = copy && [...cards.values()].find(entry => entry.node.contains(copy));
+      if (!card) return;
+      settle();
+      if (!card.off) return;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      options.announce("The requests moved, so nothing was copied. Check the command, then press Copy again.");
+    }, true);
+    function renderAsks(entry, fresh) {
       const session = entry.session;
       const shownAsks = entry.view.live && session ? session.asks : [];
       asks.hidden = !entry.waiting;
-      const signature = JSON.stringify([entry.id, entry.waiting, entry.path, entry.worktree, windows, session?.id, shownAsks]);
-      return draw.refill(asks, signature, () => {
-        if (!entry.waiting) return [];
-        const heading = element("h4", plural(entry.waiting, "request waits", "requests wait") + " for an answer");
-        heading.id = "ai-delegate-asks-title";
-        const out = [heading, element("p", "This page cannot answer. An answer counts only when it is given in the other repository, and only you can allow a request. Use a terminal:", "ai-asks-lead")];
-        out.push(...goThere(entry, "1. Go to the delegation's worktree:"));
-        if (shownAsks.length) {
-          out.push(element("p", "2. Answer there, with the command under each request.", "ai-delegate-step"));
-          const cards = element("ul", "", "ai-ask-list");
-          for (const ask of shownAsks) cards.append(buildAsk(session, ask));
-          out.push(cards);
-        }
-        const hidden = entry.waiting - shownAsks.length;
-        if (hidden > 0) {
-          out.push(...draw.offer((shownAsks.length ? "This page cannot show " + plural(hidden, "more request") + ". " : "2. This page cannot show " + (hidden === 1 ? "the request" : "the requests") + ". ") + "In the worktree, this lists every waiting request with the commands that answer it:",
-            "agentflow ai status", "Command that lists the waiting requests", ""));
-        }
-        return out;
-      });
+      if (fresh) { cards.clear(); askList.replaceChildren(); }
+      put(asksTitle, entry.waiting ? plural(entry.waiting, "request waits", "requests wait") + " for an answer" : "");
+      let held = draw.refill(asksWay, JSON.stringify([entry.id, Boolean(entry.waiting), entry.path, entry.worktree, windows]), () => entry.waiting ? goThere(entry, "1. Go to the delegation's worktree:") : []);
+      const wanted = new Map(entry.waiting ? shownAsks.map(ask => [session.id + "/" + ask.id + "/" + ask.fingerprint, ask]) : []);
+      for (const [key, card] of cards) {
+        if (wanted.has(key)) continue;
+        // A card that goes away must not take keyboard focus with it.
+        held = held || card.node.contains(document.activeElement);
+        card.node.remove();
+        cards.delete(key);
+      }
+      for (const [key, ask] of wanted) {
+        if (cards.has(key)) continue;
+        const card = {node: buildAsk(session, ask), place: undefined, armed: 0, off: false};
+        cards.set(key, card);
+        askList.append(card.node);
+      }
+      asksStep.hidden = askList.hidden = !cards.size;
+      const hidden = entry.waiting - cards.size;
+      held = draw.refill(asksRest, JSON.stringify([entry.id, hidden > 0 ? hidden : 0, cards.size > 0]), () => hidden > 0
+        ? draw.offer((cards.size ? "This page cannot show " + plural(hidden, "more request") + ". " : "2. This page cannot show " + (hidden === 1 ? "the request" : "the requests") + ". ") + "In the worktree, this lists every waiting request with the commands that answer it:",
+          "agentflow ai status", "Command that lists the waiting requests", "")
+        : []) || held;
+      // The cards that moved wait again before they copy.
+      if (onScreen()) { settle(); if (!watching) watching = frame(watch); }
+      return held;
     }
 
     // ---- The stream of items, as on the sessions page ----
@@ -606,12 +674,12 @@
       lost.hidden = !(view.live && offline());
       cancel.show({id: entry.cancel || entry.id, can: Boolean(entry.cancel)});
       early.hidden = !view.live || Boolean(entry.cancel) || Boolean(session && session.state === "cancelling");
-      let held = renderAsks(entry);
+      let held = renderAsks(entry, fresh);
 
       const who = entry.startedBy === "agent" ? "An agent" + (session?.client ? " (" + session.client + ")" : "") : entry.startedBy === "person" ? "You" : "Not reported";
       held = draw.refill(facts, JSON.stringify([entry.id, entry.target, entry.worktree, entry.branch, entry.start, who]), () => {
         const out = [term("Repository", element("code", where(entry))), term("Started by", who),
-          term("Limits", "Every delegated session asks before anything but reading inside its worktree, whoever started it. Only you can allow, in the other repository.")];
+          term("Limits", "Agentflow asks before anything a delegated session does through it, except reading inside its worktree, whoever started it. Only you can allow, in the other repository. A harness can also act with its own tools, which Agentflow cannot stop.")];
         out.push(term("Worktree", draw.marked(element("code"), entry.worktree || "not reported")));
         if (entry.branch) out.push(term("Branch", element("code", entry.branch)));
         if (entry.start) out.push(term("Starts from", element("code", entry.start), " in the other repository. Agentflow fetched nothing, so the commit can be old."));
@@ -644,12 +712,15 @@
       }) || held;
 
       const over = !view.live && entry.state !== "discarded";
+      // A failed delegation may have created nothing: the page does not say that a worktree exists.
+      const part_ = entry.state === "failed";
       keep.hidden = !over;
-      held = draw.refill(keepBody, JSON.stringify([entry.id, over, entry.path, entry.worktree, windows]), () => over ? [
-        element("p", "Agentflow removes nothing by itself. The worktree and its branch stay in the other repository until you discard them.", "ai-delegate-step"),
-        ...goThere(entry, "To look at the files:"),
-        ...draw.offer("To remove the worktree, its branch and this record, in a terminal in this repository:", "agentflow ai discard " + entry.id, "Command that discards the delegation",
-          "It lists what would be lost (changed and untracked files, and commits on no other branch), then asks y/N. Only you can run it. This page removes nothing.")
+      put(keepTitle, part_ ? "What was created is kept" : "The worktree is kept");
+      held = draw.refill(keepBody, JSON.stringify([entry.id, over, part_, entry.path, entry.worktree, windows]), () => over ? [
+        element("p", part_ ? "Agentflow removes nothing by itself. A worktree and a branch that were created before the failure stay in the other repository until you discard them. The failure may have come before either was created."
+          : "Agentflow removes nothing by itself. The worktree and its branch stay in the other repository until you discard them.", "ai-delegate-step"),
+        ...goThere(entry, part_ ? "To look at the files, if the folder was created:" : "To look at the files:"),
+        ...draw.offer(part_ ? "To remove what was created and this record, in a terminal in this repository:" : "To remove the worktree, its branch and this record, in a terminal in this repository:", "agentflow ai discard " + entry.id, "Command that discards the delegation", discardEffect(""))
       ] : []) || held;
       if (held) find("ai-delegate-item-title").focus({preventScroll: true});
     }
@@ -718,6 +789,7 @@
     // The page opened: output that arrived while it was closed shows its end.
     function tick() {
       if (current && follow && open()) toEnd(stream);
+      if (onScreen() && !watching) watching = frame(watch);
     }
 
     stream.addEventListener("scroll", () => {
@@ -746,5 +818,5 @@
     };
   }
 
-  scope.AgentflowAIDelegate = {createDelegate, reader, tools, stateView, failureText, gitFailure, quoteWord, cdLine, onWindows};
+  scope.AgentflowAIDelegate = {createDelegate, reader, tools, stateView, failureText, gitFailure, quoteWord, cdLine, onWindows, named, discardEffect};
 })(globalThis);

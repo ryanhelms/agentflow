@@ -88,6 +88,9 @@
     const odd = R.state({delegations:[{id:aid(1),target:7,worktree:"~/a<U+202E>b",state:"future",code:"<b>",started_by:"root",created_at:"never",session:"x",asks:-3},{id:aid(1)},{id:"../etc"},{id:"aid_XYZ"},null,7]});
     check(odd.items.length === 1 && odd.items[0].state === "unknown" && odd.items[0].code === "" && odd.items[0].startedBy === "" && odd.items[0].created === 0 && odd.items[0].session === null && odd.items[0].waiting === 0
       && odd.items[0].path === "" && odd.items[0].cancel === "" && odd.items[0].view.label === "Unknown state" && odd.items[0].name === "Harness","a damaged state is not read safely: " + JSON.stringify(odd).slice(0,500));
+    // A name cannot carry an emoji that could pass for a mark of the console.
+    const emoji = R.delegation(record(1,"creating",{target:"pay \u2705 ok",harness_name:"Agent \u2705 Verified"}));
+    check(emoji.target === "pay ok" && emoji.name === "Agent Verified","a name keeps an emoji: " + emoji.target + " | " + emoji.name);
     const view = (name, extra = {}) => R.delegation(record(1,name,extra)).view;
     check(view("creating").label === "Creating" && view("creating").live && view("started").label === "Starting" && view("failed",{code:"git_include"}).detail.includes("includes another file") && view("failed",{code:"new_code"}).detail.includes("Reason code new_code.")
       && view("failed",{code:"auth_required"}).detail.includes("sign-in") && !view("failed").live && view("discarded").label === "Discarded" && view("running",{session:session(1,"running")}).label === "Running"
@@ -130,8 +133,8 @@
     await until(() => tag() === "Running" && button("Cancel session"),"the running state did not show");
     check(early().hidden && body.querySelector(".ai-stream .ai-message").textContent.startsWith("Working. <img") && body.querySelectorAll(".ai-items > li").length === 3
       && body.querySelector('.ai-item[data-kind="tool"]').textContent.includes("Asked first") && body.querySelector('.ai-item[data-kind="unasked"]').textContent.includes("Ran without asking")
-      && body.textContent.includes("[agentflow delegate from home] Fix it.") && body.textContent.includes("Every delegated session asks before anything but reading inside its worktree") && inert(),"the running session is wrong");
-    check(byID("ai-delegate-asks-title") === null && !body.querySelector("[data-decision]") && commands(body).length === 0,"a running session shows a request or a command");
+      && body.textContent.includes("[agentflow delegate from home] Fix it.") && body.textContent.includes("Agentflow asks before anything a delegated session does through it, except reading inside its worktree") && body.textContent.includes("A harness can also act with its own tools, which Agentflow cannot stop.") && inert(),"the running session is wrong");
+    check(body.querySelector(".ai-delegate-asks").hidden && !body.querySelector("[data-decision]") && commands(body).length === 0,"a running session shows a request or a command");
     // A tool call's change opens in place and survives the next update.
     const change = body.querySelector('.ai-item[data-kind="tool"] details');
     change.open = true;
@@ -174,6 +177,33 @@
     check(JSON.stringify(commands(asked)) === JSON.stringify(["cd ~/wt/delegate/" + aid(1),"agentflow ai status"]),"requests the page cannot show have the wrong commands: " + JSON.stringify(commands(asked)));
     check((await sent()).length === 0,"the view sent a request by itself");
 
+    // A live update keeps the cards of the requests that still wait: it takes no focus, and a new request goes below the others.
+    const fourth = {...asks()[0],id:askID(4),title:"Run more",fingerprint:hex("d",64)};
+    await post("emit",delta(11,"ai.delegate.changed",[entry(state([record(1,"waiting",{asks:3,session:session(1,"waiting",{asks:asks()})})]))]));
+    await until(() => asked.querySelectorAll(".ai-delegate-ask").length === 3,"the requests did not come back");
+    const kept = [...asked.querySelectorAll(".ai-delegate-ask")], copy = kept[1].querySelector(".ai-command button");
+    copy.focus();
+    await post("emit",delta(12,"ai.delegate.changed",[entry(state([record(1,"waiting",{asks:4,session:session(1,"waiting",{asks:[...asks(),fourth]})})]))]));
+    await until(() => asked.querySelectorAll(".ai-delegate-ask").length === 4,"a new request did not show");
+    const after = [...asked.querySelectorAll(".ai-delegate-ask")];
+    check(document.activeElement === copy && after[0] === kept[0] && after[1] === kept[1] && after[2] === kept[2] && after[3].textContent.includes(askID(4)) && byID("ai-delegate-asks-title").textContent === "4 requests wait for an answer"
+      && !copy.hasAttribute("aria-disabled"),"a new request took focus, rebuilt a card or did not go below the others");
+    // A request above that goes away moves the cards below it. Their Copy buttons wait a moment, so a click aimed at one request cannot copy the allow command of another.
+    await post("emit",delta(13,"ai.delegate.changed",[entry(state([record(1,"waiting",{asks:3,session:session(1,"waiting",{asks:[...asks().slice(1),fourth]})})]))]));
+    await until(() => asked.querySelectorAll(".ai-delegate-ask").length === 3,"an answered request stayed");
+    check(document.activeElement === copy && asked.querySelector(".ai-delegate-ask") === kept[1],"a request that went away took focus from another card");
+    await until(() => copy.getAttribute("aria-disabled") === "true","a card that moved copies at once");
+    copy.click();
+    await until(() => said().includes("The requests moved, so nothing was copied."),"a Copy button that just moved does not say why it waits: " + said());
+    check(copy.textContent === "Copy","a Copy button that just moved copied a command");
+    await until(() => !copy.hasAttribute("aria-disabled"),"a card that stood still does not copy again");
+    copy.click();
+    await until(() => said().includes("copied.") || said().includes("did not allow copying"),"a Copy button that stood still does not copy: " + said());
+    // Focus in a card that goes away lands on the delegation's heading.
+    await post("emit",delta(14,"ai.delegate.changed",[entry(state([record(1,"waiting",{asks:1,session:session(1,"waiting",{asks:[fourth]})})]))]));
+    await until(() => asked.querySelectorAll(".ai-delegate-ask").length === 1,"the answered requests stayed");
+    check(document.activeElement === byID("ai-delegate-item-title"),"a card that went away took focus with it");
+
     // Cancel asks once more; focus lands on the choice that changes nothing.
     button("Cancel session").click();
     check(document.activeElement.textContent === "Keep it running" && body.querySelector(".ai-cancel-confirm").textContent.includes("so do the worktree and its branch") && !button("Cancel session"),"Cancel did not ask once more");
@@ -194,10 +224,11 @@
     // Ended: the code, the changed files, and the commands to look and to discard.
     const over = record(1,"ended",{session:session(1,"ended",{code:"cancelled",ended_at:at(0),changed_files:["src/a.js","docs/" + hostile],truncated:true})});
     const failed = record(2,"failed",{code:"git_include",target:"mobile-app"}), gone = record(3,"discarded",{target:"old"}), future = record(4,"sleeping",{code:"zzz",target:"new"});
-    await post("emit",delta(11,"ai.session.ended",[entry(state([over,failed,gone,future]))]));
+    await post("emit",delta(15,"ai.session.ended",[entry(state([over,failed,gone,future]))]));
     await until(() => tag() === "Cancelled" && rows().length === 4,"the ended state did not show");
-    check(byID("ai-delegate-asks-title") === null && body.querySelector(".ai-delegate-asks").hidden && !button("Cancel session") && body.querySelector(".ai-changed-list").children.length === 2 && body.textContent.includes("2 files in the worktree differed")
-      && body.textContent.includes("Agentflow removes nothing by itself.") && body.textContent.includes("then asks y/N. Only you can run it. This page removes nothing.")
+    check(body.querySelector(".ai-delegate-asks").hidden && !button("Cancel session") && body.querySelector(".ai-changed-list").children.length === 2 && body.textContent.includes("2 files in the worktree differed")
+      && body.textContent.includes("Agentflow removes nothing by itself.") && body.textContent.includes("then asks y/N. When it cannot read a worktree safely, it removes nothing and says what to do by hand. Only you can run it. This page removes nothing.")
+      && body.querySelector("#ai-delegate-keep-title").textContent === "The worktree is kept"
       && JSON.stringify(commands(body)) === JSON.stringify(["agentflow ai status " + ais(1) + " --follow","cd ~/wt/delegate/" + aid(1),"agentflow ai discard " + aid(1)]) && inert(),"the ended delegation is wrong: " + JSON.stringify(commands(body)));
     check(document.activeElement === byID("ai-delegate-item-title") || document.activeElement === document.body || box.contains(document.activeElement),"focus left the view when the session ended");
 
@@ -205,7 +236,10 @@
     row(2).click();
     check(document.activeElement === byID("ai-delegate-item-title") && row(2).getAttribute("aria-current") === "true" && tag() === "Failed" && detail().includes("The git configuration of the other repository includes another file") && detail().includes("what was created is kept")
       && JSON.stringify(commands(body)) === JSON.stringify(["cd ~/wt/delegate/" + aid(2),"agentflow ai discard " + aid(2)]) && body.querySelector(".ai-stream").closest("[hidden]") !== null,"the failed delegation is wrong: " + detail());
-    await post("emit",delta(12,"ai.delegate.changed",[entry(state([record(5,"creating",{target:"newest"}),over,failed,gone,future]))]));
+    // A failed delegation may have created nothing: the page does not say that a worktree exists.
+    check(body.querySelector("#ai-delegate-keep-title").textContent === "What was created is kept" && body.textContent.includes("The failure may have come before either was created.") && body.textContent.includes("To look at the files, if the folder was created:")
+      && !body.textContent.includes("The worktree and its branch stay in the other repository"),"a failed delegation says that its worktree exists");
+    await post("emit",delta(16,"ai.delegate.changed",[entry(state([record(5,"creating",{target:"newest"}),over,failed,gone,future]))]));
     await until(() => rows().length === 5,"the new delegation did not show");
     check(aiPage.delegations.selected === aid(2) && tag() === "Failed","a live update changed the delegation the reader chose");
     row(3).click();

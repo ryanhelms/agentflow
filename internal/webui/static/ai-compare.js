@@ -89,15 +89,15 @@
 
     function run(raw) {
       raw = record(raw);
-      const harness = shown(raw?.harness, 64);
+      const harness = shared.named(k, raw?.harness, 64);
       if (!raw || !harness) return null;
       const diff = text(raw.diff), output = text(raw.test_output), paths = list(raw.files).filter(path => typeof path === "string" && path !== "");
       const rows = diffRows(diff.slice(0, maxDiff));
       const item = {
-        harness, name: shown(raw.harness_name, 64) || harness, session: sessionForm.test(text(raw.session)) ? raw.session : "",
+        harness, name: shared.named(k, raw.harness_name, 64) || harness, session: sessionForm.test(text(raw.session)) ? raw.session : "",
         worktree: shown(raw.worktree, 1024), state: pick(raw.state, runStates, "unknown"), code: plainCode.test(text(raw.code)) ? raw.code : "",
         files: paths.slice(0, maxFiles).map(path => exact(path, 1024)), moreFiles: Math.max(0, paths.length - maxFiles),
-        stat: text(raw.diffstat).slice(0, maxStat), rows, diffBytes: k.bytes(diff),
+        stat: text(raw.diffstat).slice(0, maxStat), rows, diffBytes: k.bytes(diff), shownBytes: k.bytes(rows.map(row => row.text).join("\n")),
         added: rows.filter(row => row.op === "add").length, removed: rows.filter(row => row.op === "remove").length,
         // cut: Agentflow shows less than the whole diff. clipped: this page shows less than it received.
         cut: raw.cut === true, clipped: diff.length > maxDiff || rows.left > 0,
@@ -106,6 +106,9 @@
         output: output.slice(-maxOutput), outputClipped: output.length > maxOutput
       };
       item.view = runView(item, k, shared);
+      // Why the run has no list of changed files: "" when Agentflow listed them (an empty list then means no change),
+      // "start" when the run did not start, "git" when Agentflow ran no git command to read them.
+      item.unlisted = paths.length ? "" : item.state === "failed" ? "start" : item.view.label === "No diff kept" ? "git" : "";
       return item;
     }
 
@@ -172,7 +175,13 @@
       sending: "Asking the runs to stop…", sent: "Cancel sent. The runs stop within a few seconds.",
       focus: () => find("ai-compare-item-title").focus({preventScroll: true})
     });
+    // The table scrolls sideways at narrow widths, so its box takes focus for the keyboard.
     const glance = element("div", "", "ai-compare-glance");
+    glance.tabIndex = 0;
+    glance.setAttribute("role", "group");
+    glance.setAttribute("aria-label", "The runs at a glance");
+    // Runs that wait are said at the top of the compare, not only on their cards.
+    const waits = element("p", "", "ai-ask-warn ai-compare-waits");
     const tests = element("section", "", "ai-compare-tests");
     tests.setAttribute("aria-labelledby", "ai-compare-tests-title");
     const side = element("section", "", "ai-part ai-compare-side");
@@ -189,7 +198,7 @@
     keepTitle.id = "ai-compare-keep-title";
     const keepBody = element("div");
     keep.append(keepTitle, keepBody);
-    find("ai-compare-item-body").append(lost, cancel.box, tests, glance, side, facts, keep);
+    find("ai-compare-item-body").append(lost, cancel.box, waits, tests, glance, side, facts, keep);
 
     // ---- The list ----
 
@@ -277,8 +286,8 @@
         const name = element("th", run.name);
         name.scope = "row";
         const partial = run.cut || run.clipped ? ", in the part shown" : "";
-        row.append(name, element("td", run.view.label), element("td", run.view.live ? "…" : run.view.label === "No diff kept" && !run.files.length ? "Not listed" : number(run.files.length + run.moreFiles)),
-          element("td", run.view.live ? "…" : run.rows.length ? "+" + number(run.added) + " −" + number(run.removed) + partial : "No diff"), element("td", testLabel(entry, run)));
+        row.append(name, element("td", run.view.label), element("td", run.view.live ? "Not yet" : run.unlisted ? "Not listed" : number(run.files.length + run.moreFiles)),
+          element("td", run.view.live ? "Not yet" : run.rows.length ? "+" + number(run.added) + " −" + number(run.removed) + partial : "No diff"), element("td", testLabel(entry, run)));
       }
       const out = [table];
       if (entry.moreRuns) out.push(element("p", "This compare has " + plural(entry.moreRuns, "more run") + " than this page shows.", "ai-ask-fixed"));
@@ -316,10 +325,10 @@
     };
     function buildFiles(run) {
       const total = run.files.length + run.moreFiles;
-      const unread = run.view.label === "No diff kept" && !total;
-      const out = [label("Changed files", run.view.live || unread ? "" : String(total))];
+      const out = [label("Changed files", run.view.live || run.unlisted ? "" : String(total))];
       if (run.view.live) out.push(element("p", "Listed when the run ends.", "muted"));
-      else if (unread) out.push(element("p", "Not listed: Agentflow ran no git command to read this run's changes.", "muted"));
+      else if (run.unlisted === "git") out.push(element("p", "Not listed: Agentflow ran no git command to read this run's changes.", "muted"));
+      else if (run.unlisted === "start") out.push(element("p", "Not listed: this run did not start.", "muted"));
       else if (!total) out.push(element("p", "Agentflow found no file that differs from the base commit.", "muted"));
       else {
         const files = element("ul", "", "ai-paths ai-compare-files");
@@ -332,11 +341,11 @@
       return out;
     }
     function buildDiff(run) {
-      const out = [label("Diff against the base commit", run.rows.length ? size(run.diffBytes) + " shown" : "")];
+      const out = [label("Diff against the base commit", !run.rows.length ? "" : run.clipped ? size(run.shownBytes) + " of " + size(run.diffBytes) + " shown" : size(run.diffBytes) + " shown")];
       if (run.view.live) { out.push(element("p", "Read when the run ends.", "muted")); return out; }
       if (run.stat) out.push(draw.textBox(run.stat, "Summary of the changes by " + run.name, "ai-compare-stat", maxStat));
       if (!run.rows.length) {
-        out.push(element("p", run.view.label === "No diff kept" ? "Agentflow kept no diff for this run." : run.files.length ? "Agentflow sent no diff for this run." : "Nothing to show: Agentflow found no changed file.", "muted"));
+        out.push(element("p", run.unlisted === "start" ? "Nothing to show: this run did not start." : run.view.label === "No diff kept" ? "Agentflow kept no diff for this run." : run.files.length ? "Agentflow sent no diff for this run." : "Nothing to show: Agentflow found no changed file.", "muted"));
         return out;
       }
       // What is cut is said before the diff, so it is read first.
@@ -392,8 +401,8 @@
         card.node.dataset.tone = run.view.tone;
         held = draw.refill(card.head, JSON.stringify([run.name, run.harness, run.view]), () => buildHead(run)) || held;
         held = draw.refill(card.meta, JSON.stringify([run.state, run.view.live, run.session, run.worktree, run.name]), () => buildMeta(run)) || held;
-        held = draw.refill(card.files, JSON.stringify([run.view.live, run.files, run.moreFiles, run.name]), () => buildFiles(run)) || held;
-        held = draw.refill(card.diff, JSON.stringify([run.view.live, run.view.label, run.stat, run.rows, run.rows.left, run.cut, run.clipped, run.diffBytes, run.name, run.files.length]), () => buildDiff(run)) || held;
+        held = draw.refill(card.files, JSON.stringify([run.view.live, run.files, run.moreFiles, run.unlisted, run.name]), () => buildFiles(run)) || held;
+        held = draw.refill(card.diff, JSON.stringify([run.view.live, run.view.label, run.stat, run.rows, run.rows.left, run.cut, run.clipped, run.diffBytes, run.unlisted, run.name, run.files.length]), () => buildDiff(run)) || held;
         held = draw.refill(card.test, JSON.stringify([entry.state === "testing", run.test, run.output, run.outputClipped, run.name]), () => buildTest(entry, run)) || held;
         const place = before ? before.nextSibling : runs.firstChild;
         if (card.node !== place) runs.insertBefore(card.node, place);
@@ -417,12 +426,14 @@
       put(find("ai-compare-item-detail"), view.detail);
       lost.hidden = !(view.live && offline());
       cancel.show({id: entry.id, can: cancellable(entry)});
+      put(waits, entry.waiting ? plural(entry.waiting, "run waits", "runs wait") + " for your answer. " + (entry.waiting === 1 ? "Its card" : "Each one's card") + " below has the command that lists the request." : "");
+      waits.hidden = !entry.waiting;
       let held = draw.refill(tests, JSON.stringify([entry.id, entry.state, entry.tests, view.live, entry.runs.map(run => run.test)]), () => buildTests(entry));
-      held = draw.refill(glance, JSON.stringify([entry.id, entry.state, entry.moreRuns, entry.runs.map(run => [run.name, run.view.label, run.view.live, run.files.length + run.moreFiles, run.added, run.removed, run.rows.length, run.cut, run.clipped, run.test])]), () => buildGlance(entry)) || held;
+      held = draw.refill(glance, JSON.stringify([entry.id, entry.state, entry.moreRuns, entry.runs.map(run => [run.name, run.view.label, run.view.live, run.files.length + run.moreFiles, run.unlisted, run.added, run.removed, run.rows.length, run.cut, run.clipped, run.test])]), () => buildGlance(entry)) || held;
       side.hidden = !entry.runs.length;
       held = renderRuns(entry, fresh) || held;
       held = draw.refill(facts, JSON.stringify([entry.id, entry.base, entry.branch, entry.startedBy, entry.created, entry.ended]), () => {
-        const out = [term("Compare", element("code", entry.id)), term("Started by", entry.startedBy === "agent" ? "An agent. Its runs ask before anything but reading inside their worktree." : entry.startedBy === "person" ? "You" : "Not reported")];
+        const out = [term("Compare", element("code", entry.id)), term("Started by", entry.startedBy === "agent" ? "An agent. Agentflow asks you before anything its runs do through it, except reading inside their worktree. A harness can also act with its own tools, which Agentflow cannot stop." : entry.startedBy === "person" ? "You" : "Not reported")];
         if (entry.base) out.push(term("Base commit", element("code", entry.base), " Every run started from it. Changes that were not committed then are not in the runs."));
         if (entry.branch) out.push(term("Branch", element("code", entry.branch)));
         if (entry.created) out.push(term("Started", clock(entry.created, now())));
@@ -430,11 +441,14 @@
         return out;
       }) || held;
       const over = ["ended", "done", "failed", "cancelled"].includes(entry.state);
+      // A failed compare may not have created every worktree: the page does not say that each one exists.
+      const part = entry.state === "failed";
       keep.hidden = !over;
-      held = draw.refill(keepBody, JSON.stringify([entry.id, over]), () => over ? [
-        element("p", "Agentflow removes nothing by itself and merges nothing. Each run's worktree and branch stay until you discard the compare.", "ai-delegate-step"),
-        ...draw.offer("To remove the worktrees, their branches and this record, in a terminal in this repository:", "agentflow ai discard " + entry.id, "Command that discards the compare",
-          "It lists what would be lost in each worktree (changed and untracked files, and commits on no other branch), then asks y/N. Only you can run it. This page removes nothing.")
+      put(keepTitle, part ? "What was created is kept" : "The worktrees are kept");
+      held = draw.refill(keepBody, JSON.stringify([entry.id, over, part]), () => over ? [
+        element("p", part ? "Agentflow removes nothing by itself and merges nothing. Each worktree and branch that was created before the failure stays until you discard the compare."
+          : "Agentflow removes nothing by itself and merges nothing. Each run's worktree and branch stay until you discard the compare.", "ai-delegate-step"),
+        ...draw.offer(part ? "To remove what was created and this record, in a terminal in this repository:" : "To remove the worktrees, their branches and this record, in a terminal in this repository:", "agentflow ai discard " + entry.id, "Command that discards the compare", shared.discardEffect(" in each worktree"))
       ] : []) || held;
       if (held) find("ai-compare-item-title").focus({preventScroll: true});
     }
@@ -446,19 +460,19 @@
       find("ai-compare").hidden = false;
       if (!current.items.some(entry => entry.id === selected)) {
         if (selected && find("ai-compare-item").contains(document.activeElement)) find("ai-compare-title").focus({preventScroll: true});
-        selected = (current.items.find(entry => entry.view.live) || current.items[0] || {id: ""}).id;
+        selected = (current.items.find(entry => entry.waiting) || current.items.find(entry => entry.view.live) || current.items[0] || {id: ""}).id;
       }
       const any = current.items.length > 0;
-      const running = current.items.filter(entry => entry.view.live).length;
+      const running = current.items.filter(entry => entry.view.live).length, waiting = current.items.reduce((sum, entry) => sum + entry.waiting, 0);
       const none = find("ai-compare-none");
       put(none, current.offers ? "" : "This console's daemon does not show compares. Update Agentflow, then stop the console and open it again with agentflow ui.");
       none.hidden = current.offers;
-      put(find("ai-compare-summary"), any ? plural(current.items.length, "compare") + (running ? " · " + running + " running" : "") + "." + (current.full ? " Only the 20 newest are shown." : "") : "");
+      put(find("ai-compare-summary"), any ? plural(current.items.length, "compare") + (running ? " · " + running + " running" : "") + (waiting ? " · " + plural(waiting, "run waits", "runs wait") + " for your answer" : "") + "." + (current.full ? " Only the 20 newest are shown." : "") : "");
       find("ai-compare-summary").hidden = !any;
       find("ai-compare-results").hidden = !any;
       find("ai-compare-empty").hidden = any || !current.offers;
       const jump = find("ai-compare-jump");
-      put(jump, "Compares" + (any ? " (" + current.items.length + ")" : ""));
+      put(jump, "Compares" + (any ? " (" + current.items.length + (waiting ? ", " + plural(waiting, "run waits", "runs wait") : "") + ")" : ""));
       jump.hidden = false;
       renderList();
       renderItem();
