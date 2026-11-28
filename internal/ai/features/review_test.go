@@ -488,13 +488,7 @@ func TestReviewAccountLayer(t *testing.T) {
 	if err := ai.RouteReviewAccount(o, "reviewer"); err != nil {
 		t.Errorf("both layers list it: %v", err)
 	}
-	if err := prepare(); err != nil {
-		// aisession's draft account check compares the account's
-		// ai.features.<feature>.harness, which review does not have, so it
-		// still refuses (lane 9.1 owns that check; see the lane report).
-		if refusal(t, err) == ai.CodeFeatureOffAccount && strings.Contains(err.Error(), "does not route this feature") {
-			t.Skip("aisession refuses a review under an account layer even when both lists name the harness (9.1 amendment)")
-		}
+	if _, err := ai.Prepare(person(), r.app(t), o, review); err != nil {
 		t.Errorf("both layers list it: %v", err)
 	}
 }
