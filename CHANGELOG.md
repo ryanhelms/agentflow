@@ -5,6 +5,12 @@ Conventional Commit messages by `scripts/changelog.sh`; do not edit it by hand.
 Features, fixes, performance changes, reverts and breaking changes are listed;
 docs, tests, CI and chores are not.
 
+## [0.64.0](https://github.com/ryanhelms/agentflow/compare/v0.63.1...v0.64.0) - 2026-11-28
+
+### Features
+
+- add delegate over ACP, ai review and ai compare (#177) ([1afc947](https://github.com/ryanhelms/agentflow/commit/1afc9476319ce0e294d589020c86f4a754523450))
+
 ## [0.63.1](https://github.com/ryanhelms/agentflow/compare/v0.63.0...v0.63.1) - 2026-11-28
 
 ### Fixes
