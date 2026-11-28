@@ -217,6 +217,15 @@ func showReviewPrompt(ctx context.Context, call command.CLICall[aiReviewIn], in 
 	return nil
 }
 
+// printFinishedDraft prints a finished draft as `ai status` shows it: a
+// review's findings, or a draft's candidates.
+func printFinishedDraft(w io.Writer, d ai.Draft) error {
+	if d.Feature == ai.FeatureReview {
+		return printReviewResult(w, d)
+	}
+	return printDraftResult(w, d)
+}
+
 // printReviewResult prints a review: its state, the summary and each
 // finding with its severity, file and line (the model's words, every line
 // prefixed "| "), then issues, warnings and the note. Nothing is posted. A

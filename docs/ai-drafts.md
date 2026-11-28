@@ -178,7 +178,7 @@ other write follows from it.
 | --- | --- | --- |
 | See what a review would send, without sending it | `agentflow ai review --with H --dry-run [--show-prompt]` | `agentflow_ai_review` with `dry_run: true` |
 | Ask for a second opinion (always confirmed first) | `agentflow ai review --with H [--hint TEXT] [--yes] [--json]` | `agentflow_ai_review` |
-| See a finished review | `agentflow ai status SESSION --json` | `agentflow_ai_status` with `session` |
+| See a finished review (its findings, or with `--json` the draft) | `agentflow ai status SESSION [--json]` | `agentflow_ai_status` with `session` |
 
 **Turn it on.** Review is off until you list the harnesses it may ask, in your personal
 settings. A repository cannot list one. Adding a harness is a loosening edit, so an
