@@ -36,17 +36,7 @@ func SessionInitialize(version string) InitializeRequest {
 // authentication required) is returned as *jsonrpc.Error. It waits at most
 // 30 s.
 func NewSession(ctx context.Context, c jsonrpc.Conn, r NewSessionRequest) (NewSessionResponse, error) {
-	servers := make([]MCPServer, 0, len(r.MCPServers))
-	for _, s := range r.MCPServers {
-		if s.Args == nil {
-			s.Args = []string{}
-		}
-		if s.Env == nil {
-			s.Env = []EnvVariable{}
-		}
-		servers = append(servers, s)
-	}
-	r.MCPServers = servers
+	r.MCPServers = requiredServers(r.MCPServers)
 	ctx, cancel := context.WithTimeout(ctx, sessionCallTimeout)
 	defer cancel()
 	var raw json.RawMessage
@@ -54,6 +44,50 @@ func NewSession(ctx context.Context, c jsonrpc.Conn, r NewSessionRequest) (NewSe
 		return NewSessionResponse{}, err
 	}
 	return decodeNewSession(raw)
+}
+
+// requiredServers is servers with every nil list sent as [], which the
+// schema requires.
+func requiredServers(servers []MCPServer) []MCPServer {
+	out := make([]MCPServer, 0, len(servers))
+	for _, s := range servers {
+		if s.Args == nil {
+			s.Args = []string{}
+		}
+		if s.Env == nil {
+			s.Env = []EnvVariable{}
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// LoadSession sends session/load and returns when the agent answers. Its
+// replayed updates reach the ClientHandler first, as for a prompt turn: on
+// a connection with SessionLimits (OrderedResponses), every session/update
+// the agent sent before its answer has been handled when LoadSession
+// returns. Send it only when initialize answered
+// agentCapabilities.loadSession true (ADR "Phase 10A resume", R19).
+//
+// A nil MCPServers, Args or Env is sent as []; additionalDirectories and
+// systemPrompt are never sent. The answer must be an object (else
+// ErrProtocol); its modes and configOptions are not read. A peer error (for
+// example -32601 from an agent that cannot load, or -32002 for an unknown
+// session) is returned as *jsonrpc.Error.
+//
+// The agent replays the whole conversation before it answers, so no fixed
+// limit fits: unlike NewSession, LoadSession adds no 30 s bound. The
+// caller's deadline applies, and without one the connection's CallTimeout.
+func LoadSession(ctx context.Context, c jsonrpc.Conn, r LoadSessionRequest) error {
+	r.MCPServers = requiredServers(r.MCPServers)
+	var raw json.RawMessage
+	if err := c.Call(ctx, MethodSessionLoad, r, &raw); err != nil {
+		return err
+	}
+	if _, ok := object(raw); !ok {
+		return protocolError{"the session/load answer is not an object"}
+	}
+	return nil
 }
 
 // SetMode sends session/set_mode. Its answer carries nothing agentflow
