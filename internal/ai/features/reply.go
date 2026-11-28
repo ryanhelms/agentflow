@@ -89,7 +89,7 @@ func (replyFeature) Gather(ctx context.Context, a *app.App, r ai.Request) (ai.Co
 			if text, ok := sections[t.Path]; ok {
 				p := ai.Part{Kind: ai.PartDiff, Label: "branch changes to the file of thread " + strings.Join(onPath[t.Path], ", "), Source: "git", Text: text}
 				for _, e := range excluded {
-					if e.Path == aisession.SanitizeLine(t.Path, 512) {
+					if e.Path == t.Path {
 						p.Excluded = append(p.Excluded, e)
 					}
 				}
@@ -146,7 +146,7 @@ func replyLabel(t gh.Thread) string {
 	if t.Line > 0 {
 		where += ":" + strconv.Itoa(t.Line)
 	}
-	return aisession.SanitizeLine(where+", "+t.Author, 256)
+	return aisession.Clamp(where+", "+t.Author, 256)
 }
 
 // replyThreadText is one thread as the prompt shows it.

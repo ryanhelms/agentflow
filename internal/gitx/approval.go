@@ -197,7 +197,11 @@ func (c *commitIndex) build(ctx context.Context, paths []string) (*CommitTree, e
 	if len(s.Files) == 0 {
 		return nil, errors.New("nothing staged to commit")
 	}
-	s.Diff, err = c.git(ctx, c.selected, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=0", base, s.Tree, "--")
+	// The settings that change which content the diff holds are pinned:
+	// diff.interHunkContext would join hunks, diff.submodule add a
+	// submodule's own changes and diff.relative change the paths.
+	s.Diff, err = c.git(ctx, c.selected, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=0", "--inter-hunk-context=0",
+		"--submodule=short", "--no-relative", base, s.Tree, "--")
 	return s, err
 }
 
