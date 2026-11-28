@@ -50,6 +50,8 @@ var loosening = map[string]Loosening{
 	"personal:ai.sessions.home":             LoosensEnable,
 	"personal:ai.sessions.max_running":      LoosensEnable,
 	"personal:ai.sessions.max_duration":     LoosensEnable,
+	"personal:ai.sessions.stay":             LoosensEnable,
+	"personal:ai.sessions.max_turns":        LoosensEnable,
 	"personal:ai.sessions.unasked":          LoosensEnable,
 	"personal:ai.sessions.agentflow_mcp":    LoosensEnable,
 	"personal:ai.permissions.rules":         LoosensEnable,

@@ -149,6 +149,10 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 	if selfOrSession(req) {
 		return nil, refuse(RefuseNested, "A session cannot start a session.", "")
 	}
+	// Phase 10A: resume is declared, not run yet (lane 10A.3).
+	if r.Resume != nil {
+		return nil, refuse(RefuseNotImplemented, "This build cannot resume a session yet.", "")
+	}
 	// Phase 9: a delegated session or a compare run takes its worktree from
 	// a record agentflow wrote ("Phase 9 session additions", the directory
 	// rule), never from Dir alone.
@@ -868,6 +872,16 @@ func (m *manager) Prune(context.Context) error {
 		user = &config.User{}
 	}
 	return st.Prune(user.AI.Sessions.EffectiveKeepDays(), user.AI.Sessions.KeepTranscriptsOn())
+}
+
+// FollowUp queues a turn on an active session (phase 10A). This build
+// declares it only: every call is refused not_implemented until the queue
+// lands (ADR "Phase 10A follow-up turns", lane 10A.1).
+func (m *manager) FollowUp(ctx context.Context, id ID, prompt string, f FollowUp) (FollowUp, error) {
+	if selfOrSession(requester(ctx)) {
+		return FollowUp{}, refuse(RefuseNested, "A session cannot send a turn to a session.", "")
+	}
+	return FollowUp{}, refuse(RefuseNotImplemented, "This build cannot send a follow-up turn yet.", "")
 }
 
 // StartGroup starts every request as a run of one compare: each is

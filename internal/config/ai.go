@@ -177,6 +177,10 @@ type UserAISessions struct {
 	KeepTranscripts *bool             `yaml:"keep_transcripts,omitempty"` // nil means on
 	KeepDays        *int              `yaml:"keep_days,omitempty"`
 	Modes           map[string]string `yaml:"modes,omitempty"` // harness ID -> session mode ID
+	// Phase 10A ("Phase 10A configuration keys"): how long a session stays
+	// open between turns, and how many turns it may run.
+	Stay     *time.Duration `yaml:"stay,omitempty"`
+	MaxTurns *int           `yaml:"max_turns,omitempty"`
 }
 
 // UserAIPermissions are the person's standing answers to session requests.
@@ -227,6 +231,12 @@ const (
 	MinAIKeepDays         = 1
 	MaxAIKeepDays         = 90
 	MaxAIModes            = 64
+	DefaultAIStay         = 0 // end after the turn, as phase 7
+	MinAIStay             = 0
+	MaxAIStay             = time.Hour
+	DefaultAIMaxTurns     = 10
+	MinAIMaxTurns         = 1
+	MaxAIMaxTurns         = 50
 	MaxAIRules            = 64
 	MaxAIRepoPaths        = 64
 	AIRuleKindFSRead      = "fs_read"
@@ -283,6 +293,16 @@ func (s UserAISessions) EffectiveMaxDuration() time.Duration {
 // EffectiveIdleTimeout is idle_timeout, defaulted and clamped.
 func (s UserAISessions) EffectiveIdleTimeout() time.Duration {
 	return clampDuration(s.IdleTimeout, DefaultAIIdleTimeout, MinAIIdleTimeout, MaxAIIdleTimeout)
+}
+
+// EffectiveStay is stay, defaulted and clamped (phase 10A).
+func (s UserAISessions) EffectiveStay() time.Duration {
+	return clampDuration(s.Stay, DefaultAIStay, MinAIStay, MaxAIStay)
+}
+
+// EffectiveMaxTurns is max_turns, defaulted and clamped (phase 10A).
+func (s UserAISessions) EffectiveMaxTurns() int {
+	return clampInt(s.MaxTurns, DefaultAIMaxTurns, MinAIMaxTurns, MaxAIMaxTurns)
 }
 
 // EffectiveAskTimeout is ask_timeout, defaulted and clamped.
@@ -383,6 +403,7 @@ func validateAISessions(a UserAI) error {
 		{"ai.sessions.max_duration", s.MaxDuration, MinAIMaxDuration, MaxAIMaxDuration},
 		{"ai.sessions.idle_timeout", s.IdleTimeout, MinAIIdleTimeout, MaxAIIdleTimeout},
 		{"ai.sessions.ask_timeout", s.AskTimeout, MinAIAskTimeout, MaxAIAskTimeout},
+		{"ai.sessions.stay", s.Stay, MinAIStay, MaxAIStay},
 	} {
 		if d.v != nil && (*d.v < d.lo || *d.v > d.hi) {
 			return fmt.Errorf("%s must be from %s to %s", d.name, d.lo, d.hi)
@@ -395,6 +416,7 @@ func validateAISessions(a UserAI) error {
 	}{
 		{"ai.sessions.max_running", s.MaxRunning, MinAIMaxRunning, MaxAIMaxRunning},
 		{"ai.sessions.keep_days", s.KeepDays, MinAIKeepDays, MaxAIKeepDays},
+		{"ai.sessions.max_turns", s.MaxTurns, MinAIMaxTurns, MaxAIMaxTurns},
 	} {
 		if d.v != nil && (*d.v < d.lo || *d.v > d.hi) {
 			return fmt.Errorf("%s must be from %d to %d", d.name, d.lo, d.hi)

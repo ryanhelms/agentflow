@@ -85,6 +85,10 @@ const (
 	StateEnded        State = "ended"
 )
 
+// StateIdle is between turns: the harness is alive, no prompt runs (ADR
+// "Phase 10A follow-up turns").
+const StateIdle State = "idle"
+
 // Transitions lists the states each state may move to. Every transition
 // is written to session.json under the store lock and publishes
 // ai.session.changed. Ended is final.
@@ -92,8 +96,9 @@ var Transitions = map[State][]State{
 	StateStarting:     {StateInitializing, StateEnded},
 	StateInitializing: {StateCreating, StateEnded},
 	StateCreating:     {StateRunning, StateEnded},
-	StateRunning:      {StateWaiting, StateCancelling, StateEnded},
+	StateRunning:      {StateWaiting, StateIdle, StateCancelling, StateEnded},
 	StateWaiting:      {StateRunning, StateCancelling, StateEnded},
+	StateIdle:         {StateRunning, StateCancelling, StateEnded},
 	StateCancelling:   {StateEnded},
 	StateEnded:        {},
 }
@@ -156,6 +161,22 @@ const (
 	RefuseTestCommandAccount     = "test_command_account" // R2
 	RefuseRunning                = "running"              // ai discard while a session of the ID runs
 	RefuseNotImplemented         = "not_implemented"      // a phase 9 start this build does not run yet
+	// Phase 10A refusals (ADR "Phase 10A follow-up turns", "Phase 10A
+	// delivery targets and the router").
+	RefuseLimitTurns   = "limit_turns"   // ai.sessions.max_turns turns in this session
+	RefuseLimitQueue   = "limit_queue"   // MaxQueued turns already queued
+	RefuseWorktreeBusy = "worktree_busy" // a delegate or compare session runs in the worktree
+)
+
+// Phase 10A resume codes (ADR "Phase 10A resume"; the declarations of
+// the first phase 10 draft's "Phase 10 resume", which 10A moves there).
+const (
+	CodeResumeUnsupported = "resume_unsupported" // initialize said loadSession false
+	CodeResumeUnavailable = "resume_unavailable" // no agent-session.id
+	CodeResumeKind        = "resume_kind"        // not an ai run session (R17)
+	CodeResumeScope       = "resume_scope"       // another worktree or branch (R17)
+	CodeHarnessChanged    = "harness_changed"    // the harness's identity changed (R17)
+	CodeResumeReplay      = "resume_replay"      // a request during the replay (R20)
 )
 
 // Draft codes (ADR "Phase 8 draft sessions"): a request the draft profile
@@ -554,6 +575,15 @@ type Session struct {
 	// state, times and heartbeat, never content. It counts toward the caps
 	// and is hidden from every reader (List, Get).
 	Elsewhere bool `json:"elsewhere,omitempty"`
+	// Phase 10A ("Phase 10A follow-up turns"): the prompt turns run so far
+	// and the follow-ups queued.
+	Turns  int `json:"turns"`
+	Queued int `json:"queued"`
+	// Phase 10A ("Phase 10A resume"): the session this one continues, and
+	// the session/update notifications during the load: counted, not
+	// stored.
+	Resumes  ID  `json:"resumes,omitempty"`
+	Replayed int `json:"replayed,omitempty"`
 }
 
 type HostInfo struct {
@@ -708,6 +738,9 @@ type StartRequest struct {
 	// Compare runs the session as one run of a compare (phase 9); Dir is
 	// then this run's worktree. Only internal/aicompare sets it.
 	Compare *CompareStart
+	// Resume continues an ended ai run session (phase 10A); Dir must be
+	// From's worktree. Only internal/app's AIResume sets it.
+	Resume *ResumeStart
 }
 
 // KindDraft is Session.Kind for a draft.
@@ -737,6 +770,44 @@ type CompareStart struct {
 	ID   string // "aic_" and 16 hex
 	From string
 }
+
+// ResumeStart continues an ended ai run session (ADR "Phase 10A resume").
+// Only internal/app's AIResume sets it.
+//
+// agent-session.id (0600, in the session directory) holds the exact ACP
+// sessionId, written once when session/new answers. It is written only
+// when the ID is at most 1024 bytes of printable ASCII; otherwise the
+// session cannot be resumed.
+type ResumeStart struct {
+	From ID // the session it continues
+}
+
+// FollowUp is one queued turn: <session>/queue/<n>.json (0600), created
+// with O_EXCL under the store lock (ADR "Phase 10A follow-up turns").
+type FollowUp struct {
+	Turn      int       `json:"turn"` // 2, 3, ...
+	By        Requester `json:"by"`
+	Feature   string    `json:"feature,omitempty"` // a routed draft feature; empty for ai send
+	Record    string    `json:"record"`            // what the transcript shows: the person's prompt, or the manifest
+	Untrusted bool      `json:"untrusted"`         // the prompt carries fenced data (routed work); shown, never used to route or to set the ceiling
+	Targets   []byte    `json:"targets,omitempty"` // as DraftStart.Targets, for FinishDraft
+	Queued    time.Time `json:"queued"`
+}
+
+// The prompt itself is <session>/queue/<n>.prompt (0600), deleted when the
+// turn starts; at most MaxPrompt (4 KiB) for ai send, MaxDraftPrompt for
+// routed work.
+
+// Follow-up limits (ADR "Phase 10A follow-up turns", "Phase 10A
+// configuration keys").
+const (
+	MaxQueued       = 3
+	DefaultMaxTurns = 10
+	MinMaxTurns     = 1
+	MaxMaxTurns     = 50
+	DefaultStay     = 0 // end after the turn, as phase 7
+	MaxStay         = time.Hour
+)
 
 // DraftStart makes a session a draft (ADR "Phase 8 draft sessions").
 type DraftStart struct {
@@ -895,4 +966,8 @@ type Manager interface {
 	// StartGroup starts every request as a compare run of one compare:
 	// all sessions start, or none does (phase 9).
 	StartGroup(ctx context.Context, rs []StartRequest) ([]Session, error)
+	// FollowUp queues one turn on an active session (phase 10A, ADR
+	// "Phase 10A follow-up turns"): the prompt and its record f. It
+	// returns the queued record with its turn number.
+	FollowUp(ctx context.Context, id ID, prompt string, f FollowUp) (FollowUp, error)
 }

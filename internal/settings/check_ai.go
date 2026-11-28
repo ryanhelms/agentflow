@@ -331,9 +331,12 @@ type aiPolicy struct {
 	home, unasked            string
 	maxRunning               int
 	maxDuration              time.Duration
-	rules                    map[string]config.AIRule
-	repoDisabled             bool
-	repoAsk, repoDeny        []string
+	// Phase 10A: the time a session stays open between turns, and its turns.
+	stay              time.Duration
+	maxTurns          int
+	rules             map[string]config.AIRule
+	repoDisabled      bool
+	repoAsk, repoDeny []string
 	// Phase 8: each draft feature's harness, and the draft time limit.
 	features      map[string]string
 	draftDuration time.Duration
@@ -351,6 +354,7 @@ func aiPolicyOf(user *config.User, repo *config.Repo) aiPolicy {
 		agentStart: s.AgentStartOn(), agentflowMCP: s.AgentflowMCPOn(),
 		home: s.EffectiveHome(), unasked: s.EffectiveUnasked(),
 		maxRunning: s.EffectiveMaxRunning(), maxDuration: s.EffectiveMaxDuration(),
+		stay: s.EffectiveStay(), maxTurns: s.EffectiveMaxTurns(),
 		rules:        user.AI.Permissions.Rules,
 		repoDisabled: repo.AI.Sessions.Disabled,
 		repoAsk:      repo.AI.Permissions.Ask, repoDeny: repo.AI.Permissions.Deny,
@@ -409,6 +413,10 @@ func aiLoosening(a, b aiPolicy) string {
 		return fmt.Sprintf("Lets %d sessions run at once instead of %d.", b.maxRunning, a.maxRunning)
 	case b.maxDuration > a.maxDuration:
 		return fmt.Sprintf("Lets a session run for %s instead of %s.", shortDuration(b.maxDuration), shortDuration(a.maxDuration))
+	case b.stay > a.stay:
+		return fmt.Sprintf("Keeps a session's harness running for %s between turns instead of %s.", shortDuration(b.stay), shortDuration(a.stay))
+	case b.maxTurns > a.maxTurns:
+		return fmt.Sprintf("Lets a session run %d turns instead of %d.", b.maxTurns, a.maxTurns)
 	case b.unasked == config.AIUnaskedWarn && a.unasked != config.AIUnaskedWarn:
 		return "Keeps a session running when its harness edits, runs or fetches something in the worktree without asking."
 	case b.agentflowMCP && !a.agentflowMCP:
