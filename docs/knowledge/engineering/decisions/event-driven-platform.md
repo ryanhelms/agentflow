@@ -5676,7 +5676,7 @@ type Loss struct {
   - The compare run keeps no diff, with code `git_include` (or the other code).
   - `ai discard` removes nothing and prints the offending keys with their scope and file, plus a manual fix to run in the repository: `git config --local --list --show-origin` to see them, `git config --local --unset-all <key>` (or `--worktree`) to drop them, then `agentflow ai discard <id>` again. Alternatively the person removes the worktree with their own git.
 
-**Evidence** (git 2.56.1 on macOS, scratch repositories, 2026-11-28; scripts `safegit.py`, `repro.sh`, `repro5.sh` and `repro7.sh`, which lane 9.1 turns into Go tests). Each case ran a control first: the same git command with the fixed environment but without the refusals and `-c` list. Every case except the last shows a marker or change in its control run, then none with the contract's rule.
+**Evidence** (git 2.56.1 on macOS, scratch repositories, 2026-11-28; throwaway scripts that are not in the repository; lane 9.1 turns each case into a Go test). Each case ran a control first: the same git command with the fixed environment but without the refusals and `-c` list. Every case except the last shows a marker or change in its control run, then none with the contract's rule.
 
 | # | Planted | Control | With the rule |
 | --- | --- | --- | --- |
