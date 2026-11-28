@@ -138,6 +138,13 @@ func (m *manager) Prepare(ctx context.Context, r StartRequest) (Plan, error) {
 }
 
 func (m *manager) prepare(ctx context.Context, r StartRequest) (*prepared, error) {
+	// Phase 9: a delegated session or a compare run takes its worktree from
+	// a record agentflow wrote ("Phase 9 session additions", the directory
+	// rule). This build does not read those records yet, so it refuses
+	// rather than run the session in Dir.
+	if r.Delegate != nil || r.Compare != nil {
+		return nil, refuse(RefuseNotImplemented, "This agentflow build cannot start a delegated or compare session yet.", "")
+	}
 	req := requester(ctx)
 	if selfOrSession(req) {
 		return nil, refuse(RefuseNested, "A session cannot start a session.", "")
@@ -759,6 +766,12 @@ func (m *manager) Prune(context.Context) error {
 		user = &config.User{}
 	}
 	return st.Prune(user.AI.Sessions.EffectiveKeepDays(), user.AI.Sessions.KeepTranscriptsOn())
+}
+
+// StartGroup starts nothing yet (phase 9 declaration): it refuses
+// not_implemented until lane 9.1 implements it.
+func (m *manager) StartGroup(context.Context, []StartRequest) ([]Session, error) {
+	return nil, refuse(RefuseNotImplemented, "This agentflow build cannot start a group of compare sessions yet.", "")
 }
 
 // auditor writes the session audit lines.

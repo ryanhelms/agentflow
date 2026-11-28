@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ryanhelms/agentflow/internal/acp"
+	"github.com/ryanhelms/agentflow/internal/boundary"
 	"github.com/ryanhelms/agentflow/internal/bus"
 )
 
@@ -56,6 +57,11 @@ type Options struct {
 	// sessions count toward the caps (account.go). Empty: no account layer
 	// (tests, unless they set one).
 	AccountHome string
+	// FinishCompare is called by the host after a compare run's session
+	// ended and before ai.session.ended (ADR "Phase 9 session additions").
+	// ops.AISessionOptions wires it to aicompare.Finish. nil leaves the run
+	// without a diff.
+	FinishCompare func(ctx context.Context, s Session)
 }
 
 // ---- lifecycle ("Phase 7 session lifecycle") ----
@@ -128,6 +134,22 @@ const (
 	RefuseFeatureOffAccount  = "feature_off_account" // the account's own home names another harness
 	RefuseLimitDraftWorktree = "limit_draft_worktree"
 	RefuseLimitDraftRate     = "limit_draft_rate"
+	// Phase 9 refusals of a delegation or a compare (ADR "Phase 9 delegate
+	// over ACP", "Phase 9 compare", "Phase 9 discard"). The git refusals
+	// (git_include and the rest) are gitx's codes.
+	RefuseTargetNotListed        = "target_not_listed"         // not a key of the person's worktree.checkouts
+	RefuseTargetNotListedAccount = "target_not_listed_account" // the account's own home does not list the same path (R2)
+	RefuseTargetOwner            = "target_owner"              // --repo OWNER/NAME and origin is another repository
+	RefuseTargetNotPrimary       = "target_not_primary"        // the listed path is not a primary checkout
+	RefuseTargetIsHome           = "target_is_home"
+	RefuseNoBase                 = "no_base"           // neither origin/<default> nor <default> exists
+	RefuseDelegationExists       = "delegation_exists" // R7
+	RefuseCompareExists          = "compare_exists"    // R7
+	RefuseWorktreeRootAccount    = "worktree_root_account"
+	RefuseWorktreeRootUnsafe     = "worktree_root_unsafe"
+	RefuseTestCommandAccount     = "test_command_account" // R2
+	RefuseRunning                = "running"              // ai discard while a session of the ID runs
+	RefuseNotImplemented         = "not_implemented"      // a phase 9 start this build does not run yet
 )
 
 // Draft codes (ADR "Phase 8 draft sessions"): a request the draft profile
@@ -515,6 +537,12 @@ type Session struct {
 	// Feature is the draft's feature ID (phase 8).
 	Kind    string `json:"kind,omitempty"`
 	Feature string `json:"feature,omitempty"`
+	// Phase 9: Origin is the home repository's common git directory of a
+	// delegated session (its home lists, follows and cancels it), and
+	// Delegation and Compare the IDs of its delegation or compare.
+	Origin     string `json:"origin,omitempty"`
+	Delegation string `json:"delegation,omitempty"` // aid_...
+	Compare    string `json:"compare,omitempty"`    // aic_...
 	// Elsewhere marks a stub: the account store's record of a session
 	// stored in another agentflow home. It holds only the ID, worktree,
 	// state, times and heartbeat, never content. It counts toward the caps
@@ -641,6 +669,10 @@ type Store interface {
 	CancelRequested(id ID) bool
 	// Prune applies the retention rules; running sessions are never deleted.
 	Prune(keepDays int, keepTranscripts bool) error
+	// CreateGroup is Create for several records under one lock, counting
+	// them together against max_running and the hourly starts: all are
+	// written, or none is (phase 9 compare).
+	CreateGroup(ss []Session, prompt string, caps Caps) ([]Session, error)
 }
 
 // ---- host and manager ----
@@ -664,10 +696,41 @@ type StartRequest struct {
 	Detach bool
 	// Draft makes the session a draft (phase 8); nil for ai run.
 	Draft *DraftStart
+	// Delegate runs the session in a delegation's worktree (phase 9); Dir
+	// is then the delegation's worktree. Only internal/delegate sets it.
+	Delegate *DelegateStart
+	// Compare runs the session as one run of a compare (phase 9); Dir is
+	// then this run's worktree. Only internal/aicompare sets it.
+	Compare *CompareStart
 }
 
 // KindDraft is Session.Kind for a draft.
 const KindDraft = "draft"
+
+// Phase 9 session kinds (Session.Kind).
+const (
+	KindDelegate = "delegate" // a delegated session
+	KindCompare  = "compare"  // one run of a compare
+)
+
+// EnvSessionRepo carries the session's repository: its common git
+// directory, resolved. It is boundary.SessionEnv, so the pre-bash hook and
+// the git hooks treat that repository as the session's home.
+const EnvSessionRepo = boundary.SessionEnv // "AGENTFLOW_SESSION_REPO"
+
+// DelegateStart runs the session in a delegation's worktree. Only
+// internal/delegate sets it, from a delegation record it wrote.
+type DelegateStart struct {
+	ID   string // "aid_" and 16 hex: the delegation
+	From string // the starting process's own directory (the home worktree)
+}
+
+// CompareStart runs the session in a compare's worktree. Only
+// internal/aicompare sets it, from a compare record it wrote.
+type CompareStart struct {
+	ID   string // "aic_" and 16 hex
+	From string
+}
 
 // DraftStart makes a session a draft (ADR "Phase 8 draft sessions").
 type DraftStart struct {
@@ -823,4 +886,7 @@ type Manager interface {
 	// Draft returns a draft session and its draft.json (nil until it is
 	// finished), with the scope rule of Get (phase 8).
 	Draft(ctx context.Context, id ID) (Session, []byte, error)
+	// StartGroup starts every request as a compare run of one compare:
+	// all sessions start, or none does (phase 9).
+	StartGroup(ctx context.Context, rs []StartRequest) ([]Session, error)
 }

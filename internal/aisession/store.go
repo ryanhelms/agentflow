@@ -245,6 +245,12 @@ func (s *fileStore) Get(id ID) (Session, error) {
 	return out, err
 }
 
+// CreateGroup writes nothing yet (phase 9 declaration): it refuses, so no
+// caller can take it for a group that was counted and written.
+func (s *fileStore) CreateGroup([]Session, string, Caps) ([]Session, error) {
+	return nil, errors.New("aisession: creating a group of sessions is not implemented in this build")
+}
+
 func (s *fileStore) Create(sess Session, prompt string, caps Caps) (Session, error) {
 	if !ValidID(string(sess.ID)) {
 		return Session{}, errors.New("aisession: invalid session ID")
