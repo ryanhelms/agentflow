@@ -16,6 +16,10 @@ import (
 // sets the compare failed, starts nothing more and keeps what it created:
 // nothing here removes a worktree.
 func Start(ctx context.Context, d Deps, r Request) (Compare, error) {
+	ctx, err := d.safeCtx(ctx, r.Dir)
+	if err != nil {
+		return Compare{}, err
+	}
 	p, err := d.plan(ctx, r)
 	if err != nil {
 		return Compare{}, err

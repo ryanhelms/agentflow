@@ -72,7 +72,7 @@ func (g *compareGit) SafeGit(ctx context.Context, dir string, args ...string) (s
 }
 
 func (g *compareGit) PrivateDiff(context.Context, string, string, []string) (string, []string, error) {
-	return "", nil, aicompare.ErrPrivateDiff
+	return "", nil, &gitx.SafeRefusal{Code: gitx.CodeGitConfig, Message: "compareGit lists no diff"}
 }
 
 func compareFixture(t *testing.T) (*fixture, *compareGit) {
@@ -229,16 +229,30 @@ func endedCompare(t *testing.T, f *fixture) aicompare.ID {
 // test, whichever way they start.
 func TestForegroundCompareTestsAreAudited(t *testing.T) {
 	f, _ := compareFixture(t)
+	id := endedCompare(t, f)
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "faketest"), []byte("#!/bin/sh\necho ok\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin:/bin")
+	// A copy of git: the app reads the repository with it, and a test
+	// binary's session PATH accepts only programs in the temporary folder.
+	if p, err := exec.LookPath("git"); err == nil {
+		if out, err := exec.Command("git", "--exec-path").Output(); err == nil {
+			if core := filepath.Join(strings.TrimSpace(string(out)), "git"); fileExists(core) {
+				p = core
+			}
+		}
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			if b, err := os.ReadFile(real); err == nil {
+				_ = os.WriteFile(filepath.Join(bin, "git"), b, 0o700)
+			}
+		}
+	}
+	t.Setenv("PATH", bin) // a test binary's session PATH holds only temporary entries
 	cfg := "worktree:\n  root: " + t.TempDir() + "\nai:\n  compare:\n    test_command: faketest\n"
 	if err := os.WriteFile(filepath.Join(f.app.Home, "config.yml"), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	id := endedCompare(t, f)
 	person := aisession.WithRequester(t.Context(), aisession.Requester{Kind: aisession.RequesterPerson, Surface: aisession.SurfaceTerminal, Client: "cli"})
 
 	run := func(start func(inv command.Invoker) (any, error)) ([]bus.Type, []commandtest.Audit) {
@@ -272,5 +286,39 @@ func TestForegroundCompareTestsAreAudited(t *testing.T) {
 	// through the command line's Invoker once the person said yes.
 	if c, ok := command.Default.Lookup("ai.compare.test"); !ok || !c.Meta().AuditByInvoker || c.Meta().Events != command.ScopeWorktree {
 		t.Errorf("ai.compare.test meta %+v", c.Meta())
+	}
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+// ai cancel takes a compare ID, through the same gate as a session's cancel.
+func TestAICancelTakesACompareID(t *testing.T) {
+	f, _ := compareFixture(t)
+	if err := os.WriteFile(filepath.Join(f.app.Home, "config.yml"), []byte("autonomy: {local: confirm}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := endedCompare(t, f)
+	a, err := app.Open(t.Context(), f.dir, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, _ := aiTool(t, a, "agentflow_ai_cancel")
+	text, isErr := callText(t, cs, "agentflow_ai_cancel", map[string]any{"session": string(id)})
+	if isErr || !strings.Contains(text, "needs_confirmation") || !strings.Contains(text, `"compare":"`+string(id)) {
+		t.Fatalf("first call: %s", text)
+	}
+	var pending struct {
+		Token string `json:"confirm_token"`
+	}
+	_ = json.Unmarshal([]byte(text), &pending)
+	text, isErr = callText(t, cs, "agentflow_ai_cancel", map[string]any{"session": string(id), "confirm_token": pending.Token})
+	if isErr || !strings.Contains(text, string(id)) {
+		t.Fatalf("confirmed: %s", text)
+	}
+	if text, isErr = callText(t, cs, "agentflow_ai_cancel", map[string]any{"session": "aic_xyz"}); !isErr {
+		t.Errorf("a bad compare ID: %s", text)
 	}
 }

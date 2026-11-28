@@ -95,8 +95,8 @@ Work
                                  AI sessions and their waiting requests, or one session's transcript
   ai respond SESSION ASK (--allow | --reject) [--json]
                                  answer a request a session waits on; --allow only in your own terminal, it always asks
-  ai cancel SESSION [--yes] [--json]
-                                 stop an AI session; its waiting requests are answered cancelled
+  ai cancel SESSION|COMPARE [--yes] [--json]
+                                 stop an AI session (its waiting requests are answered cancelled), or every run of a compare
   push [--prepare | --confirm-token TOKEN] [--yes]   publish the current feature branch
   ai compare --harness H --harness H [--harness H]... [--detach] [--dry-run] [--yes] [--json] PROMPT
                                  run one prompt on 2 to 4 harnesses, each in a new worktree; always asks first

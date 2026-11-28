@@ -40,7 +40,7 @@ func (a *App) compareDeps(o aisession.Options, foreground bool) (aicompare.Deps,
 		return aicompare.Deps{}, err
 	}
 	d := aicompare.Deps{Home: o.Home, AccountHome: o.AccountHome, Manager: m, Git: AICompareGit, Emit: o.Emit,
-		WorktreeID: o.WorktreeID, Now: o.Now, Foreground: foreground}
+		WorktreeID: o.WorktreeID, Now: o.Now, Foreground: foreground, WorkDirs: o.WorkDirs}
 	if d.Home == "" {
 		d.Home = a.Home
 	}
@@ -53,7 +53,7 @@ func (a *App) compareDeps(o aisession.Options, foreground bool) (aicompare.Deps,
 // CompareDeps is compareDeps for the session host's FinishCompare: what
 // aicompare.Finish needs, with no Manager.
 func CompareDeps(o aisession.Options) aicompare.Deps {
-	return aicompare.Deps{Home: o.Home, AccountHome: o.AccountHome, Git: AICompareGit, Emit: o.Emit, WorktreeID: o.WorktreeID, Now: o.Now}
+	return aicompare.Deps{Home: o.Home, AccountHome: o.AccountHome, Git: AICompareGit, Emit: o.Emit, WorktreeID: o.WorktreeID, Now: o.Now, WorkDirs: o.WorkDirs}
 }
 
 func (a *App) compareRequest(r AICompareRequest) aicompare.Request {
@@ -172,6 +172,23 @@ func (a *App) AICompareTest(ctx context.Context, o aisession.Options, id aicompa
 	}
 	c, err := aicompare.RunTests(ctx, d, id, progress)
 	return c, compareRefused(err)
+}
+
+// AICompareCancelPlan is the confirmation summary of ai cancel aic_...
+func (a *App) AICompareCancelPlan(ctx context.Context, o aisession.Options, id aicompare.ID) (map[string]any, error) {
+	v, err := a.AICompareStatus(ctx, o, id)
+	if err != nil {
+		return nil, err
+	}
+	view, _ := v.(aicompare.View)
+	running := 0
+	for _, r := range view.Runs {
+		if r.Session != "" && r.Code == "" {
+			running++
+		}
+	}
+	return map[string]any{"compare": id, "state": view.State, "runs": len(view.Runs), "running": running,
+		"keep": aicompare.KeepText(id)}, nil
 }
 
 // AICompareCancel cancels every running run of a compare (ai cancel aic_...).

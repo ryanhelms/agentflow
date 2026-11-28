@@ -64,6 +64,9 @@ func PlanDiscard(ctx context.Context, d Deps, id ID) (DiscardPlan, error) {
 				"Cancel it first with agentflow ai cancel "+string(id)+".")
 		}
 	}
+	if ctx, err = d.safeCtx(ctx, c.From); err != nil {
+		return DiscardPlan{}, err
+	}
 	checkout := filepath.Dir(c.Common)
 	p := DiscardPlan{ID: id, Worktrees: []DiscardWorktree{}}
 	for _, r := range c.Runs {
@@ -94,6 +97,9 @@ func Discard(ctx context.Context, d Deps, id ID, seen DiscardPlan) (DiscardResul
 	}
 	c, err := d.load(ctx, id)
 	if err != nil {
+		return DiscardResult{}, err
+	}
+	if ctx, err = d.safeCtx(ctx, c.From); err != nil {
 		return DiscardResult{}, err
 	}
 	checkout := filepath.Dir(c.Common)

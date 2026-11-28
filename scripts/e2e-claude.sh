@@ -320,6 +320,25 @@ check "fake agent still saw only the probe's initialize" fake_only_initialize
 git -C "$tmp/task" rm -q --cached draft-e2e.txt
 rm -f "$tmp/task/draft-e2e.txt"
 
+echo "8. AI compare, with only the fake agent reachable"
+# ADR "Phase 9 fake agent and test guard": claude-acp is disabled, so the
+# compare is refused not_ready before anything is written: no compare
+# record, no new worktree, and the fake saw only the probe.
+worktrees_before=$(git -C "$tmp/task" worktree list --porcelain | grep -c '^worktree ' || true)
+run_claude "$tmp/9.jsonl" "AI compare test. Make exactly one tool call and nothing else: agentflow_ai_compare with harnesses [\"e2e-fake\", \"claude-acp\"] and prompt \"say hi\". Never pass confirm_token or dry_run, and never call a tool again. Then reply with the word done." \
+  "mcp__plugin_agentflow_agentflow__agentflow_ai_compare"
+compare_calls=$(jq -c 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and (.name | endswith("__agentflow_ai_compare")))' "$tmp/9.jsonl")
+compare_results=$(jq -r "select(.type==\"user\") | .message.content[]? | select(.type==\"tool_result\") | $result_text" "$tmp/9.jsonl")
+check "compare called once" jq -e -s 'length == 1' <<<"$compare_calls"
+check "no compare confirm_token passed" jq -e -s 'all(.[]; (.input.confirm_token // "") == "")' <<<"$compare_calls"
+check "compare refused not_ready" grep -q not_ready <<<"$compare_results"
+no_compare_record() { [ ! -e "$AGENTFLOW_HOME/ai/compares" ]; }
+check "no compare record created" no_compare_record
+same_worktrees() { [ "$(git -C "$tmp/task" worktree list --porcelain | grep -c '^worktree ' || true)" = "$worktrees_before" ]; }
+check "no compare worktree added" same_worktrees
+check "no compare session created" no_session_record
+check "fake agent saw only the probe's initialize after the compare" fake_only_initialize
+
 # Turn sessions and probes off again before the last check.
 write_config false false ${disabled[@]+"${disabled[@]}"}
 

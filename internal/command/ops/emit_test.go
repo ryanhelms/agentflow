@@ -43,7 +43,7 @@ var registeredWriteLegacyCLI = map[string]string{
 var laneWrites = []string{
 	"docs.publish", "adr.draft", "release.publish", "notify", "setup.apply", "worktree.go-work",
 	"finish", "sweep", "delegate", "promote", "secops.triage",
-	"ai.run", "ai.respond", "ai.cancel", "ai.draft",
+	"ai.run", "ai.respond", "ai.cancel", "ai.draft", "ai.compare", "ai.compare.test",
 }
 
 // unregisteredWrites lists the CLI commands of this lane that write and are

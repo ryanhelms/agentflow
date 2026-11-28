@@ -230,8 +230,11 @@ var (
 	objectRE    = regexp.MustCompile(`\b[0-9a-f]{40}\b`)
 	// AI sessions (ADR, "Phase 7"): session IDs, ask IDs, and the local
 	// clock time an ask is denied at.
-	sessionRE  = regexp.MustCompile(`\bais_[0-9a-f]{32}\b`)
-	askRE      = regexp.MustCompile(`\bask_[0-9a-f]{16}\b`)
+	sessionRE = regexp.MustCompile(`\bais_[0-9a-f]{32}\b`)
+	askRE     = regexp.MustCompile(`\bask_[0-9a-f]{16}\b`)
+	// AI compares (ADR, "Phase 9 compare"): compare IDs, worked out from
+	// the temporary repository's path and commit.
+	compareRE  = regexp.MustCompile(`\baic_[0-9a-f]{16}\b`)
 	deniedAtRE = regexp.MustCompile(`denied at \d\d:\d\d:\d\d`)
 )
 
@@ -254,6 +257,7 @@ func (n *Normalizer) Text(s string) string {
 	s = tokenRE.ReplaceAllString(s, "<confirm-token>")
 	s = sessionRE.ReplaceAllStringFunc(s, n.number("session"))
 	s = askRE.ReplaceAllStringFunc(s, n.number("ask"))
+	s = compareRE.ReplaceAllStringFunc(s, n.number("compare"))
 	s = deniedAtRE.ReplaceAllString(s, "denied at <time>")
 	s = operationRE.ReplaceAllString(s, "<operation-id>")
 	s = ownerRE.ReplaceAllString(s, "$1/<owner>")

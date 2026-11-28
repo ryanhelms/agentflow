@@ -3,6 +3,7 @@ package aicompare
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -27,17 +28,38 @@ func endedCompare(t *testing.T, f *fixture, d Deps) Compare {
 }
 
 // fakeProgram writes an executable script in the test's temporary folder
-// and puts that folder first on PATH: no real test command runs.
+// and makes that folder the whole PATH, with links to the few system
+// programs the scripts and the fixture use: no real test command runs, and
+// a test binary's session PATH holds only temporary entries.
 func fakeProgram(t *testing.T, f *fixture, name, body string) {
 	t.Helper()
 	bin := filepath.Join(f.tmp, "bin")
 	if err := os.MkdirAll(bin, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	for _, tool := range []string{"grep", "sleep", "touch"} {
+		if p, err := exec.LookPath(tool); err == nil {
+			_ = os.Symlink(p, filepath.Join(bin, tool))
+		}
+	}
+	// A copy of git itself: a test binary's session PATH accepts a program
+	// only when its resolved target is in the temporary directory.
+	if p, err := exec.LookPath("git"); err == nil {
+		if out, err := exec.Command("git", "--exec-path").Output(); err == nil {
+			if core := filepath.Join(strings.TrimSpace(string(out)), "git"); fileExists(core) {
+				p = core // not a launcher shim such as macOS's /usr/bin/git
+			}
+		}
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			if b, err := os.ReadFile(real); err == nil {
+				_ = os.WriteFile(filepath.Join(bin, "git"), b, 0o700)
+			}
+		}
+	}
 	if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin:/bin")
+	t.Setenv("PATH", bin)
 }
 
 func TestCompareTestsPersonOnly(t *testing.T) {
@@ -136,11 +158,15 @@ func TestTestTimeoutKillsTheGroup(t *testing.T) {
 	f := newFixture(t)
 	marker := filepath.Join(f.tmp, "child-ran")
 	fakeProgram(t, f, "slowtest", "(sleep 2; touch "+marker+") & sleep 30")
-	env, err := f.deps().testEnv(context.Background(), f.wt, f.common())
+	tmp := filepath.Join(f.tmp, "term")
+	if err := os.MkdirAll(filepath.Join(tmp, "tmp"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env, path, err := aisession.TerminalEnv(context.Background(), tmp, f.common(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	prog, err := lookProgram("slowtest", env)
+	prog, err := lookProgram("slowtest", f.wt, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,4 +262,9 @@ func TestTestBoundaryResolvesThroughSafeGit(t *testing.T) {
 	if _, ok := d.resolver(context.Background())(f.repo); ok {
 		t.Error("a refused listing resolved a repository")
 	}
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
 }

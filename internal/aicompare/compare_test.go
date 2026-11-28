@@ -368,11 +368,11 @@ func TestFinishRefusalKeepsNoDiff(t *testing.T) {
 	if _, err := os.Stat(RunFile(f.home, c.ID, "editor", "diff")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a diff was kept: %v", err)
 	}
-	// The production Git keeps no diff until gitx offers a private index.
+	// gitx.SafeDiff without its safe environment refuses: no diff is kept.
 	f.git.refuseGit = ""
 	res := Deps{Git: privateDiffless{f.git}}.diff(context.Background(), c.Runs[1].Worktree, c.Base)
-	if res.code != CodeDiff {
-		t.Errorf("no private diff: %+v", res)
+	if res.code != gitx.CodeGitConfig {
+		t.Errorf("no safe environment: %+v", res)
 	}
 }
 

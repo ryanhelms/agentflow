@@ -38,7 +38,12 @@ func Finish(ctx context.Context, d Deps, s aisession.Session) {
 		return
 	}
 	run := c.Runs[i]
-	res := d.diff(ctx, run.Worktree, c.Base)
+	var res diffResult
+	if sctx, err := d.safeCtx(ctx, run.Worktree); err != nil {
+		res = diffResult{code: failCode(err)}
+	} else {
+		res = d.diff(sctx, run.Worktree, c.Base)
+	}
 	if res.code == "" && validHarness(run.Harness) {
 		if err := writeFile(RunFile(d.Home, id, run.Harness, "diff"), []byte(res.patch)); err != nil {
 			res = diffResult{code: CodeDiff}

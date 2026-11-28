@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -79,6 +78,9 @@ func (d Deps) planTests(ctx context.Context, id ID) (*testRun, error) {
 	if err != nil {
 		return nil, err
 	}
+	if ctx, err = d.safeCtx(ctx, c.From); err != nil {
+		return nil, err
+	}
 	argv, timeout, err := testSettings(user, account)
 	if err != nil {
 		return nil, err
@@ -100,11 +102,11 @@ func (d Deps) planTests(ctx context.Context, id ID) (*testRun, error) {
 			return nil, refuse(CodeTestCommand, "The test command is refused: "+why, "")
 		}
 	}
-	env, err := d.testEnv(ctx, c.Runs[0].Worktree, c.Common)
+	_, path, err := d.testEnv(ctx, c.ID, c.Runs[0].Harness, c.Common)
 	if err != nil {
 		return nil, err
 	}
-	program, err := lookProgram(argv[0], env)
+	program, err := lookProgram(argv[0], c.Runs[0].Worktree, path)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +117,7 @@ func (d Deps) planTests(ctx context.Context, id ID) (*testRun, error) {
 		plan: TestPlan{Compare: id, Argv: argv, Program: tildePath(program), Timeout: timeout}}
 	for _, r := range c.Runs {
 		ck := &boundary.Checker{Home: boundary.Repo{CommonDir: c.Common, Dir: r.Worktree}, Cwd: r.Worktree,
-			Resolve: d.resolver(ctx), Getenv: envLookup(env)}
+			Resolve: d.resolver(ctx), Getenv: func(string) string { return "" }}
 		if ref := ck.Check(line); ref != nil {
 			return nil, refuse(CodeTestCommand, "The test command acts on another repository: "+ref.Command, "")
 		}
@@ -178,7 +180,7 @@ func RunTests(ctx context.Context, d Deps, id ID, progress io.Writer) (Compare, 
 		if ctx.Err() != nil {
 			break
 		}
-		env, err := d.testEnv(ctx, r.Worktree, c.Common)
+		env, _, err := d.testEnv(ctx, id, r.Harness, c.Common)
 		var res Test
 		var tail string
 		if err != nil {
@@ -265,95 +267,43 @@ func (t *tailBuffer) Write(p []byte) (int, error) {
 
 func (t *tailBuffer) String() string { return aisession.ClampStart(t.buf.String(), t.max) }
 
-// testEnv is the test environment: the phase 7 terminal environment (a
-// PATH without entries inside any repository, the account HOME, LANG, LC_*,
-// TZ, TMPDIR, USER, LOGNAME; no credential_env value, no AGENTFLOW_*, no
-// GIT_*) and AGENTFLOW_SESSION_REPO, the run's repository.
-func (d Deps) testEnv(ctx context.Context, worktree, common string) ([]string, error) {
+// testEnv is one run's test environment: aisession.TerminalEnv, the phase 7
+// terminal environment (no credential_env value, no other AGENTFLOW_* or
+// GIT_*), with AGENTFLOW_SESSION_REPO the run's repository and TMPDIR a
+// private folder in the compare's store. It returns the env and the PATH.
+func (d Deps) testEnv(ctx context.Context, id ID, harness, common string) ([]string, []string, error) {
 	if d.TestEnv != nil {
-		return d.TestEnv(ctx, worktree, common)
+		return d.TestEnv(ctx, id, harness, common)
 	}
-	home := accountHome()
-	if home == "" {
-		return nil, refuse(aisession.RefuseUnsafeEnvironment, "agentflow cannot find your account's home folder, so it runs no test.", "")
+	if !validHarness(harness) {
+		return nil, nil, refuse(CodeTestCommand, "The run has no valid harness ID.", "")
 	}
-	var env []string
-	var path []string
-	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-		if dir == "" || !filepath.IsAbs(dir) || inside(dir, worktree) {
-			continue
-		}
-		if in, _ := config.InsideRepository(dir); in {
-			continue
-		}
-		path = append(path, dir)
+	tmp := filepath.Join(Dir(d.Home, id), "tmp", harness)
+	if err := ensureDir(filepath.Join(tmp, "tmp")); err != nil {
+		return nil, nil, err
 	}
-	if len(path) == 0 && runtime.GOOS != "windows" {
-		path = []string{"/usr/bin", "/bin"}
+	dirs, err := d.workDirs(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
-	env = append(env, "PATH="+strings.Join(path, string(os.PathListSeparator)), "HOME="+home)
-	pass := []string{"USER", "LOGNAME", "LANG", "TZ", "TMPDIR"}
-	if runtime.GOOS == "windows" {
-		pass = append(pass, "SystemRoot", "SystemDrive", "COMSPEC", "PATHEXT", "WINDIR", "TEMP", "TMP", "USERNAME")
-	}
-	for _, kv := range os.Environ() {
-		k, _, _ := strings.Cut(kv, "=")
-		for _, p := range pass {
-			if strings.EqualFold(k, p) {
-				env = append(env, kv)
-			}
-		}
-		if strings.HasPrefix(k, "LC_") {
-			env = append(env, kv)
-		}
-	}
-	env = append(env, aisession.EnvSessionRepo+"="+common)
-	return env, nil
+	return aisession.TerminalEnv(ctx, tmp, common, dirs)
 }
 
-func envLookup(env []string) func(string) string {
-	return func(name string) string {
-		for i := len(env) - 1; i >= 0; i-- {
-			if k, v, ok := strings.Cut(env[i], "="); ok && k == name {
-				return v
-			}
-		}
-		return ""
-	}
-}
-
-// lookProgram resolves the test program on the test environment's PATH, or
-// takes an absolute path. Neither may be inside a repository: the program
-// comes from the person's machine, never from a worktree. In a test binary
-// it must be inside the temporary directory (test_guard).
-func lookProgram(name string, env []string) (string, error) {
+// lookProgram resolves the test program as a session terminal does
+// (aisession.LookProgram), on the test PATH. A relative path with a
+// separator is refused, and so is a program inside a repository: the
+// program comes from the person's machine, never from a worktree. In a test
+// binary it must be inside the temporary directory (test_guard).
+func lookProgram(name, cwd string, path []string) (string, error) {
 	bad := func(why string) error {
 		return refuse(CodeTestCommand, "The test program "+aisession.Visible(name, 256)+" "+why+".", "Name a program on your PATH, outside every repository.")
 	}
-	var found string
-	switch {
-	case filepath.IsAbs(name):
-		if st, err := os.Stat(name); err != nil || st.IsDir() {
-			return "", bad("does not exist")
-		}
-		found = name
-	case strings.ContainsAny(name, `/\`):
+	if strings.ContainsAny(name, `/\`) && !filepath.IsAbs(name) {
 		return "", bad("is a relative path")
-	default:
-		for _, dir := range filepath.SplitList(envLookup(env)("PATH")) {
-			for _, cand := range candidates(filepath.Join(dir, name)) {
-				if st, err := os.Stat(cand); err == nil && !st.IsDir() && executable(st) {
-					found = cand
-					break
-				}
-			}
-			if found != "" {
-				break
-			}
-		}
-		if found == "" {
-			return "", bad("is not on the test PATH")
-		}
+	}
+	found, ok := aisession.LookProgram(name, cwd, path)
+	if !ok {
+		return "", bad("is not on the test PATH")
 	}
 	found = resolved(found)
 	if in, why := config.InsideRepository(filepath.Dir(found)); in {
@@ -376,15 +326,4 @@ func privileged(program string) bool {
 		return true
 	}
 	return false
-}
-
-func candidates(p string) []string {
-	if runtime.GOOS != "windows" {
-		return []string{p}
-	}
-	return []string{p + ".exe", p}
-}
-
-func executable(st os.FileInfo) bool {
-	return runtime.GOOS == "windows" || st.Mode()&0o111 != 0
 }

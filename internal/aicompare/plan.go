@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -62,9 +61,12 @@ func (d Deps) plan(ctx context.Context, r Request) (*planned, error) {
 	if d.Manager == nil {
 		return nil, errors.New("aicompare: no session manager")
 	}
+	ctx, err := d.safeCtx(ctx, r.Dir)
+	if err != nil {
+		return nil, err
+	}
 	g := d.git()
 	p := &planned{from: r.Dir}
-	var err error
 	if p.top, p.common, p.plan.Base, p.branch, err = repoOf(ctx, g, r.Dir); err != nil {
 		return nil, err
 	}
@@ -344,13 +346,14 @@ func nearestExisting(p string) string {
 	}
 }
 
-// accountHome is the OS account's home folder from os/user, never $HOME.
+// accountHome is the OS account's home folder (config.AccountHome: from
+// os/user, never $HOME; tests override it there or here).
 var accountHome = func() string {
-	u, err := user.Current()
-	if err != nil || u.HomeDir == "" || !filepath.IsAbs(u.HomeDir) {
+	h, err := config.AccountHome()
+	if err != nil || h == "" || !filepath.IsAbs(h) {
 		return ""
 	}
-	return u.HomeDir
+	return h
 }
 
 // tildePath shows a path under the account's home as "~/...".
@@ -359,11 +362,13 @@ func tildePath(p string) string {
 	if home == "" || p == "" {
 		return p
 	}
-	if p == home {
-		return "~"
-	}
-	if strings.HasPrefix(p, home+string(os.PathSeparator)) {
-		return "~" + p[len(home):]
+	for _, h := range []string{home, resolved(home)} {
+		if p == h {
+			return "~"
+		}
+		if strings.HasPrefix(p, h+string(os.PathSeparator)) {
+			return "~" + p[len(h):]
+		}
 	}
 	return p
 }

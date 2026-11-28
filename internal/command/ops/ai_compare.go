@@ -582,6 +582,23 @@ func printTestPlan(w io.Writer, p aicompare.TestPlan) {
 	fmt.Fprintln(w, "Warning: this runs code the harnesses wrote, with your rights and without a sandbox.")
 }
 
+// cancelCompare is ai cancel aic_...: the same gate as a session's cancel
+// (a person's Cancel click in the console is the confirmation), then every
+// running run of the compare is cancelled. The worktrees stay.
+func cancelCompare(ctx context.Context, a *app.App, o aisession.Options, id aicompare.ID, token string) (any, error) {
+	if !consoleClick(ctx) {
+		summary, err := a.AICompareCancelPlan(ctx, o, id)
+		if err != nil {
+			return nil, err
+		}
+		p, err := a.GateOperation(app.OperationGate{Class: policy.Local, Action: aisession.ActionCancel, Summary: summary, Token: token})
+		if err != nil || p != nil {
+			return p, err
+		}
+	}
+	return a.AICompareCancel(ctx, o, id)
+}
+
 // compareTestInvoker runs ai.compare.test as the command line runs it: its
 // events, audit line and registered stages. ai compare's runner has an
 // Invoker only for its own operation (tests replace it).

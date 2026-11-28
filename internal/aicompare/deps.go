@@ -3,7 +3,6 @@ package aicompare
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,13 +30,6 @@ type Git interface {
 	PrivateDiff(ctx context.Context, dir, base string, exclude []string) (patch string, names []string, err error)
 }
 
-// ErrPrivateDiff is what SafeGitx.PrivateDiff returns until gitx offers a
-// private-index diff: SafeGit takes no environment, so it cannot point
-// GIT_INDEX_FILE at a private index, and two SafeGit calls cannot share
-// one. The run then keeps no diff (code diff_failed) rather than touch the
-// worktree's own index.
-var ErrPrivateDiff = errors.New("aicompare: this build cannot list a run's changes on a private index yet")
-
 // SafeGitx is the production Git: the gitx safe commands.
 type SafeGitx struct{}
 
@@ -61,8 +53,8 @@ func (SafeGitx) SafeGit(ctx context.Context, dir string, args ...string) (string
 	return gitx.SafeGit(ctx, dir, args...)
 }
 
-func (SafeGitx) PrivateDiff(context.Context, string, string, []string) (string, []string, error) {
-	return "", nil, ErrPrivateDiff
+func (SafeGitx) PrivateDiff(ctx context.Context, dir, base string, exclude []string) (string, []string, error) {
+	return gitx.SafeDiff(ctx, dir, base, exclude)
 }
 
 // Deps is what this package needs from the layers above (ops builds it).
@@ -91,9 +83,40 @@ type Deps struct {
 	// Forbidden checks a test command line against policy.ForbiddenWith
 	// (a package this one may not import): a reason, or "".
 	Forbidden func(line string) string
-	// TestEnv is the test environment of one worktree; nil builds it here
-	// ("tests.go", testEnv).
-	TestEnv func(ctx context.Context, worktree, common string) ([]string, error)
+	// TestEnv is one run's test environment and PATH; nil is
+	// aisession.TerminalEnv ("tests.go", testEnv).
+	TestEnv func(ctx context.Context, id ID, harness, common string) (env, path []string, err error)
+	// WorkDirs lists the repositories the console serves, for the session
+	// PATH rules of the safe git and the test environment.
+	WorkDirs func(ctx context.Context) ([]string, error)
+}
+
+func (d Deps) workDirs(ctx context.Context) ([]string, error) {
+	if d.WorkDirs == nil {
+		return nil, nil
+	}
+	return d.WorkDirs(ctx)
+}
+
+// safeCtx puts the safe git commands' runtime in ctx
+// (aisession.SafeGitEnv), unless it is there already or a test Git runs
+// them. Without it every safe command refuses git_config.
+func (d Deps) safeCtx(ctx context.Context, dirs ...string) (context.Context, error) {
+	if d.Git != nil {
+		return ctx, nil
+	}
+	if _, ok := gitx.SafeEnvFrom(ctx); ok {
+		return ctx, nil
+	}
+	served, err := d.workDirs(ctx)
+	if err != nil {
+		return ctx, err
+	}
+	env, err := aisession.SafeGitEnv(ctx, d.Home, append(dirs, served...))
+	if err != nil {
+		return ctx, refuse(gitx.CodeGitConfig, "agentflow cannot set up its safe git: "+err.Error(), "")
+	}
+	return gitx.WithSafeEnv(ctx, env), nil
 }
 
 func (d Deps) git() Git {

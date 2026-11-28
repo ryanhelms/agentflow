@@ -109,7 +109,7 @@
           "type": "string"
         },
         "session": {
-          "description": "the session ID",
+          "description": "the session ID, or a compare ID (aic_...) to cancel every running run of that compare",
           "type": "string"
         }
       },
