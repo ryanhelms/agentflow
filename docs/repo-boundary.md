@@ -152,8 +152,14 @@ above are unchanged; `--harness` takes a third path:
   It lists the changed, untracked and ignored files and the commits on no other
   branch, with hidden characters shown as `<U+XXXX>`, asks y/N (`--yes` is ignored),
   then removes the worktree, the `delegate/<id>` branch (only at the commit it showed)
-  and the record. If anything it listed changed before you answered, it removes
-  nothing. It also removes nothing when the record no longer matches your
+  and the record. The changed files include edits git status hides (a file marked
+  assume-unchanged or skip-worktree that differs from the index, marked
+  `(hidden from git status: ...)`), and the commits include those held only by the
+  worktree's own refs (`refs/worktree/*`, `refs/bisect/*`, `refs/rewritten/*`). If
+  any path or commit it listed changed before you answered, it removes nothing; it
+  does not bind what is in the files. It also removes nothing when anything inside the
+  worktree is named `.git` (`nested_repository`, a nested repository or an initialized
+  submodule): move that repository out, or remove the worktree yourself. It also removes nothing when the record no longer matches your
   `worktree.root` and `worktree.checkouts`. It touches nothing else in that repository. When the other repository's
   configuration changed in a way the safe commands refuse, it removes nothing and
   prints the keys and the commands to drop them.

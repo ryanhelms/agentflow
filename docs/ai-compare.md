@@ -139,8 +139,25 @@ agentflow ai discard aic_0123456789abcdef   # only you: shows what is lost, asks
 
 Nothing removes a compare's worktrees except your `ai discard`. `agentflow finish` and
 `agentflow sweep` report them as protected. `ai discard` refuses while a run's
-session runs, lists each worktree's changed and untracked files and unpushed commits,
-and then removes each worktree and its branch, and the record.
+session runs, lists each worktree's changed, untracked and ignored files and unpushed
+commits, and then removes each worktree and its branch, and the record.
+
+What it lists:
+
+- **Changed files**, including edits git status hides: a file marked assume-unchanged
+  or skip-worktree that differs from the index ends in
+  `(hidden from git status: assume-unchanged)` or `(... skip-worktree)`.
+- **Commits** that no branch or remote reaches, on the run's branch or held only by the
+  worktree's own refs (`refs/worktree/*`, `refs/bisect/*`, `refs/rewritten/*`).
+
+If any of that changes before you answer, it removes nothing (`changed`). It binds the
+paths and the commits, not what is in the files: an untracked or ignored file edited
+after it listed it is still removed.
+
+It refuses, and removes nothing, when anything inside a worktree is named `.git`
+(`nested_repository`): a nested repository or an initialized submodule would lose
+commits and files it cannot list. Move that repository out of the worktree, or remove
+the worktree yourself. An uninitialised submodule folder does not refuse.
 
 Discard, tests and cancel act only on what the compare made. A record whose run names
 any other worktree or branch (`compare.json` is in a folder a harness could write) is

@@ -78,6 +78,8 @@ other repository.
 worktrees and branches after listing what would be lost. Only the user runs it, in
 their own terminal: agentflow refuses it from an agent (`needs_person`), ignores
 `--yes`, and the pre-bash hook blocks it. Tell the user the command; never run it.
+It removes nothing when a worktree holds another repository (`nested_repository`):
+the user moves it out or removes the worktree themselves.
 
 The CLI forms are:
 
