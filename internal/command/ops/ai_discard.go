@@ -49,7 +49,6 @@ var CompareDiscard struct {
 	Apply func(ctx context.Context, a *app.App, o aisession.Options, id string, seen json.RawMessage) (any, error)
 }
 
-
 var aiDiscardSpec = command.Spec[aiDiscardIn, any]{
 	Name:    "ai.discard",
 	CLIPath: []string{"ai", "discard"},
