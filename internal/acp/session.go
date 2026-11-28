@@ -62,32 +62,34 @@ func requiredServers(servers []MCPServer) []MCPServer {
 	return out
 }
 
-// LoadSession sends session/load and returns when the agent answers. Its
-// replayed updates reach the ClientHandler first, as for a prompt turn: on
-// a connection with SessionLimits (OrderedResponses), every session/update
-// the agent sent before its answer has been handled when LoadSession
-// returns. Send it only when initialize answered
+// LoadSession sends session/load and returns the answer when the agent
+// answers. Its replayed updates reach the ClientHandler first, as for a
+// prompt turn: on a connection with SessionLimits (OrderedResponses), every
+// session/update the agent sent before its answer has been handled when
+// LoadSession returns. Send it only when initialize answered
 // agentCapabilities.loadSession true (ADR "Phase 10A resume", R19).
 //
 // A nil MCPServers, Args or Env is sent as []; additionalDirectories and
 // systemPrompt are never sent. The answer must be an object (else
-// ErrProtocol); its modes and configOptions are not read. A peer error (for
-// example -32601 from an agent that cannot load, or -32002 for an unknown
-// session) is returned as *jsonrpc.Error.
+// ErrProtocol). Its modes are decoded as session/new's are: modes that fail
+// to decode are nil, and an invalid mode is skipped; configOptions is not
+// read. A peer error (for example -32601 from an agent that cannot load, or
+// -32002 for an unknown session) is returned as *jsonrpc.Error.
 //
 // The agent replays the whole conversation before it answers, so no fixed
 // limit fits: unlike NewSession, LoadSession adds no 30 s bound. The
 // caller's deadline applies, and without one the connection's CallTimeout.
-func LoadSession(ctx context.Context, c jsonrpc.Conn, r LoadSessionRequest) error {
+func LoadSession(ctx context.Context, c jsonrpc.Conn, r LoadSessionRequest) (LoadSessionResponse, error) {
 	r.MCPServers = requiredServers(r.MCPServers)
 	var raw json.RawMessage
 	if err := c.Call(ctx, MethodSessionLoad, r, &raw); err != nil {
-		return err
+		return LoadSessionResponse{}, err
 	}
-	if _, ok := object(raw); !ok {
-		return protocolError{"the session/load answer is not an object"}
+	f, ok := object(raw)
+	if !ok {
+		return LoadSessionResponse{}, protocolError{"the session/load answer is not an object"}
 	}
-	return nil
+	return LoadSessionResponse{Modes: decodeModes(f["modes"])}, nil
 }
 
 // SetMode sends session/set_mode. Its answer carries nothing agentflow

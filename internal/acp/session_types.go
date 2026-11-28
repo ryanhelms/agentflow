@@ -44,6 +44,12 @@ type LoadSessionRequest struct {
 	MCPServers []MCPServer `json:"mcpServers"` // required: [] when none
 }
 
+// LoadSessionResponse. Modes is decoded as for session/new (ADR "Phase 10A
+// amendments from the lanes", row 4); configOptions is ignored.
+type LoadSessionResponse struct {
+	Modes *SessionModeState `json:"modes,omitempty"` // default on error
+}
+
 // NewSessionRequest. cwd must be absolute. additionalDirectories and
 // systemPrompt are never sent in phase 7.
 type NewSessionRequest struct {
@@ -392,6 +398,7 @@ var SessionLimits = jsonrpc.Limits{
 //
 // Lane 10A.3 adds (session.go):
 //
-//	// LoadSession sends session/load and returns when the agent answers. Its
-//	// replayed updates reach the ClientHandler first, as for a prompt turn.
-//	func LoadSession(ctx context.Context, c jsonrpc.Conn, r LoadSessionRequest) error
+//	// LoadSession sends session/load and returns the answer when the agent
+//	// answers. Its replayed updates reach the ClientHandler first, as for a
+//	// prompt turn.
+//	func LoadSession(ctx context.Context, c jsonrpc.Conn, r LoadSessionRequest) (LoadSessionResponse, error)

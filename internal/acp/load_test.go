@@ -17,11 +17,15 @@ func TestLoadSessionSendsRequiredLists(t *testing.T) {
 	c, agent := startAgent(t, nil, acp.SessionLimits, func(context.Context, jsonrpc.Conn, *jsonrpc.Request) (any, error) {
 		return json.RawMessage(`{"modes":{"currentModeId":"ask","availableModes":[]},"configOptions":[],"models":{},"_meta":{}}`), nil
 	})
-	if err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "sess_789xyz", Cwd: "/w"}); err != nil {
+	resp, err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "sess_789xyz", Cwd: "/w"})
+	if err != nil {
 		t.Fatal(err)
 	}
+	if m := resp.Modes; m == nil || m.CurrentModeID != "ask" || len(m.AvailableModes) != 0 {
+		t.Errorf("modes %+v", m)
+	}
 	servers := []acp.MCPServer{{Name: "agentflow", Command: "/bin/agentflow"}}
-	if err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w", MCPServers: servers}); err != nil {
+	if _, err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w", MCPServers: servers}); err != nil {
 		t.Fatal(err)
 	}
 	got := agent.received()
@@ -33,6 +37,44 @@ func TestLoadSessionSendsRequiredLists(t *testing.T) {
 	}
 	if string(got[1].Params) != `{"sessionId":"s","cwd":"/w","mcpServers":[{"name":"agentflow","command":"/bin/agentflow","args":[],"env":[]}]}` {
 		t.Errorf("params %s", got[1].Params)
+	}
+}
+
+func TestLoadSessionDecodesModes(t *testing.T) {
+	// The same answers and strictness as TestNewSessionDecodesModes and
+	// TestNewSessionBadModesDefault, without a sessionId.
+	answer := `{"modes":{"currentModeId":"ask","availableModes":[
+		{"id":"ask","name":"Ask","description":"Request permission before making any changes"},
+		{"id":"code","name":"Code"},{"name":"no id"},{"id":"x"},7]},"configOptions":[{"x":1}]}`
+	var compact json.RawMessage
+	if err := json.Unmarshal([]byte(answer), &compact); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := startAgent(t, nil, acp.SessionLimits, func(context.Context, jsonrpc.Conn, *jsonrpc.Request) (any, error) {
+		return compact, nil
+	})
+	resp, err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := resp.Modes
+	if m == nil || m.CurrentModeID != "ask" || len(m.AvailableModes) != 2 || m.AvailableModes[1] != (acp.SessionMode{ID: "code", Name: "Code"}) {
+		t.Errorf("%+v", m)
+	}
+	for _, modes := range []string{`"ask"`, `{"availableModes":[]}`, `{"currentModeId":"a"}`, `null`} {
+		c, _ := startAgent(t, nil, acp.SessionLimits, func(context.Context, jsonrpc.Conn, *jsonrpc.Request) (any, error) {
+			return json.RawMessage(`{"modes":` + modes + `}`), nil
+		})
+		resp, err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"})
+		if err != nil || resp.Modes != nil {
+			t.Errorf("modes %s: %+v %v", modes, resp, err)
+		}
+	}
+	c, _ = startAgent(t, nil, acp.SessionLimits, func(context.Context, jsonrpc.Conn, *jsonrpc.Request) (any, error) {
+		return json.RawMessage(`{}`), nil
+	})
+	if resp, err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"}); err != nil || resp.Modes != nil {
+		t.Errorf("{}: %+v %v", resp, err)
 	}
 }
 
@@ -48,7 +90,7 @@ func TestLoadSessionReturnsAfterEveryReplayedUpdate(t *testing.T) {
 		}
 		return json.RawMessage(`{}`), nil
 	})
-	if err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"}); err != nil {
+	if _, err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := client.n.Load(); got != updates {
@@ -61,7 +103,7 @@ func TestLoadSessionAnswers(t *testing.T) {
 		c, _ := startAgent(t, nil, acp.SessionLimits, func(context.Context, jsonrpc.Conn, *jsonrpc.Request) (any, error) {
 			return json.RawMessage(answer), nil
 		})
-		if err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"}); !errors.Is(err, acp.ErrProtocol) {
+		if _, err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"}); !errors.Is(err, acp.ErrProtocol) {
 			t.Errorf("%s: err %v, want ErrProtocol", answer, err)
 		}
 	}
@@ -69,7 +111,7 @@ func TestLoadSessionAnswers(t *testing.T) {
 		c, _ := startAgent(t, nil, acp.SessionLimits, func(context.Context, jsonrpc.Conn, *jsonrpc.Request) (any, error) {
 			return nil, &jsonrpc.Error{Code: code, Message: "no"}
 		})
-		err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"})
+		_, err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"})
 		var rerr *jsonrpc.Error
 		if !errors.As(err, &rerr) || rerr.Code != code {
 			t.Errorf("err %v, want %d", err, code)
@@ -87,17 +129,17 @@ func TestLoadSessionUsesTheCallersDeadline(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 		return json.RawMessage(`{}`), nil
 	})
-	if err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"}); err != nil {
+	if _, err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"}); err != nil {
 		t.Fatalf("with a deadline: %v", err)
 	}
 	// Without a deadline the connection's CallTimeout applies.
-	if err := acp.LoadSession(context.Background(), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"}); err == nil {
+	if _, err := acp.LoadSession(context.Background(), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"}); err == nil {
 		t.Fatal("without a deadline the call outlived CallTimeout")
 	}
 	// And a caller's shorter deadline ends it.
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	if err := acp.LoadSession(ctx, c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := acp.LoadSession(ctx, c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err %v, want DeadlineExceeded", err)
 	}
 }

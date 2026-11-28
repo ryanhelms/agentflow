@@ -31,7 +31,8 @@ const ResumeReplayedUpdates = 3
 // replays a user message, an agent message, a completed tool call and an
 // fs/read_text_file request (agentflow denies it with -32001), then
 // answers. The prompt turn, after session/load or session/new alike, plays
-// ResumeTurnText and end_turn.
+// ResumeTurnText and end_turn. Set Modes on the script to have both
+// answers report modes.
 func Resume() *SessionScript {
 	return &SessionScript{
 		Load: []Step{
@@ -63,7 +64,8 @@ func ResumeNoLoad() *SessionScript {
 
 // load answers session/load: it takes the requested sessionId and cwd,
 // plays the Load steps (updates, asks and unasked tool calls; other steps
-// are skipped). handle then answers {}.
+// are skipped). handle then answers with the script's Modes, as
+// session/new does.
 func (p *player) load(ctx context.Context, r *jsonrpc.Request) {
 	var req struct {
 		SessionID string `json:"sessionId"`

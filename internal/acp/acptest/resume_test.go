@@ -24,7 +24,7 @@ func (s *session) initialize(t *testing.T) acp.InitializeResponse {
 	return init
 }
 
-func (s *session) load(t *testing.T, id, cwd string) error {
+func (s *session) load(t *testing.T, id, cwd string) (acp.LoadSessionResponse, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -46,8 +46,8 @@ func TestResumeModeReplaysThenPrompts(t *testing.T) {
 	// replayed read with -32001, as agentflow's replay mode does.
 	cwd := filepath.Join(filepath.Dir(s.worktree), "elsewhere")
 	const id = "sess_earlier"
-	if err := s.load(t, id, cwd); err != nil {
-		t.Fatalf("session/load: %v", err)
+	if resp, err := s.load(t, id, cwd); err != nil || resp.Modes != nil {
+		t.Fatalf("session/load: %+v %v", resp, err)
 	}
 	replayed := s.updates()
 	if len(replayed) != acptest.ResumeReplayedUpdates {
@@ -93,6 +93,38 @@ func TestResumeModeReplaysThenPrompts(t *testing.T) {
 	}
 }
 
+func TestResumeModeReportsModes(t *testing.T) {
+	script := acptest.SessionModeScripts["resume"]()
+	script.Modes = &acp.SessionModeState{CurrentModeID: "ask", AvailableModes: []acp.SessionMode{{ID: "ask", Name: "Ask"}, {ID: "code", Name: "Code"}}}
+	s := launch(t, script, nil)
+	s.initialize(t)
+	resp, err := s.load(t, "sess_earlier", s.worktree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := resp.Modes; m == nil || m.CurrentModeID != "ask" || len(m.AvailableModes) != 2 || m.AvailableModes[1].ID != "code" {
+		t.Fatalf("modes %+v", resp.Modes)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := acp.SetMode(ctx, s.proc.Conn(), acp.SetSessionModeRequest{SessionID: "sess_earlier", ModeID: "code"}); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := acptest.ReadLog(s.log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var set []string
+	for _, e := range entries {
+		if e.Method == acp.MethodSessionSetMode {
+			set = append(set, string(e.Params))
+		}
+	}
+	if len(set) != 1 || set[0] != `{"sessionId":"sess_earlier","modeId":"code"}` {
+		t.Errorf("set_mode %v", set)
+	}
+}
+
 func TestResumeModePlainSession(t *testing.T) {
 	s := launch(t, acptest.SessionModeScripts["resume"](), nil)
 	id := s.start(t)
@@ -111,7 +143,7 @@ func TestResumeNoLoadMode(t *testing.T) {
 	if init := s.initialize(t); init.AgentCapabilities.LoadSession {
 		t.Fatal("initialize: loadSession true")
 	}
-	err := s.load(t, "sess_earlier", s.worktree)
+	_, err := s.load(t, "sess_earlier", s.worktree)
 	var rerr *jsonrpc.Error
 	if !errors.As(err, &rerr) || rerr.Code != jsonrpc.CodeMethodNotFound {
 		t.Fatalf("session/load: %v, want -32601", err)

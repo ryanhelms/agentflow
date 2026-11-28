@@ -31,7 +31,9 @@
 // agent whose initialize answer had agentCapabilities.loadSession true.
 // LoadSession replaces session/new: the agent replays the earlier
 // conversation as session/update notifications, which reach the
-// ClientHandler before LoadSession returns, and then answers. The session
+// ClientHandler before LoadSession returns, and then answers, with modes
+// decoded as for session/new so the host can set the mode as it does after
+// session/new. The session
 // host decides what a replayed update or request means (R20); this package
 // only decodes and dispatches. session/resume, which reconnects without a
 // replay, is still never sent.

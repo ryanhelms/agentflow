@@ -179,7 +179,7 @@ func (p *player) handle(ctx context.Context, r *jsonrpc.Request) (result any, ok
 			return nil, false, nil
 		}
 		p.load(ctx, r)
-		return struct{}{}, true, nil
+		return acp.LoadSessionResponse{Modes: p.s.Modes}, true, nil
 	case acp.MethodSessionSetMode:
 		return struct{}{}, true, nil
 	case acp.MethodSessionCancel:
