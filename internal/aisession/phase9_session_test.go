@@ -3,6 +3,7 @@ package aisession_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -427,5 +428,50 @@ func TestSessionRepoVariable(t *testing.T) {
 	d.d.Wait(t, ds.ID, 60*time.Second)
 	if got := read(); got != commonOf(t, d.target) {
 		t.Errorf("delegate: %q, want %q", got, commonOf(t, d.target))
+	}
+}
+
+// TestStartGroupLaunchFailureStopsAll: when the second run's host cannot
+// be launched, the group returns no sessions and the first, already
+// launched run is stopped before StartGroup returns.
+func TestStartGroupLaunchFailureStopsAll(t *testing.T) {
+	var n int
+	var mu sync.Mutex
+	r := newRigWith(t, aisessiontest.Script{Steps: []aisessiontest.Step{{WaitCancel: true}}}, aisessiontest.Settings{AgentStart: true}, func(o *aisession.Options) {
+		orig := o.Detach
+		o.Detach = func(ctx context.Context, id aisession.ID) error {
+			mu.Lock()
+			n++
+			second := n == 2
+			mu.Unlock()
+			if second {
+				return errors.New("planted launch failure")
+			}
+			return orig(ctx, id)
+		}
+	})
+	id := "aic_1123456789abcdef"
+	var runs [][2]string
+	var rs []aisession.StartRequest
+	for _, h := range []string{"a", "b"} {
+		wt := filepath.Join(filepath.Dir(r.primary), "fail-"+h)
+		br := "compare/" + id + "/" + h
+		gitIn(t, r.primary, "worktree", "add", "-q", "-b", br, wt)
+		runs = append(runs, [2]string{wt, br})
+		rs = append(rs, aisession.StartRequest{Harness: "demo", Prompt: "p", Dir: wt, Detach: true, Compare: &aisession.CompareStart{ID: id, From: r.wt}})
+	}
+	writeCompare(t, r.home, id, commonOf(t, r.wt), "creating", runs)
+	ss, err := r.m.StartGroup(person(context.Background()), rs)
+	if err == nil || ss != nil {
+		t.Fatalf("a failed launch: %v %v", ss, err)
+	}
+	all, err := r.m.List(context.Background())
+	if err != nil || len(all) != 2 {
+		t.Fatalf("sessions %v %v", all, err)
+	}
+	for _, s := range all {
+		if s.State != aisession.StateEnded {
+			t.Errorf("%s is %s after StartGroup returned", s.ID, s.State)
+		}
 	}
 }

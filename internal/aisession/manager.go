@@ -182,7 +182,11 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 		// layer; with an account layer both must name the same harness. A
 		// review (phase 9) names a harness from a list instead: both layers
 		// must list it.
-		if acct := m.o.accountLayer(); acct != nil && !draftHarnessListed(acct, r.Draft.Feature, r.Harness) {
+		acct := m.o.accountLayer()
+		if r.Draft.Feature == FeatureReview {
+			acct = m.o.listLayer() // R2: an absent account home lists no harness
+		}
+		if acct != nil && !draftHarnessListed(acct, r.Draft.Feature, r.Harness) {
 			return nil, refuse(RefuseFeatureOffAccount, "Your own agentflow home does not route this feature to the same harness, so agentflow does not draft with it.",
 				draftFix(r.Draft.Feature))
 		}
@@ -913,23 +917,59 @@ func (m *manager) StartGroup(ctx context.Context, rs []StartRequest) ([]Session,
 		return nil, err
 	}
 	var out []Session
-	var firstErr error
 	for i, s := range created {
-		if firstErr != nil {
-			// A run that could not start ends the ones not yet launched.
-			ended, _ := st.Update(s.ID, func(x *Session) error { x.State, x.Code = StateEnded, CodeLaunch; return nil })
-			m.endStub(s.ID)
-			out = append(out, ended)
-			continue
-		}
 		got, err := m.launch(ctx, st, ps[i], s)
 		if err != nil {
-			firstErr = err
+			// All or none: end the runs not yet launched, and stop every
+			// launched one before returning, so a group never half runs.
+			for _, rest := range created[i+1:] {
+				_, _ = st.Update(rest.ID, func(x *Session) error { x.State, x.Code = StateEnded, CodeLaunch; return nil })
+				m.endStub(rest.ID)
+			}
+			m.stopLaunched(st, requester(ctx), out)
+			return nil, err
 		}
 		out = append(out, got)
 	}
-	return out, firstErr
+	return out, nil
 }
+
+// stopLaunched asks each launched session of a failed group to cancel and
+// waits, up to groupStopWait, for each to end. A run whose host has not
+// claimed it yet is ended in its record, so no host can start it later.
+func (m *manager) stopLaunched(st *fileStore, req Requester, launched []Session) {
+	if req.Kind != RequesterPerson && req.Kind != RequesterAgent {
+		req = Requester{Kind: RequesterAgent, Surface: SurfaceCLI, Client: "agentflow"}
+	}
+	for _, s := range launched {
+		_ = st.RequestCancel(s.ID, req)
+	}
+	deadline := time.Now().Add(groupStopWait)
+	for _, s := range launched {
+		for {
+			cur, err := st.Get(s.ID)
+			if err != nil || cur.State == StateEnded {
+				break
+			}
+			if time.Now().After(deadline) {
+				if cur.State == StateStarting {
+					_, _ = st.Update(s.ID, func(x *Session) error {
+						if x.State == StateStarting {
+							x.State, x.Code = StateEnded, CodeLaunch
+						}
+						return nil
+					})
+				}
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+}
+
+// groupStopWait bounds how long a failed group start waits for its
+// launched runs to stop.
+const groupStopWait = 15 * time.Second
 
 // auditor writes the session audit lines.
 func newAuditGate(home string, user *config.User, repo *config.Repo, common string) (*policy.Gate, error) {
