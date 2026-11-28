@@ -1177,12 +1177,12 @@
       "openWorldHint": false,
       "readOnlyHint": false
     },
-    "description": "Hand a task to an agent session in another repository. A session never changes another repository itself. Sends the task to a running tmux session there, returns status native when your client should message or start a session itself, or starts a new tmux session in that repository's checkout.",
+    "description": "Hand a task to an agent session in another repository. A session never changes another repository itself. Sends the task to a running tmux session there, returns status native when your client should message or start a session itself, or starts a new tmux session in that repository's checkout. With harness it starts an AI session over ACP in a new worktree of that repository (always asks; the worktree stays until the person runs agentflow ai discard).",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "agent": {
-          "description": "client for a new session: claude or codex (default: this client)",
+          "description": "client for a new tmux session: claude or codex (default: this client); not with harness",
           "type": "string"
         },
         "confirm_token": {
@@ -1192,6 +1192,10 @@
         "dry_run": {
           "description": "show what would be sent or started",
           "type": "boolean"
+        },
+        "harness": {
+          "description": "delegate over ACP: start a session of this harness ID in a new worktree of the repository; it must be listed in worktree.checkouts",
+          "type": "string"
         },
         "repo": {
           "description": "repository the work belongs to: NAME or OWNER/NAME",

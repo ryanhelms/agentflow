@@ -245,70 +245,116 @@ func (s *fileStore) Get(id ID) (Session, error) {
 	return out, err
 }
 
-// CreateGroup writes nothing yet (phase 9 declaration): it refuses, so no
-// caller can take it for a group that was counted and written.
-func (s *fileStore) CreateGroup([]Session, string, Caps) ([]Session, error) {
-	return nil, errors.New("aisession: creating a group of sessions is not implemented in this build")
+func (s *fileStore) Create(sess Session, prompt string, caps Caps) (Session, error) {
+	out, err := s.CreateGroup([]Session{sess}, prompt, caps)
+	if err != nil {
+		return Session{}, err
+	}
+	return out[0], nil
 }
 
-func (s *fileStore) Create(sess Session, prompt string, caps Caps) (Session, error) {
-	if !ValidID(string(sess.ID)) {
-		return Session{}, errors.New("aisession: invalid session ID")
+// CreateGroup is Create for several records under one lock: each is
+// counted against the caps with the ones before it counted as running and
+// started this hour, and all are written, or none is (phase 9 compare).
+// The prompt item is appended to each after the lock.
+func (s *fileStore) CreateGroup(ss []Session, prompt string, caps Caps) ([]Session, error) {
+	if len(ss) == 0 {
+		return nil, errors.New("aisession: an empty group")
+	}
+	for _, sess := range ss {
+		if !ValidID(string(sess.ID)) {
+			return nil, errors.New("aisession: invalid session ID")
+		}
 	}
 	err := s.locked(func() error {
 		all, err := s.listLocked()
 		if err != nil {
 			return err
 		}
-		for _, o := range all {
-			if o.ID == sess.ID {
-				return errors.New("aisession: the session exists")
-			}
-		}
-		if err := checkCaps(all, sess, caps, s.now()); err != nil {
-			return err
-		}
 		now := s.now()
-		dir := s.Dir(sess.ID)
-		for _, d := range []string{dir, filepath.Join(dir, asksDir), filepath.Join(dir, "tmp")} {
-			if err := mkdirPrivate(d); err != nil {
+		counted := slices.Clone(all)
+		for i := range ss {
+			for _, o := range counted {
+				if o.ID == ss[i].ID {
+					return errors.New("aisession: the session exists")
+				}
+			}
+			if err := checkCaps(counted, ss[i], caps, now); err != nil {
 				return err
 			}
+			c := ss[i]
+			c.State = StateStarting
+			if c.CreatedAt.IsZero() {
+				c.CreatedAt = now
+			}
+			counted = append(counted, c)
 		}
-		key := make([]byte, 32)
-		if _, err := rand.Read(key); err != nil {
-			return err
+		var made []ID
+		undo := func() {
+			for _, id := range made {
+				_ = os.RemoveAll(s.Dir(id))
+			}
 		}
-		if err := writePrivate(filepath.Join(dir, answerKeyFile), key); err != nil {
-			return err
+		for i := range ss {
+			if err := s.createLocked(&ss[i], now); err != nil {
+				undo()
+				return err
+			}
+			made = append(made, ss[i].ID)
 		}
-		sess.State = StateStarting
-		if sess.CreatedAt.IsZero() {
-			sess.CreatedAt = now
-		}
-		if sess.EnvNames == nil {
-			sess.EnvNames = []string{}
-		}
-		if err := s.write(sess); err != nil {
-			return err
-		}
-		f, err := os.OpenFile(filepath.Join(dir, transcriptFile), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err != nil {
-			return err
-		}
-		return f.Close()
+		return nil
 	})
 	if err != nil {
-		return Session{}, err
+		return nil, err
 	}
-	limit := MaxPrompt
-	if sess.IsDraft() {
-		limit = MaxItemText // the manifest as text, not the prompt
+	out := make([]Session, 0, len(ss))
+	for _, sess := range ss {
+		limit := MaxPrompt
+		if sess.IsDraft() {
+			limit = MaxItemText // the manifest as text, not the prompt
+		}
+		if _, err := s.Append(sess.ID, Item{Kind: ItemPrompt, Text: Sanitize(prompt, limit)}); err != nil {
+			return nil, err
+		}
+		got, err := s.Get(sess.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, got)
 	}
-	if _, err := s.Append(sess.ID, Item{Kind: ItemPrompt, Text: Sanitize(prompt, limit)}); err != nil {
-		return Session{}, err
+	return out, nil
+}
+
+// createLocked writes one new record; the lock is held.
+func (s *fileStore) createLocked(sess *Session, now time.Time) error {
+	dir := s.Dir(sess.ID)
+	for _, d := range []string{dir, filepath.Join(dir, asksDir), filepath.Join(dir, "tmp")} {
+		if err := mkdirPrivate(d); err != nil {
+			return err
+		}
 	}
-	return s.Get(sess.ID)
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return err
+	}
+	if err := writePrivate(filepath.Join(dir, answerKeyFile), key); err != nil {
+		return err
+	}
+	sess.State = StateStarting
+	if sess.CreatedAt.IsZero() {
+		sess.CreatedAt = now
+	}
+	if sess.EnvNames == nil {
+		sess.EnvNames = []string{}
+	}
+	if err := s.write(*sess); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, transcriptFile), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	return f.Close()
 }
 
 // checkCaps counts the sessions of all (and caps' counts from elsewhere)

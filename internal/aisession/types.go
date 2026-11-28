@@ -62,6 +62,12 @@ type Options struct {
 	// ops.AISessionOptions wires it to aicompare.Finish. nil leaves the run
 	// without a diff.
 	FinishCompare func(ctx context.Context, s Session)
+	// EmitDelegate publishes a delegated session's ai.delegate.changed to
+	// its home repository, whose common git directory is origin
+	// (integration amendment: the session's own Emit publishes to the
+	// target). ops.AISessionOptions wires it to notifysock.Deliver; nil
+	// publishes nothing, and the record stays the truth.
+	EmitDelegate func(ctx context.Context, origin string, e bus.Event) error
 }
 
 // ---- lifecycle ("Phase 7 session lifecycle") ----

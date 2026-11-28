@@ -99,8 +99,9 @@ type Plan struct {
 	// session_started); nil for the tmux and native transports.
 	ACP *SessionPlan `json:"acp,omitempty"`
 
-	target boundary.Repo
-	argv   [][]string
+	target  boundary.Repo
+	argv    [][]string
+	session *sessionState // ACP: what ApplySession writes and starts
 }
 
 // Agents are the clients a new session can run.

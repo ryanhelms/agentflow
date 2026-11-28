@@ -6,42 +6,54 @@ import (
 	"testing"
 )
 
-// Until lane 9.1 implements them, the phase 9 starts refuse: a start with
-// Delegate or Compare set never runs in Dir, StartGroup starts nothing and
-// CreateGroup writes nothing.
-func TestPhase9StartsRefuseUntilImplemented(t *testing.T) {
+// CreateGroup counts the group's records together: all are written, or
+// none is (TestCompareAllOrNothing has the concurrent case).
+func TestCreateGroupAllOrNothing(t *testing.T) {
 	home := t.TempDir()
-	m := NewManager(Options{Home: home})
-	ctx := WithRequester(context.Background(), Requester{Kind: RequesterPerson, Surface: SurfaceTerminal})
-	dir := t.TempDir()
-	for name, r := range map[string]StartRequest{
-		"delegate": {Harness: "fake", Prompt: "x", Dir: dir, Delegate: &DelegateStart{ID: "aid_0123456789abcdef", From: dir}},
-		"compare":  {Harness: "fake", Prompt: "x", Dir: dir, Compare: &CompareStart{ID: "aic_0123456789abcdef", From: dir}},
-	} {
-		for op, call := range map[string]func() error{
-			"Prepare": func() error { _, err := m.Prepare(ctx, r); return err },
-			"Start":   func() error { _, err := m.Start(ctx, r); return err },
-		} {
-			var ref *Refusal
-			if err := call(); !errors.As(err, &ref) || ref.Code != RefuseNotImplemented {
-				t.Errorf("%s %s: %v, want %s", op, name, err, RefuseNotImplemented)
-			}
-		}
-	}
-	ss, err := m.StartGroup(ctx, []StartRequest{{Harness: "a", Dir: dir}, {Harness: "b", Dir: dir}})
-	var ref *Refusal
-	if ss != nil || !errors.As(err, &ref) || ref.Code != RefuseNotImplemented {
-		t.Errorf("StartGroup: %v %v", ss, err)
-	}
 	st, err := OpenStore(home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ss, err := st.CreateGroup([]Session{{ID: NewID()}}, "x", Caps{MaxRunning: 2}); ss != nil || err == nil {
-		t.Errorf("CreateGroup: %v %v", ss, err)
+	mk := func(wt string) Session { return Session{ID: NewID(), Kind: KindCompare, Worktree: wt} }
+	caps := Caps{MaxRunning: 2, PerWorktree: PerWorktree, StartsPerHour: StartsPerHour}
+	if ss, err := st.CreateGroup([]Session{mk("/w/a"), mk("/w/b"), mk("/w/c")}, "x", caps); ss != nil || err == nil {
+		t.Errorf("three runs past max_running 2: %v %v", ss, err)
+	}
+	var ref *Refusal
+	if _, err := st.CreateGroup([]Session{mk("/w/a"), mk("/w/a")}, "x", caps); !errors.As(err, &ref) || ref.Code != RefuseLimitWorktree {
+		t.Errorf("two runs in one worktree: %v", err)
 	}
 	if all, err := st.List(); err != nil || len(all) != 0 {
-		t.Errorf("the store holds %v (%v)", all, err)
+		t.Fatalf("a refused group wrote %v (%v)", all, err)
+	}
+	ss, err := st.CreateGroup([]Session{mk("/w/a"), mk("/w/b")}, "x", caps)
+	if err != nil || len(ss) != 2 || ss[0].State != StateStarting {
+		t.Fatalf("%v %v", ss, err)
+	}
+	if _, err := st.CreateGroup([]Session{mk("/w/c")}, "x", caps); !errors.As(err, &ref) || ref.Code != RefuseLimitRunning {
+		t.Errorf("a third run: %v", err)
+	}
+}
+
+func TestStartGroupRefusesMixedRequests(t *testing.T) {
+	m := NewManager(Options{Home: t.TempDir()})
+	ctx := WithRequester(context.Background(), Requester{Kind: RequesterPerson, Surface: SurfaceTerminal})
+	dir := t.TempDir()
+	for name, rs := range map[string][]StartRequest{
+		"empty":      nil,
+		"no compare": {{Harness: "a", Dir: dir}},
+		"two compares": {{Harness: "a", Dir: dir, Compare: &CompareStart{ID: "aic_0123456789abcdef", From: dir}},
+			{Harness: "b", Dir: dir, Compare: &CompareStart{ID: "aic_fedcba9876543210", From: dir}}},
+	} {
+		var ref *Refusal
+		if ss, err := m.StartGroup(ctx, rs); ss != nil || !errors.As(err, &ref) {
+			t.Errorf("%s: %v %v", name, ss, err)
+		}
+	}
+	// Start never starts a compare run alone.
+	var ref *Refusal
+	if _, err := m.Start(ctx, StartRequest{Harness: "a", Dir: dir, Compare: &CompareStart{ID: "aic_0123456789abcdef", From: dir}}); !errors.As(err, &ref) {
+		t.Errorf("Start with Compare: %v", err)
 	}
 }
 

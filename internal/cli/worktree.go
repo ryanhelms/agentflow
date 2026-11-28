@@ -11,6 +11,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/ryanhelms/agentflow/internal/app"
+	"github.com/ryanhelms/agentflow/internal/command/ops"
 	"github.com/ryanhelms/agentflow/internal/delegate"
 	"github.com/ryanhelms/agentflow/internal/worktree"
 )
@@ -101,6 +102,7 @@ func printSweep(w io.Writer, res *worktree.SweepResult) {
 func runDelegate(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("delegate", flag.ContinueOnError)
 	repo := fs.String("repo", "", "repository the work belongs to: NAME or OWNER/NAME")
+	harness := fs.String("harness", "", "delegate over ACP: start a session of this harness in a new worktree there")
 	agent := fs.String("agent", "", "client for a new session: claude or codex")
 	start := fs.Bool("start", false, "start a new tmux session even when one is running there")
 	dryRun := fs.Bool("dry-run", false, "show what would be sent or started")
@@ -118,13 +120,17 @@ func runDelegate(ctx context.Context, args []string) error {
 	}
 	task := strings.Join(words, " ")
 	if *repo == "" || strings.TrimSpace(task) == "" {
-		return errors.New("usage: agentflow delegate --repo NAME [--agent claude|codex] [--start] [--dry-run] [--json] [--yes] TASK")
+		return errors.New("usage: agentflow delegate --repo NAME [--harness H] [--agent claude|codex] [--start] [--dry-run] [--json] [--yes] TASK")
 	}
 	a, err := open(ctx)
 	if err != nil {
 		return err
 	}
-	req := delegate.Request{Repo: *repo, Task: task, Agent: *agent, Start: *start, DryRun: *dryRun}
+	req := delegate.Request{Repo: *repo, Task: task, Agent: *agent, Start: *start, DryRun: *dryRun, Harness: *harness}
+	if req.Harness != "" {
+		// A person only at a terminal with no agent or session around.
+		ctx = ops.CLIRequester(ctx)
+	}
 	out, done, err := confirmed(*yes, func(token string) (any, error) { return a.Delegate(ctx, req, token) })
 	if done || err != nil {
 		return err
@@ -134,6 +140,10 @@ func runDelegate(ctx context.Context, args []string) error {
 		return printJSON(out)
 	}
 	fmt.Printf("%s: %s\n", p.Status, p.Repo)
+	if p.ACP != nil {
+		fmt.Printf("  delegation %s, worktree %s on %s from %s (%s)\n", p.ACP.Delegation, p.ACP.Worktree, p.ACP.Branch, p.ACP.StartRef, shortSHA(p.ACP.Start))
+		fmt.Println("  " + p.ACP.Keep)
+	}
 	for _, c := range p.Commands {
 		fmt.Println("  " + c)
 	}
@@ -177,4 +187,11 @@ func runWorktree(ctx context.Context, args []string) error {
 		return err
 	}
 	return printJSON(out)
+}
+
+func shortSHA(s string) string {
+	if len(s) > 12 {
+		return s[:12]
+	}
+	return s
 }

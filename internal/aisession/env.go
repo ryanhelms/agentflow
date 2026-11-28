@@ -42,6 +42,9 @@ type envInput struct {
 	WorkDirs []string
 	Session  ID
 	Windows  bool
+	// SessionRepo is the session's own common git directory, resolved:
+	// AGENTFLOW_SESSION_REPO (phase 9).
+	SessionRepo string
 }
 
 // sessionEnv is the harness's environment and its terminals'.
@@ -219,6 +222,9 @@ func buildEnv(ctx context.Context, in envInput) (sessionEnv, *Refusal) {
 	}
 	set("PATH", strings.Join(path, string(filepath.ListSeparator)))
 	set(EnvSession, string(in.Session))
+	if in.SessionRepo != "" {
+		set(EnvSessionRepo, in.SessionRepo)
+	}
 	set("GIT_TERMINAL_PROMPT", "0")
 
 	terminal := map[string]string{}
