@@ -6707,6 +6707,19 @@ Against the contracts in `AGENTS.md`:
 - **Why not `!` anyway.** Before 1.0, `!` and `feat` give the same minor bump. A `!` would only add the breaking label and make `auto-promote.yml` refuse the promotion (it refuses any breaking commit in `origin/main..SHA`), which hands it to the owner. Neither change breaks a listed contract, so the label would be wrong. If the owner wants them labelled breaking, the titles gain `!` and the owner runs `agentflow promote` for that phase.
 - No config schema changes beyond additive keys. No new dependency.
 
+### Phase 10A amendments from the lanes
+
+*Coordinator, 2026-11-28, from lanes 10A.1 and 10A.3. Where a row differs from the text above or from phase 7, the row wins.*
+
+| # | Amends | Change |
+| --- | --- | --- |
+| 1 | "Phase 10A resume" declarations | `ResumeStart`, `StartRequest.Resume`, `Session.Resumes` (`resumes`) and `Session.Replayed` (`replayed`), and the codes `resume_unsupported`, `resume_unavailable`, `resume_kind`, `resume_scope`, `harness_changed` and `resume_replay`, as in the first phase 10 draft. Lane 10A.1 declares them. |
+| 2 | "Phase 10A follow-up turns" | `idle` is reached from `running`, and leaves for `running`, `cancelling` or `ended`. |
+| 3 | "Phase 10A AI projection additions" | Lane 10A.1 adds `AIDraft.Route` in its behaviour PR, after `internal/aiwork` types are on `develop`. |
+| 4 | "Phase 10A resume", run | `acp.LoadSession` returns the answer, `modes` included. The host applies `ai.sessions.modes` to it exactly as after `session/new`. A mode the harness restores by itself is not judged, since mode IDs are the agent's own; `docs/ai-sessions.md` says so. |
+| 5 | "Phase 10A resume", run | An error answer to `session/load` ends the session `resume_unavailable`. With `ai.sessions.home: isolated`, the fix text says the harness's record is probably in the earlier session's private home. Resume is not refused up front, because a harness may keep its record elsewhere. |
+| 6 | Phase 7 "Never sent" | `session/load` is sent, for a resume only. `session/resume` stays never sent. |
+
 ### Phase 10A security
 
 **Threat model.** Phases 7 to 9's, plus: routed work puts hostile text (diffs, review comments, task text and, in 10B, CI output) into a session that can read and write the worktree and run terminals. A package puts the same text into an outside agent session that agentflow does not check at all.
