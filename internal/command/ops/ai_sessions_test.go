@@ -157,6 +157,11 @@ func (f *fakeManager) Cancel(ctx context.Context, id aisession.ID) (aisession.Se
 
 func (f *fakeManager) Prune(context.Context) error { return nil }
 
+// StartGroup is phase 9's group start; no ops test reaches it yet.
+func (f *fakeManager) StartGroup(context.Context, []aisession.StartRequest) ([]aisession.Session, error) {
+	return nil, errors.New("fakeManager: StartGroup is not used")
+}
+
 // aiTool serves one registered tool over an in-memory MCP connection whose
 // calls run on a, as the MCP server runs them.
 func aiTool(t *testing.T, a *app.App, name string) (*mcp.ClientSession, *mcp.Tool) {

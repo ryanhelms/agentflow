@@ -165,6 +165,13 @@ type session struct {
 
 func launch(t *testing.T, s *acptest.SessionScript, configure func(*host)) *session {
 	t.Helper()
+	return launchEnv(t, s, configure, nil)
+}
+
+// launchEnv is launch with extra environment entries ("NAME=value"),
+// which also pass the harness environment's allow list.
+func launchEnv(t *testing.T, s *acptest.SessionScript, configure func(*host), extra []string) *session {
+	t.Helper()
 	root := t.TempDir()
 	bin := filepath.Join(root, "bin")
 	data := filepath.Join(root, "data")
@@ -187,6 +194,12 @@ func launch(t *testing.T, s *acptest.SessionScript, configure func(*host)) *sess
 		t.Fatal(err)
 	}
 	env = append(env, "AGENTFLOW_ACP_SESSION=af-session-7")
+	allow := []string{"AGENTFLOW_ACP_SESSION"}
+	for _, kv := range extra {
+		env = append(env, kv)
+		name, _, _ := strings.Cut(kv, "=")
+		allow = append(allow, name)
+	}
 	h := newHost(worktree)
 	if configure != nil {
 		configure(h)
@@ -200,7 +213,7 @@ func launch(t *testing.T, s *acptest.SessionScript, configure func(*host)) *sess
 		DataDir:  data,
 		Args:     args,
 		Env:      env,
-		AllowEnv: []string{"AGENTFLOW_ACP_SESSION"},
+		AllowEnv: allow,
 		Limits:   acp.SessionLimits,
 		Handler:  acp.NewClientHandler(h),
 	})
@@ -471,12 +484,13 @@ func TestSessionScriptStepsAndPlaceholders(t *testing.T) {
 
 func TestEveryModeScriptIsCovered(t *testing.T) {
 	for _, mode := range []string{"session-demo", "session-nested", "session-hang", "session-auth",
-		"draft", "draft-invalid", "draft-hostile", "draft-garbage", "draft-hang"} {
+		"draft", "draft-invalid", "draft-hostile", "draft-garbage", "draft-hang",
+		"review", "review-invalid", "compare-edit", "delegate-demo"} {
 		if f, ok := acptest.SessionModeScripts[mode]; !ok || f() == nil {
 			t.Errorf("no script for %s", mode)
 		}
 	}
-	if len(acptest.SessionModeScripts) != 9 {
+	if len(acptest.SessionModeScripts) != 13 {
 		t.Errorf("%d mode scripts", len(acptest.SessionModeScripts))
 	}
 }

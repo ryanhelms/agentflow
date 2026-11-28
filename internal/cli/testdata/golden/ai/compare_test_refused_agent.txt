@@ -1,0 +1,6 @@
+$ agentflow ai compare test <compare-4> --yes
+--- stdin
+y
+--- stdout
+--- error
+ai compare test runs code the harnesses wrote, with your rights, so an AI agent may not run it (CLAUDECODE is set): run this in your own terminal

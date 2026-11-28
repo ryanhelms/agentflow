@@ -1,6 +1,8 @@
 package config
 
 import (
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -206,7 +208,7 @@ func TestUserAIFeaturesAndDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 	var back UserAI
-	if err := yaml.Unmarshal(b, &back); err != nil || back.Features != f {
+	if err := yaml.Unmarshal(b, &back); err != nil || !reflect.DeepEqual(back.Features, f) {
 		t.Fatalf("round trip: %v %+v\n%s", err, back.Features, b)
 	}
 	if !strings.Contains(string(b), "pr:\n        harness: h-pr") {
@@ -232,5 +234,53 @@ func TestUserAIFeaturesAndDrafts(t *testing.T) {
 	}
 	if k, ok := DescribeAutonomyAction("ai.draft"); !ok || k.Mandatory || len(k.Classes) != 1 || k.Classes[0] != "remote" {
 		t.Errorf("ai.draft autonomy = %+v, %v", k, ok)
+	}
+}
+
+// Phase 9 keys (ADR "Phase 9 configuration keys").
+func TestUserAIPhase9Keys(t *testing.T) {
+	var u UserAI
+	if err := yaml.Unmarshal([]byte("features:\n  review:\n    harnesses: [a, b]\ncompare:\n  test_command: go test ./...\n  test_timeout: 2m\n"), &u); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(u.Features.Review.Harnesses, []string{"a", "b"}) || u.Compare.TestCommand != "go test ./..." || u.Compare.EffectiveTestTimeout() != 2*time.Minute {
+		t.Fatalf("%+v", u)
+	}
+	// review is not a draft feature.
+	if slices.Contains(u.Features.IDs(), "review") || u.Features.Harness("review") != "" {
+		t.Error("review is listed as a draft feature")
+	}
+	if got := (UserAICompare{}).EffectiveTestTimeout(); got != 10*time.Minute {
+		t.Errorf("default test timeout %s", got)
+	}
+	long := strings.Repeat("a", MaxAICompareTestCommand+1)
+	minute, hour := time.Minute, time.Hour
+	below, above := 59*time.Second, hour+time.Second
+	for name, c := range map[string]struct {
+		a  UserAI
+		ok bool
+	}{
+		"eight harnesses":  {UserAI{Features: UserAIFeatures{Review: UserAIReview{Harnesses: make([]string, 8)}}}, true},
+		"nine harnesses":   {UserAI{Features: UserAIFeatures{Review: UserAIReview{Harnesses: make([]string, 9)}}}, false},
+		"long command":     {UserAI{Compare: UserAICompare{TestCommand: long}}, false},
+		"one minute":       {UserAI{Compare: UserAICompare{TestTimeout: &minute}}, true},
+		"one hour":         {UserAI{Compare: UserAICompare{TestTimeout: &hour}}, true},
+		"under one minute": {UserAI{Compare: UserAICompare{TestTimeout: &below}}, false},
+		"over one hour":    {UserAI{Compare: UserAICompare{TestTimeout: &above}}, false},
+	} {
+		if err := ValidateAI(c.a); (err == nil) != c.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestAICompareTestWords(t *testing.T) {
+	if w, err := AICompareTestWords("  go  test ./... "); err != nil || !reflect.DeepEqual(w, []string{"go", "test", "./..."}) {
+		t.Errorf("%q %v", w, err)
+	}
+	for _, bad := range []string{"", "   ", "make test | tee x", "a; b", "a && b", "a > out", "a < in", "echo $HOME", "echo `id`", "a\nb", "a\rb", strings.Repeat("a", MaxAICompareTestCommand+1)} {
+		if w, err := AICompareTestWords(bad); err == nil {
+			t.Errorf("%q: accepted as %q", bad, w)
+		}
 	}
 }

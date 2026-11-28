@@ -341,6 +341,7 @@ function showPage(focus = false) {
   harnessesPage.tick();
   aiPage.tick();
   aiPage.drafts?.tick();
+  aiPage.delegations?.tick();
   if (screen === "configuration" && state) renderEditor();
   if (focus) {
     $("main").focus({preventScroll: true});
@@ -485,8 +486,9 @@ const liveTopics = ["*/" + worktreeID + "/git.**","*/" + worktreeID + "/config.*
   "*/*/gh.**","*/*/commit.created","*/*/hook.ran","*/*/git.head.changed","*/*/git.worktrees.changed","*/*/approval.**","*/*/op.**","*/*/ui.**",
   // A plugin's note on an operation is not an op.* event (ADR, "Phase 5 timeline annotations").
   "*/*/plugin.annotation.added",
-  // The ai state follows the sessions of every worktree (ADR, "Phase 7 AI projection").
-  "*/*/ai.session.**"];
+  // The ai state follows the sessions of every worktree (ADR, "Phase 7 AI projection"),
+  // and this repository's delegations and compares (ADR, "Phase 9 AI projection and console routes").
+  "*/*/ai.session.**","*/*/ai.delegate.**","*/*/ai.compare.**"];
 const live = AgentflowEvents.connect({
   endpoint: new URL("api/events",location.href).href,
   credential: () => session,
@@ -618,6 +620,10 @@ function renderRepository(name, flash = false) {
     aiPage.show(liveRepository.ai,flash);
     // The draft view reads the features and the drafts of the same state (docs/design/ui/ai-draft.md).
     aiPage.drafts?.show(liveRepository.ai,flash);
+    // The delegated-session and compare views read the delegations and the compares of the same state
+    // (docs/design/ui/ai-delegate.md, ai-compare.md).
+    aiPage.delegations?.show(liveRepository.ai,flash);
+    aiPage.compares?.show(liveRepository.ai,flash);
   }
   else {
     panels.showApprovals(liveRepository.approvals,flash);
@@ -710,6 +716,8 @@ function renderStream() {
   harnessesPage.status({state: name, offline: name === "offline" ? offlineNotes[liveStatus.reason] || "" : "", ready: liveReady, present: Boolean(liveRepository.harnesses)});
   aiPage.status({state: name, offline: name === "offline" ? offlineNotes[liveStatus.reason] || "" : "", ready: liveReady, present: Boolean(liveRepository.ai)});
   aiPage.drafts?.status({state: name, ready: liveReady, present: Boolean(liveRepository.ai)});
+  aiPage.delegations?.status({state: name, ready: liveReady, present: Boolean(liveRepository.ai)});
+  aiPage.compares?.status({state: name, ready: liveReady, present: Boolean(liveRepository.ai)});
   settingsPage.status({state: name, offline: name === "offline" ? offlineNotes[liveStatus.reason] || "" : "", ready: liveReady, present: Boolean(liveSettings)});
   const stale = name === "offline" && panels.activity ? "Live updates are offline. The pull requests in this brief are the last ones received." : "";
   $("handoff-note").textContent = stale;

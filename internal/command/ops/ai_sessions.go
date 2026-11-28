@@ -20,6 +20,7 @@ import (
 
 	"github.com/ryanhelms/agentflow/internal/acp"
 	"github.com/ryanhelms/agentflow/internal/ai"
+	"github.com/ryanhelms/agentflow/internal/aicompare"
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/bus"
@@ -82,6 +83,10 @@ func AISessionOptions(a *app.App) aisession.Options {
 	o.WorkDirs = func(ctx context.Context) ([]string, error) { return aiServedRepos(ctx) }
 	o.AccountHome = aiAccountHome()
 	o.FinishDraft = ai.Finish
+	// A compare run's diff, gathered by its host before ai.session.ended
+	// (ADR "Phase 9 compare", Finish).
+	o.FinishCompare = func(ctx context.Context, s aisession.Session) { aicompare.Finish(ctx, app.CompareDeps(o), s) }
+	o.EmitDelegate = emitDelegate // phase 9: a delegated session's home
 	return o
 }
 
@@ -537,7 +542,7 @@ func runAIStatus(ctx context.Context, call command.CLICall[aiStatusIn], in aiSta
 				if v.Session.State == aisession.StateEnded && !in.asJSON {
 					printEnd(os.Stdout, v.Session.Session)
 					if v.Draft != nil {
-						_ = printDraftResult(os.Stdout, *v.Draft)
+						_ = printFinishedDraft(os.Stdout, *v.Draft)
 					}
 				}
 				return nil
@@ -572,8 +577,13 @@ func printAIStatus(w io.Writer, list app.AIStatusList, now time.Time) {
 			code = "-"
 		}
 		harness := printable(s.Harness)
-		if s.Kind == aisession.KindDraft {
+		switch {
+		case s.Kind == aisession.KindDraft:
 			harness += " draft:" + printable(s.Feature)
+		case s.Delegation != "":
+			harness += " delegate:" + printable(s.Delegation)
+		case s.Compare != "":
+			harness += " compare:" + printable(s.Compare)
 		}
 		fmt.Fprintf(w, "%s  %s  %s  %s  %s  %s\n", s.ID, harness, s.State, printable(code), age(now.Sub(s.CreatedAt)), printable(tilde(s.Worktree)))
 		for _, ask := range s.Asks {
@@ -880,14 +890,21 @@ func cannotAllow(w io.Writer, ask aisession.AskRecord) {
 // ---- ai cancel ----
 
 type aiCancelIn struct {
-	Session      string `json:"session" jsonschema:"the session ID"`
+	Session      string `json:"session" jsonschema:"the session ID, or a compare ID (aic_...) to cancel every running run of that compare"`
 	ConfirmToken string `json:"confirm_token,omitempty" jsonschema:"only after the user approved the summary agentflow returned"`
 	// Command-line only.
 	yes    bool
 	asJSON bool
 }
 
-var aiCancelSpec = command.Spec[aiCancelIn, app.AICancelResult]{
+// CompareCancel is the aic_ part of ai cancel (lane 9.3): it cancels every
+// running run of a compare of a's repository. Nil until lane 9.3 sets it;
+// an aic_ ID is then refused. The gate runs before it, as for a session.
+var CompareCancel func(ctx context.Context, a *app.App, o aisession.Options, id string) (any, error)
+
+// The result is app.AICancelResult for a session and lane 9.3's compare
+// result for an aic_ ID.
+var aiCancelSpec = command.Spec[aiCancelIn, any]{
 	Name:    "ai.cancel",
 	CLIPath: []string{"ai", "cancel"},
 	CLI: &command.CLI[aiCancelIn]{
@@ -897,7 +914,7 @@ var aiCancelSpec = command.Spec[aiCancelIn, app.AICancelResult]{
 		},
 		Args: func(in *aiCancelIn, args []string) error {
 			if len(args) != 1 {
-				return errors.New("usage: agentflow ai cancel SESSION [--yes] [--json]")
+				return errors.New("usage: agentflow ai cancel (SESSION | COMPARE) [--yes] [--json]")
 			}
 			in.Session = args[0]
 			return nil
@@ -911,7 +928,7 @@ var aiCancelSpec = command.Spec[aiCancelIn, app.AICancelResult]{
 				return call.Invoke(ctx, next)
 			})
 		},
-		Usage:   "  ai cancel SESSION [--yes] [--json]\n                                 stop an AI session; its waiting requests are answered cancelled",
+		Usage:   "  ai cancel (SESSION | COMPARE) [--yes] [--json]\n                                 stop an AI session, or every run of a compare (aic_); waiting requests\n                                 are answered cancelled",
 		Section: command.SectionWork,
 		Order:   4100,
 	},
@@ -921,14 +938,32 @@ var aiCancelSpec = command.Spec[aiCancelIn, app.AICancelResult]{
 	// confirmation, so it never comes back as needs_confirmation or waits on
 	// another caller's approval. Every other caller, agentflow_ai_cancel
 	// included, follows the autonomy policy.
-	Policy:   command.Policy{Class: policy.Local, Action: aisession.ActionCancel, AuditByInvoker: true},
-	Events:   command.ScopeWorktree,
-	Token:    func(in *aiCancelIn) *string { return &in.ConfirmToken },
-	Validate: func(in aiCancelIn) error { return validSession(in.Session) },
+	Policy: command.Policy{Class: policy.Local, Action: aisession.ActionCancel, AuditByInvoker: true},
+	Events: command.ScopeWorktree,
+	Token:  func(in *aiCancelIn) *string { return &in.ConfirmToken },
+	Validate: func(in aiCancelIn) error {
+		if compareIDRe.MatchString(in.Session) {
+			return nil
+		}
+		return validSession(in.Session)
+	},
 	Describe: func(in aiCancelIn) command.Detail { return command.Detail{Subject: "ai cancel " + in.Session} },
 	Run: func(ctx context.Context, a *app.App, in aiCancelIn) (any, error) {
 		ctx = aiRequester(ctx, a)
 		o, id := AIOptions(a), aisession.ID(in.Session)
+		if compareIDRe.MatchString(in.Session) {
+			if CompareCancel == nil {
+				return nil, errors.New("cancelling a compare is not available in this build of agentflow")
+			}
+			if !consoleClick(ctx) {
+				summary := map[string]any{"compare": in.Session, "action": "cancel every running run"}
+				p, err := a.GateOperation(app.OperationGate{Class: policy.Local, Action: aisession.ActionCancel, Summary: summary, Token: in.ConfirmToken})
+				if err != nil || p != nil {
+					return p, err
+				}
+			}
+			return CompareCancel(ctx, a, o, in.Session)
+		}
 		if !consoleClick(ctx) {
 			summary, err := a.AICancelPlan(ctx, o, id)
 			if err != nil {

@@ -32,4 +32,6 @@ type AIDraftFinished struct {
 	Candidates int    `json:"candidates"`
 	Issues     int    `json:"issues"`
 	Warnings   int    `json:"warnings"`
+	// Findings counts a review's findings (phase 9); 0 for other drafts.
+	Findings int `json:"findings"`
 }

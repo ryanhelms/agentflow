@@ -70,14 +70,14 @@ func TestSessionEnvironment(t *testing.T) {
 	if !log[0].EnvSet["FAKE_AGENT_KEY"] {
 		t.Error("the definition's credential_env name did not reach the harness")
 	}
-	for _, n := range []string{"PATH", "HOME", aisession.EnvSession, "GIT_TERMINAL_PROMPT"} {
+	for _, n := range []string{"PATH", "HOME", aisession.EnvSession, aisession.EnvSessionRepo, "GIT_TERMINAL_PROMPT"} {
 		if !slices.Contains(harnessEnv, n) {
 			t.Errorf("the harness lacks %s: %v", n, harnessEnv)
 		}
 	}
 	// Exactly the listed names ("Phase 7 session environment").
 	listed := []string{"PATH", "HOME", "USER", "LOGNAME", "LANG", "TZ", "TERM", "TMPDIR", "SHELL",
-		"GIT_TERMINAL_PROMPT", aisession.EnvSession, "FAKE_AGENT_KEY", "PWD", "SHLVL", "_"}
+		"GIT_TERMINAL_PROMPT", aisession.EnvSession, aisession.EnvSessionRepo, "FAKE_AGENT_KEY", "PWD", "SHLVL", "_"}
 	for _, n := range harnessEnv {
 		if !slices.Contains(listed, n) && !strings.HasPrefix(n, "LC_") && !strings.HasPrefix(n, "XDG_") {
 			t.Errorf("the harness got %s, which is not a listed name", n)
@@ -97,8 +97,10 @@ func TestSessionEnvironment(t *testing.T) {
 			t.Errorf("%s reached the terminal", n)
 		}
 	}
-	if !slices.Contains(termEnv, aisession.EnvSession) {
-		t.Errorf("the terminal lacks %s: %v", aisession.EnvSession, termEnv)
+	for _, n := range []string{aisession.EnvSession, aisession.EnvSessionRepo} {
+		if !slices.Contains(termEnv, n) {
+			t.Errorf("the terminal lacks %s: %v", n, termEnv)
+		}
 	}
 	// Nothing in the store holds a value.
 	assertTreeLacks(t, r.home, "credential-value", "secret-gh_token", "secret-anthropic_api_key")
