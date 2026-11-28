@@ -1,0 +1,4 @@
+$ agentflow ai review --with other --json
+--- stdout
+--- error
+That harness is not in your list of harnesses for second opinions. (review_harness_off). Add the harness to Harnesses for second opinions in Settings (ai.features.review.harnesses), or carry on without a second opinion.

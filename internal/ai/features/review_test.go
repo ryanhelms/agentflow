@@ -424,8 +424,8 @@ func TestReviewHarnessList(t *testing.T) {
 	}
 	// A repository that lists a harness turns nothing on.
 	write(t, r.wt, ".agentflow/config.yml", "ai:\n  features:\n    review:\n      harnesses: [other]\n")
-	if _, err := r.prepare(t, ai.Request{Feature: ai.FeatureReview, With: "other"}); err == nil {
-		t.Error("the repository's list was used")
+	if _, err := r.prepare(t, ai.Request{Feature: ai.FeatureReview, With: "other"}); refusal(t, err) != ai.CodeReviewHarnessOff {
+		t.Errorf("the repository's list was used: %v", err)
 	}
 	_ = os.Remove(filepath.Join(r.wt, ".agentflow", "config.yml"))
 	// An empty personal list is off.
@@ -483,7 +483,7 @@ func TestReviewAccountLayer(t *testing.T) {
 		// aisession's draft account check compares the account's
 		// ai.features.<feature>.harness, which review does not have, so it
 		// still refuses (lane 9.1 owns that check; see the lane report).
-		if refusal(t, err) == ai.CodeFeatureOffAccount {
+		if refusal(t, err) == ai.CodeFeatureOffAccount && strings.Contains(err.Error(), "does not route this feature") {
 			t.Skip("aisession refuses a review under an account layer even when both lists name the harness (9.1 amendment)")
 		}
 		t.Errorf("both layers list it: %v", err)
