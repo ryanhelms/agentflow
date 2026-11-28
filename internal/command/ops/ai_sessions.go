@@ -82,6 +82,7 @@ func AISessionOptions(a *app.App) aisession.Options {
 	o.WorkDirs = func(ctx context.Context) ([]string, error) { return aiServedRepos(ctx) }
 	o.AccountHome = aiAccountHome()
 	o.FinishDraft = ai.Finish
+	o.EmitDelegate = emitDelegate // phase 9: a delegated session's home
 	return o
 }
 

@@ -242,8 +242,11 @@ const (
 // command Invoker of CLI and MCP processes publishes; phase 7 adds
 // "ai.session.**", which a session host publishes (readers never trust its
 // payload: the AI projection reads the session store), and phase 8
-// "ai.draft.**", which a draft's host publishes.
-var socketTypes = []bus.Pattern{"hook.ran", "commit.created", "op.**", "ai.session.**", "ai.draft.**"}
+// "ai.draft.**", which a draft's host publishes. Phase 9 adds
+// "ai.delegate.**", which delegate and a delegated session's host publish
+// to the home repository, and "ai.compare.**", which a compare publishes;
+// the projection reads their records from the stores, not the payloads.
+var socketTypes = []bus.Pattern{"hook.ran", "commit.created", "op.**", "ai.session.**", "ai.draft.**", "ai.delegate.**", "ai.compare.**"}
 
 // Allowed reports whether t may be sent over the socket.
 func Allowed(t bus.Type) bool {

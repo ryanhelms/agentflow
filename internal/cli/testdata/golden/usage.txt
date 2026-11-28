@@ -49,9 +49,10 @@ Work
   finish [BRANCH] [--dry-run] [--yes]
                                  after the PR merges: remove the worktree, the local and the remote branch
   sweep [--all-repos] [--dry-run] [--stale-days N] [--json] [--yes]
-  delegate --repo NAME [--agent claude|codex] [--start] [--dry-run] [--json] [--yes] TASK
+  delegate --repo NAME [--harness H] [--agent claude|codex] [--start] [--dry-run] [--json] [--yes] TASK
                                  hand TASK to a session in another repository: a running tmux
-                                 session there, or a new one in its checkout
+                                 session there, or a new one in its checkout; --harness starts
+                                 an AI session over ACP in a new worktree there (always asks)
                                  finish merged worktrees; report dirty, unpushed, stale and orphaned ones
   promote [--from develop] [--to main] [--dry-run] [--yes]
                                  open the develop -> main release PR (merge commit); people only, not agents
