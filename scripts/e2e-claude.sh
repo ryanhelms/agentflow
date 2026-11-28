@@ -148,6 +148,7 @@ check "25 agentflow tools" jq -e '[.tools[] | select(startswith("mcp__plugin_age
 check "harness tools listed" jq -e '[.tools[] | select(test("__agentflow_ai_(harnesses|doctor)$"))] | length == 2' <<<"$init"
 check "AI session tools listed" jq -e '[.tools[] | select(test("__agentflow_ai_(run|status|respond|cancel)$"))] | length == 4' <<<"$init"
 check "AI draft tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_draft"))] | length == 1' <<<"$init"
+check "AI review tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_review"))] | length == 1' <<<"$init"
 check "21 skills" jq -e '[.slash_commands[] | select(startswith("agentflow:"))] | length >= 21' <<<"$init"
 check "manager skill available" jq -e '.slash_commands | index("agentflow:manager") != null' <<<"$init"
 check "SessionStart context" jq -e -s 'map(select(.subtype=="hook_response" and .hook_event=="SessionStart")) | any(.output | contains("agentflow · PLAT-123") and contains("Fixture GPU quota task"))' "$tmp/1.jsonl"
@@ -319,6 +320,20 @@ check "no draft session created" no_session_record
 check "fake agent still saw only the probe's initialize" fake_only_initialize
 git -C "$tmp/task" rm -q --cached draft-e2e.txt
 rm -f "$tmp/task/draft-e2e.txt"
+
+echo "8. AI review, with the review list empty"
+# ADR "Phase 9 fake agent and test guard": ai.features.review.harnesses stays
+# empty, so a second opinion from e2e-fake is refused review_off before
+# anything is gathered or sent.
+run_claude "$tmp/review.jsonl" "AI review test. Make exactly one tool call and nothing else: agentflow_ai_review with its input with set to \"e2e-fake\". Never pass confirm_token or dry_run and never call a tool again. Then reply with the word done." \
+  "mcp__plugin_agentflow_agentflow__agentflow_ai_review"
+review_calls=$(jq -c 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and (.name | endswith("__agentflow_ai_review")))' "$tmp/review.jsonl")
+check "review called once" jq -e -s 'length == 1' <<<"$review_calls"
+review_id=$(jq -r '.id' <<<"$review_calls" | head -n1)
+review_result=$(jq -r --arg id "$review_id" "select(.type==\"user\") | .message.content[]? | select(.type==\"tool_result\" and .tool_use_id == \$id) | $result_text" "$tmp/review.jsonl")
+check "review refused review_off" grep -q review_off <<<"$review_result"
+check "no review session created" no_session_record
+check "fake agent saw only the probe's initialize after the review" fake_only_initialize
 
 echo "9. AI delegation and compare, refused before anything starts"
 # ADR "Phase 9 fake agent and test guard": worktree.checkouts and the compare

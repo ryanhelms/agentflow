@@ -187,6 +187,25 @@ func within(p, dir string) bool {
 	return err == nil && (rel == "." || !strings.HasPrefix(rel, ".."))
 }
 
+// unsafeRoot reports a folder inside an agentflow home or a repository.
+func unsafeRoot(p, home, acctHome string) bool {
+	return within(p, home) || within(p, filepath.Join(acctHome, ".agentflow")) ||
+		within(p, filepath.Join(acctHome, ".agentflow-ui")) || insideRepository(p)
+}
+
+// DelegationPlace is where a delegation of target with id must be, from
+// the person's settings alone: its worktree under the person's worktree
+// root, its delegate/<id> branch and the checkout the person lists for
+// target. ai discard checks a record against it before trusting it
+// (review 6). worktree or checkout is "" when the settings name none.
+func DelegationPlace(u *config.User, acctHome, target, id string) (worktree, branch, checkout string) {
+	root := personalRoot(u, acctHome)
+	if root != "" && SafeName(target) == target {
+		worktree = filepath.Join(root, target, "delegate", id)
+	}
+	return worktree, "delegate/" + id, listedCheckout(u, target, acctHome)
+}
+
 // slugOf is the lower-case owner/name of a git remote URL, or "".
 func slugOf(url string) string {
 	u := strings.TrimSuffix(strings.TrimSpace(url), "/")
@@ -334,12 +353,14 @@ func BuildSession(ctx context.Context, home boundary.Repo, from string, req Requ
 		return nil, refusal(aisession.RefuseWorktreeRootAccount, "Your own agentflow home places worktrees elsewhere, so agentflow does not create one here.",
 			"Set the same worktree.root in your own agentflow home.")
 	}
-	if root == "" || within(root, d.Home) || within(root, filepath.Join(acctHome, ".agentflow")) ||
-		within(root, filepath.Join(acctHome, ".agentflow-ui")) || insideRepository(root) {
-		return nil, refusal(aisession.RefuseWorktreeRootUnsafe, "The worktree root is inside a repository or an agentflow home.",
-			"Set worktree.root to a folder of its own, such as ~/.worktrees.")
-	}
 	path := filepath.Join(root, SafeName(name), "delegate", id)
+	// The root, and the nearest existing parent of the worktree itself
+	// with its links resolved: a link inside the root must not send the
+	// worktree into an agentflow home or a repository (review 5).
+	if real := resolvedRoot(path); root == "" || unsafeRoot(root, d.Home, acctHome) || !within(real, root) || unsafeRoot(real, d.Home, acctHome) {
+		return nil, refusal(aisession.RefuseWorktreeRootUnsafe, "The worktree root, or where a link inside it leads, is inside a repository or an agentflow home.",
+			"Set worktree.root to a folder of its own, such as ~/.worktrees, with no links inside it.")
+	}
 	branch := "delegate/" + id
 	// 11. the safe add's refusals
 	add := gitx.SafeAdd{Checkout: checkout, Path: path, Branch: branch, Start: sha}

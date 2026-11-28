@@ -12,6 +12,7 @@ import (
 
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/app"
+	"github.com/ryanhelms/agentflow/internal/harness/harnessdef"
 )
 
 // The Template Method of one draft ("Phase 8 feature framework"): Prepare
@@ -73,6 +74,17 @@ func ValidateRequest(r Request) error {
 		return refuse(CodeUsage, msg, "Run agentflow help ai to see which inputs each feature takes.")
 	}
 	ticket := r.Text != "" || r.Template != "" || r.TemplateRevision != "" || r.Project != "" || r.Type != "" || r.LinkTo != ""
+	// A review names its harness, so it is its own command: ai draft and
+	// agentflow_ai_draft keep "no input names a harness".
+	switch {
+	case r.Feature == FeatureReview && r.With == "":
+		return refuse(CodeUsage, "A second opinion is not a draft: it names the harness that gives it.",
+			"Run agentflow ai review --with H (or agentflow_ai_review) with a harness you listed for second opinions.")
+	case r.With != "" && r.Feature != FeatureReview:
+		return usage("A harness is named only for a second opinion (ai review --with).")
+	case r.Feature == FeatureReview && harnessdef.SafeID(r.With) != r.With:
+		return usage("The harness is not a valid harness ID: use lowercase letters, digits and hyphens.")
+	}
 	switch {
 	case len(r.Paths) > 0 && r.Feature != FeatureCommit:
 		return usage("Paths are only for commit drafts.")
@@ -123,7 +135,7 @@ func Prepare(ctx context.Context, a *app.App, o aisession.Options, r Request) (P
 	if a == nil || a.Repo == nil || a.Repo.Dir == "" {
 		return Prepared{}, refuse(aisession.RefuseNotWorktree, "A draft needs a git worktree.", "Run the command inside the repository.")
 	}
-	harnessID, err := Route(a.User, r.Feature)
+	harnessID, err := route(a, o, r)
 	if err != nil {
 		return Prepared{}, err
 	}
@@ -159,23 +171,38 @@ func Prepare(ctx context.Context, a *app.App, o aisession.Options, r Request) (P
 	if err != nil {
 		return Prepared{}, err
 	}
+	// A target's label is shown, stored and sent as it is checked: hidden
+	// characters are written as <U+XXXX>, never deleted, so they cannot
+	// join two harmless pieces into a secret after the check.
 	targets := make([]Target, len(c.Targets))
 	for i, t := range c.Targets {
-		t.Label = visible(aisession.SanitizeLine(t.Label, 512))
+		t.Label = ShownLine(t.Label, 512)
+		if SecretText(t.Label) {
+			return Prepared{}, refuse(CodeSecretInContext, "A target's name still holds what looks like a secret, so agentflow does not send it.",
+				"Remove the secret from the task, template or review it comes from, then draft again.")
+		}
 		targets[i] = t
+	}
+	// The manifest the person confirms and the transcript keeps shows each
+	// target's ID the same way. Only the targets file, which Finish reads
+	// to apply an answer, keeps the exact ID.
+	shown := make([]Target, len(targets))
+	for i, t := range targets {
+		t.ID = ShownLine(t.ID, 1024)
+		shown[i] = t
 	}
 	built := PromptBuilder{Feature: r.Feature, Task: f.Task(), Example: f.Example(), Targets: targets, Parts: parts}.Build()
 	if len(built.Prompt) > MaxPrompt {
 		return Prepared{}, refuse(CodeTooLarge, fmt.Sprintf("The draft's prompt would be %d bytes, more than the %d agentflow sends.", len(built.Prompt), MaxPrompt),
 			"Draft with less context: fewer paths, a shorter hint or description.")
 	}
-	tf, err := json.Marshal(targetsFile{Feature: r.Feature, HarnessName: plan.HarnessName, Rules: c.Rules, Targets: c.Targets, Fixed: c.Fixed})
+	tf, err := json.Marshal(targetsFile{Feature: r.Feature, HarnessName: plan.HarnessName, Rules: c.Rules, Targets: targets, Fixed: c.Fixed})
 	if err != nil {
 		return Prepared{}, err
 	}
 	man := Manifest{
 		Feature: r.Feature, Harness: plan.Harness, HarnessName: plan.HarnessName, Version: plan.Version, Path: plan.Path,
-		Worktree: plan.Worktree, Branch: plan.Branch, StartedBy: plan.StartedBy, Parts: parts, Targets: targets,
+		Worktree: plan.Worktree, Branch: plan.Branch, StartedBy: plan.StartedBy, Parts: parts, Targets: shown,
 		Bytes: len(built.Prompt), PromptSHA256: built.SHA256, MaxDuration: plan.Limits.MaxDuration,
 		NeverSent: append([]string{}, NeverSent...),
 	}
@@ -197,7 +224,34 @@ func Prepare(ctx context.Context, a *app.App, o aisession.Options, r Request) (P
 	if man.Parts == nil {
 		man.Parts = []Part{}
 	}
+	// The last check, on everything as it is sent, shown and stored: the
+	// whole prompt and the manifest, each as it is and as aisession.Sanitize
+	// leaves it in the transcript, and the targets file as it is stored.
+	// JSON is checked string by string, so escaped quotes do not hide an
+	// assignment from the check.
+	rec := Record(man)
+	if SecretText(built.Prompt) || SecretText(aisession.Sanitize(built.Prompt, 0)) ||
+		secretInJSON(rec) || secretInJSON(aisession.Sanitize(rec, 0)) || secretInJSON(string(tf)) {
+		return Prepared{}, refuse(CodeSecretInContext, "The draft still holds what looks like a secret, so agentflow does not send it.",
+			"Remove the secret from the change, the task or your hint, then draft again.")
+	}
 	return Prepared{Manifest: man, feature: r.Feature, harness: plan.Harness, prompt: built.Prompt, targets: tf, limit: plan.Limits.MaxDuration}, nil
+}
+
+// route is the feature's harness: the person's ai.features.<id>.harness for
+// a draft, or for a review the --with harness when both layers list it.
+func route(a *app.App, o aisession.Options, r Request) (string, error) {
+	if r.Feature != FeatureReview {
+		return Route(a.User, r.Feature)
+	}
+	h, err := RouteReview(a.User, r.With)
+	if err != nil {
+		return "", err
+	}
+	if err := RouteReviewAccount(o, h); err != nil {
+		return "", err
+	}
+	return h, nil
 }
 
 // Start starts the draft session for p: hosted in this process by a person

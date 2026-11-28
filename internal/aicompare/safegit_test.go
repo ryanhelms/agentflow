@@ -2,6 +2,7 @@ package aicompare
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,5 +44,63 @@ func TestCompareThroughSafeGit(t *testing.T) {
 	}
 	if out := git(t, r.Worktree, "status", "--porcelain"); out != "M notes.txt" {
 		t.Errorf("the worktree's own index changed: %q", out)
+	}
+}
+
+// ai discard through gitx's safe removal: the plan the person saw goes
+// through JSON as the command line passes it, each worktree is removed and
+// its branch deleted at the tip shown (update-ref -d), then the record.
+func TestDiscardThroughSafeGit(t *testing.T) {
+	f := newFixture(t)
+	fakeProgram(t, f, "unused", "exit 0")
+	d := f.deps()
+	d.Git = nil
+	c, err := Start(f.ctx(aisession.RequesterPerson), d, f.request("editor", "editor2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(c.Runs[0].Worktree, "left.txt"), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range c.Runs {
+		Finish(context.Background(), d, f.mgr.end(r.Session, aisession.CodeEndTurn))
+	}
+	person := f.ctx(aisession.RequesterPerson)
+	p, err := PlanDiscard(person, d, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Worktrees) != 2 || p.Worktrees[0].Git.Tip == "" || len(p.Worktrees[0].Git.Then) == 0 ||
+		!slices.Contains(p.Worktrees[0].Loss.Untracked, "left.txt") {
+		t.Fatalf("plan %+v", p.Worktrees)
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen DiscardPlan
+	if err := json.Unmarshal(raw, &seen); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Discard(person, d, c.ID, seen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Removed) != 2 {
+		t.Errorf("removed %v", res.Removed)
+	}
+	for _, r := range c.Runs {
+		if _, err := os.Stat(r.Worktree); err == nil {
+			t.Errorf("%s is still there", r.Worktree)
+		}
+		if out := git(t, f.repo, "branch", "--list", r.Branch); out != "" {
+			t.Errorf("branch %s is still there", r.Branch)
+		}
+	}
+	if exists(f.home, c.ID) {
+		t.Error("the record is still there")
+	}
+	if out := git(t, f.repo, "branch", "--list", "demo"); out == "" {
+		t.Error("the task branch was deleted")
 	}
 }

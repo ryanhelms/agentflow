@@ -190,34 +190,41 @@ func runAIDiscard(ctx context.Context, call command.CLICall[aiDiscardIn], in aiD
 }
 
 // printDiscard shows each worktree, its branch, the commands and the loss.
+// Every entry is shown with gitx.Visible: a hidden character is written as
+// <U+XXXX>, never deleted and never sent to the terminal (review 3). The
+// compare's plan (lane 9.3) prints through here too.
 func printDiscard(w io.Writer, id string, wts []app.DiscardWorktree) {
+	v := gitx.Visible
 	if len(wts) == 0 {
-		fmt.Fprintf(w, "%s has no worktree left; discarding removes its record only.\n", id)
+		fmt.Fprintf(w, "%s has no worktree left; discarding removes its record only.\n", v(id))
 		return
 	}
-	fmt.Fprintf(w, "Discarding %s removes:\n", id)
+	fmt.Fprintf(w, "Discarding %s removes:\n", v(id))
 	for _, wt := range wts {
-		fmt.Fprintf(w, "  %s (branch %s)\n", wt.Worktree, wt.Branch)
-		fmt.Fprintf(w, "    runs: %s\n", strings.Join(wt.Git.Argv, " "))
+		fmt.Fprintf(w, "  %s (branch %s)\n", v(wt.Worktree), v(wt.Branch))
+		fmt.Fprintf(w, "    runs: %s\n", v(strings.Join(wt.Git.Argv, " ")))
 		if len(wt.Git.Then) > 0 {
-			fmt.Fprintf(w, "    then: %s\n", strings.Join(wt.Git.Then, " "))
+			fmt.Fprintf(w, "    then: %s\n", v(strings.Join(wt.Git.Then, " ")))
 		}
 		for _, x := range wt.Git.Writes {
-			fmt.Fprintf(w, "    writes: %s\n", x)
+			fmt.Fprintf(w, "    writes: %s\n", v(x))
 		}
 		l := wt.Loss
-		if len(l.Changed)+len(l.Untracked)+len(l.Commits) == 0 {
-			fmt.Fprintln(w, "    loses nothing: no changed or untracked files, no commit on no other branch")
+		if len(l.Changed)+len(l.Untracked)+len(l.Ignored)+len(l.Commits) == 0 {
+			fmt.Fprintln(w, "    loses nothing: no changed, untracked or ignored files, no commit on no other branch")
 			continue
 		}
 		for _, p := range l.Changed {
-			fmt.Fprintf(w, "    loses changed: %s\n", p)
+			fmt.Fprintf(w, "    loses changed: %s\n", v(p))
 		}
 		for _, p := range l.Untracked {
-			fmt.Fprintf(w, "    loses untracked: %s\n", p)
+			fmt.Fprintf(w, "    loses untracked: %s\n", v(p))
+		}
+		for _, p := range l.Ignored {
+			fmt.Fprintf(w, "    loses ignored: %s\n", v(p))
 		}
 		for _, c := range l.Commits {
-			fmt.Fprintf(w, "    loses commit: %s\n", c)
+			fmt.Fprintf(w, "    loses commit: %s\n", v(c))
 		}
 		if l.More > 0 {
 			fmt.Fprintf(w, "    and %d more\n", l.More)
@@ -234,11 +241,11 @@ func discardRefused(id string, err error) error {
 		return err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s (%s). Nothing was removed.", sr.Message, sr.Code)
+	fmt.Fprintf(&b, "%s (%s). Nothing was removed.", gitx.Visible(sr.Message), sr.Code)
 	if len(sr.Keys) > 0 {
 		b.WriteString("\nThe repository's configuration has:")
 		for _, k := range sr.Keys {
-			b.WriteString("\n  " + k)
+			b.WriteString("\n  " + gitx.Visible(k))
 		}
 		b.WriteString("\nIn that repository, see them with:\n  git config --local --list --show-origin\n" +
 			"drop each with:\n  git config --local --unset-all <key>   (or --worktree for a worktree's config)\n" +

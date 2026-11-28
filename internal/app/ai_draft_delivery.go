@@ -147,7 +147,7 @@ func (a *App) CommitDraftContext(ctx context.Context, paths []string) (*CommitDr
 		d.KeyHint = a.CurrentKey(ctx) // as Validate uses it
 	}
 	// An unborn branch has no subjects.
-	if out, err := a.Repo.Git(ctx, "log", "--no-merges", "--no-show-signature", "-n", "5", "--format=%s", "HEAD", "--"); err == nil {
+	if out, err := a.Repo.Git(ctx, "log", "--no-merges", "--no-show-signature", "--no-notes", "-n", "5", "--format=%s", "HEAD", "--"); err == nil {
 		d.Subjects = withoutAddresses(strings.TrimSpace(out))
 	}
 	return d, nil
@@ -463,7 +463,7 @@ func withoutAddresses(s string) string {
 // draftCommits is the subjects and bodies of the branch's own commits,
 // oldest first.
 func (a *App) draftCommits(ctx context.Context, from string) (string, error) {
-	out, err := a.Repo.Git(ctx, "log", "--no-merges", "--no-show-signature", "--reverse", "--format=%B%x00", from+"..HEAD", "--")
+	out, err := a.Repo.Git(ctx, "log", "--no-merges", "--no-show-signature", "--no-notes", "--reverse", "--format=%B%x00", from+"..HEAD", "--")
 	if err != nil {
 		return "", err
 	}
