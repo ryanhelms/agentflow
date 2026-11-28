@@ -505,6 +505,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Answer a request a session waits on (agents can only reject) | `agentflow ai respond SESSION ASK (--allow \| --reject)` | `agentflow_ai_respond` (reject only) |
 | Stop an AI session | `agentflow ai cancel SESSION` | `agentflow_ai_cancel` or `/agentflow:ai` |
 | Draft a commit message, PR, ticket, criteria check or review reply with a harness (always confirmed first; nothing is applied) | `agentflow ai draft FEATURE [--dry-run [--show-prompt]]` | `agentflow_ai_draft` or `/agentflow:ai` |
+| Ask a harness you listed for a second opinion on the branch (always confirmed first; nothing is posted) | `agentflow ai review --with H [--hint TEXT] [--dry-run [--show-prompt]]` | `agentflow_ai_review` or `/agentflow:ai` |
 | Address review comments | `agentflow review`, `agentflow review reply THREAD_ID BODY` (`reply --ai [THREAD_ID]` drafts replies) | `/agentflow:review` |
 | Check CI, deploys, ticket | `agentflow status` | `/agentflow:status` |
 | Standup | `agentflow standup` | `/agentflow:standup` |
@@ -947,6 +948,37 @@ terminal.
 [AI drafts](docs/ai-drafts.md) explains the manifest, the filters, the limits and the
 answer rules.
 
+### Get a second opinion
+
+`ai review --with H` asks a harness for findings on the branch's changes: the
+committed changes against the branch's base and the staged changes, with the changed
+files, the commits and the task's title. Untracked files are not sent. Each finding has
+a severity, a title, an optional detail, and the changed file and line it is about. The
+findings are shown and never posted: no comment, no review and no check. Review is off
+until you list the harnesses it may ask, in your personal settings:
+
+```yaml
+ai:
+  features:
+    review:
+      harnesses: [codex-acp]   # off when empty; at most 8
+```
+
+```text
+agentflow ai review --with codex-acp --dry-run   # the manifest: what would be sent, nothing sent
+agentflow ai review --with codex-acp             # asks you to confirm, then shows the findings
+```
+
+A review is a draft with findings in place of candidates. It sends the same filtered
+context as `ai draft` does and shows the same manifest before anything is sent, and the
+harness runs the same way: in an empty folder, with every request denied. A harness you
+did not list is refused (`review_off` when the list is empty, `review_harness_off`
+otherwise), and so is one your account's own home does not list when `AGENTFLOW_HOME`
+points somewhere else (`feature_off_account`). An agent's review always needs your
+confirmation, and an agent's `--yes` does not give it. `ai draft review` is refused:
+only `ai review` names a harness. The console shows finished reviews but cannot ask
+for one. [AI drafts](docs/ai-drafts.md#second-opinions) has the details.
+
 ## Commit convention
 
 ```
@@ -1137,6 +1169,11 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   what is sent every time an agent asks; the context is filtered and a draft with a
   secret in it is refused. The harness runs in an empty folder, gets no agentflow tools,
   and every request it sends agentflow is denied. [AI drafts](docs/ai-drafts.md)
+- **A second opinion posts nothing.** `ai review` and `agentflow_ai_review` ask only a
+  harness you listed in `ai.features.review.harnesses` (in your account's own home too,
+  when `AGENTFLOW_HOME` is another home), send the same filtered context a draft does,
+  and show the findings without posting them. Every refusal comes before anything is
+  sent. [AI drafts](docs/ai-drafts.md#second-opinions)
 - **Personal settings stay outside repositories.** The agentflow home (`AGENTFLOW_HOME`,
   `DEVFLOW_HOME`, or `~/.agentflow` under `$HOME`) holds your personal settings,
   provider definitions, approvals and plugins. A repository's environment (direnv, an
@@ -1299,7 +1336,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. AI agents working on this repo fo
 | [docs/events.md](docs/events.md) | Live events: `agentflow events`, `agentflow_events` and the console's event stream |
 | [docs/harnesses.md](docs/harnesses.md) | AI harness detection: states, `ai harnesses`, `ai doctor`, what a probe runs and who may ask |
 | [docs/ai-sessions.md](docs/ai-sessions.md) | AI sessions: `ai run`, `status`, `respond` and `cancel`, the request checks, who may answer, limits and what agentflow cannot control |
-| [docs/ai-drafts.md](docs/ai-drafts.md) | AI drafts: `ai draft`, the feature settings, the manifest, what is filtered and never sent, and the answer rules |
+| [docs/ai-drafts.md](docs/ai-drafts.md) | AI drafts and second opinions: `ai draft`, `ai review`, the feature settings, the manifest, what is filtered and never sent, and the answer rules |
 | [docs/repo-boundary.md](docs/repo-boundary.md) | One session, one repository: what is refused, and `agentflow delegate` |
 | [docs/rollout.md](docs/rollout.md) | Phase-by-phase rollout checklist |
 | [docs/operations.md](docs/operations.md) | Secrets, apps, accounts, token rotation, blocking releases |

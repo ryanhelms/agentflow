@@ -167,6 +167,87 @@ confirmation token itself and gives the page only a short-lived confirmation ID,
 once. The draft arrives over the event stream (`ai.draft.finished`). Events carry IDs,
 codes and counts only: no drafted text.
 
+## Second opinions
+
+`agentflow ai review --with H` asks a harness for findings on the branch's changes.
+It is a draft with findings in place of candidates: it sends context the same way a
+draft does, and what comes back is shown and never posted. No comment, review, check or
+other write follows from it.
+
+| Task | CLI | MCP tool |
+| --- | --- | --- |
+| See what a review would send, without sending it | `agentflow ai review --with H --dry-run [--show-prompt]` | `agentflow_ai_review` with `dry_run: true` |
+| Ask for a second opinion (always confirmed first) | `agentflow ai review --with H [--hint TEXT] [--yes] [--json]` | `agentflow_ai_review` |
+| See a finished review | `agentflow ai status SESSION --json` | `agentflow_ai_status` with `session` |
+
+**Turn it on.** Review is off until you list the harnesses it may ask, in your personal
+settings. A repository cannot list one. Adding a harness is a loosening edit, so an
+agent's change to the list is confirmed in the Settings review.
+
+```yaml
+ai:
+  features:
+    review:
+      harnesses: [codex-acp, claude-acp]   # harness IDs; at most 8; empty is off
+```
+
+**Who may ask.** You at a terminal, under `autonomy.actions.ai.review` (class
+`remote`; `auto` skips the question). An agent always gets `needs_confirmation` with
+the manifest, and its `--yes` is ignored. A session, a plugin and the console cannot ask
+for a review. The console shows a finished one.
+
+**Refusals, before anything is sent:**
+
+| Code | Why |
+| --- | --- |
+| `usage` | `--with` is missing or not a valid harness ID, or `ai draft review` was called: only `ai review` names a harness |
+| `review_off` | your list is empty |
+| `review_harness_off` | the harness is not in your list (the refusal does not repeat what you typed) |
+| `feature_off_account` | `AGENTFLOW_HOME` is another home, and your account's own home does not list the harness too |
+| `nothing_to_draft` | the branch has no committed or staged change against its base |
+| `no_base` | the branch's base cannot be resolved (no fetch is made) |
+| `secret_in_context` | a part, or the name of a changed file, still looks like a secret |
+
+The session checks of a draft follow (`agent_start_off`, `not_ready`, the caps).
+
+**What a review sends.** Each part goes through the same filter as a draft's: secret,
+binary and generated files lose their content, and so do files moved or copied from a
+secret file, across both diffs. Hidden characters are made visible, token shapes are
+redacted, and a part that still holds a secret refuses the review.
+
+| Part | Holds | Cap |
+| --- | --- | --- |
+| `files` | the changed files of both diffs, numbered | |
+| `diffstat` | the statistics of both diffs | |
+| `diff` | the branch against its base | 64 KiB |
+| `diff` | the staged changes | 32 KiB |
+| `commits` | the branch's commit messages, without addresses | 16 KiB |
+| `task` | the task's key, title and type, when there is one | 4 KiB |
+| `hint` | your hint | 2 KiB |
+
+Untracked files are not sent.
+
+**What comes back.** The answer is one JSON object: a `summary` and up to 50 findings.
+The harness names a file only by its number in the list:
+
+```json
+{"summary": "...", "findings": [{"file": 2, "line": 14, "severity": "high", "title": "...", "detail": "..."}]}
+```
+
+- `file` 0 is the change as a whole. A number that is not in the list, a severity that
+  is not `high`, `medium`, `low` or `note`, a finding with no title, and every finding
+  after the 50th are issues, and that finding is dropped.
+- Every text is cleaned as a draft's is: control and hidden characters removed, token
+  shapes redacted, the title kept to one line of 200 bytes, the detail to 4 KiB and the
+  summary to 2 KiB. A finding or summary that looks like a secret is dropped, and the
+  answer is then not shown.
+- The review is `ready` when the answer parsed, even with no findings. It is `invalid`
+  only when it had findings and every one was dropped; the answer is then shown so you
+  can read it.
+
+The text output prefixes every line the harness wrote with `| ` and ends with
+"Nothing was posted." `--json` prints the draft, with `findings` and `summary`.
+
 ## Not verified
 
 Whether the Claude Code and Codex ACP adapters start in a folder that is not a git
