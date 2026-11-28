@@ -38,7 +38,7 @@ func TestDeliveryDraftDiffHeaders(t *testing.T) {
 		"control character":  {`"a/x\ny" "b/x\ny"`, "", []string{"x\ny"}, "cannot be written in a header", []string{`"x\ny"`}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			d := draftDiff("diff --git "+c.header+"\n"+c.extra+hunk, c.changed)
+			d := draftDiff("diff --git "+c.header+"\n"+c.extra+hunk, c.changed, nil)
 			if !strings.Contains(d.Diff, c.want) || !slices.Equal(d.Withheld, c.withheld) || strings.Contains(d.Diff, "planted") != c.content {
 				t.Fatalf("diff %q, withheld %q", d.Diff, d.Withheld)
 			}
@@ -64,7 +64,7 @@ func TestDeliveryDraftDiffFileLines(t *testing.T) {
 		"deleted": {"diff --git x.go x.go\ndeleted file mode 100644\n--- x.go\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n",
 			"diff --git a/x.go b/x.go\ndeleted file mode 100644\n--- a/x.go\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n", []string{"x.go"}},
 	} {
-		if d := draftDiff(c.diff, c.changed); d.Diff != c.want {
+		if d := draftDiff(c.diff, c.changed, nil); d.Diff != c.want {
 			t.Errorf("%s: %q", name, d.Diff)
 		}
 	}
@@ -76,7 +76,7 @@ func TestDeliveryDraftDiffAddedBesideADeletedSecret(t *testing.T) {
 	d := draftDiff("diff --git a/.env b/.env\ndeleted file mode 100644\n--- a/.env\n+++ /dev/null\n@@ -1 +0,0 @@\n-V=planted\n"+
 		"diff --git a/new.txt b/new.txt\nnew file mode 100644\n--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+V=moved\n"+
 		"diff --git a/old.txt b/old.txt\n--- a/old.txt\n+++ b/old.txt\n@@ -1 +1 @@\n-before\n+after\n",
-		[]string{".env", "new.txt", "old.txt"})
+		[]string{".env", "new.txt", "old.txt"}, nil)
 	if strings.Contains(d.Diff, "V=moved") || !strings.Contains(d.Diff, "+after") || !slices.Equal(d.Withheld, []string{"new.txt"}) {
 		t.Fatalf("diff %q, withheld %q", d.Diff, d.Withheld)
 	}

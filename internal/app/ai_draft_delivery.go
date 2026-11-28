@@ -119,7 +119,25 @@ func (a *App) CommitDraftContext(ctx context.Context, paths []string) (*CommitDr
 	if err != nil {
 		return nil, err
 	}
-	d := &CommitDraft{DraftDiff: draftDiff(tree.Diff, tree.Files), Rules: a.rulesText(), Commit: a.Cfg.Commit, Source: a.draftTaskSource()}
+	// Copies from secret files, looked for in every file whatever
+	// diff.renames says (PreviewCommit's own diff does not look): the
+	// staged change, or with paths every tracked change, against HEAD. No
+	// pathspec, which would also limit the sources. A file git has never
+	// seen (an untracked one named with a path) cannot be related to a
+	// source; docs/ai-drafts.md names that limit.
+	copies := map[string]string{}
+	if tree.Parent != "" {
+		args := append([]string{"diff"}, aisession.CopyDetection...)
+		if len(paths) == 0 {
+			args = append(args, "--cached")
+		}
+		out, err := a.Repo.Git(ctx, append(args, tree.Parent, "--")...)
+		if err != nil {
+			return nil, err
+		}
+		copies = aisession.SecretCopies(out)
+	}
+	d := &CommitDraft{DraftDiff: draftDiff(tree.Diff, tree.Files, copies), Rules: a.rulesText(), Commit: a.Cfg.Commit, Source: a.draftTaskSource()}
 	d.Task = a.draftTask(ctx)
 	if a.UsesTaskRefs() {
 		if ref, err := a.branchTask(ctx); err == nil && ref.ID != "" {
@@ -242,7 +260,13 @@ func draftRange(ctx context.Context, git DraftGit, from, to string) (DraftDiff, 
 	if err != nil {
 		return DraftDiff{}, err
 	}
-	return draftDiff(text, strings.FieldsFunc(names, func(r rune) bool { return r == 0 })), nil
+	// Copies from secret files, from every file: --find-renames alone
+	// would override a diff.renames=copies setting and find none.
+	copies, err := diff(aisession.CopyDetection...)
+	if err != nil {
+		return DraftDiff{}, err
+	}
+	return draftDiff(text, strings.FieldsFunc(names, func(r rune) bool { return r == 0 }), aisession.SecretCopies(copies)), nil
 }
 
 // headerPrefixes are the prefix pairs git writes in a file header, the
@@ -337,7 +361,7 @@ func removesSecretFile(section []string, files map[string]bool) bool {
 // added by a change that also deletes a secret file (a move git did not
 // report), one whose name cannot stand in a header, and one in a section
 // that cannot be read.
-func draftDiff(diff string, changed []string) DraftDiff {
+func draftDiff(diff string, changed []string, copies map[string]string) DraftDiff {
 	files := make(map[string]bool, len(changed))
 	for _, f := range changed {
 		files[f] = true
@@ -407,6 +431,9 @@ func draftDiff(diff string, changed []string) DraftDiff {
 		case secretFrom && !secretTo:
 			out.Withheld = append(out.Withheld, from)
 			fmt.Fprintf(&text, "diff --git a/%s b/%s\n[content left out: it comes from a secret file]\n", from, to)
+		case copies[to] != "" && !secretTo:
+			out.Withheld = append(out.Withheld, to)
+			fmt.Fprintf(&text, "diff --git a/%s b/%s\n[content left out: it is copied from a secret file]\n", from, to)
 		case lostSecret && status == "A" && !secretTo:
 			out.Withheld = append(out.Withheld, to)
 			fmt.Fprintf(&text, "diff --git a/%s b/%s\n[content left out: this change also removes a secret file]\n", from, to)

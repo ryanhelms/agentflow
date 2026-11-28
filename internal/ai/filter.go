@@ -29,6 +29,9 @@ const (
 	// ExcludedSecretMoved: the draft's diffs delete or rename away a secret
 	// file, so a file they add may be that secret under a new name.
 	ExcludedSecretMoved = "secret_moved"
+	// ExcludedSecretCopy: git relates the file to a secret file it was
+	// copied (or renamed) from (aisession.SecretCopies).
+	ExcludedSecretCopy = "secret_copy"
 )
 
 // generatedFiles are left out of a diff by base name; generatedSuffixes
@@ -89,7 +92,7 @@ func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 		// 2. Diffs: secret, binary and generated files lose their content.
 		if p.Kind == PartDiff {
 			var ex []Exclusion
-			t, ex = leaveOut(t, moved)
+			t, ex = leaveOut(t, moved, nil)
 			p.Excluded = append(p.Excluded, ex...)
 		}
 		// 3. Hidden characters made visible.
@@ -369,6 +372,22 @@ func cQuoted(s string) (string, string, bool) {
 	return "", "", false
 }
 
+// DiffRemovesSecret reports whether a diff deletes or renames away a secret
+// file. A gatherer that sends only some files of a diff checks the whole
+// diff, since the deletion may be in a file it does not send.
+func DiffRemovesSecret(diff string) bool {
+	return secretRemoved([]Part{{Kind: PartDiff, Text: diff}})
+}
+
+// LeaveOut is Filter's diff step for a gatherer that picks files out of a
+// larger diff: with moved (DiffRemovesSecret of the whole diff) every added
+// file loses its content, and so does every file in copies (from
+// aisession.SecretCopies), besides the secret, generated and binary files.
+// The exclusions go in the parts the gatherer makes.
+func LeaveOut(diff string, moved bool, copies map[string]string) (string, []Exclusion) {
+	return leaveOut(diff, moved, copies)
+}
+
 // secretRemoved reports whether any diff part deletes a secret file or
 // renames one away. Git shows a moved file as a delete and an add when
 // rename detection is off or the move came with large edits, so then no
@@ -397,7 +416,7 @@ func secretRemoved(parts []Part) bool {
 
 // leaveOut removes the content of secret, binary and generated files from
 // a diff; each file's first line stays, with a line saying why.
-func leaveOut(diff string, moved bool) (string, []Exclusion) {
+func leaveOut(diff string, moved bool, copies map[string]string) (string, []Exclusion) {
 	var b strings.Builder
 	var ex []Exclusion
 	for _, f := range splitDiff(diff) {
@@ -412,6 +431,8 @@ func leaveOut(diff string, moved bool) (string, []Exclusion) {
 			reason = ExcludedUnparsed
 		case moved && f.added:
 			reason = ExcludedSecretMoved
+		case copies[f.path] != "":
+			reason = ExcludedSecretCopy
 		case f.path == "":
 		case secret:
 			reason = ExcludedSecretFile

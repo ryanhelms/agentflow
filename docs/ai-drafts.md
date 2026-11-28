@@ -82,7 +82,11 @@ Agentflow filters the context before it builds the prompt:
   combined diff (`diff --cc`, written for a conflict or a merge);
 - when the draft's diffs delete or rename away a secret-looking file, it leaves out
   every file those diffs add, because git can show a moved file as a delete and an
-  add;
+  add; a reply draft checks the whole branch diff, not only the threads' files;
+- it leaves out every file git finds was copied from a secret-looking file, whatever
+  your `diff.renames` setting. A copy git cannot relate to its source is not found:
+  one edited past git's similarity threshold, or a new untracked file named with
+  `--path`;
 - it shows hidden and control characters as visible codes;
 - it redacts token shapes it knows;
 - it cuts each part to its size limit, and refuses a prompt larger than the limit

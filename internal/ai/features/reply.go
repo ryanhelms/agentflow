@@ -76,10 +76,24 @@ func (replyFeature) Gather(ctx context.Context, a *app.App, r ai.Request) (ai.Co
 		if err != nil {
 			return ai.Context{}, err
 		}
+		// The secret rules see the whole branch diff before files are
+		// picked: a secret file deleted (moved) or copied elsewhere on the
+		// branch is not in the threads' files.
+		names, err := ai.GitDiff(ctx, a, append(append([]string{}, aisession.CopyDetection...), raw.Base, "HEAD", "--")...)
+		if err != nil {
+			return ai.Context{}, err
+		}
+		diff, excluded := ai.LeaveOut(diff, ai.DiffRemovesSecret(diff), aisession.SecretCopies(names))
 		sections := replySections(diff)
 		for _, t := range raw.Threads {
 			if text, ok := sections[t.Path]; ok {
-				c.Parts = append(c.Parts, ai.Part{Kind: ai.PartDiff, Label: "branch changes to the file of thread " + strings.Join(onPath[t.Path], ", "), Source: "git", Text: text})
+				p := ai.Part{Kind: ai.PartDiff, Label: "branch changes to the file of thread " + strings.Join(onPath[t.Path], ", "), Source: "git", Text: text}
+				for _, e := range excluded {
+					if e.Path == aisession.SanitizeLine(t.Path, 512) {
+						p.Excluded = append(p.Excluded, e)
+					}
+				}
+				c.Parts = append(c.Parts, p)
 				delete(sections, t.Path) // one part per file
 			}
 		}
