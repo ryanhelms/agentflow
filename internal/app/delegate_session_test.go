@@ -113,6 +113,15 @@ func discardDelegation(t *testing.T, a *App, afHome, git, acct, hooks, scratch, 
 	t.Helper()
 	m := &endedManager{state: aisession.StateRunning}
 	withManager(t, m)
+	rec, err := aisession.ReadDelegation(afHome, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(afHome, "config.yml")
+	settings := "worktree:\n  root: " + filepath.Dir(filepath.Dir(filepath.Dir(wt))) + "\n  checkouts:\n    target: " + target + "\n"
+	if err := os.WriteFile(cfg, []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	var events []string
 	o := aisession.Options{Home: afHome, EmitDelegate: func(_ context.Context, origin string, e bus.Event) error {
 		events = append(events, string(e.Type)+" "+string(e.Payload))
@@ -131,6 +140,24 @@ func discardDelegation(t *testing.T, a *App, afHome, git, acct, hooks, scratch, 
 	}
 	if _, err := a.AIDelegationDiscardPlan(agent, o, id); codeOf(err) != aisession.AnswerNeedsPerson {
 		t.Fatalf("agent: %v", err)
+	}
+	// Review 6: a record changed on disk to name another branch or
+	// worktree removes nothing.
+	for name, edit := range map[string]func(*aisession.DelegationRecord){
+		"branch":   func(r *aisession.DelegationRecord) { r.Branch = "main" },
+		"worktree": func(r *aisession.DelegationRecord) { r.Worktree = target },
+		"checkout": func(r *aisession.DelegationRecord) { r.Checkout = acct },
+	} {
+		if _, err := aisession.UpdateDelegation(afHome, id, func(r *aisession.DelegationRecord) error { edit(r); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		var sr *gitx.SafeRefusal
+		if _, err := a.AIDelegationDiscardPlan(person, o, id); !errors.As(err, &sr) || sr.Code != gitx.CodeChanged {
+			t.Errorf("a changed %s: %v", name, err)
+		}
+		if _, err := aisession.UpdateDelegation(afHome, id, func(r *aisession.DelegationRecord) error { *r = rec; return nil }); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := a.AIDelegationDiscardPlan(person, o, id); codeOf(err) != aisession.RefuseRunning {
 		t.Fatalf("running: %v", err)

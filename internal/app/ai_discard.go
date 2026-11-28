@@ -11,6 +11,8 @@ import (
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/boundary"
 	"github.com/ryanhelms/agentflow/internal/bus"
+	"github.com/ryanhelms/agentflow/internal/config"
+	"github.com/ryanhelms/agentflow/internal/delegate"
 	"github.com/ryanhelms/agentflow/internal/gitx"
 )
 
@@ -77,6 +79,24 @@ func (a *App) delegationOfHome(ctx context.Context, o aisession.Options, id stri
 	return rec, nil
 }
 
+// recordMatchesSettings refuses a delegation.json that does not name the
+// place the person's own settings give it: the branch delegate/<id>, the
+// worktree <worktree root>/<target>/delegate/<id> and the checkout listed
+// for target. A record changed on disk can then never make ai discard
+// remove another worktree, branch or repository (review 6).
+func recordMatchesSettings(o aisession.Options, rec aisession.DelegationRecord) error {
+	user, _, err := o.Layers()
+	if err != nil {
+		return err
+	}
+	acct, _ := config.AccountHome()
+	wt, branch, checkout := delegate.DelegationPlace(user, acct, rec.Target, rec.ID)
+	if wt == "" || checkout == "" || rec.Branch != branch || filepath.Clean(rec.Worktree) != wt || filepath.Clean(rec.Checkout) != checkout {
+		return &gitx.SafeRefusal{Code: gitx.CodeChanged, Message: "Delegation " + rec.ID + "'s record does not match your settings (worktree.root and worktree.checkouts), so agentflow removes nothing. Remove the worktree with your own git if you want it gone."}
+	}
+	return nil
+}
+
 func samePath(a, b string) bool {
 	if ra, err := filepath.EvalSymlinks(a); err == nil {
 		a = ra
@@ -117,6 +137,9 @@ func (a *App) AIDelegationDiscardPlan(ctx context.Context, o aisession.Options, 
 	}
 	rec, err := a.delegationOfHome(ctx, o, id)
 	if err != nil {
+		return DelegationDiscardPlan{}, err
+	}
+	if err := recordMatchesSettings(o, rec); err != nil {
 		return DelegationDiscardPlan{}, err
 	}
 	if rec.State == aisession.DelegationCreating {
