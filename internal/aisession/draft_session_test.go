@@ -18,6 +18,7 @@ import (
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/aisession/aisessiontest"
 	"github.com/ryanhelms/agentflow/internal/bus"
+	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/harness/harnessdef"
 )
 
@@ -81,7 +82,8 @@ func newDraftRigWith(t *testing.T, s acptest.Script, sessions aisessiontest.Sett
 			r.mu.Lock()
 			r.finished = append(r.finished, finishCall{id, string(targets), stopReason, answer})
 			r.mu.Unlock()
-			b, _ := json.Marshal(map[string]any{"session": id, "feature": "commit", "state": "ready", "candidates": []any{map[string]any{}}, "warnings": []any{}})
+			b, _ := json.Marshal(map[string]any{"session": id, "feature": "commit", "state": "ready", "candidates": []any{map[string]any{}}, "warnings": []any{},
+				"findings": []any{map[string]any{}, map[string]any{}}})
 			return b
 		},
 	})
@@ -265,7 +267,7 @@ func TestDraftPromptAndFinish(t *testing.T) {
 		if e.Type == bus.TypeAIDraftFinished {
 			var p bus.AIDraftFinished
 			_ = json.Unmarshal(e.Payload, &p)
-			if p.Session != string(s.ID) || p.State != "ready" || p.Candidates != 1 {
+			if p.Session != string(s.ID) || p.State != "ready" || p.Candidates != 1 || p.Findings != 2 {
 				t.Errorf("payload %+v", p)
 			}
 		}
@@ -505,5 +507,46 @@ func TestDraftAccountLayer(t *testing.T) {
 	}
 	if plan.Limits.MaxDuration != 45*time.Second || plan.Limits.IdleTimeout > 45*time.Second {
 		t.Errorf("limits %+v, want the account's 45s", plan.Limits)
+	}
+}
+
+// A review (phase 9) names its harness from a list: it runs when the
+// person's list and, with an account layer, the account's list both hold
+// the harness, and is refused when either does not.
+func TestReviewDraftHarnessList(t *testing.T) {
+	r := newDraftRig(t, acptest.Draft(), aisessiontest.Settings{AgentStart: true,
+		Features: config.UserAIFeatures{Review: config.UserAIReview{Harnesses: []string{"other", "drafter"}}}})
+	acct := t.TempDir()
+	write := func(list string) {
+		t.Helper()
+		body := "ai:\n  sessions:\n    agent_start: true\n"
+		if list != "" {
+			body += "  features:\n    review:\n      harnesses: [" + list + "]\n"
+		}
+		if err := os.WriteFile(filepath.Join(acct, "config.yml"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	detach, _ := aisessiontest.InProcessDetach(t)
+	req := aisession.StartRequest{Harness: "drafter", Dir: r.wt, Detach: true, Draft: &aisession.DraftStart{Feature: aisession.FeatureReview, Prompt: draftPrompt, Record: "m", Targets: []byte("{}"), MaxDuration: 10 * time.Minute}}
+	if _, err := r.m.Prepare(person(context.Background()), req); err != nil {
+		t.Fatalf("listed by the person, no account layer: %v", err)
+	}
+	m := aisession.NewManager(aisession.Options{Home: r.home, Version: "test", AccountHome: acct, Detach: detach})
+	for _, list := range []string{"", "other"} {
+		write(list)
+		if _, err := m.Prepare(person(context.Background()), req); refusal(t, err) != aisession.RefuseFeatureOffAccount {
+			t.Errorf("account list %q: %v", list, err)
+		}
+	}
+	write("drafter")
+	if _, err := m.Prepare(person(context.Background()), req); err != nil {
+		t.Fatalf("both layers list the harness: %v", err)
+	}
+	// The person's own list must hold it too.
+	other := req
+	other.Harness = "unlisted"
+	if _, err := r.m.Prepare(person(context.Background()), other); refusal(t, err) != aisession.RefuseNotReady {
+		t.Errorf("unlisted harness: %v", err)
 	}
 }
