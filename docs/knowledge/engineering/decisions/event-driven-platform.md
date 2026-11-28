@@ -5433,3 +5433,813 @@ Answered by the owner on 2026-11-27: each as recommended.
 | 14 | "Phase 8 prompt context", the secret files | Copies count as secret files: every gatherer runs its own copy detection (`aisession.CopyDetection`, copies from every file whatever `diff.renames` says) and leaves out a file copied or renamed from a secret file. A reply draft applies the moved-secret and copy rules to the whole branch diff before it picks the threads' files (`ai.DiffRemovesSecret`, `ai.LeaveOut`). A copy git cannot relate to its source stays a limit: one edited past git's similarity threshold, or an untracked file named with `--path`. `ai.Filter` also withholds every section that comes from (its a/ side, `rename from` or `copy from`) a name any part of the same call withholds as a secret, repeating until nothing changes. A secret committed under a plain name before the draft's diffs begin stays a limit: the commit draft sees only the staged change, so a staged rename of it is sent. |
 | 15 | "Who may request a draft" and the demo: an agent's `--yes` | Owner decision, 2026-11-28: `--yes` is ignored for `ai draft` when the requester is not a person (a note on standard error). The question is asked on standard input, or the agent uses `agentflow_ai_draft` and applies its `confirm_token` after the person approves. `ai run --yes` is unchanged. An agent that ignores its instructions can still answer the question or apply the token itself. |
 
+## Phase 9
+
+*Amendment for phase 9 (issue #168), lanes 9.1 to 9.4 (issues opened by the coordinator when this PR merges).* Phase 9 takes AI across agents and repositories. `agentflow delegate --harness H` starts an ACP session in another repository, in a new worktree agentflow creates there, and the home session follows and cancels it. `agentflow ai review --with H` asks a harness the person listed for a second opinion on the branch's changes, as findings that are shown and never posted. `agentflow ai compare` runs one prompt on two to four harnesses, each in its own new worktree, and shows their diffs and, when a person asks for them, their test results side by side.
+
+**agentflow writes only where it created the place to write, and removes nothing by itself.** Every rule in this section follows from that. A delegation or a compare creates a new branch and worktree, runs a phase 7 session there, and keeps both until a person discards them. In another repository, agentflow writes nothing else.
+
+Everything in the phase 1 to 8 sections, their integration amendments included, still holds unless a paragraph here says it changes.
+
+**No contract Go files in this PR.** As in phases 6 to 8, the contract PR is documentation only. Each contract file below belongs to one lane, which lands it first, verbatim, as a small PR of its own.
+
+| Contract | Go | First PR of lane |
+| --- | --- | --- |
+| Session additions: `StartRequest.Delegate`, `StartRequest.Compare`, `DelegateStart`, `CompareStart`, `Session.Origin`, `Session.Delegation`, `Session.Compare`, `KindDelegate`, `KindCompare`, `EnvSessionRepo`, `Options.FinishCompare`, `Manager.StartGroup`, `Store.CreateGroup`, the phase 9 codes | additions to `internal/aisession/types.go` | 9.1 |
+| Safe worktree creation and removal | `internal/gitx/worktree_safe.go` (declarations) | 9.1 |
+| Delegation over ACP | `internal/delegate/session.go` (declarations), the additive fields in `delegate.go` | 9.1 |
+| Event types and payloads | `internal/bus/types_phase9.go` | 9.1 |
+| AI projection additions | `AIState.Delegations`, `AIState.Compares` and their types in `internal/webui/projection_ai_state.go` | 9.1 |
+| Configuration keys and autonomy actions | `internal/config/ai.go`, `field_meta_table.go`, `autonomy.go` | 9.1 |
+| Review: `FeatureReview`, `Request.With`, `Finding`, `Draft.Findings`, `Draft.Summary`, `Reviewer` | additions to `internal/ai/types.go` | 9.2 |
+| Compare: types, plan, record, limits | `internal/aicompare/types.go`, `doc.go` | 9.3 |
+
+### Phase 9 features
+
+| Feature | What it does | Runs as | Writes |
+| --- | --- | --- | --- |
+| Delegate over ACP (9.1) | starts one ACP session on a task in a listed repository | a phase 7 session (one turn, detached host) in a new `delegate/<id>` worktree of the target | in the target: the new worktree, its admin folder and its branch; then what the session writes there through the chain |
+| Second opinion (9.2) | asks a listed harness for findings on the branch's changes | a phase 8 draft (draft profile, empty folder) | nothing: findings are shown, never posted |
+| Compare (9.3) | runs one prompt on 2 to 4 harnesses | phase 7 sessions, one per harness, each in a new `compare/<id>/<harness>` worktree of the home repository | the new worktrees and branches; what each session writes there through the chain; test output in the agentflow home |
+| Views (9.4) | show delegations and compares in the console | console page, from the `ai` projection | nothing; Cancel only |
+
+### Phase 9 owner decisions
+
+*Answered by the owner on 2026-11-28. They are recorded here, not reopened.*
+
+| # | Decision |
+| --- | --- |
+| 1 | **Delegate over ACP.** agentflow itself creates a new `delegate/<id>` worktree in the target repository, from its default branch, and runs the session there. Targets come only from the repositories the person listed in their own settings (`worktree.checkouts`). There is no `~/GitHub/<name>` fallback for ACP delegation. This write to another repository is the owner's choice, and it is narrow: nothing else in the target is written, not its primary checkout, its existing branches or its other worktrees. `git worktree add` can run repository hooks, filters and other programs from git config, so agentflow stops them ("Phase 9 safe worktree creation") and shows the exact git command in the confirmation. |
+| 2 | **An agent may start a delegated session.** It is always confirmed and gets the `confirm` ceiling: writes there ask, and only a person may allow. The session cannot delegate further. It can be followed and cancelled from home. |
+| 3 | **`ai review --with H`** works only for harnesses in a list the person set: `personal:ai.features.review.harnesses`. An empty list means review is off. Adding a harness is a loosening edit. |
+| 4 | **`ai compare` test command.** It comes only from the person's own settings, never the repository's. It runs only for a compare a person confirmed: an agent cannot get there by applying its own token. Compare worktrees are kept until a person discards them. |
+| 5 | Following earlier decisions: every participating harness is listed in the confirmation. The console starts neither delegations nor compares. An agent's `--yes` is ignored wherever data leaves the machine or a person's confirmation is required, as for `ai draft` (phase 8 integration amendment 15). |
+
+**Coordinator default, not an owner decision:** delegate and compare worktrees are never removed automatically. Removal is the person-only command `agentflow ai discard ID`, which first lists what would be lost.
+
+**Restrictive readings, open for the owner.** These questions change what agents may do, what leaves the machine or what gets deleted, and nothing above answers them. The contract takes the most restrictive option. Each is marked **(R*n*)** where it applies.
+
+| | Question | Taken |
+| --- | --- | --- |
+| R1 | Does a person's delegated session follow the person's allow rules in the target? | No. Every delegated session gets the `confirm` ceiling, whoever starts it, because rules are worktree-relative globs written for other repositories. |
+| R2 | With `AGENTFLOW_HOME` set to another home (phase 7 amendment 39), may that home alone list a target, a review harness or a test command? | No. The account's own home must list the same target path, the same harness in its review list and the same test command (`target_not_listed_account`, `feature_off_account`, `test_command_account`). Otherwise an agent-chosen home could pick where agentflow writes, where data goes or what code runs. |
+| R3 | May a session delegate out of a home repository that set `repo:ai.sessions.disabled`? | No (`repo_disabled`). Either repository turning sessions off refuses. |
+| R4 | May home answer the delegated session's asks? | No. Home follows and cancels. Answers, allow and reject, stay in the target's scope, as phase 7 amendment 25 has them. |
+| R5 | May the console request a review? | No. Phase 8 owner decision 3 allowed drafts only, and the console has no harness picker. The console shows finished reviews. |
+| R6 | Whose `worktree.root` places the new worktrees? | The person's (`personal:worktree.root`, else `~/.worktrees`) only. A repository's `worktree.root` is ignored for delegations and compares, so a target cannot choose where agentflow writes. |
+| R7 | A delegation or compare with the same ID already exists. | Refuse (`delegation_exists`, `compare_exists`). Never reuse, overwrite or reset a branch or worktree. |
+| R8 | Do `agentflow finish` and `agentflow sweep` remove `delegate/*` and `compare/*` worktrees once merged? | No. They report them as `protected`, with the `ai discard` fix. |
+| R9 | With an agent-chosen `AGENTFLOW_HOME`, may that home's `worktree.root` decide where a delegation checks out another repository? | No. A delegation needs the account layer's effective personal root to be the same (`worktree_root_account`). A compare uses the session home's root, since an agent can already add worktrees of its own repository anywhere with git. Both refuse a root inside a repository, the agentflow home, the account's `~/.agentflow` or `~/.agentflow-ui` (`worktree_root_unsafe`). |
+
+### Phase 9 corrections to the plan
+
+The plan's phase 9 section is wrong in these places. The contract follows the text here.
+
+1. **"Starts and follows an ACP session in another repo"** breaks phase 7 owner decision 1: a session runs only in the starting process's worktree. Owner decision 1 above narrows it. A session may also run in a worktree that agentflow itself created for a delegation or a compare, named by a record agentflow wrote. That directory never comes from an input ("Phase 9 amendments", 1).
+2. **"Without tmux"**: tmux stays the default transport. ACP is chosen with `--harness`. This is additive, not a breaking change.
+3. **Lane 9.3 cannot live in `internal/ai/features/compare.go`.** That package may not write ("Phase 8 nothing is applied automatically"), and a compare creates worktrees, runs `ai run` sessions and runs tests. Compare is its own package, `internal/aicompare`.
+4. **"A different harness"**: agentflow cannot know which harness wrote a diff. "Different" means one the person listed for review.
+5. **Lane 9.4 also owns the delegated-session view** (`static/ai-delegate.*`), not only the compare view.
+6. **The lane file lists are incomplete.** Missing: the session variable naming the repository, the session scope, safe worktree creation, the configuration keys, events, projection, commands and tools, fake agent modes, `ai discard`, and the sweep exclusion. The ownership map below is complete.
+
+### Phase 9 patterns
+
+| Piece | GoF / EIP pattern | Go |
+| --- | --- | --- |
+| Choosing tmux or ACP for `delegate` | Strategy on `Request.Harness` | `delegate.Build` / `delegate.BuildSession` |
+| Creating a worktree with nothing else running | Command with a fixed environment; Content Filter over git config | `gitx.PlanSafeAdd`, `gitx.ApplySafeAdd` |
+| Delegated session followed from home | Process Manager (phase 7's) with a correlation ID (`Session.Delegation`); Event Notification to the home store | `aisession.Manager`, `ai.delegate.changed` |
+| A compare: start N, wait, gather, test | Scatter-Gather; Aggregator keyed by compare ID | `aicompare.Start`, `Options.FinishCompare`, `aicompare.Finish` |
+| All of a compare's sessions or none | Transactional client: one store lock | `Store.CreateGroup` |
+| Review | Template Method (phase 8's), with findings in place of candidates | `ai.PrepareReview`, `features/review.go` |
+| Kept worktrees | Claim Check: `delegation.json`, `compare.json` | `<home>/ai/delegations/`, `<home>/ai/compares/` |
+
+### Phase 9 session additions (lane 9.1)
+
+Additions to `internal/aisession/types.go`:
+
+```go
+// EnvSessionRepo carries the session's repository: its common git
+// directory, resolved. It is boundary.SessionEnv, so the pre-bash hook and
+// the git hooks treat that repository as the session's home.
+const EnvSessionRepo = boundary.SessionEnv // "AGENTFLOW_SESSION_REPO"
+
+const (
+    KindDelegate = "delegate" // a delegated session
+    KindCompare  = "compare"  // one run of a compare
+)
+
+// DelegateStart runs the session in a delegation's worktree. Only
+// internal/delegate sets it, from a delegation record it wrote.
+type DelegateStart struct {
+    ID   string // "aid_" and 16 hex: the delegation
+    From string // the starting process's own directory (the home worktree)
+}
+
+// CompareStart runs the session in a compare's worktree. Only
+// internal/aicompare sets it, from a compare record it wrote.
+type CompareStart struct {
+    ID   string // "aic_" and 16 hex
+    From string
+}
+
+type StartRequest struct {
+    // ... phase 7 and 8 fields unchanged ...
+    Delegate *DelegateStart // phase 9; Dir is then the delegation's worktree
+    Compare  *CompareStart  // phase 9; Dir is then this run's worktree
+}
+
+// Session gains:
+//   Origin     string `json:"origin,omitempty"`     // home common git dir of a delegated session
+//   Delegation string `json:"delegation,omitempty"` // aid_...
+//   Compare    string `json:"compare,omitempty"`    // aic_...
+
+// Options gains FinishCompare, called by the host after a compare run's
+// session ended and before ai.session.ended. ops.AISessionOptions wires it
+// to aicompare.Finish. nil leaves the run without a diff.
+//   FinishCompare func(ctx context.Context, s Session)
+
+// Manager gains StartGroup: every request is a compare run of one compare;
+// all sessions start, or none does.
+//   StartGroup(ctx context.Context, rs []StartRequest) ([]Session, error)
+// Store gains CreateGroup: Create for several records under one lock,
+// counting them together against max_running and the hourly starts.
+//   CreateGroup(ss []Session, prompt string, caps Caps) ([]Session, error)
+```
+
+- **The directory rule.** With `Delegate` or `Compare` set, `prepare` does not take the worktree from `Dir` alone. It reads the record (`delegations/<id>/delegation.json` or `compares/<id>/compare.json`). It refuses `not_worktree` unless all of these hold:
+  - `Dir` is the record's worktree, a linked worktree on the record's branch.
+  - `From` is inside a worktree of the record's home repository.
+  - The record is in state `creating`.
+
+  No other caller sets these fields. `TestOnlyDelegateAndCompareSetStartDir` parses the source and fails otherwise.
+- **Repository restrictions.** A delegated session reads `repo:ai.*` from the target worktree, as phase 7 does for any session's worktree. The home repository's `repo:ai.sessions.disabled` refuses as well (R3). The person's layer is the starter's, under the phase 7 account rules. The `confirm` ceiling is always set (R1).
+- **Caps.** A delegated session counts as an `ai run` session. A compare run counts as one too: `max_running`, one per worktree and 10 starts an hour, across homes (phase 7 amendment 39).
+- **Scope** (phase 7 amendment 25). `List`, `Get`, `Items` and `Cancel` also match a session whose `Origin` is the caller's common directory. `Answer` matches only `Common` (R4). A compare run's `Common` is the home repository's, so every phase 7 rule applies to it unchanged.
+- **Events.** A delegated session publishes `ai.session.*` to the target's store (phase 7). Its host also publishes `ai.delegate.changed` to the home store. The host of each compare run publishes `ai.compare.changed` after `FinishCompare`.
+- **One turn per session**, as in phase 7 decision 2.
+
+### Phase 9 session environment (lane 9.1)
+
+`ai run` sessions do not carry `AGENTFLOW_SESSION_REPO` today. `buildEnv` sets only the listed names and drops every `AGENTFLOW_*` of the parent (`credentialNameOK`, the phase 7 "Nothing else passes" rule). So the boundary hooks inside a session fall back to the folder they run in.
+
+- **Every session**, of every kind (`ai run`, draft, delegate, compare), gets `AGENTFLOW_SESSION_REPO=<the session's own common git directory, resolved>`. It goes to the harness and to agentflow-run terminals. For a draft, that is the starting worktree's repository. For a delegated session, it is the target's.
+- `refusedEnvName` adds `AGENTFLOW_SESSION_REPO`, so an agent's terminal `env` cannot change it.
+- `TestSessionEnvironment` adds the name. The confirmation's `env_names` lists it, which changes the summary and its golden files additively.
+
+### Phase 9 safe worktree creation (lane 9.1)
+
+Delegations and compares create worktrees only through `gitx.PlanSafeAdd` and `gitx.ApplySafeAdd`, and remove them only through `gitx.PlanSafeRemove` and `gitx.ApplySafeRemove`. `agentflow start --worktree` is unchanged.
+
+```go
+package gitx
+
+// SafeAdd is one new worktree on one new branch.
+type SafeAdd struct {
+    Checkout string // the repository's primary checkout, absolute
+    Path     string // the new worktree, absolute; must not exist
+    Branch   string // a new branch: delegate/aid_... or compare/aic_.../<harness>
+    Start    string // a full commit SHA
+}
+
+// SafePlan says exactly what runs and what is written. It is part of the
+// confirmation, and ApplySafeAdd refuses (changed) when a fresh plan differs.
+type SafePlan struct {
+    Git         string   `json:"git"`          // the git program, "~/..."
+    Argv        []string `json:"argv"`         // the exact command line, every -c included
+    EnvNames    []string `json:"env_names"`    // names only
+    Hooks       []string `json:"hooks"`        // hook files and config hooks present that will not run
+    Filters     []string `json:"filters"`      // filter drivers configured, all emptied
+    Writes      []string `json:"writes"`       // the worktree, .git/worktrees/<name>, refs/heads/<branch> and its reflog
+    Notes       []string `json:"notes"`        // e.g. "Git LFS files are checked out as pointers"
+}
+
+func PlanSafeAdd(ctx context.Context, a SafeAdd) (SafePlan, error)
+func ApplySafeAdd(ctx context.Context, a SafeAdd, p SafePlan) error
+func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePlan, Loss, error)
+func ApplySafeRemove(ctx context.Context, checkout, path, branch string, p SafePlan) error
+
+// SafeGit runs one read-only git command (status, diff, log, show, ls-files,
+// rev-parse, for-each-ref, config --list, and add or diff on a private index)
+// with the environment and -c list of SafePlan, computed again from the
+// configuration as it is now.
+func SafeGit(ctx context.Context, dir string, args ...string) (string, error)
+
+// Loss is what discarding a worktree and its branch loses.
+type Loss struct {
+    Changed   []string `json:"changed"`   // tracked paths with changes, at most 50
+    Untracked []string `json:"untracked"` // at most 50
+    Commits   []string `json:"commits"`   // "<short sha> <subject>" on the branch and on no other branch or remote ref, at most 50
+    More      int      `json:"more"`      // entries left out
+}
+```
+
+**What runs: git, and nothing it would start.** The planner reads the effective configuration with `git config --list --show-scope` (a read; it runs nothing). Then it builds one command:
+
+- **The program.** `git`, resolved on the phase 7 session PATH rules, which drop entries inside any repository. It runs with a fixed environment: that PATH, the account `HOME`, `XDG_CONFIG_HOME` under the phase 7 rule, `LANG`, `LC_*`, `TZ`, `GIT_TERMINAL_PROMPT=0` and `GIT_NO_LAZY_FETCH=1`. No other variable passes, so the parent's `GIT_DIR`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS`, `GIT_EXEC_PATH` and `GIT_SSH*` cannot steer it.
+- **The command line.** `git -c core.hooksPath=<an empty 0700 folder in the agentflow home> -c hook.<name>.enabled=false (every name in a hook.<name>.command or hook.<name>.event key) -c filter.<d>.smudge= -c filter.<d>.clean= -c filter.<d>.process= -c filter.<d>.required=false (every driver d in a filter.<d>.* key) -c core.fsmonitor=false -c submodule.recurse=false -c protocol.allow=never -c gc.auto=0 -c maintenance.auto=false worktree add -b <branch> <path> <sha>`.
+- **Evidence** (git 2.56.1, a scratch repository, 2026-11-28). The setup planted marker-writing `post-checkout`, `reference-transaction` and `post-index-change` hooks, a smudge filter applied by `.gitattributes` to every file, `core.fsmonitor`, and a config hook (`hook.cfg.event=post-checkout`). With the command above, no marker appeared, the file was checked out unfiltered, and the primary checkout's `.git/index` and `git status` were unchanged. Two findings bind the contract:
+  - `core.hooksPath` alone does **not** stop a config hook.
+  - `hook.post-checkout.enabled=false` did not stop it either. Only `hook.<name>.enabled=false` did.
+
+  Lane 9.1 repeats this as a Go test (`TestSafeAddRunsNothing`) against every git version CI has. It checks git-config(1) of those versions for any other key that runs a program during `worktree add`, branch creation or checkout. It adds each one to the command line, or refuses when it cannot be neutralized, as an amendment.
+- **Refusals**, before anything is written:
+  - `git_partial_clone`: `extensions.partialClone` or a `remote.*.promisor`. A missing object would fetch over the network.
+  - `git_config`: the configuration cannot be listed.
+  - `branch_exists`, `worktree_exists`.
+  - `path_in_repository`: the path or its nearest existing parent is inside a git working tree.
+  - `changed`: the fresh plan differs from the confirmed one.
+- **What is written.** The new worktree folder (its missing parents created 0700), `.git/worktrees/<name>/`, `refs/heads/<branch>` and its reflog. Nothing else: not the primary checkout's index, HEAD or files, no existing ref, no other worktree, no configuration.
+- **Every git command agentflow runs for a delegation or a compare** goes through `SafeGit` or the safe add and remove, never `gitx.Repo.Git`. That covers the loss listing, the compare diff with its private index (adding files to it runs clean filters), the base and control-file reads, and removal. A session's harness can write the shared `.git/config` with its own tools, adding a filter, an fsmonitor or a config hook. So the `-c` list is computed again for every command, and nothing it adds runs when the host captures a diff or a person discards. (The first experiment showed a plain `git status` running both `core.fsmonitor` and `post-index-change`.)
+- **Removal** uses the same program, environment and `-c` list, with `worktree remove --force <path>` and then `branch -D <branch>` for that one branch. It refuses when the path is no longer a worktree of that repository on that branch (`changed`).
+
+### Phase 9 delegate over ACP (lane 9.1)
+
+`delegate.Request` gains `Harness string`. Empty keeps the tmux and native transports exactly as they are. Set, `app.Delegate` calls `delegate.BuildSession`, and `Plan` gains `Session *SessionPlan` with status `session`, and then `session_started` (additive).
+
+```go
+package delegate
+
+// SessionPlan is the confirmation summary of an ACP delegation. It hashes
+// the same on the preview and on the confirmed call: no time, no random part.
+type SessionPlan struct {
+    Delegation   string         `json:"delegation"` // "aid_" + the first 16 hex of SHA-256(home common, target common, start, harness, message)
+    Target       string         `json:"target"`     // the worktree.checkouts name
+    Checkout     string         `json:"checkout"`   // "~/..."
+    StartRef     string         `json:"start_ref"`  // origin/<default>, else <default>; never fetched
+    Start        string         `json:"start"`      // its full SHA
+    StartDate    time.Time      `json:"start_date"` // its committer date, so a stale base shows
+    Worktree     string         `json:"worktree"`   // <personal worktree root>/<target>/delegate/<id>, "~/..."
+    Branch       string         `json:"branch"`     // delegate/<id>
+    Git          gitx.SafePlan  `json:"git"`
+    AI           aisession.Plan `json:"ai"`            // harness, env names, ceiling (always confirm), limits, MCP, prompt
+    ControlFiles []string       `json:"control_files"` // every control file at Start: the harness loads them
+    Keep         string         `json:"keep"`          // fixed text: kept until agentflow ai discard <id>
+}
+```
+
+**Checks, in order** (each a refusal code with fix text):
+
+1. `nested`: the requester is a session, or `AGENTFLOW_ACP_SESSION` is set. This holds for both transports. The session never-list already denies `agentflow delegate` in terminals.
+2. `usage`: `--agent` or `--start` given with `--harness`.
+3. `target_not_listed`: the name is not a key of `worktree.checkouts` in the person's layer. The map is read directly: `Settings.Checkout`'s `~/GitHub/<name>` fallback is not used.
+4. `target_not_listed_account` (R2).
+5. `target_owner`: `--repo OWNER/NAME` and the checkout's `origin` is another repository.
+6. `target_not_primary`: the listed path is not a primary checkout.
+7. `target_is_home`.
+8. `repo_disabled`: the home or the target at `Start` (`git show <sha>:.agentflow/config.yml`, a read) sets `ai.sessions.disabled` (R3).
+9. `no_base`.
+10. `delegation_exists` (R7); `worktree_root_account`, `worktree_root_unsafe` (R9).
+11. The `PlanSafeAdd` refusals.
+12. The phase 7 session checks, against the target worktree as it will be: `agent_start_off`, `not_ready`, `plugin_launch`, the environment checks and the caps.
+13. Then the confirmation.
+
+**Apply**, on the confirmed call:
+
+1. Plan again. The gate refuses a changed plan (`operation_changed`): a moved start, a new hook or filter, a changed harness.
+2. Under the store lock, write `<home>/ai/delegations/<id>/delegation.json` (0600, state `creating`).
+3. `ApplySafeAdd`.
+4. `Manager.Start` with `Delegate`, always detached.
+5. Set state `started` with the session ID, and publish `ai.delegate.changed`.
+
+A failure after step 2 sets state `failed` with its code and keeps whatever was created. Nothing is rolled back or removed.
+
+**The task** is sent as `delegate.Message` (`[agentflow delegate from <home>] <task>`), at most the phase 7 prompt cap of 4 KiB. **Gate:** class `local`, action `delegate.session`, on the mandatory list, with `Plan.Force` for every requester. The tmux path keeps action `delegate`, unchanged.
+
+### Phase 9 second opinion (lane 9.2)
+
+Additions to `internal/ai/types.go`:
+
+```go
+const FeatureReview FeatureID = "review"
+
+// Request gains With: review only, the harness from --with. ValidateRequest
+// refuses it for any other feature (usage).
+//   With string
+
+// Finding is one review finding. The model names a file only by its
+// target index; agentflow maps it.
+type Finding struct {
+    Target   *Target `json:"target,omitempty"` // a changed file; nil: the change as a whole
+    Line     int     `json:"line,omitempty"`   // shown only; 0 when none
+    Severity string  `json:"severity"`         // high, medium, low, note
+    Title    string  `json:"title"`            // one line, 200 bytes
+    Detail   string  `json:"detail,omitempty"` // 4 KiB
+}
+
+// Draft gains, for a review:
+//   Findings []Finding `json:"findings,omitempty"` // at most 50
+//   Summary  string    `json:"summary,omitempty"`  // 2 KiB
+
+// Reviewer is the optional interface of a feature whose result is findings,
+// not candidates. ai.Finish calls it instead of Candidates.
+type Reviewer interface {
+    Findings(c Context, answer any) (summary string, findings []Finding, issues []Issue)
+}
+```
+
+- **Context** (`features/review.go`, through the new read method `app.ReviewDraftContext` in `internal/app/ai_review.go`):
+  - `files`, numbered as targets of kind `file`.
+  - `diffstat`.
+  - `diff`: the branch against its base (phase 8's base rule), 64 KiB, and the staged changes, 32 KiB.
+  - `commits` on the branch, 16 KiB.
+  - `task`: title and type, 4 KiB.
+  - The caller's `hint`.
+
+  Every part goes through phase 8's `Filter`, secret rules and copy rules (phase 8 amendment 14). Untracked files are not sent.
+- **Answer:** `{"summary": "...", "findings": [{"file": 2, "line": 14, "severity": "high", "title": "...", "detail": "..."}]}`. `file` 0 means the whole change. An index out of range, an unknown severity or a 51st finding is an issue, and that finding is dropped.
+- **Result state.** `ready` when the answer parsed, even with no findings ("no findings" is a result). `failed` as in phase 8. `invalid` only when every finding was dropped. A review has no candidates, so it **posts nothing**: no `review.reply`, no comment, no check. `TestReviewPostsNothing` asserts that the draft holds no candidate and that no write method of `app` is reachable from `features/review.go`.
+- **Routing.**
+  - `ai.RouteReview(user, with)` refuses `review_off` when the list is empty and `review_harness_off` when `with` is not in it. With an account layer, the harness must be in both lists (`feature_off_account`, R2).
+  - `Route`, `IDs()`, `Features()` and `AIState.Features` stay draft-only. `Known` accepts `review`, so `Register` takes it.
+  - `ai draft review` and `agentflow_ai_draft {feature: review}` are refused `usage` with the fix `ai review --with H`. So `agentflow_ai_draft` keeps "no input names a harness".
+  - `TestEveryFeatureHasAHarnessField` checks `review` against `ai.features.review.harnesses`.
+- **Session:** the phase 8 draft profile, caps and retention, `Kind` `draft`, `Feature` `review`.
+
+### Phase 9 compare (lane 9.3)
+
+`internal/aicompare/types.go`:
+
+```go
+package aicompare
+
+type ID string // "aic_" + the first 16 hex of SHA-256(home common, base, harnesses in order, prompt)
+
+const (
+    MinHarnesses   = 2
+    MaxHarnesses   = 4 // and never more than max_running minus the running sessions
+    MaxDiffStored  = 1 << 20  // per run, in the compare store; past it "cut"
+    MaxDiffShown   = 64 << 10 // per run, in tool output, CLI text and the console
+    MaxTestOutput  = 256 << 10 // per run, the tail kept
+    MaxTestShown   = 64 << 10
+    DefaultTestTimeout = 10 * time.Minute
+)
+
+type Request struct {
+    Harnesses []string // distinct harness IDs, in the order shown
+    Prompt    string   // at most the phase 7 prompt cap
+    Dir       string   // the starting process's own directory
+}
+
+// Plan is the confirmation summary.
+type Plan struct {
+    Compare     ID            `json:"compare"`
+    Base        string        `json:"base"`    // HEAD's full SHA in the starting worktree
+    Branch      string        `json:"branch"`  // the starting worktree's branch
+    NotCarried  []string      `json:"not_carried,omitempty"` // uncommitted paths, which the runs do not get
+    Runs        []RunPlan     `json:"runs"`
+    Tests       string        `json:"tests"` // "after the sessions end, in each worktree" | "not_run: needs_person" | "not_run: no_test_command"
+    TestCommand []string      `json:"test_command,omitempty"` // the person's words, as they will run
+    TestTimeout time.Duration `json:"test_timeout"`
+    Keep        string        `json:"keep"` // fixed text: kept until agentflow ai discard <id>
+}
+
+type RunPlan struct {
+    Harness  string         `json:"harness"`
+    Worktree string         `json:"worktree"` // <personal worktree root>/<repo>/compare/<id>/<harness>
+    Branch   string         `json:"branch"`   // compare/<id>/<harness>
+    Git      gitx.SafePlan  `json:"git"`
+    AI       aisession.Plan `json:"ai"`
+}
+
+type State string // creating, running, ended, testing, done, failed, cancelled
+
+// Compare is compares/<id>/compare.json (0600).
+type Compare struct {
+    ID        ID                  `json:"id"`
+    Common    string              `json:"common"`
+    Base      string              `json:"base"`
+    State     State               `json:"state"`
+    Code      string              `json:"code,omitempty"`
+    StartedBy aisession.Requester `json:"started_by"`
+    Runs      []Run               `json:"runs"`
+    CreatedAt time.Time           `json:"created_at"`
+    EndedAt   *time.Time          `json:"ended_at,omitempty"`
+}
+
+type Run struct {
+    Harness     string       `json:"harness"`
+    HarnessName string       `json:"harness_name"`
+    Session     aisession.ID `json:"session"`
+    Worktree    string       `json:"worktree"`
+    Branch      string       `json:"branch"`
+    Code        string       `json:"code,omitempty"` // the session's end code
+    Files       []string     `json:"files"`          // changed paths against Base, untracked included
+    DiffStat    string       `json:"diffstat"`
+    DiffBytes   int          `json:"diff_bytes"`
+    Cut         bool         `json:"cut,omitempty"`
+    Test        *Test        `json:"test,omitempty"`
+}
+
+type Test struct {
+    Argv       []string            `json:"argv"`
+    Code       string              `json:"code"` // passed, failed, timeout, refused
+    Exit       int                 `json:"exit"`
+    DurationMS int64               `json:"duration_ms"`
+    Bytes      int                 `json:"bytes"`
+    RanBy      aisession.Requester `json:"ran_by"` // always a person
+    At         time.Time           `json:"at"`
+}
+```
+
+- **Start.** Plan, then the gate (class `local`, action `ai.compare`, mandatory, `Plan.Force`). Then, under the store lock, write `compare.json` (`creating`), run `ApplySafeAdd` for each run at `Base`, and call `Manager.StartGroup`, always detached. A failed worktree or start sets the compare `failed`, starts nothing more and keeps what was created. A compare of 3 or 4 harnesses needs `max_running` raised from its default of 2: otherwise `limit_running`.
+- **Each run** is an ordinary phase 7 session in its own worktree: the chain, the ceiling of its starter (an agent's compare has the `confirm` ceiling), asks and answers in the home repository's scope.
+- **Finish** (`aicompare.Finish`, the host's `FinishCompare`). It reads the run's changes against `Base` through a private index (as `gitx.Repo.PreviewCommit` does, `--no-ext-diff --no-textconv`, untracked files included). It never touches the worktree's own index. It stores the diff in `compares/<id>/runs/<harness>.diff` (0600, sanitized, cut at `MaxDiffStored`), updates the run under the lock, and sets the compare `ended` when every run has ended.
+- **Tests run only for a person**, after every run has ended:
+  - **Who.** A person's foreground `ai compare` at a terminal waits for `ended`, then runs them (`testing`, then `done`). Otherwise the compare stays `ended`, its tests `not_run`. A person runs them later with `ai compare test ID`, under the `ai respond --allow` person rules: a terminal on standard input, no agent environment, `--yes` ignored. The command is shown and confirmed y/N. An agent's compare never runs tests, even after it applies a confirm token (owner decision 4).
+  - **The command.** Only `personal:ai.compare.test_command`, the same in the account layer (R2). It is split into words by agentflow, never run by a shell. The never-list and `boundary.Checker` check it, and its program is resolved on the session PATH rules.
+  - **How it runs.** In each worktree in turn, with the phase 7 terminal environment (no `credential_env` values) and `AGENTFLOW_SESSION_REPO`. Each run is in its own process group, killed at the timeout or on Ctrl-C. The output tail is sanitized, kept in `compares/<id>/runs/<harness>.test` (0600) and capped. In a test binary the program must be inside `os.TempDir()` (`test_guard`).
+- **Cancel.** `ai cancel aic_...` cancels every running run and sets the compare `cancelled`. Kept worktrees stay.
+- **Retention.** Compare and delegation records are never pruned. Phase 7 retention still prunes their sessions' transcripts. `ai discard` removes a record with its worktrees.
+
+### Phase 9 discard (lanes 9.1 and 9.3)
+
+`agentflow ai discard ID [--json]` is a CLI-only command, as `ai respond --allow` is, and only a person may run it. It takes an `aid_` or `aic_` ID of the caller's home repository.
+
+1. It refuses while a session of that ID runs (`running`).
+2. It shows each worktree, its branch and its `gitx.Loss`: changed and untracked paths, and commits on no other branch or remote ref.
+3. It asks y/N. `--yes` is ignored, an agent environment or a non-terminal is refused `needs_person`, and `policy.ForbiddenAlways` adds `agentflow ai discard` for agents.
+4. It runs `ApplySafeRemove` for each worktree, removes the record, and publishes `ai.delegate.changed` or `ai.compare.changed` with state `discarded`.
+
+In the target of a delegation, it touches only that worktree and `delegate/<id>`. Branches the session created itself are not deleted. They are listed when they point into the removed worktree's commits.
+
+### Phase 9 who may start what
+
+| Who | `delegate --harness` | `ai review --with` | `ai compare` | `ai compare test`, `ai discard` |
+| --- | --- | --- | --- | --- |
+| A person in a terminal | yes; summary, y/N; `--yes` accepted | yes; manifest; `ai.review` per autonomy (`auto` skips) | yes; summary, y/N; `--yes` accepted; tests after the runs | yes, person rules; `--yes` ignored |
+| An agent (MCP, or the CLI in an agent session) | yes while `agent_start` is on; always `needs_confirmation`; `--yes` ignored | the same | the same; tests never | no (`needs_person`) |
+| A session | no (`nested`) | no (`nested`) | no (`nested`) | no |
+| A plugin | no: `delegate` is not in `manifest.InvocableCommands`, nor is any `ai.*` | no | no | no |
+| The console | no | no (R5) | no | no; it may Cancel |
+
+The phase 7 caveat holds: an agent that applies its own token starts a delegation or a compare without the person. What still holds then: the target is one the person listed; the session has the `confirm` ceiling, so no write through agentflow happens without a person's allow; no test command runs; nothing is removed.
+
+### Phase 9 commands and tools
+
+| Spec | CLI | MCP tool | Class, action | Gate | Events | Result |
+| --- | --- | --- | --- | --- | --- | --- |
+| `delegate` (changed, additive) | `delegate --repo NAME [--harness H] [--agent claude\|codex] [--start] [--dry-run] [--json] [--yes] TASK` | `agentflow_delegate`, gains `harness` | tmux: `local`, `delegate`; ACP: `local`, `delegate.session` (mandatory) | in `app.Delegate` | worktree; ACP also `ai.delegate.changed` to home | `Plan`, with `session` for ACP |
+| `ai.review` | `ai review --with H [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json]` | `agentflow_ai_review {with, hint?, dry_run?, confirm_token?}` | `remote`, `ai.review` | in Run (phase 8 amendment 3), `Plan.Force` for non-persons | worktree | the `Draft` with findings; or `{session, state: running, next}` |
+| `ai.compare` | `ai compare --harness H --harness H [--harness H]... [--detach] [--dry-run] [--yes] [--json] PROMPT` (`-` reads stdin) | `agentflow_ai_compare {harnesses, prompt, dry_run?, confirm_token?}` | `local`, `ai.compare` (mandatory) | `GateByInvoker`, `Plan.Force` | worktree | `--dry-run`: the `Plan`; else the `Compare` |
+| `ai.compare.status` | `ai compare status [ID] [--json]` | `agentflow_ai_compare_status {compare?}` (read-only) | `read` | none | none | the compares, or one with each run's diff (`MaxDiffShown`) and test |
+| `ai.compare.test` | `ai compare test ID [--json]` (CLI only) | none | `local`; person rules, not an autonomy action | in Run | worktree | the `Compare` |
+| `ai.discard` | `ai discard ID [--json]` (CLI only) | none | `local`; person rules, not an autonomy action | in Run | worktree | `{id, removed, loss}` |
+
+- **Tool inputs** name no directory, worktree, path, environment, limit, requester or test command. `agentflow_delegate`'s `harness` is optional, so existing calls are unchanged. `agentflow_ai_cancel`'s `session` also accepts a compare ID (additive). `agentflow_ai_status` lists delegated sessions whose `Origin` is the caller's repository, with `delegation` set.
+- **The confirmation lists every participating harness** (ID, name, version, path) and, for delegate and compare, each `SafePlan` (git program, argv, env names, hooks and filters stopped, writes, notes). For a delegation it also lists the target's control files at `Start`, with the phase 7 warning that the harness loads them.
+- **`Describe`** gives `delegate to <name> (session)`, `ai review <harness>` or `ai compare <n> harnesses`, and the branch. It never gives the task, prompt, hint or paths.
+- **Text output.** Model and agent text is prefixed `| ` (phase 8). `ai compare status ID` prints one block per run: harness, end code, changed files, diffstat, test code. `--json` prints the record.
+- **The usage text** gains `[--harness H]` on `delegate`, plus `ai review`, `ai compare`, `ai compare status`, `ai compare test` and `ai discard`.
+- **The plugin skills.**
+  - `delegate` gains `--harness`.
+  - `ai` gains review, compare and discard.
+  - `agentflow` lists `agentflow_ai_review`, `agentflow_ai_compare`, `agentflow_ai_compare_status` and the `harness` input. It says that every start needs the person's confirmation, that a review posts nothing, and that only the person runs tests and discards.
+- **`TestEveryWriteOperationEmitsEvents`** lists `ai.review`, `ai.compare`, `ai.compare.test` and `ai.discard`. No lane edits `parity_test.go`.
+
+### Phase 9 configuration keys (lane 9.1)
+
+Additive to `config.UserAI`; personal only, so a repository can set none of them.
+
+```go
+type UserAIFeatures struct {
+    // ... phase 8 fields unchanged ...
+    Review UserAIReview `yaml:"review,omitempty"` // phase 9; not a draft feature: IDs() and Harness() leave it out
+}
+
+type UserAIReview struct {
+    Harnesses []string `yaml:"harnesses,omitempty"` // harness IDs; empty: review is off
+}
+
+type UserAICompare struct { // UserAI.Compare, yaml:"compare,omitempty"
+    TestCommand string         `yaml:"test_command,omitempty"` // one command line, split into words by agentflow; no shell
+    TestTimeout *time.Duration `yaml:"test_timeout,omitempty"`
+}
+```
+
+| ID | Widget | Default | Limits | Label | Applies | Loosens |
+| --- | --- | --- | --- | --- | --- | --- |
+| `personal:ai.features.review.harnesses` | `chips` | [] (off) | 8, each a harness ID | Harnesses for second opinions | `live` | `enable` (an entry added) |
+| `personal:ai.compare.test_command` | `text` | "" (none) | 1 KiB; no shell metacharacters | Test command for compares | `live` | `enable` (set or changed) |
+| `personal:ai.compare.test_timeout` | `duration` | 10m | 1m to 1h | Test time limit per worktree | `next-run` | `enable` (raised) |
+| `personal:worktree.checkouts` (existing) | `kv-table` | {} | | Primary checkouts | `live` | **new:** `enable` (an entry added or its path changed): it names a repository agentflow may write a delegation into |
+
+- The check chain (`internal/settings/check_ai.go`):
+  - A review harness ID must pass the phase 6 ID rule, and an unknown one is a warning (phase 8's rule).
+  - The test command must split into at least one word, with no `|;&<>$` or backquote and no line break (error).
+  - A `worktree.checkouts` path must be absolute after `~` expansion (error).
+- **Account layer** (amendment 39, extended): the review list is the intersection, the test command must be equal, the timeout takes the lower value, and a target must be listed with the same resolved path in both (R2).
+- Every label gets a one-sentence description in the table file, in the phase 7 style.
+
+**Autonomy actions** (`internal/config/autonomy.go`):
+
+| Action | Class | Mandatory | Text |
+| --- | --- | --- | --- |
+| `delegate.session` | `local` | yes | Starts an AI session in a new worktree of another repository. |
+| `ai.review` | `remote` | no (as `ai.draft`) | Sends the branch's changes to a harness for a second opinion. |
+| `ai.compare` | `local` | yes | Starts AI sessions in new worktrees, one per harness. |
+
+`ai.compare.test` and `ai.discard` are not autonomy actions: the person rules alone decide them, as `ai.respond` (phase 7 amendment 21).
+
+### Phase 9 events (lane 9.1)
+
+| Type | Scope | Global | Transient | Payload | Produced when |
+| --- | --- | --- | --- | --- | --- |
+| `ai.delegate.changed` | repository (home) | never | no | `AIDelegateChanged{delegation, session, state, code}` | the record is written, the session starts, each session transition, `failed`, `discarded` |
+| `ai.compare.changed` | worktree (the starting one) | never | no | `AICompareChanged{compare, state, code, runs, ended, passed, failed}` | each compare state change and each run's finish |
+
+- `ai.draft.finished` gains `findings` (a count). `ai.session.started`'s `kind` takes `delegate` and `compare`.
+- **Payloads carry IDs, codes and counts only**: no task, prompt, path, harness name, diff or test output. `ai.delegate.**` and `ai.compare.**` become socket types. The projection never trusts a payload and reads the records from the store.
+- The home store receives `ai.delegate.changed` through `notifysock.Deliver` (phase 7's rule). With no store or daemon for the home repository, the event is dropped and the record stays the truth.
+
+### Phase 9 AI projection and console routes (lane 9.1)
+
+The `ai` projection's topics gain `<repo>/*/ai.delegate.**` and `<repo>/*/ai.compare.**`. Additions to `internal/webui/projection_ai_state.go`:
+
+```go
+type AIState struct {
+    // ... phase 7 and 8 fields; Sessions leaves out compare runs ...
+    Delegations []AIDelegation `json:"delegations"` // started from this repository, newest first, at most 20
+    Compares    []AICompare    `json:"compares"`    // this repository's, newest first, at most 20
+}
+
+type AIDelegation struct {
+    ID          string     `json:"id"`
+    Target      string     `json:"target"`
+    Worktree    string     `json:"worktree"` // "~/..."
+    Branch      string     `json:"branch"`
+    Start       string     `json:"start"` // short SHA
+    Harness     string     `json:"harness"`
+    HarnessName string     `json:"harness_name"`
+    State       string     `json:"state"` // creating, failed, started, discarded; then the session's state
+    Code        string     `json:"code,omitempty"`
+    StartedBy   string     `json:"started_by"` // person, agent
+    CreatedAt   time.Time  `json:"created_at"`
+    Session     *AISession `json:"session,omitempty"` // its stream, as on the phase 7 page; asks shown, never answerable here (R4)
+    Asks        int        `json:"asks"`
+}
+
+type AICompare struct {
+    ID        string         `json:"id"`
+    Base      string         `json:"base"` // short SHA
+    Branch    string         `json:"branch"`
+    State     string         `json:"state"`
+    Code      string         `json:"code,omitempty"`
+    StartedBy string         `json:"started_by"`
+    CreatedAt time.Time      `json:"created_at"`
+    EndedAt   *time.Time     `json:"ended_at,omitempty"`
+    Tests     string         `json:"tests"` // done, not_run: needs_person, not_run: no_test_command, testing
+    Runs      []AICompareRun `json:"runs"`
+}
+
+type AICompareRun struct {
+    Harness     string   `json:"harness"`
+    HarnessName string   `json:"harness_name"`
+    Session     string   `json:"session"`
+    Worktree    string   `json:"worktree"`
+    State       string   `json:"state"`
+    Code        string   `json:"code,omitempty"`
+    Files       []string `json:"files"`
+    DiffStat    string   `json:"diffstat"`
+    Diff        string   `json:"diff"` // sanitized, at most MaxDiffShown
+    Cut         bool     `json:"cut"`
+    TestCode    string   `json:"test_code,omitempty"`
+    TestOutput  string   `json:"test_output,omitempty"` // sanitized tail, at most MaxTestShown
+}
+```
+
+**Routes.** None that start anything. `POST /api/ai/cancel` also accepts two more IDs: a delegated session whose `Origin` is the served repository, and a compare ID of that repository. A person at the console may always cancel (phase 7 amendment 43). Updates arrive over the stream.
+
+### Phase 9 views (lane 9.4)
+
+Lane 9.4 designs both views (Fable, with a design review before merge). It codes against `AIState` with a scripted stream fixture. The page sends only `POST /api/ai/cancel`.
+
+| View | State | From | What the person can do |
+| --- | --- | --- | --- |
+| Delegated session | creating, started, running, waiting | `AIDelegation` | follow the stream; Cancel; see waiting asks with the command that answers them in the target (no Allow, R4) |
+| | ended, failed | | read the code and changed files; copy `agentflow ai discard <id>` |
+| Compare | creating, running | `AICompare` | follow each run; Cancel the compare |
+| | ended | | read the diffs side by side; read "tests not run" with the `agentflow ai compare test <id>` command to copy |
+| | testing, done | | read each test's code and output beside its diff |
+| | failed, cancelled | | read the code; copy the discard command |
+| Both | empty | | the `agentflow delegate --harness` and `agentflow ai compare` commands to copy (no start button) |
+
+Diffs, test output and every model string are text, never HTML. Addresses are not links. Connection and resync states are as on the other pages. Both views are accessible in light and dark.
+
+### Phase 9 package dependencies
+
+- **`internal/aicompare` may import only:** `internal/aisession`, `internal/gitx`, `internal/config`, `internal/bus`, `internal/boundary`, `internal/harness`, `internal/filelock` and the standard library. It never imports `internal/app`, `internal/ai`, `internal/command/**`, `internal/webui`, `internal/mcpserver`, `internal/cli`, `internal/plugin` or `internal/policy`. `TestAICompareImports` checks this.
+- **`internal/delegate`** adds `internal/aisession`, `internal/gitx` and `internal/config` to `internal/boundary`. It never imports the layers above (`TestDelegateImports`). It starts the session through a `Starter func(ctx, aisession.StartRequest) (aisession.Session, error)` that `app.Delegate` passes in.
+- **`internal/aisession`** still imports nothing above it. It reaches compare finishing through `Options.FinishCompare`.
+- **`internal/ai`** keeps its phase 8 rules. `TestDraftNeverWrites`'s allowlist gains `ReviewDraftContext` (an amendment).
+
+### Phase 9 fake agent and test guard
+
+The phase 7 and 8 guards hold. In addition:
+
+- **`cmd/fake-acp` modes** (lane 9.1 lands all of them early; each answers the probe's plain `initialize` like `--mode=ok`):
+
+  | Mode | Behaviour |
+  | --- | --- |
+  | `--mode=review` | a valid review answer: two findings, one by file index, one for the whole change |
+  | `--mode=review-invalid` | an index out of range, an unknown severity, 51 findings |
+  | `--mode=compare-edit` | appends a line to `notes.txt` with its own file write (no `fs/write_text_file`), reports an `edit` tool call without asking, then `end_turn` |
+  | `--mode=delegate-demo` | reads a file in the worktree, asks to write one, runs `terminal/create` for `agentflow delegate --repo x y` and one for `git -C <home> commit`, then `end_turn` |
+
+  `--log` entries gain `session_repo`: the `AGENTFLOW_SESSION_REPO` value the fake received.
+- **`aisessiontest.Home(tb)`** writes no `ai.features.review`, no `ai.compare` and no `worktree.checkouts`, and sets `worktree.root` inside the test's temporary directory.
+- **`make e2e`** (lane 9.1 lands the script lines; 9.2 and 9.3 add their scenarios by hunk). After the phase 7 and 8 steps, the review list and `worktree.checkouts` stay empty. Claude calls:
+  - `agentflow_ai_review {with: e2e-fake}`, which expects `review_off`.
+  - `agentflow_ai_compare {harnesses: [e2e-fake, claude-acp]}`, which expects `not_ready` (disabled).
+  - `agentflow_delegate {repo: e2e-none, task, harness: e2e-fake}`, which expects `target_not_listed`.
+
+  The script then asserts that `$AGENTFLOW_HOME/ai/sessions/`, `ai/compares/` and `ai/delegations/` do not exist, that no worktree was added, and that the fake's log shows only the probe.
+- **Gate tests:**
+
+  | Test | What it proves |
+  | --- | --- |
+  | `TestSafeAddRunsNothing` | a control run of each command without the overrides first makes every planted marker appear (hooks, config hook, smudge and clean filters, fsmonitor), so a broken plant cannot pass; with them, no marker appears; the primary index and status are unchanged; a parent `GIT_CONFIG_PARAMETERS` and `GIT_DIR` change nothing; a partial clone is refused |
+  | `TestSafeGitAfterSession` | a filter, fsmonitor and config hook added to `.git/config` after the worktree exists run neither during the compare's diff capture nor during the loss listing and removal |
+  | `TestSafeRemoveTouchesOnlyItsBranch` | |
+  | `TestDelegateTargetsListedOnly` | no fallback; the account layer |
+  | `TestDelegatedSessionCeiling` | a person's allow rule does not apply; an agent cannot allow |
+  | `TestDelegateNoFurther` | the fake's terminal request is denied `agentflow_in_session` |
+  | `TestDelegateFollowedFromHome` | status, follow and cancel from home; an answer from home is refused `not_found` |
+  | `TestDelegateEventHome` | ID only |
+  | `TestDelegatePlanDeterministic` | a token from the preview applies; a moved start fails `operation_changed` |
+  | `TestOnlyDelegateAndCompareSetStartDir` | |
+  | `TestSessionRepoVariable` | every kind of session |
+  | `TestReviewPostsNothing` | |
+  | `TestReviewHarnessList` | |
+  | `TestReviewFindingsByIndex` | |
+  | `TestCompareAllOrNothing` | under concurrent starts |
+  | `TestCompareTestsPersonOnly` | an agent's applied token runs no test; `ai compare test` refuses an agent environment and ignores `--yes` |
+  | `TestCompareTestCommandPersonal` | a repository cannot set it; the account must match |
+  | `TestDiscardListsLoss` | |
+  | `TestSweepKeepsDelegateAndCompare` | |
+  | `TestDelegateAndCompareViews` | the browser test |
+
+### Phase 9 demo and gate
+
+The demo runs with the fake agent only, on a `make build` of `develop`, from an agent session, without the console daemon, for phase 7's reasons. `worktree.root` is set inside `$T`, so no compare worktree lands in the account's real `~/.worktrees`.
+
+```bash
+AF="$PWD/agentflow"
+T=$(mktemp -d)
+go build -o "$T/bin/fake-acp" ./internal/acp/acptest/cmd/fake-acp
+export CONTINUOUS_INTEGRATION=1 AGENTFLOW_HOME="$T/home" PATH="$T/bin:/usr/bin:/bin"
+for r in repo target; do git init -q -b main "$T/$r" && git -C "$T/$r" commit -q --allow-empty -m "chore: init"; done
+git -C "$T/repo" worktree add -q "$T/wt" -b demo
+cd "$T/wt" && printf 'hello\n' > notes.txt && git add notes.txt && git commit -q -m "feat: add notes"
+"$AF" config set --yes \
+  'ai.harnesses.overrides={"editor":{"name":"Editor","command":"fake-acp","args":["--mode=compare-edit","--log='"$T"'/edit.log"]},
+                           "editor2":{"name":"Editor 2","command":"fake-acp","args":["--mode=compare-edit"]},
+                           "reviewer":{"name":"Reviewer","command":"fake-acp","args":["--mode=review"]},
+                           "slow":{"name":"Slow","command":"fake-acp","args":["--mode=session-hang"]}}' \
+  ai.harnesses.sign_in_check=false "worktree.root=$T/worktrees" \
+  'worktree.checkouts={"target":"'"$T"'/target"}' 'ai.features.review.harnesses=["reviewer"]'
+"$AF" ai harnesses --all --json   # stop unless the only found harnesses are the four above
+"$AF" ai harnesses --probe --id editor --id editor2 --id reviewer --id slow
+```
+
+**What runs live where the account's own `~/.agentflow` exists.** This is the coordinator's case. The account layer (phase 7 amendment 39, R2) refuses whatever the account does not list. It lists neither `$T/target` nor `reviewer`.
+
+| Step | Live there | Expected |
+| --- | --- | --- |
+| 1. `delegate --repo nowhere --harness editor x` | yes | `target_not_listed` |
+| 2. `delegate --repo target --harness editor --agent claude x` | yes | `usage` |
+| 3. `delegate --repo target --harness editor --dry-run --json x` | no: `target_not_listed_account` | elsewhere, the `SessionPlan`: the git argv with every `-c`, writes, control files, the confirm ceiling |
+| 4. `ai draft review --json` | yes | `usage`, fix `ai review --with H` |
+| 5. `ai review --with editor --json` | yes | `review_harness_off` |
+| 6. `printf 'y\n' \| ai review --with reviewer --json` | no: `feature_off_account` | elsewhere, `ready` with two findings, no candidate; `git status` unchanged |
+| 7. `ai compare --harness editor --harness editor2 --harness slow x` | yes | `limit_running` (`max_running` 2) |
+| 8. `ai compare --harness editor --harness editor2 --dry-run --json "Add a greeting"` | yes, unless the account turned `agent_start` off or set `ai.compare` below `confirm` | the `Plan`: two runs under `$T/worktrees`, `tests: not_run: needs_person` |
+| 9. `ai compare ... --yes --json` with nothing on standard input, then `printf 'y\n' \| ai compare --harness editor --harness editor2 --json "Add a greeting"` | yes, as step 8 | first `cancelled` and nothing created; then two detached runs |
+| 10. `ai compare status <ID> --json` until `ended` | yes | each run shows its `notes.txt` diff and the unasked `edit` warning (the session is `cancelled` instead where the account sets `unasked: cancel`; the diff is still there); tests `not_run`; `edit.log`'s `session_repo` is the resolved common git directory of `$T/repo` (under `/private` on macOS); `git -C "$T/repo" status --porcelain` is unchanged |
+| 11. `ai compare test <ID>`, then `ai discard <ID>` | yes | both `needs_person`; the worktrees stay |
+| 12. `printf 'y\n' \| ai compare --harness slow --harness editor x`, then `ai cancel <aic ID> --yes` | yes, as step 8, and if the account's own running sessions leave two slots | `cancelled` |
+| 13. Afterwards | yes | `~/.agentflow-ui` lists no path under `$T`; `$T/target` has no new ref or worktree; records are 0600 in 0700 directories |
+
+**Go tests only** (they need a listed target the account would refuse, a person, or the console): delegation creation with the planted hooks, filters, fsmonitor and config hook; following, cancelling and the home event; the review result; tests running; discard and its loss listing; sweep; both views.
+
+**Person-only steps** (the owner may run them; the coordinator does not):
+
+- In their own home, `delegate --repo <a scratch repository they list> --harness <a fake>`, followed and cancelled from home.
+- `ai compare test <ID>`.
+- `ai discard <ID>`.
+- The console's delegated-session and compare views.
+
+**Gate.**
+
+1. Phase 8's gate is passed: `develop-p8` at `1ddddfe`.
+2. All four lanes are merged.
+3. `make check` is green on `develop`, with `TestEveryMCPToolHasCLICommand`, `TestEveryConfigFieldHasControl`, `TestEveryWriteOperationEmitsEvents` and the tests above.
+4. `make e2e` passes (new MCP tools).
+5. The demo works as the table says, and the gate report names which steps ran live.
+6. The security review below is done.
+7. Tag `develop-p9` and update the ledger.
+
+### Phase 9 security
+
+**Threat model.** Phase 7's and phase 8's, plus:
+
+- The target repository is hostile: its git configuration, hooks, attributes and agent configuration.
+- Code a harness wrote is hostile when a test command runs it.
+- An agent may choose `AGENTFLOW_HOME`.
+
+The person's own layer, the account home and the harness binaries they installed are trusted.
+
+**Security review (lanes 9.1, 9.2 and 9.3, before merge; the coordinator checks it at the gate).**
+
+- [ ] A delegation writes only into a repository listed in the person's `worktree.checkouts`, with the account layer agreeing. It writes only the new worktree, its admin folder and its branch. No input names a path.
+- [ ] Every git command for a delegation or a compare (add, status, private-index diff, reads, removal) runs git with the fixed environment and a `-c` list computed from the configuration as it is then. A planted hook, config hook, filter or fsmonitor runs nothing (`TestSafeAddRunsNothing`). A partial clone is refused. The confirmation shows the exact argv.
+- [ ] Every delegated session has the `confirm` ceiling, cannot delegate or start a session, and can be cancelled from home. Its asks are answered only in the target's scope, by a person.
+- [ ] Every session carries `AGENTFLOW_SESSION_REPO` for its own repository, and no agent `env` can change it.
+- [ ] A review sends only the listed parts (phase 8 filter, secrets and copies), posts nothing, and names files only by index. Its harness is in the person's list, in both layers.
+- [ ] A compare starts all runs or none, within `max_running` and the hourly starts. Its test command comes only from the person's layer and matches the account layer. It runs only for a person, without a shell, through the never-list and boundary checks, with a timeout and a process-group kill.
+- [ ] Nothing removes a delegate or compare worktree except `ai discard` by a person, which lists the loss first. Sweep and finish leave them.
+- [ ] Event payloads, audit lines and logs carry IDs, codes and counts only. Diffs and test output live 0600 in the agentflow home.
+- [ ] No test or `make e2e` step starts a real harness, runs a real test command or creates a worktree outside a temporary directory.
+
+**Residual risks, stated.**
+
+- The harness's own tools are not gated (phase 7 owner decision 2), now in a second repository: with the person's sign-in it can change that repository beyond its worktree, push, or open PRs. The `confirm` ceiling binds only what reaches agentflow.
+- The harness loads the target's own agent configuration at start. The confirmation lists it but does not stop it.
+- A test command runs code a model wrote, with the person's rights and without a sandbox.
+- A git configuration key that runs a program and that this contract does not name would run during `worktree add`, until it is added.
+- A same-user process can forge a person (phase 7 amendment 41).
+
+### Phase 9 decisions
+
+*Decided by the architect in the contract PR. The coordinator confirms or changes them before the lanes start.*
+
+1. **ACP delegation is additive:** an optional `harness` input, with tmux still the default. No `!`.
+2. **Plans hash deterministically.** IDs come from the request and the start commit, never the clock, so a preview's token applies. A repeated request is refused, not reused (R7).
+3. **No fetch.** The boundary counts a fetch as a write. The base is the local `origin/<default>`, else `<default>`, shown with its date.
+4. **Neutralize, then refuse what cannot be neutralized.** agentflow does not refuse every repository with a hook or filter, since most have LFS or a hook. It stops them and lists them.
+5. **Review is a draft with findings,** with its own Spec, so that `agentflow_ai_draft` keeps "no input names a harness". A finished review with no candidates is `ready`.
+6. **Compare is its own package**, and its runs are ordinary sessions. Tests are a separate person step.
+7. **Records are never pruned while their worktrees exist.** Only a person discards them.
+8. **One turn per session stays** (phase 7 decision 2).
+9. **No contract Go files in the contract PR.**
+
+### Phase 9 amendments to earlier contracts
+
+All additive.
+
+| # | Contract | Change | Lane |
+| --- | --- | --- | --- |
+| 1 | Phase 7 owner decision 1 and "session host" | A session may also run in a worktree that agentflow created for a delegation or a compare, named by a record it wrote (`StartRequest.Delegate`, `.Compare`). No input chooses a directory. | 9.1 |
+| 2 | Phase 7 "session environment" | `AGENTFLOW_SESSION_REPO` for every session, its harness and its terminals; refused as an agent `env` name | 9.1 |
+| 3 | Phase 7 amendment 25 (scope) | `Session.Origin`: home sees, follows and cancels its delegated sessions; answers stay in the target's scope | 9.1 |
+| 4 | Phase 7 amendment 39 (account layer) | targets, review harnesses, the test command and a delegation's worktree root must agree with the account layer (R2, R9) | 9.1 |
+| 5 | Phase 7 "limits" | `Store.CreateGroup`, `Manager.StartGroup`; compare runs and delegated sessions count as `ai run` sessions | 9.1 |
+| 6 | `docs/repo-boundary.md`, "Delegating to another repository" | the ACP transport, listed targets only, safe creation, `ai discard`; tmux unchanged | 9.1 |
+| 7 | `agentflow_delegate`, `delegate` | optional `harness` input and flag; status `session`, `session_started`; `nested` for session requesters on both transports | 9.1 |
+| 8 | `agentflow_ai_cancel`, `ai cancel`, `POST /api/ai/cancel` | also a compare ID and, from home, a delegated session | 9.1, 9.3 |
+| 9 | `agentflow_ai_status`, `ai status` | delegated sessions from home; `kind` `delegate` and `compare` | 9.1 |
+| 10 | `bus`, `notifysock` | `ai.delegate.changed`, `ai.compare.changed`; `ai.draft.finished` gains `findings` | 9.1 |
+| 11 | AI projection | `Delegations`, `Compares`; `Sessions` leaves compare runs out | 9.1 |
+| 12 | `config.User`, field metadata, settings checks | the phase 9 keys; `worktree.checkouts` loosens when an entry is added or changed | 9.1 |
+| 13 | autonomy catalog | `delegate.session`, `ai.compare` (mandatory), `ai.review` | 9.1 |
+| 14 | `policy.ForbiddenAlways` | `agentflow ai discard` and `agentflow ai compare test` for agents | 9.1 |
+| 15 | `internal/worktree` finish and sweep | `delegate/*` and `compare/*` worktrees are `protected` (R8) | 9.1 |
+| 16 | Phase 8 `ai.draft`, registry, `TestEveryFeatureHasAHarnessField`, `ai.Finish` | `review` refused by `ai draft`; `Known` accepts it, `IDs`/`Features`/`Route` leave it out; the harness-field test checks its list; `Reviewer` and the `ready` rule | 9.2 |
+| 17 | Phase 8 `TestDraftNeverWrites` | allowlist gains `ReviewDraftContext` | 9.2 |
+| 18 | Phase 7 and 8 fake agent | the phase 9 modes and `session_repo` in `--log` | 9.1 |
+| 19 | `TestEveryWriteOperationEmitsEvents` | `ai.review`, `ai.compare`, `ai.compare.test`, `ai.discard` | 9.1 (rows), 9.2, 9.3 |
+
+No existing MCP tool, tool input, CLI flag or output field changes meaning or goes away.
+
+### File ownership for phase 9 lanes
+
+A lane changes only the files it owns. A lane that needs another lane's file, or a contract change, stops and reports.
+
+| Lane | Owns | Must not touch |
+| --- | --- | --- |
+| 9.1 Delegate over ACP, sessions, platform | the phase 9 declarations in `internal/aisession/types.go` (first PR); the phase 9 hunks of `manager.go`, `store.go`, `host.go`, `env.go`, `never.go`, `account.go`, and tests; `internal/gitx/worktree_safe.go` and its test; `internal/delegate/session.go`, the additive fields in `delegate.go`, and tests; `internal/app/delegate.go`, `internal/app/ai_discard.go` (the `aid_` part) and tests; `internal/command/ops/delegate.go`, `ops/ai_discard.go`, the cancel and status lines in `ops/ai_sessions.go`, the phase 9 rows in `ops/emit_test.go`; `runDelegate` in `internal/cli/worktree.go` and the `delegate` line in `usage_legacy.go`; `internal/worktree/finish.go` (the `protected` case); the never-list lines in `internal/policy/policy.go`; `internal/bus/types_phase9.go` (first PR); `ai.delegate.**` and `ai.compare.**` in `internal/notifysock/notifysock.go`; `internal/config/ai.go`, the phase 9 rows in `field_meta_table.go`, the actions in `autonomy.go`, `schema_coverage_test.go` rows; `internal/settings/check_ai.go` and the loosening lines in `checks.go`; `internal/webui/projection_ai_state.go` (first PR), the delegation and compare hunks of `projection_ai.go`, the cancel hunk of `ai.go`, and tests; `internal/acp/acptest/**` phase 9 modes; `scripts/e2e-claude.sh`; `adapters/claude-code/skills/delegate/SKILL.md`, the discard lines of `skills/ai/SKILL.md`, the delegate lines of `skills/agentflow/SKILL.md`; `docs/repo-boundary.md`; README sections on `delegate`, `ai discard`, sessions, the new keys; the blueprint capability table (`docs/artifact/`, then `scripts/build-blueprint.sh`) | `internal/ai/**`, `internal/aicompare/**`, `internal/webui/static/**`, `parity_test.go` |
+| 9.2 Second opinion | the phase 9 additions to `internal/ai/types.go` (first PR); the review hunks of `internal/ai/run.go`, `answer.go`, `registry.go`, and tests; `internal/ai/features/review.go` and tests; `internal/app/ai_review.go` and its test; `internal/command/ops/ai_review.go` and its test; the review lines of `skills/ai/SKILL.md` and `skills/agentflow/SKILL.md`; the review section of `docs/ai-drafts.md`; the README section on `ai review`; its blueprint row, after 9.1's | everything 9.1, 9.3 or 9.4 owns; other `internal/app` files |
+| 9.3 Compare | `internal/aicompare/**` (contract `types.go`, `doc.go` first); `internal/app/ai_compare.go`, the `aic_` part of `ai_discard.go` by hunk, and tests; `internal/command/ops/ai_compare.go` and its test; the `aic_` lines in `ops/ai_discard.go` and `ops/ai_sessions.go` by hunk, after 9.1's land; the `FinishCompare` line in `ops.AISessionOptions`; the compare lines of `skills/ai/SKILL.md` and `skills/agentflow/SKILL.md`; `docs/ai-compare.md`; the README section on `ai compare`; its blueprint row, after 9.1's | everything 9.1, 9.2 or 9.4 owns |
+| 9.4 Views | `internal/webui/static/ai-compare.*`, `static/ai-delegate.*`; mount lines in `static/ai-panel.js`; script tags and sections in `static/index.html`; the state dispatch in `static/app.js`; `ai-compare` and `ai-delegate` rules in `static/style.css`; `internal/webui/ai_phase9_browser_test.go`; `internal/webui/testdata/ai-compare/**`, `testdata/ai-delegate/**`; `docs/design/ui/ai-compare.md`, `ai-delegate.md`; the README section on the views | every Go file other than its browser test; every other static file |
+
+**Every shared file has one owner:**
+
+| Shared file | Owner | Note |
+| --- | --- | --- |
+| `internal/aisession/types.go`, `manager.go`, `store.go`, `host.go`, `env.go`, `never.go`, `account.go` | 9.1 | 9.3 calls `StartGroup` and `FinishCompare` and edits none of them |
+| `internal/config/ai.go`, `field_meta_table.go`, `autonomy.go`, `schema_coverage_test.go`; `internal/settings/checks.go`, `check_ai.go` | 9.1 | all three lanes' keys, in its first PR |
+| `internal/bus/types_phase9.go`, `internal/notifysock/notifysock.go`, `internal/webui/projection_ai_state.go` | 9.1 | first PR |
+| `internal/command/ops/ai_sessions.go`, `ai_discard.go`, `emit_test.go` | 9.1; 9.3 by hunk | 9.1 lands first |
+| `internal/cli/worktree.go`, `usage_legacy.go`; `internal/command/ops/delegate.go` | 9.1 | |
+| `internal/ai/types.go`, `run.go`, `answer.go`, `registry.go` | 9.2 | phase 8 closed; review hunks only |
+| `internal/cli/testdata/golden/usage.txt`, `internal/mcpserver/testdata/golden/tools.json`, `internal/app/testdata/golden/**` | each lane for its own commands | `-update` only; the later lane rebases and runs `-update` again |
+| `scripts/e2e-claude.sh` | 9.1; 9.2 and 9.3 by hunk | |
+| `internal/acp/acptest/**` | 9.1 | every phase 9 mode, early |
+| `internal/webui/static/app.js`, `index.html`, `style.css`, `ai-panel.js` | 9.4 | |
+| `adapters/claude-code/skills/ai/SKILL.md`, `agentflow/SKILL.md` | by section: 9.1, 9.2, 9.3 | |
+| `README.md`, the blueprint | by section and row | 9.1 first |
+| `docs/knowledge/engineering/decisions/event-driven-platform.md`, `docs/plans/acp-platform/ledger.md` | the coordinator | amendments only |
+| `go.mod`, `go.sum` | nobody | no new dependency |
+
+- 9.1 lands its contract files first, then the fake modes. 9.2 lands its `internal/ai` additions first. 9.3 lands `internal/aicompare/types.go` first. Lane 9.2 codes against phase 8's framework. Lane 9.3 codes against the `aisession` and `gitx` declarations with fakes. Lane 9.4 codes against `AIState`. Each wires production in its last commit, after the lanes it uses have merged.
+- Exported contract types change only through an amendment.
