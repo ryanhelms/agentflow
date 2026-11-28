@@ -733,3 +733,84 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 @media (forced-colors: active) {
   .ai-draft-feature, .ai-draft-compose, .ai-draft-confirm, .ai-draft-manifest, .ai-draft-candidate, .ai-draft-parts th, .ai-draft-parts td { border-color: CanvasText; }
 }
+
+/* The delegated-session and compare views on the AI sessions page (docs/design/ui/ai-delegate.md, ai-compare.md). Tokens only: light and dark share these rules. */
+/* The way down to the two views, which sit below the sessions: buttons that read as links. The line shows once a view has a state. */
+.ai-delegate-jumps { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin: 0 0 var(--s-3); font-size: var(--fs-sm); }
+.ai-delegate-jumps:not(:has(button:not([hidden]))) { display: none; }
+.ai-delegate-jumps-label { color: var(--text-muted); }
+.ai-delegate-jump-link { padding: 0; border: 0; color: var(--accent); background: none; font-size: var(--fs-sm); font-weight: 600; text-decoration: underline; text-underline-offset: .19em; font-variant-numeric: tabular-nums; }
+.ai-delegate, .ai-compare { margin-top: var(--s-5); }
+.ai-delegate-lead, .ai-compare-lead { max-width: 78ch; }
+.ai-delegate > .ai-summary, .ai-compare > .ai-summary { margin: var(--s-3) 0 0; }
+.ai-delegate-results, .ai-compare-results { margin-top: var(--s-4); padding-top: var(--s-4); border-top: var(--keyline) solid var(--border); }
+.ai-delegate-results .ai-sessions > h3, .ai-compare-list > h3 { margin-bottom: var(--s-2); }
+.ai-delegate-item, .ai-compare-item { min-width: 0; }
+.ai-delegate-item h3:focus-visible, .ai-compare-item h3:focus-visible, #ai-delegate-title:focus-visible, #ai-compare-title:focus-visible { outline-offset: 2px; }
+.ai-delegate-item-body > .ai-ask-offline, .ai-compare-item-body > .ai-ask-offline { max-width: 78ch; margin-top: var(--s-3); }
+.ai-delegate-item-body .ai-part > h4, .ai-compare-item-body .ai-part > h4 { margin-bottom: var(--s-2); font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.ai-delegate-item-body > .ai-hint { margin-top: var(--s-3); }
+/* One step of what to do in a terminal, above its command. */
+.ai-delegate-step { max-width: 78ch; margin-top: var(--s-3); font-size: var(--fs-sm); }
+.ai-delegate-step + .ai-hint, .ai-command + .ai-hint { margin-top: var(--s-1); }
+.ai-delegate-step .ai-exact { margin-top: var(--s-1); }
+/* A command in these views wraps, so its last word (--allow or --reject) is never out of sight. What is copied is the command's text, without the line breaks of the box. */
+.ai-delegate .ai-command, .ai-compare .ai-command { max-width: 52rem; }
+#page-ai .ai-delegate .ai-command pre code, #page-ai .ai-compare .ai-command pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-delegate-start, .ai-compare-start { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--border); }
+.ai-delegate-start > h3, .ai-compare-start > h3 { margin-bottom: var(--s-2); }
+.ai-delegate-start p, .ai-compare-start p { max-width: 78ch; }
+.ai-delegate-start p + p, .ai-compare-start p + p, .ai-delegate-start .ai-command + p, .ai-compare-start .ai-command + p { margin-top: var(--s-3); }
+
+/* Requests a delegated session waits on. The box has the warning tone of the permission cards, and no answer button: each card ends with the commands that answer it in the other repository. */
+.ai-delegate-asks > h4 { font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.ai-delegate-ask .ai-ask-title { margin: 0; }
+.ai-delegate-ask .ai-quote { font-style: italic; }
+
+/* A compare. The list sits above the compare, so the runs get the whole width. */
+.ai-compare-list .ai-session-list { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
+.ai-compare-item { margin-top: var(--s-5); }
+.ai-compare-tests { max-width: 62rem; margin-top: var(--s-4); padding: var(--s-3) var(--s-4); border: var(--keyline) solid var(--border-strong); border-inline-start: 3px solid var(--border-strong); background: var(--surface-2); }
+.ai-compare-tests > h4 { font-size: var(--fs-md); font-weight: 650; }
+.ai-compare-tests > .ai-delegate-step { margin-top: var(--s-1); }
+.ai-compare-glance { margin-top: var(--s-4); overflow-x: auto; }
+.ai-compare-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.ai-compare-table caption { padding-bottom: var(--s-1); color: var(--text); font-weight: 700; text-align: start; }
+.ai-compare-table th, .ai-compare-table td { padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--border-strong); font-weight: 400; text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+.ai-compare-table thead th { color: var(--text-muted); background: var(--surface-2); font-size: var(--fs-xs); font-weight: 650; overflow-wrap: normal; }
+.ai-compare-table td { overflow-wrap: normal; }
+.ai-compare-table tbody th { font-weight: 650; }
+/* The runs side by side. Each run is five parts in the same rows (name, where it ran, files, diff, tests), so a part starts at the same height in every run. */
+.ai-compare-runs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); gap: 0 var(--s-4); margin: var(--s-3) 0 0; padding: 0; list-style: none; }
+.ai-compare-run { display: grid; grid-row: span 5; grid-template-rows: subgrid; row-gap: 0; min-width: 0; margin-bottom: var(--s-4); padding: var(--s-3) var(--s-4) var(--s-4); border: var(--keyline) solid var(--border-strong); border-block-start: 3px solid var(--border-strong); background: var(--surface); }
+.ai-compare-run[data-tone=ok] { border-block-start-color: var(--ok); }
+.ai-compare-run[data-tone=info] { border-block-start-color: var(--info); }
+.ai-compare-run[data-tone=warn] { border-block-start-color: var(--warn); }
+.ai-compare-run[data-tone=bad] { border-block-start-color: var(--bad); }
+.ai-compare-run > div { min-width: 0; padding-top: var(--s-3); }
+.ai-compare-run > .ai-compare-run-head { padding-top: 0; }
+.ai-compare-run > div > .ai-command:first-child, .ai-compare-run > div > .ai-facts:first-child { margin-top: 0; }
+.ai-compare-run-head > header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+.ai-compare-run-name { min-width: 0; margin: 0; font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.ai-compare-run-id { margin-top: .1rem; color: var(--text-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.ai-compare-run-facts > div { grid-template-columns: 5rem minmax(0, 1fr); }
+.ai-compare-run code { overflow-wrap: anywhere; }
+.ai-compare-files { max-height: 9rem; margin-top: var(--s-1); padding: var(--s-2) var(--s-3); overflow-y: auto; border: var(--keyline) solid var(--border); font-size: var(--fs-sm); }
+#page-ai .ai-compare-stat { max-height: 8rem; margin-top: var(--s-1); }
+.ai-compare-cut { margin-top: var(--s-2); font-weight: 400; }
+.ai-compare-diff { max-height: min(70vh, 40rem); }
+/* A diff line keeps its first character (+, - or a space), so the colour only repeats it. */
+.ai-compare-diff .ai-diff-row { display: block; min-height: 1.55em; }
+.ai-compare-diff .ai-diff-row[data-op=meta] { color: var(--text-muted); font-weight: 650; }
+.ai-compare-diff .ai-diff-row[data-op=hunk] { color: var(--info); background: var(--info-bg); }
+.ai-compare-test { margin-top: var(--s-1); }
+#page-ai .ai-compare-output { max-height: 16rem; }
+.ai-compare-files:focus-visible { outline-offset: -2px; }
+@media (max-width: 38rem) {
+  .ai-compare-tests, .ai-compare-run { padding: var(--s-3); }
+  .ai-compare-table th, .ai-compare-table td { padding: var(--s-1) var(--s-2); }
+  .ai-compare-run-facts > div { grid-template-columns: minmax(0, 1fr); }
+}
+@media (forced-colors: active) {
+  .ai-compare-tests, .ai-compare-run, .ai-compare-table th, .ai-compare-table td, .ai-compare-files { border-color: CanvasText; }
+}

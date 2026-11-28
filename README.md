@@ -661,6 +661,32 @@ to copy into a terminal, quoted for bash, zsh and fish. On Windows it offers the
 text to copy and no command. The console applies nothing.
 [Draft view design](docs/design/ui/ai-draft.md)
 
+**Delegated sessions** and **Compares**, further down the same page, show what
+`agentflow delegate --harness` and `agentflow ai compare` started. Both update over
+the event stream, and neither starts anything: each panel shows its command to copy
+into a terminal.
+
+- A delegated session shows its state, its task, what the agent did, and its changed
+  files once it ends. **Cancel session** asks once more. When the agent waits for
+  permission, the page shows each request and cannot answer it: an answer counts only
+  in the other repository, so each request comes with the
+  `agentflow ai respond SESSION ASK --allow` and `--reject` commands to copy, and the
+  `cd` line that goes to the delegation's worktree. The path in that line is quoted for
+  bash, zsh and fish. The page offers no such line on Windows, or when it cannot show
+  the path as it is.
+- A compare shows its runs side by side: for each harness the run's state, the changed
+  files, git's summary, the diff and, once you ran them, the test result with the end
+  of its output. A table sums the runs up. The page says where a diff is cut and why a
+  run has none. **Cancel compare** stops every run. The page runs no test: it shows
+  `agentflow ai compare test ID` to copy.
+- The page removes nothing. A delegation or a compare that is over shows
+  `agentflow ai discard ID` to copy.
+
+Every name, path, diff and test output is shown as plain text, and no address in it is
+a link.
+[Delegated-session view design](docs/design/ui/ai-delegate.md) ·
+[Compare view design](docs/design/ui/ai-compare.md)
+
 The **Configuration** page edits the other registered files (provider
 definitions, release units, the flow map, task templates). Add and reorder
 list entries, edit maps by key, and choose supported values in its field
