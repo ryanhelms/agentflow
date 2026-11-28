@@ -3,8 +3,9 @@ package aisession
 import "strings"
 
 // CopyDetection are the git diff flags that look for copies from every
-// file, changed or not, for SecretCopies.
-var CopyDetection = []string{"--name-status", "-z", "-C", "--find-copies-harder"}
+// file, changed or not, for SecretCopies. -l0 lifts diff.renameLimit, past
+// which git skips rename and copy detection and says so only on stderr.
+var CopyDetection = []string{"--name-status", "-z", "-C", "--find-copies-harder", "-l0"}
 
 // SecretCopies reads the output of git diff with CopyDetection and returns
 // each file a change copied or renamed from a secret file, mapped to that

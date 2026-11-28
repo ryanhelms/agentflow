@@ -256,7 +256,7 @@ func draftRange(ctx context.Context, git DraftGit, from, to string) (DraftDiff, 
 	if err != nil {
 		return DraftDiff{}, err
 	}
-	text, err := diff("--find-renames")
+	text, err := diff("--find-renames", "-l0") // no diff.renameLimit: a skipped search would hide a move
 	if err != nil {
 		return DraftDiff{}, err
 	}
