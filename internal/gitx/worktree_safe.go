@@ -3,12 +3,10 @@ package gitx
 import (
 	"bytes"
 	"context"
-	"crypto/sha1" //nolint:gosec // git's object names (hiddenEdits)
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,7 +16,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -73,7 +70,7 @@ type SafePlan struct {
 
 // Loss is what discarding a worktree and its branch loses.
 type Loss struct {
-	Changed   []string `json:"changed"`   // tracked paths with changes, at most 50; an edit git status hides ends in " (hidden from git status: assume-unchanged)" or "(... skip-worktree)"
+	Changed   []string `json:"changed"`   // tracked paths with changes, at most 50; an edit git status hides (assume-unchanged, skip-worktree or an index entry that says unchanged) ends in " (hidden from git status: <why>)"
 	Untracked []string `json:"untracked"` // at most 50
 	Ignored   []string `json:"ignored"`   // ignored files (by .gitignore, info/exclude or core.excludesFile), at most 50
 	Commits   []string `json:"commits"`   // "<short sha> <subject>" on the branch, the worktree's HEAD or its own refs (refs/worktree, refs/bisect, refs/rewritten) and on no other branch or remote ref, at most 50
@@ -1236,9 +1233,10 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 			loss.Changed = capAppend(loss.Changed, Visible(name), &loss.More)
 		}
 	}
-	// Edits status never shows: assume-unchanged and skip-worktree paths
-	// (re-review 3, finding 2).
-	hidden, err := hiddenEdits(ctx, path)
+	// Edits status never shows: assume-unchanged and skip-worktree paths,
+	// and an index whose stat data or object name says an edited file is
+	// clean (re-review 3, finding 2; re-review 4).
+	fresh, hidden, err := hiddenEdits(ctx, path, tip, st)
 	if err != nil {
 		return SafePlan{}, loss, err
 	}
@@ -1296,12 +1294,8 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 	plan.Writes = visibleAll(plan.Writes)
 	// Every entry, past the cap too: the raw status and log outputs.
 	h := sha256.New()
-	var hid strings.Builder
-	for _, e := range hidden {
-		hid.WriteString(e.kind + "\x00" + e.name + "\x00")
-	}
-	fmt.Fprintf(h, "status %d\x00%s\x00hidden %d\x00%s\x00refs %d\x00%s\x00log %d\x00%s",
-		len(st), st, hid.Len(), hid.String(), len(refs), refs, len(log), log)
+	fmt.Fprintf(h, "status %d\x00%s\x00fresh %d\x00%s\x00refs %d\x00%s\x00log %d\x00%s",
+		len(st), st, len(fresh), fresh, len(refs), refs, len(log), log)
 	plan.LossSHA256 = hex.EncodeToString(h.Sum(nil))
 	shown := loss
 	plan.Loss = &shown
@@ -1354,87 +1348,107 @@ func isDotGit(name string) bool {
 
 type hiddenEdit struct{ name, kind string }
 
-// hiddenEdits lists the assume-unchanged and skip-worktree paths whose file
-// exists and differs from its index entry. It compares in Go: the blob hash
-// of the file's bytes (or a link's target) against the index, so no filter
-// or other program runs. A filtered or converted file may be listed though
-// unchanged; an absent file (a sparse checkout) is no loss.
-func hiddenEdits(ctx context.Context, wt string) ([]hiddenEdit, error) {
-	out, err := SafeGit(ctx, wt, "ls-files", "-v", "-s", "-z")
+// hiddenEdits runs status again on a fresh private index read from tip,
+// untracked files included. A fresh index has no stat data and no
+// assume-unchanged or skip-worktree bits, so git compares every file's
+// content itself, with its own end-of-line handling and no new program
+// (filters are off in the -c list, so a filtered file may be listed though
+// unchanged). Each path it lists that status (st) did not is a hidden edit;
+// deletions are not (an absent sparse-checkout file is no loss). The index
+// and objects are private, in SafeEnv.Scratch: the repository is not
+// written. It returns the raw fresh status for loss_sha256.
+func hiddenEdits(ctx context.Context, wt, tip, st string) (string, []hiddenEdit, error) {
+	env, err := safeEnv(ctx)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	var es []hiddenEdit
-	for _, rec := range strings.Split(out, "\x00") {
-		// "<tag> <mode> <sha> <stage>\t<path>"
+	if env.Scratch == "" || !filepath.IsAbs(env.Scratch) {
+		return "", nil, &SafeRefusal{Code: CodeGitConfig, Message: "agentflow has no private folder for the removal's index."}
+	}
+	if err := os.MkdirAll(env.Scratch, 0o700); err != nil {
+		return "", nil, err
+	}
+	tmp, err := os.MkdirTemp(env.Scratch, "remove-")
+	if err != nil {
+		return "", nil, err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	common, err := SafeGit(ctx, wt, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", nil, err
+	}
+	priv := filepath.Join(tmp, "objects")
+	if err := os.MkdirAll(priv, 0o700); err != nil {
+		return "", nil, err
+	}
+	p, err := prepare(ctx, wt,
+		"GIT_INDEX_FILE="+filepath.Join(tmp, "index"),
+		"GIT_OBJECT_DIRECTORY="+priv,
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES="+filepath.Join(strings.TrimSpace(common), "objects"))
+	if err != nil {
+		return "", nil, err
+	}
+	if _, err := p.run(ctx, wt, "read-tree", tip); err != nil {
+		return "", nil, err
+	}
+	fresh, err := p.run(ctx, wt, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=all")
+	if err != nil {
+		return "", nil, err
+	}
+	shown := map[string]bool{}
+	recs := strings.Split(st, "\x00")
+	for i := 0; i < len(recs); i++ {
+		if len(recs[i]) < 4 {
+			continue
+		}
+		shown[recs[i][3:]] = true
+		if recs[i][0] == 'R' || recs[i][0] == 'C' {
+			i++
+			if i < len(recs) {
+				shown[recs[i]] = true
+			}
+		}
+	}
+	// Why each path is hidden, from the bits of the worktree's own index.
+	tags, err := SafeGit(ctx, wt, "ls-files", "-v", "-z")
+	if err != nil {
+		return "", nil, err
+	}
+	why := map[string]string{}
+	for _, rec := range strings.Split(tags, "\x00") {
 		if len(rec) < 3 || rec[1] != ' ' {
 			continue
 		}
-		tag := rec[0]
-		var kind string
-		switch {
-		case tag == 'S':
-			kind = "skip-worktree"
-		case tag == 's':
-			kind = "assume-unchanged, skip-worktree"
-		case tag >= 'a' && tag <= 'z':
-			kind = "assume-unchanged"
-		default:
+		switch t := rec[0]; {
+		case t == 'S':
+			why[rec[2:]] = "skip-worktree"
+		case t == 's':
+			why[rec[2:]] = "assume-unchanged, skip-worktree"
+		case t >= 'a' && t <= 'z':
+			why[rec[2:]] = "assume-unchanged"
+		}
+	}
+	var es []hiddenEdit
+	frecs := strings.Split(fresh, "\x00")
+	for i := 0; i < len(frecs); i++ {
+		rec := frecs[i]
+		if len(rec) < 4 {
 			continue
 		}
-		meta, name, ok := strings.Cut(rec[2:], "\t")
-		f := strings.Fields(meta)
-		if !ok || len(f) != 3 || f[2] != "0" || f[0] == "160000" {
-			continue // a conflict stage, or a gitlink (noNestedRepository)
+		xy, name := rec[:2], rec[3:]
+		if xy[0] == 'R' || xy[0] == 'C' {
+			i++
 		}
-		differs, err := differsFromBlob(filepath.Join(wt, filepath.FromSlash(name)), f[0], f[1])
-		if err != nil {
-			return nil, err
+		if shown[name] || xy[1] == 'D' || xy[1] == ' ' {
+			continue
 		}
-		if differs {
-			es = append(es, hiddenEdit{name: name, kind: kind})
+		kind := why[name]
+		if kind == "" {
+			kind = "the index says it is unchanged"
 		}
+		es = append(es, hiddenEdit{name: name, kind: kind})
 	}
-	return es, nil
-}
-
-// differsFromBlob says whether the file at p is not the blob sha with mode.
-// An absent file does not differ.
-func differsFromBlob(p, mode, sha string) (bool, error) {
-	fi, err := os.Lstat(p)
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	var data []byte
-	switch {
-	case mode == "120000" && fi.Mode()&os.ModeSymlink != 0:
-		t, err := os.Readlink(p)
-		if err != nil {
-			return false, err
-		}
-		data = []byte(t)
-	case (mode == "100644" || mode == "100755") && fi.Mode().IsRegular():
-		if data, err = os.ReadFile(p); err != nil {
-			return false, err
-		}
-	default:
-		return true, nil // replaced by another kind of file
-	}
-	var h hash.Hash
-	switch len(sha) {
-	case 40:
-		h = sha1.New() //nolint:gosec // git's object name, not a security hash
-	case 64:
-		h = sha256.New()
-	default:
-		return true, nil
-	}
-	fmt.Fprintf(h, "blob %d\x00", len(data))
-	h.Write(data)
-	return hex.EncodeToString(h.Sum(nil)) != sha, nil
+	return fresh, es, nil
 }
 
 func capAppend(list []string, v string, more *int) []string {

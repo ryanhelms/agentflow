@@ -3,6 +3,8 @@
 package gitx
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -448,4 +450,143 @@ func TestR3WorktreeRefsListed(t *testing.T) {
 	if _, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch); refusalCode(err) != CodeChanged {
 		t.Errorf("detached HEAD: %v, want %s", err, CodeChanged)
 	}
+}
+
+// rewriteIndexSHA gives path's entry in a version 2 index the object name
+// old, keeping its stat data, and fixes the checksum: what a same-user
+// process can write so status sees an edited file as clean.
+func rewriteIndexSHA(t *testing.T, index, path string, old []byte) {
+	t.Helper()
+	b, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b[:4]) != "DIRC" || b[7] != 2 || len(old) != 20 {
+		t.Skipf("not proven: the crafted entry needs a version 2 index with SHA-1 names (index version %d)", b[7])
+	}
+	i := strings.Index(string(b), path+"\x00")
+	if i < 62 {
+		t.Fatal("entry not found")
+	}
+	entry := i - 62 // the name starts 62 bytes into the entry, the object name at 40
+	copy(b[entry+40:entry+60], old)
+	sum := sha1.Sum(b[:len(b)-20])
+	copy(b[len(b)-20:], sum[:])
+	if err := os.WriteFile(index, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(10 * time.Second)
+	if err := os.Chtimes(index, future, future); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Re-review 4: an index crafted so status sees an edited file as clean.
+// The fresh-index status lists the edit, so apply refuses changed.
+func TestR4CraftedIndexStat(t *testing.T) {
+	c, a, path := removalCase(t, "delegate/aid_r4_c")
+	rp, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, _ := hex.DecodeString(c.setup(path, "rev-parse", "HEAD:a.txt"))
+	time.Sleep(1100 * time.Millisecond)
+	c.write(filepath.Join(path, "a.txt"), "hidden edit\n")
+	c.setup(path, "add", "a.txt")
+	rewriteIndexSHA(t, filepath.Join(c.setup(path, "rev-parse", "--absolute-git-dir"), "index"), "a.txt", old)
+	if st, _ := c.control(path, "status", "--porcelain"); strings.TrimSpace(st) != "" {
+		t.Skipf("not proven on %s: plain status still sees the edit (%q)", gitVersionText, st)
+	}
+	_, loss, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a.txt (hidden from git status: the index says it is unchanged)"}; !slices.Equal(loss.Changed, want) {
+		t.Errorf("Changed = %q, want %q", loss.Changed, want)
+	}
+	if err := ApplySafeRemove(c.ctx, c.R, path, a.Branch, rp); refusalCode(err) != CodeChanged {
+		t.Fatalf("apply: %v, want %s", err, CodeChanged)
+	}
+	if _, err := os.Lstat(filepath.Join(path, "a.txt")); err != nil {
+		t.Error("the refused removal deleted the worktree")
+	}
+}
+
+// Re-review 4: a sparse checkout's absent files and an eol=crlf file are
+// no loss, and the plan writes nothing in the repository.
+func TestR4FreshIndexNoFalseLoss(t *testing.T) {
+	t.Run("sparse checkout", func(t *testing.T) {
+		c := newCase(t)
+		c.write("keep/a.txt", "a\n")
+		c.write("drop/b.txt", "b\n")
+		c.commitAll("init")
+		a, path := addSafe(t, c, "delegate/aid_r4_s")
+		c.setup(path, "sparse-checkout", "set", "--no-cone", "/keep/")
+		if _, err := os.Lstat(filepath.Join(path, "drop", "b.txt")); err == nil {
+			t.Fatal("the sparse checkout left drop/b.txt")
+		}
+		_, loss, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(loss.Changed) != 0 || len(loss.Untracked) != 0 {
+			t.Errorf("loss = %+v", loss)
+		}
+	})
+	t.Run("eol=crlf", func(t *testing.T) {
+		c := newCase(t)
+		c.write(".gitattributes", "*.txt text eol=crlf\n")
+		c.write("a.txt", "one\ntwo\n")
+		c.commitAll("init")
+		a, path := addSafe(t, c, "delegate/aid_r4_e")
+		b, err := os.ReadFile(filepath.Join(path, "a.txt"))
+		if err != nil || string(b) != "one\r\ntwo\r\n" {
+			t.Fatalf("checkout wrote %q: %v", b, err)
+		}
+		_, loss, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(loss.Changed) != 0 {
+			t.Errorf("Changed = %q", loss.Changed)
+		}
+	})
+	t.Run("plan writes nothing", func(t *testing.T) {
+		c, a, path := removalCase(t, "delegate/aid_r4_w")
+		c.setup(path, "update-index", "--assume-unchanged", "a.txt")
+		c.write(filepath.Join(path, "a.txt"), "e\n")
+		c.write(filepath.Join(path, "u.txt"), "u\n")
+		snap := func() string {
+			var b strings.Builder
+			_ = filepath.Walk(c.D, func(p string, fi os.FileInfo, err error) error {
+				if err == nil && !strings.HasPrefix(p, c.M) && !strings.HasPrefix(p, c.env.Scratch) {
+					fmt.Fprintf(&b, "%s %d %d\n", p, fi.Size(), fi.ModTime().UnixNano())
+				}
+				return nil
+			})
+			return b.String()
+		}
+		before := snap()
+		time.Sleep(20 * time.Millisecond)
+		if _, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch); err != nil {
+			t.Fatal(err)
+		}
+		if after := snap(); after != before {
+			t.Errorf("the plan changed files:\n%s", diffLines(before, after))
+		}
+	})
+}
+
+func diffLines(a, b string) string {
+	in := map[string]bool{}
+	for _, l := range strings.Split(a, "\n") {
+		in[l] = true
+	}
+	var out []string
+	for _, l := range strings.Split(b, "\n") {
+		if !in[l] {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
 }
