@@ -6155,12 +6155,12 @@ for r in repo target; do git init -q -b main "$T/$r" && git -C "$T/$r" commit -q
 git -C "$T/repo" worktree add -q "$T/wt" -b demo
 cd "$T/wt" && printf 'hello\n' > notes.txt && git add notes.txt && git commit -q -m "feat: add notes"
 "$AF" config set --yes \
-  'ai.harnesses.overrides={"editor":{"name":"Editor","command":"fake-acp","args":["--mode=compare-edit","--log='"$T"'/edit.log"]},
+  'ai.harnesses.overrides={"editor":{"name":"Editor","command":"fake-acp","args":["--mode=compare-edit","--log=../edit.log"]},
                            "editor2":{"name":"Editor 2","command":"fake-acp","args":["--mode=compare-edit"]},
                            "reviewer":{"name":"Reviewer","command":"fake-acp","args":["--mode=review"]},
                            "slow":{"name":"Slow","command":"fake-acp","args":["--mode=session-hang"]}}' \
-  ai.harnesses.sign_in_check=false "worktree.root=$T/worktrees" \
-  'worktree.checkouts={"target":"'"$T"'/target"}' 'ai.features.review.harnesses=["reviewer"]'
+  ai.harnesses.sign_in_check=false "personal:worktree.root=$T/worktrees" \
+  'personal:worktree.checkouts={"target":"'"$T"'/target"}' 'ai.features.review.harnesses=["reviewer"]'
 "$AF" ai harnesses --all --json   # stop unless the only found harnesses are the four above
 "$AF" ai harnesses --probe --id editor --id editor2 --id reviewer --id slow
 ```
@@ -6322,3 +6322,17 @@ A lane changes only the files it owns. A lane that needs another lane's file, or
 | 4 | `personal:worktree.checkouts` Applies `live` | Applies stays `new-worktrees`, as every `worktree.*` key. |
 | 5 | The test command is "split into words by agentflow" | agentflow reads no quoting. A command holding `"`, `'` or `\` is refused, like the shell characters, so the words shown are the words that run. (9.1, `config.AICompareTestWords` and the settings check.) |
 | 6 | The directory rule reads `delegation.json` and `compare.json` | `delegate` and `aicompare` sit above `aisession`, so 9.1 declares in `aisession` what the rule reads. `delegation.json` is `aisession`'s own record type. For `compare.json` it reads `common`, `state`, `runs[].worktree` and `runs[].branch`, under the JSON names of `aicompare.Compare`. Both records store absolute, resolved paths; only output shortens them to `~/...`. |
+| 7 | The safe remove deletes the branch with `git branch -D` | It deletes the branch with `git update-ref -d refs/heads/<branch> <tip>`, so a branch that moved after the person saw it is not deleted. `SafePlan.Then` shows this second command. |
+| 8 | (not given) | A removal plan carries `Tip`, `Loss` (with `Loss.Ignored`, each list at most 50) and `loss_sha256`, a SHA-256 of the whole uncapped status and log output. Any difference refuses `changed`, including a swap past the cap. |
+| 9 | `SafeGit` refuses a few unsafe flags | `SafeGit` passes only a per-command list of flags. A `--format` value must be exactly one of agentflow's own: `%(*signature)` got past the earlier substring check and ran `gpg.program`. |
+| 10 | The fixed `-c` list | It also forces every `protocol.<name>.allow` to `never` (a name's own key wins over `protocol.allow`), sets `diff.autoRefreshIndex=false`, `core.protectHFS=true`, `core.protectNTFS=true` and every `gpg.*.program` to `false`. |
+| 11 | The listing is `git config --list --show-scope -z` | It also passes `--show-origin`. A repository whose `extensions.refStorage` is not `files` is refused. |
+| 12 | The listing holds only the scopes `system`, `global`, `local`, `worktree` and `command` | Apple git lists its installation file (`<prefix>/share/git-core/gitconfig`, found from `--exec-path` of the same git) with scope `unknown`. Only that origin is accepted, and it is read like system scope. Any other `unknown` origin is refused `git_config`. |
+| 13 | (not given) | Added: `gitx.WithSafeEnv` with `aisession.SafeGitEnv`, `gitx.SafeDiff` and `SafeDiffDetail`. |
+| 14 | (not given) | `ai discard` and `ai cancel` reach compares through `ops.CompareDiscard` and `ops.CompareCancel`; `ai cancel` returns `any`. `aicompare.Finish(ctx, Deps, Session)` ends a run. |
+| 15 | `ai compare` and `ai compare test` gates | The compare gate runs inside `Run` with `Force`, so the confirmation binds the plan that then starts. `ai compare test` has `GateNone` and is audited by the Invoker. |
+| 16 | (not given) | `Run.DiffCode` (`diff_code`) says why a run keeps no diff. `Compare` has `From` and `Branch`. The console's `AICompareRun` has `branch`, `asks`, `files_listed` and `diff_code`. |
+| 17 | R1 to R9 | R10: `ai compare test` refuses a compare that an agent started (`agent_compare`). The owner allowed tests only when a person confirmed the compare. |
+| 18 | R2 and R9, where the account has no agentflow home | An absent account home counts as an empty layer: it lists no target, review harness or test command. |
+| 19 | A compare run's worktree is `<root>/<repo>/compare/<id>/<harness>` | It is `<root>/<repo>/compare/<id>/<harness>-<id>`. git names a worktree after its folder and the safe add refuses a name already in use, so the old path allowed one kept compare per harness in a repository (found by the demo). The branch is still `compare/<id>/<harness>`. |
+| 20 | The demo's `config set` and `--log` values | `worktree.root` and `worktree.checkouts` need the `personal:` prefix, and a harness argument is at most 128 characters, so the log path is relative (`../edit.log`). |
