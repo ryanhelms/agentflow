@@ -32,6 +32,10 @@ const (
 	// ExcludedSecretCopy: git relates the file to a secret file it was
 	// copied (or renamed) from (aisession.SecretCopies).
 	ExcludedSecretCopy = "secret_copy"
+	// ExcludedSecretSource: the file comes from (is renamed, copied or
+	// changed from) a name another section of the draft withholds as a
+	// secret, so its content may be that secret.
+	ExcludedSecretSource = "secret_source"
 )
 
 // generatedFiles are left out of a diff by base name; generatedSuffixes
@@ -79,6 +83,7 @@ type FilterOptions struct {
 func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 	out := make([]Part, 0, len(parts))
 	moved := secretRemoved(parts)
+	held := secretNames(parts, moved)
 	for _, p := range parts {
 		p.Original = len(p.Text)
 		p.Label = labelText(p.Label)
@@ -92,7 +97,7 @@ func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 		// 2. Diffs: secret, binary and generated files lose their content.
 		if p.Kind == PartDiff {
 			var ex []Exclusion
-			t, ex = leaveOut(t, moved, nil)
+			t, ex = leaveOut(t, moved, nil, held)
 			p.Excluded = append(p.Excluded, ex...)
 		}
 		// 3. Hidden characters made visible.
@@ -211,6 +216,7 @@ type diffFile struct {
 	bad   bool     // a "diff --git" section whose header did not parse
 	added bool     // a new file (new file mode, or --- /dev/null)
 	gone  bool     // a deleted file (deleted file mode, or +++ /dev/null)
+	src   []string // the names it comes from: the a/ side, "---", rename from, copy from
 	text  string
 }
 
@@ -245,6 +251,9 @@ func splitDiff(diff string) []diffFile {
 				cur.bad = true
 			}
 			cur.add(paths...)
+			for i := 0; i < len(paths); i += 2 {
+				cur.src = append(cur.src, paths[i]) // a/ names
+			}
 		case !started && (strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-")):
 			// Changed lines before any header: content whose file is
 			// unknown.
@@ -264,6 +273,9 @@ func splitDiff(diff string) []diffFile {
 				cur.bad = true
 			}
 			cur.add(p)
+			if strings.HasPrefix(line, "--- ") {
+				cur.src = append(cur.src, p)
+			}
 		case header:
 			for _, k := range []string{"rename from ", "rename to ", "copy from ", "copy to "} {
 				if strings.HasPrefix(line, k) {
@@ -272,6 +284,9 @@ func splitDiff(diff string) []diffFile {
 						cur.bad = true
 					}
 					cur.add(p)
+					if strings.HasSuffix(k, "from ") {
+						cur.src = append(cur.src, p)
+					}
 				}
 			}
 		}
@@ -385,7 +400,41 @@ func DiffRemovesSecret(diff string) bool {
 // aisession.SecretCopies), besides the secret, generated and binary files.
 // The exclusions go in the parts the gatherer makes.
 func LeaveOut(diff string, moved bool, copies map[string]string) (string, []Exclusion) {
-	return leaveOut(diff, moved, copies)
+	return leaveOut(diff, moved, copies, secretNames([]Part{{Kind: PartDiff, Text: diff}}, moved))
+}
+
+// secretNames is every name the diff parts withhold as a secret: secret
+// files, files added while a secret file is removed, and then, until
+// nothing changes, every file that comes from one of those names (a secret
+// renamed twice, once in the branch and once in the staged change, say).
+func secretNames(parts []Part, moved bool) map[string]bool {
+	var files []diffFile
+	for _, p := range parts {
+		if p.Kind == PartDiff {
+			files = append(files, splitDiff(p.Text)...)
+		}
+	}
+	held := map[string]bool{}
+	hold := func(f diffFile) {
+		for _, n := range f.paths {
+			held[n] = true
+		}
+	}
+	for _, f := range files {
+		if slices.ContainsFunc(f.paths, aisession.IsSecretFile) || moved && f.added {
+			hold(f)
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, f := range files {
+			if slices.ContainsFunc(f.src, func(n string) bool { return held[n] }) && slices.ContainsFunc(f.paths, func(n string) bool { return !held[n] }) {
+				hold(f)
+				changed = true
+			}
+		}
+	}
+	return held
 }
 
 // secretRemoved reports whether any diff part deletes a secret file or
@@ -416,7 +465,7 @@ func secretRemoved(parts []Part) bool {
 
 // leaveOut removes the content of secret, binary and generated files from
 // a diff; each file's first line stays, with a line saying why.
-func leaveOut(diff string, moved bool, copies map[string]string) (string, []Exclusion) {
+func leaveOut(diff string, moved bool, copies map[string]string, held map[string]bool) (string, []Exclusion) {
 	var b strings.Builder
 	var ex []Exclusion
 	for _, f := range splitDiff(diff) {
@@ -436,6 +485,8 @@ func leaveOut(diff string, moved bool, copies map[string]string) (string, []Excl
 		case f.path == "":
 		case secret:
 			reason = ExcludedSecretFile
+		case slices.ContainsFunc(f.src, func(n string) bool { return held[n] }):
+			reason = ExcludedSecretSource
 		case generated:
 			reason = ExcludedGenerated
 		case binaryDiff(f.text):

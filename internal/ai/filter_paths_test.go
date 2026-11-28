@@ -219,3 +219,31 @@ func TestFilterMovedSecret(t *testing.T) {
 		})
 	}
 }
+
+// TestFilterSecretChain: a section that comes from a name another part
+// withholds is withheld too, however long the chain.
+func TestFilterSecretChain(t *testing.T) {
+	parts := []Part{
+		{Kind: PartDiff, Text: "diff --git a/.env b/x.txt\nrename from .env\nrename to x.txt\n"},
+		{Kind: PartDiff, Text: "diff --git a/z.txt b/w.txt\nsimilarity index 90%\nrename from z.txt\nrename to w.txt\n--- a/z.txt\n+++ b/w.txt\n@@ -1 +1 @@\n MARKER_never_sent_3\n" +
+			"diff --git a/x.txt b/y.txt\nsimilarity index 90%\nrename from x.txt\nrename to y.txt\n--- a/x.txt\n+++ b/y.txt\n@@ -1,2 +1,2 @@\n MARKER_never_sent\n-Z=5\n+Z=6\n" +
+			"diff --git a/y.txt b/z.txt\ncopy from y.txt\ncopy to z.txt\n--- a/y.txt\n+++ b/z.txt\n@@ -1 +1 @@\n MARKER_never_sent_2\n" +
+			"diff --git a/ok.go b/ok.go\n--- a/ok.go\n+++ b/ok.go\n@@ -1 +1 @@\n-a\n+b\n"},
+	}
+	filtered, err := Filter(parts, FilterOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reasons := map[string]string{}
+	for _, p := range filtered {
+		if strings.Contains(p.Text, "MARKER_never_sent") {
+			t.Errorf("sent:\n%s", p.Text)
+		}
+		for _, e := range p.Excluded {
+			reasons[e.Path] = e.Reason
+		}
+	}
+	if reasons["y.txt"] != ExcludedSecretSource || reasons["z.txt"] != ExcludedSecretSource || reasons["w.txt"] != ExcludedSecretSource || !strings.Contains(filtered[1].Text, "+b") {
+		t.Errorf("exclusions %v\n%s", reasons, filtered[1].Text)
+	}
+}

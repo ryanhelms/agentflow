@@ -90,6 +90,11 @@ Agentflow filters the context before it builds the prompt:
   your `diff.renames` setting. A copy git cannot relate to its source is not found:
   one edited past git's similarity threshold, or a new untracked file named with
   `--path`;
+- it leaves out every file that comes from a name it withholds: renamed, copied or
+  changed from it, in any of the draft's diffs (a secret renamed on the branch and
+  renamed again in the staged change). A secret already committed under a plain name
+  before the draft's diffs begin is not recognised: a commit draft sees only the
+  staged change, so a staged rename of such a file is sent;
 - it shows hidden and control characters as visible codes;
 - it redacts token shapes it knows;
 - it cuts each part to its size limit, and refuses a prompt larger than the limit
