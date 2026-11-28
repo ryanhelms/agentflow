@@ -88,6 +88,10 @@ func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 		p.Original = len(p.Text)
 		p.Label = labelText(p.Label)
 		p.Source = labelText(p.Source)
+		if SecretText(p.Label) || SecretText(p.Source) {
+			return nil, refuse(CodeSecretInContext, "A part's name still holds what looks like a secret, so agentflow does not send it.",
+				"Remove the secret from where the part comes from, then draft again.")
+		}
 		t := p.Text
 		if !utf8.ValidString(t) {
 			t = strings.ToValidUTF8(t, "�")
@@ -118,6 +122,15 @@ func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 			if total > 0 && len(t) > total {
 				t, p.Cut = cutText(t, total), true
 			}
+		}
+		// The left-out names as the manifest shows them: hidden characters
+		// visible, never deleted.
+		shown := make([]Exclusion, len(p.Excluded))
+		for i, e := range p.Excluded {
+			shown[i] = Exclusion{Path: ShownLine(e.Path, 512), Reason: e.Reason}
+		}
+		if len(shown) > 0 {
+			p.Excluded = shown
 		}
 		// 5. A secret that is still there refuses the draft.
 		if app.ContainsSecret(t) || (p.Kind == PartDiff && len(app.DraftSecrets(t)) > 0) {
@@ -154,10 +167,30 @@ func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 	return out, nil
 }
 
+// ShownLine is s as one line that is shown, stored and sent: line breaks
+// and tabs become spaces, and every other hazard character (terminal
+// escapes included) is written as <U+XXXX>. Nothing is deleted, so text
+// checked after ShownLine is exactly the text that leaves: a hidden
+// character cannot join two harmless pieces into a secret. It is clamped
+// to max bytes.
+func ShownLine(s string, max int) string {
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\uFFFD")
+	}
+	s = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ", "\t", " ").Replace(s)
+	return strings.TrimSpace(aisession.Clamp(visible(s), max))
+}
+
+// SecretText reports whether s looks like it holds a secret: the scanner
+// finds one, or a known token shape would be redacted.
+func SecretText(s string) bool {
+	return app.ContainsSecret(s) || aisession.Redact(s) != s
+}
+
 // labelText is agentflow's label or source as it may stand in a fence
 // header: one line, no quotes or angle brackets.
 func labelText(s string) string {
-	s = aisession.SanitizeLine(s, 128)
+	s = ShownLine(s, 128)
 	return strings.Map(func(r rune) rune {
 		switch r {
 		case '"', '<', '>':
@@ -506,7 +539,7 @@ func leaveOut(diff string, moved bool, copies map[string]string, held map[string
 		if name == "" {
 			name = first
 		}
-		ex = append(ex, Exclusion{Path: aisession.SanitizeLine(name, 512), Reason: reason})
+		ex = append(ex, Exclusion{Path: name, Reason: reason})
 	}
 	return b.String(), ex
 }
@@ -528,7 +561,7 @@ func capFiles(diff string, perFile int) (string, []Exclusion) {
 		if len(f.text) > perFile {
 			b.WriteString(cutText(f.text, perFile))
 			if f.path != "" {
-				cut = append(cut, Exclusion{Path: aisession.SanitizeLine(f.path, 512), Reason: ExcludedTooLarge})
+				cut = append(cut, Exclusion{Path: f.path, Reason: ExcludedTooLarge})
 			}
 			continue
 		}
