@@ -100,16 +100,21 @@ func (s *server) aiRespond(w http.ResponseWriter, r *http.Request) {
 	s.aiInvoke(w, r, AIRespondCommand, input)
 }
 
+// aiCancelRequest names what to cancel in session: a session of the
+// served repository, a session delegated from it (its Origin), or one of
+// its compares (aic_: every running run). Phase 9 keeps the field name.
 type aiCancelRequest struct {
 	Session string `json:"session"`
 }
+
+var aiCompareRule = regexp.MustCompile(`^aic_[0-9a-f]{16}$`)
 
 func (s *server) aiCancel(w http.ResponseWriter, r *http.Request) {
 	var in aiCancelRequest
 	if !readHarnessBody(w, r, &in) {
 		return
 	}
-	if !aisession.ValidID(in.Session) {
+	if !aisession.ValidID(in.Session) && !aiCompareRule.MatchString(in.Session) {
 		problem(w, http.StatusBadRequest, "invalid request body")
 		return
 	}

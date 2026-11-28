@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -42,6 +43,10 @@ func (p *aiProjection) Topics() []bus.Topic {
 	return []bus.Topic{
 		{Repo: p.repo.id, Worktree: bus.Any, Types: bus.Pattern("ai.session.**")},
 		{Repo: p.repo.id, Worktree: bus.Any, Types: bus.Pattern("ai.draft.**")},
+		// Phase 9: a delegation's record or session changed (published to
+		// the home repository), or a compare of this repository changed.
+		{Repo: p.repo.id, Worktree: bus.Any, Types: bus.Pattern("ai.delegate.**")},
+		{Repo: p.repo.id, Worktree: bus.Any, Types: bus.Pattern("ai.compare.**")},
 	}
 }
 
@@ -58,7 +63,17 @@ func (p *aiProjection) State(_ context.Context, key ProjectionKey) (json.RawMess
 	if key.Repo != p.repo.id || key.Worktree != "" {
 		return jsonNull, nil
 	}
-	return json.Marshal(aiStateOf(p.runtime(), string(p.repo.id), osHome()))
+	o := p.runtime()
+	st := aiStateOf(o, string(p.repo.id), osHome())
+	if o.Store != nil {
+		if h := aisession.StoreHome(o.Store); h != "" {
+			st.Delegations = aiDelegationsOf(o.Store, h, p.repo.common, osHome())
+			if aiCompares != nil {
+				st.Compares = aiCompares(o.Store, h, p.repo.common, osHome())
+			}
+		}
+	}
+	return json.Marshal(st)
 }
 
 // aiStateOf builds the state of repository repo from the store. A store
@@ -82,6 +97,8 @@ func aiStateOf(o AIOptions, repo, home string) AIState {
 		}
 		switch {
 		case s.Repo != repo:
+		case s.Compare != "":
+			// A compare run is shown in its compare (phase 9), not here.
 		case s.IsDraft():
 			// Drafts are listed apart, never among the sessions (phase 8).
 			if len(st.Drafts) < aiMaxDrafts {
@@ -92,6 +109,70 @@ func aiStateOf(o AIOptions, repo, home string) AIState {
 		}
 	}
 	return st
+}
+
+// ---- delegations and compares (phase 9; ADR "Phase 9 AI projection") ----
+
+const aiMaxDelegations = 20
+
+// aiCompares builds the compares of the repository whose common git
+// directory is common, from the compare records under home (lane 9.3's
+// internal/aicompare, which this package does not import yet). Nil lists
+// none; lane 9.3 sets it.
+var aiCompares func(store aisession.Store, home, common, osHome string) []AICompare
+
+// aiDelegationsOf lists the delegations started from the repository whose
+// common git directory is common, newest first, from their records under
+// home. Once a delegation has a session, its state is the session's, and
+// its asks are counted from the store: the target's own (R4: shown,
+// never answerable here).
+func aiDelegationsOf(store aisession.Store, home, common, osHome string) []AIDelegation {
+	out := []AIDelegation{}
+	recs, err := aisession.ListDelegations(home)
+	if err != nil {
+		return out
+	}
+	for _, rec := range recs {
+		if len(out) == aiMaxDelegations {
+			break
+		}
+		if !sameDir(rec.Origin, common) {
+			continue
+		}
+		start := rec.Start
+		if len(start) > 12 {
+			start = start[:12]
+		}
+		d := AIDelegation{ID: rec.ID, Target: rec.Target, Worktree: tildePath(rec.Worktree, osHome), Branch: rec.Branch, Start: start,
+			Harness: rec.Harness, HarnessName: rec.HarnessName, State: string(rec.State), Code: rec.Code, StartedBy: rec.StartedBy.Kind, CreatedAt: rec.CreatedAt}
+		if rec.Session != "" {
+			if s, err := store.Get(rec.Session); err == nil {
+				view := aiSessionOf(store, s, osHome)
+				for i := range view.Asks {
+					view.Asks[i].CanAllow = false // R4: answered in the target only
+				}
+				d.Session, d.State, d.Asks = &view, string(s.State), len(view.Asks)
+				if s.Code != "" {
+					d.Code = s.Code
+				}
+			}
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+func sameDir(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if r, err := filepath.EvalSymlinks(a); err == nil {
+		a = r
+	}
+	if r, err := filepath.EvalSymlinks(b); err == nil {
+		b = r
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
 }
 
 // ---- drafts (phase 8; ADR "Phase 8 AI projection and console routes") ----

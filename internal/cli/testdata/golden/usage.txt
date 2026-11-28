@@ -96,8 +96,12 @@ Work
                                  AI sessions and their waiting requests, or one session's transcript
   ai respond SESSION ASK (--allow | --reject) [--json]
                                  answer a request a session waits on; --allow only in your own terminal, it always asks
-  ai cancel SESSION [--yes] [--json]
-                                 stop an AI session; its waiting requests are answered cancelled
+  ai discard ID [--json]
+                                 remove a delegation's (aid_) or compare's (aic_) worktrees and branches;
+                                 only you, in your own terminal: it lists what is lost and always asks
+  ai cancel (SESSION | COMPARE) [--yes] [--json]
+                                 stop an AI session, or every run of a compare (aic_); waiting requests
+                                 are answered cancelled
   push [--prepare | --confirm-token TOKEN] [--yes]   publish the current feature branch
   pr mark-ready [--prepare | --confirm-token TOKEN] [--yes]   mark the current draft pull request ready for review
   commit [-m MSG | --ai] [--path PATH] [--prepare | --confirm-token TOKEN] [--split] [--dry-run] [--yes]   guided commit using the configured workflow; --ai drafts the message first
