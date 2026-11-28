@@ -69,6 +69,12 @@ func TestGoldenAIDraft(t *testing.T) {
 	g.check("ai/draft_dry_run_agent.txt", g.run("", "ai", "draft", "commit", "--dry-run", "--json"))
 	g.check("ai/draft_show_prompt_refused_agent.txt", g.run("", "ai", "draft", "commit", "--dry-run", "--show-prompt"))
 	g.check("ai/draft_agent_declined.txt", g.run("n\n", "ai", "draft", "commit"))
+	// --yes does not confirm an agent's draft: it is asked, and nothing starts.
+	ignored := g.run("", "ai", "draft", "commit", "--yes")
+	if list, _ := m.List(context.Background()); len(list) != 0 {
+		t.Fatalf("an agent's --yes started %d sessions", len(list))
+	}
+	g.check("ai/draft_agent_yes_ignored.txt", ignored)
 	aitest.Use(t, &aitest.Feature{FeatureID: ai.FeaturePR})
 	g.check("ai/draft_feature_off.txt", g.run("", "ai", "draft", "pr", "--json"))
 	t.Setenv("CLAUDECODE", "")

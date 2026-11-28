@@ -108,7 +108,7 @@ var aiDraftSpec = command.Spec[aiDraftIn, any]{
 			fs.StringVar(&in.Hint, "hint", "", "guidance for the draft (sent as data)")
 			fs.BoolVar(&in.DryRun, "dry-run", false, "print the manifest; send nothing")
 			fs.BoolVar(&in.showPrompt, "show-prompt", false, "with --dry-run, in your own terminal: print the exact prompt")
-			fs.BoolVar(&in.yes, "yes", false, "skip the confirmation question")
+			fs.BoolVar(&in.yes, "yes", false, "skip the confirmation question (a person only; ignored for an agent)")
 			fs.BoolVar(&in.asJSON, "json", false, "print JSON")
 		},
 		Args: func(in *aiDraftIn, args []string) error {
@@ -235,6 +235,12 @@ func runAIDraft(ctx context.Context, call command.CLICall[aiDraftIn], in aiDraft
 	ctx = cliAIRequester(ctx)
 	if in.showPrompt {
 		return showDraftPrompt(ctx, call, in)
+	}
+	// A draft sends the worktree's context to a harness, so only a person's
+	// --yes confirms it. An agent is asked, whatever it passes.
+	if in.yes && !isPerson(ctx) {
+		fmt.Fprintln(os.Stderr, "--yes is ignored for an agent: show the person what would be sent, and apply the confirmation only after they approve.")
+		in.yes = false
 	}
 	run := func(token string) (any, error) {
 		next := in

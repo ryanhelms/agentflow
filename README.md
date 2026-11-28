@@ -941,8 +941,9 @@ with its size and what was left out, cut or redacted, the prompt's size and hash
 what is never sent. The context is filtered first, and a draft with a secret still in
 it is refused. The harness runs in an empty folder with no agentflow tools, every file,
 terminal and permission request is denied, and any other tool call ends the draft. An
-agent's draft always needs your confirmation. `--ai` on `commit`, `pr`, `ac`,
-`task create` and `review reply` is for a person at a terminal.
+agent's draft always needs your confirmation, and an agent's `--yes` does not give it.
+`--ai` on `commit`, `pr`, `ac`, `task create` and `review reply` is for a person at a
+terminal.
 [AI drafts](docs/ai-drafts.md) explains the manifest, the filters, the limits and the
 answer rules.
 

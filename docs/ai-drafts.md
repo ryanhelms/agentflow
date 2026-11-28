@@ -23,6 +23,9 @@ one feature each: `--path P` (commit), `--text TEXT` or `--text -`, `--template`
 (ac) and `--thread ID` (reply). `--hint TEXT` works for every feature. An input that
 belongs to another feature is refused (`usage`).
 
+`--yes` skips the question for a person. For an agent it is ignored: the agent shows you
+what would be sent and applies the confirmation only after you approve.
+
 ```text
 agentflow ai draft commit --dry-run           # the manifest: what would be sent
 agentflow ai draft commit --dry-run --show-prompt   # also the exact prompt, on your terminal only
