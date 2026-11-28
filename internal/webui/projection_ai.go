@@ -64,7 +64,8 @@ func (p *aiProjection) State(_ context.Context, key ProjectionKey) (json.RawMess
 // aiStateOf builds the state of repository repo from the store. A store
 // that cannot be read gives no sessions.
 func aiStateOf(o AIOptions, repo, home string) AIState {
-	st := AIState{Sessions: []AISession{}, MaxRunning: aisession.DefaultMaxRunning, Drafts: []AIDraft{}, Features: aiFeatures()}
+	st := AIState{Sessions: []AISession{}, MaxRunning: aisession.DefaultMaxRunning, Drafts: []AIDraft{}, Features: aiFeatures(),
+		Delegations: []AIDelegation{}, Compares: []AICompare{}}
 	if o.MaxRunning != nil {
 		st.MaxRunning = o.MaxRunning()
 	}

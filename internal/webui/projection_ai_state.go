@@ -23,6 +23,57 @@ type AIState struct {
 	MaxRunning int         `json:"max_running"`
 	Drafts     []AIDraft   `json:"drafts"`   // this repository's, newest first, at most 20
 	Features   []AIFeature `json:"features"` // every feature, in ai.Features() order
+	// Phase 9 (ADR "Phase 9 AI projection and console routes").
+	Delegations []AIDelegation `json:"delegations"` // started from this repository, newest first, at most 20
+	Compares    []AICompare    `json:"compares"`    // this repository's, newest first, at most 20
+}
+
+// AIDelegation is one delegation started from this repository and, once
+// started, its session in the target.
+type AIDelegation struct {
+	ID          string     `json:"id"`
+	Target      string     `json:"target"`
+	Worktree    string     `json:"worktree"` // "~/..."
+	Branch      string     `json:"branch"`
+	Start       string     `json:"start"` // short SHA
+	Harness     string     `json:"harness"`
+	HarnessName string     `json:"harness_name"`
+	State       string     `json:"state"` // creating, failed, started, discarded; then the session's state
+	Code        string     `json:"code,omitempty"`
+	StartedBy   string     `json:"started_by"` // person, agent
+	CreatedAt   time.Time  `json:"created_at"`
+	Session     *AISession `json:"session,omitempty"` // its stream, as on the phase 7 page; asks shown, never answerable here (R4)
+	Asks        int        `json:"asks"`
+}
+
+// AICompare is one compare of this repository.
+type AICompare struct {
+	ID        string         `json:"id"`
+	Base      string         `json:"base"` // short SHA
+	Branch    string         `json:"branch"`
+	State     string         `json:"state"`
+	Code      string         `json:"code,omitempty"`
+	StartedBy string         `json:"started_by"`
+	CreatedAt time.Time      `json:"created_at"`
+	EndedAt   *time.Time     `json:"ended_at,omitempty"`
+	Tests     string         `json:"tests"` // done, not_run: needs_person, not_run: no_test_command, testing
+	Runs      []AICompareRun `json:"runs"`
+}
+
+// AICompareRun is one harness's run of a compare.
+type AICompareRun struct {
+	Harness     string   `json:"harness"`
+	HarnessName string   `json:"harness_name"`
+	Session     string   `json:"session"`
+	Worktree    string   `json:"worktree"`
+	State       string   `json:"state"`
+	Code        string   `json:"code,omitempty"`
+	Files       []string `json:"files"`
+	DiffStat    string   `json:"diffstat"`
+	Diff        string   `json:"diff"` // sanitized, at most MaxDiffShown
+	Cut         bool     `json:"cut"`
+	TestCode    string   `json:"test_code,omitempty"`
+	TestOutput  string   `json:"test_output,omitempty"` // sanitized tail, at most MaxTestShown
 }
 
 // AIFeature says whether the console can offer "Draft with AI".
