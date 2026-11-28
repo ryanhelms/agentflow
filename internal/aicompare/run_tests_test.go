@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -178,9 +179,13 @@ func TestDiscardListsLoss(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(r.Worktree, "left.txt"), []byte("x"), 0o600)
 		Finish(context.Background(), d, f.mgr.end(r.Session, aisession.CodeEndTurn))
 	}
+	// A listing that refuses removes nothing (ADR "Phase 9 discard", 1).
 	f.git.refuseGit = "git_include"
-	if _, err := PlanDiscard(person, d, c.ID); err != nil {
-		t.Errorf("the record's runs are already listed; status needs no git: %v", err)
+	if _, err := PlanDiscard(person, d, c.ID); code(err) != "git_include" {
+		t.Errorf("refused listing: %v", err)
+	}
+	if len(f.git.removes) != 0 {
+		t.Fatalf("removed %v after a refused listing", f.git.removes)
 	}
 	f.git.refuseGit = ""
 	p, err := PlanDiscard(person, d, c.ID)
@@ -211,5 +216,24 @@ func TestDiscardListsLoss(t *testing.T) {
 		if out := git(t, f.repo, "branch", "--list", r.Branch); out != "" {
 			t.Errorf("branch %s kept", r.Branch)
 		}
+	}
+}
+
+// The test command's boundary check resolves folders through SafeGit, never
+// plain git.
+func TestTestBoundaryResolvesThroughSafeGit(t *testing.T) {
+	f := newFixture(t)
+	d := f.deps()
+	r, ok := d.resolver(context.Background())(f.wt)
+	if !ok || r.CommonDir != f.common() || r.Dir != f.wt {
+		t.Fatalf("resolved %+v %v", r, ok)
+	}
+	want := []string{f.wt + ": rev-parse --path-format=absolute --git-common-dir", f.wt + ": rev-parse --show-toplevel"}
+	if !slices.Equal(f.git.calls, want) {
+		t.Errorf("calls %v", f.git.calls)
+	}
+	f.git.refuseGit = "git_include"
+	if _, ok := d.resolver(context.Background())(f.repo); ok {
+		t.Error("a refused listing resolved a repository")
 	}
 }

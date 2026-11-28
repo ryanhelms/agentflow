@@ -115,13 +115,39 @@ func (d Deps) planTests(ctx context.Context, id ID) (*testRun, error) {
 		plan: TestPlan{Compare: id, Argv: argv, Program: tildePath(program), Timeout: timeout}}
 	for _, r := range c.Runs {
 		ck := &boundary.Checker{Home: boundary.Repo{CommonDir: c.Common, Dir: r.Worktree}, Cwd: r.Worktree,
-			Resolve: boundary.GitResolver(ctx), Getenv: envLookup(env)}
+			Resolve: d.resolver(ctx), Getenv: envLookup(env)}
 		if ref := ck.Check(line); ref != nil {
 			return nil, refuse(CodeTestCommand, "The test command acts on another repository: "+ref.Command, "")
 		}
 		t.plan.Worktrees = append(t.plan.Worktrees, tildePath(r.Worktree))
 	}
 	return t, nil
+}
+
+// resolver is boundary.GitResolver through SafeGit: the worktree a harness
+// wrote into may hold git configuration that plain git would act on. It
+// reads no remote (remote get-url is not a safe command), so repositories
+// are told apart by their common git directory alone.
+func (d Deps) resolver(ctx context.Context) boundary.Resolver {
+	g := d.git()
+	cache := map[string]boundary.Repo{}
+	return func(dir string) (boundary.Repo, bool) {
+		if r, ok := cache[dir]; ok {
+			return r, r.CommonDir != ""
+		}
+		var r boundary.Repo
+		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			common, err := g.SafeGit(ctx, dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+			if common = strings.TrimSpace(common); err == nil && common != "" {
+				r.CommonDir = resolved(common)
+				if top, err := g.SafeGit(ctx, dir, "rev-parse", "--show-toplevel"); err == nil {
+					r.Dir = resolved(strings.TrimSpace(top))
+				}
+			}
+		}
+		cache[dir] = r
+		return r, r.CommonDir != ""
+	}
 }
 
 // RunTests runs the test command in each run's worktree in turn, each in

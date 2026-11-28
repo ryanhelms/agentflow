@@ -43,9 +43,10 @@ type fakeGit struct {
 	mu         sync.Mutex
 	adds       []gitx.SafeAdd
 	removes    []string
-	failAdd    int    // fail the nth ApplySafeAdd (1-based), 0 never
-	refuseGit  string // SafeGit refuses every call with this code
-	refuseDiff string // PrivateDiff refuses with this code
+	calls      []string // every SafeGit call, "dir: args"
+	failAdd    int      // fail the nth ApplySafeAdd (1-based), 0 never
+	refuseGit  string   // SafeGit refuses every call with this code
+	refuseDiff string   // PrivateDiff refuses with this code
 }
 
 func (g *fakeGit) PlanSafeAdd(_ context.Context, a gitx.SafeAdd) (gitx.SafePlan, error) {
@@ -75,6 +76,9 @@ func (g *fakeGit) ApplySafeAdd(ctx context.Context, a gitx.SafeAdd, p gitx.SafeP
 }
 
 func (g *fakeGit) PlanSafeRemove(ctx context.Context, checkout, path, branch string) (gitx.SafePlan, gitx.Loss, error) {
+	if g.refuseGit != "" {
+		return gitx.SafePlan{}, gitx.Loss{}, &gitx.SafeRefusal{Code: g.refuseGit, Message: "planted", Keys: []string{"local .git/config include.path"}}
+	}
 	out, err := runGit(ctx, path, nil, "status", "--porcelain=v1")
 	if err != nil {
 		return gitx.SafePlan{}, gitx.Loss{}, err
@@ -103,6 +107,9 @@ func (g *fakeGit) ApplySafeRemove(ctx context.Context, checkout, path, branch st
 }
 
 func (g *fakeGit) SafeGit(ctx context.Context, dir string, args ...string) (string, error) {
+	g.mu.Lock()
+	g.calls = append(g.calls, dir+": "+strings.Join(args, " "))
+	g.mu.Unlock()
 	if g.refuseGit != "" {
 		return "", &gitx.SafeRefusal{Code: g.refuseGit, Message: "planted", Keys: []string{"local .git/config include.path"}}
 	}
