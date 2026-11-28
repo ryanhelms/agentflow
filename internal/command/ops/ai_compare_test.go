@@ -398,9 +398,15 @@ func TestPrintCompareViewUnasked(t *testing.T) {
 	v := aicompare.View{Compare: aicompare.Compare{ID: "aic_00112233445566ff", Runs: []aicompare.Run{
 		{Harness: "editor", Session: "ais_1", Code: aisession.CodeEndTurn, Unasked: 2},
 		{Harness: "editor2", Session: "ais_2", Code: aisession.CodeEndTurn},
+		{Harness: "editor3", Session: "ais_3", Code: aisession.CodeEndTurn, Unasked: 1},
 	}}}
 	ops.PrintCompareViewForTest(&out, v)
-	if want := "Warning:   the harness acted without asking (2 times); see agentflow ai status ais_1\n"; strings.Count(out.String(), "Warning:") != 1 || !strings.Contains(out.String(), want) {
-		t.Errorf("%s", out.String())
+	for _, want := range []string{
+		"Warning:   2 tool calls ran without asking, and Agentflow's checks would not have allowed them without asking; see agentflow ai status ais_1\n",
+		"Warning:   1 tool call ran without asking, and Agentflow's checks would not have allowed it without asking; see agentflow ai status ais_3\n",
+	} {
+		if strings.Count(out.String(), "Warning:") != 2 || !strings.Contains(out.String(), want) {
+			t.Errorf("want %q in:\n%s", want, out.String())
+		}
 	}
 }

@@ -72,16 +72,19 @@ running · 1 run waits for your answer.").
 | --- | --- | --- | --- |
 | `creating` | Creating | `--info` | **Cancel compare** |
 | `running` | Running | `--info` | follow each run; **Cancel compare** |
-| `ended` | Runs ended | `--ok`; `--warn` when a run kept no diff or did not end well | read the diffs; copy the test command and the discard command |
+| `ended` | Runs ended | `--ok`; `--warn` when a run kept no diff, did not end well or acted without asking | read the diffs; copy the test command and the discard command |
 | `testing` | Testing | `--info` | read each result as it arrives; stop the tests with Ctrl-C in their terminal |
-| `done` | Done; **Tests failed** when a test did not pass | `--ok` only when every run has a diff and passed; `--warn` when a run has no test result, kept no diff or did not end well; `--bad` for Tests failed | read each test's result beside its diff; copy the discard command |
+| `done` | Done; **Tests failed** when a test did not pass | `--ok` only when every run has a diff, passed and asked first; `--warn` when a run has no test result, kept no diff, did not end well or acted without asking; `--bad` for Tests failed | read each test's result beside its diff; copy the discard command |
 | `failed` | Failed | `--bad` | read why; copy the discard command |
 | `cancelled` | Cancelled | neutral | copy the discard command |
 | a state this console does not know | Unknown state | neutral | read the reason code |
 
-A compare never reads as a green success over a failed test or a run without a diff. The
-sentence under the tag says how many runs it concerns ("The tests did not pass in 1 of 2
-runs.", "1 run kept no diff or did not end well: its card says why.").
+A compare never reads as a green success over a failed test, a run without a diff or a
+run whose harness acted without asking. The sentence under the tag says how many runs it
+concerns ("The tests did not pass in 1 of 2 runs.", "1 run kept no diff or did not end
+well: its card says why.", "Codex CLI acted without asking Agentflow first.", "The
+harnesses of 2 runs acted without asking Agentflow first."). The compare's row in the
+list says it too: "1 run acted without asking".
 
 Every compare is titled "Compare of N harnesses", so its ID (`aic_…`) stands in its row
 and beside its title. It tells two compares apart, and it is the ID the commands take.
@@ -98,7 +101,7 @@ terminal and stop there.
 | Heading, tag, one sentence | "Compare of 2 harnesses", the state and what it means |
 | Offline note, **Cancel compare** | as on the delegated-session view |
 | Runs that wait | "1 run waits for your answer. Its card below has the command that lists the request." The compare's own tag stays **Running**, so this line says what waits on you |
-| Runs that acted without asking | "1 run's harness acted without asking Agentflow first. Its card below says more. Review those changes before you rely on the diffs or run tests." It stands above the tests, while the compare runs and after it ended |
+| Runs that acted without asking | "Codex CLI acted without asking Agentflow first. Its card below says more. See what it did before you rely on the diffs or run tests." With more than one: "The harnesses of 2 runs acted … Each one's card below says more. See what they did …". The end fits the state: "the diffs or run tests" when tests have not run, "the diffs or the test results" while they run and after, "these runs" otherwise. It stands above the tests |
 | **Tests** | whether tests ran, and the command that runs them (below) |
 | **The runs at a glance** | a table: for each harness the run's state, the number of changed files, the lines put in and taken out, and the test result. A run that still goes reads "Not yet" |
 | **The runs, side by side** | one card for each run |
@@ -135,7 +138,7 @@ The view reads four run fields of `AICompareRun`:
 | --- | --- |
 | `asks` | the run's waiting requests. A run with one or more reads **Waiting for you**, and the counts in the row, the summary, the jump button and the line at the top come from it. A daemon that sends no count says it with the state `waiting` alone |
 | `diff_code` | git's refusal code when the diff was refused. The run reads **No diff kept** with the reason in words. `code` stays the session's end code. An older daemon sent the refusal as `code`, which is still read |
-| `unasked` | the times the run's harness acted with its own tools without asking Agentflow first. A run with one or more carries the tag **Ran without asking**, a warning above its diff ("The harness acted 2 times with its own tools without asking Agentflow first, so Agentflow's checks never saw it. …") and the command `agentflow ai status <session>`. Anything but a whole number above 0 reads as none |
+| `unasked` | the tool calls the run's harness made with its own tools that Agentflow's checks would not have allowed without asking. They include commands and fetches, so the diff need not show them. A run with one or more carries the tag **Ran without asking**, a warning above its diff ("The harness made 2 tool calls with its own tools, and Agentflow's checks would not have allowed them without asking. Agentflow could not stop the actions themselves. This run's diff shows only files in this worktree; what the harness did may be elsewhere. See what it did with the command below before you rely on this run or run its tests.") and the command `agentflow ai status <session>`. A run Agentflow stopped for it (`code` `unasked`) reads "… could not stop the action itself, and stopped the session afterwards." The projection sends the larger of the record's and the session's count. Anything but a whole number above 0 reads as none |
 | `files_listed` | whether an empty `files` means no change. `true`: "Agentflow found no file that differs from the base commit." `false`: "Not listed", with the reason: git refused, the run did not start, or "Agentflow did not read this run's changes." |
 | `branch` | shown as text beside the worktree. No command holds it |
 

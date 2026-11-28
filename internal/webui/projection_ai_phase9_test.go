@@ -64,7 +64,8 @@ func TestAIStateDelegationsAndCompareRuns(t *testing.T) {
 }
 
 // TestAIStateCompareRuns: each run carries its branch, its session's state
-// and waiting asks, diff_code and files_listed. An ended run with a kept
+// and waiting asks, diff_code, files_listed and unasked (the larger of the
+// record's and the session's count, ended or not). An ended run with a kept
 // diff and no changes lists its (empty) files; a refused diff lists none;
 // a running run lists none yet.
 func TestAIStateCompareRuns(t *testing.T) {
@@ -82,7 +83,12 @@ func TestAIStateCompareRuns(t *testing.T) {
 			t.Fatal(err)
 		}
 		if h != "c" {
-			if _, err := st.Update(sid, func(s *aisession.Session) error { s.State = aisession.StateEnded; return nil }); err != nil {
+			// a: the ended session counts 2 where an older record holds none. b: the record holds more than the session.
+			if _, err := st.Update(sid, func(s *aisession.Session) error {
+				s.State = aisession.StateEnded
+				s.Counters.Unasked = map[string]int{"a": 2, "b": 1}[h]
+				return nil
+			}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -93,7 +99,7 @@ func TestAIStateCompareRuns(t *testing.T) {
 	rec := map[string]any{"id": id, "common": common, "branch": "feature", "base": strings.Repeat("b", 40), "state": "running",
 		"runs": []map[string]any{
 			{"harness": "a", "session": ids["a"], "branch": "compare/" + id + "/a", "files": []string{}, "diff_bytes": 0},
-			{"harness": "b", "session": ids["b"], "branch": "compare/" + id + "/b", "diff_code": "git_include"},
+			{"harness": "b", "session": ids["b"], "branch": "compare/" + id + "/b", "diff_code": "git_include", "unasked": 3},
 			{"harness": "c", "session": ids["c"], "branch": "compare/" + id + "/c"},
 		}}
 	b, _ := json.Marshal(rec)
@@ -114,6 +120,9 @@ func TestAIStateCompareRuns(t *testing.T) {
 	}
 	if r := runs["a"]; !r.FilesListed || r.Files == nil || len(r.Files) != 0 || r.DiffCode != "" || r.Branch != "compare/"+id+"/a" || r.State != string(aisession.StateEnded) {
 		t.Errorf("a: %+v", r)
+	}
+	if runs["a"].Unasked != 2 || runs["b"].Unasked != 3 || runs["c"].Unasked != 0 {
+		t.Errorf("unasked is not the larger of the record's and the session's count: a %d, b %d, c %d", runs["a"].Unasked, runs["b"].Unasked, runs["c"].Unasked)
 	}
 	if r := runs["b"]; r.FilesListed || r.DiffCode != "git_include" {
 		t.Errorf("b: %+v", r)

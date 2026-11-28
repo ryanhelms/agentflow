@@ -219,8 +219,9 @@ func aiComparesOf(store aisession.Store, home, common, osHome string) []AICompar
 				if run.Code == "" {
 					run.Code = s.Code
 				}
+				// The session counts what the record may not hold: a run still going, or a record written before the count was kept.
+				run.Unasked = max(r.Unasked, s.Counters.Unasked)
 				if !ended {
-					run.Unasked = s.Counters.Unasked
 					if asks, err := store.Asks(s.ID); err == nil {
 						run.Asks = len(asks)
 					}
