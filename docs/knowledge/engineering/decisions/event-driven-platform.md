@@ -5646,7 +5646,7 @@ type Loss struct {
 - **Refusals, before anything runs or is written.** Each one also applies when `SafeGit` lists the configuration again after a session.
   - `git_include`: an `include.*` or `includeIf.*` key in `local` or `worktree` scope. The listing cannot show what an include adds in another context: repro 1 below shows an `includeIf.gitdir` that matches only inside a new worktree. Includes in the person's `global` and `system` files stay allowed (a residual risk, below).
   - `git_config_name`: a `filter.<d>.*` or `hook.<name>.*` key whose subsection holds `=` or a line break. `-c` splits at the first `=`, so such a name cannot be overridden (repro 2).
-  - `git_config_unsafe`: `core.worktree` or `core.bare` in `local` or `worktree` scope, which move the working tree git acts on (from the sweep, not yet tested).
+  - `git_config_unsafe`: in `local` or `worktree` scope, `core.worktree` set to anything, or `core.bare` true. Either changes which working tree git acts on (from the sweep, not yet tested). `core.bare=false`, which `git init` writes into every repository, is allowed.
   - `git_partial_clone`: `extensions.partialClone`, or a `remote.*.promisor` that is true. A missing object would fetch over the network.
   - `git_config`: the configuration cannot be listed or parsed.
   - The safe add and remove also refuse `branch_exists`, `worktree_exists`, `path_in_repository` (the path or its nearest existing parent is inside a git working tree) and `changed` (the fresh plan differs from the confirmed one).
@@ -5668,7 +5668,7 @@ type Loss struct {
   | the start commit's files (`.agentflow/config.yml`, control files) | `cat-file blob <sha>:<path>` and `ls-tree -r --name-only <sha>`, never `show` |
   | commits for the loss listing | `rev-list` and `log --no-show-signature --format=<agentflow's own format without %G>` |
   | changed and untracked paths | `status --porcelain=v1 -z --ignore-submodules=all` |
-  | a compare's diff | `add -A -- . ':(exclude)<each gitlink>'` on a private index (`GIT_INDEX_FILE`), then `diff --cached --no-ext-diff --no-textconv --ignore-submodules=all <base>` |
+  | a compare's diff | `add -A -- . ':(exclude,literal)<each gitlink>'` on a private index (`GIT_INDEX_FILE`), then `diff --cached --no-ext-diff --no-textconv --ignore-submodules=all <base>` |
 
 - **Gitlinks and nested repositories.** Gitlinks are the `160000` entries of `ls-files -s` and of `ls-tree -r <base>`. Every gitlink path is excluded from the private add. In repro 5, `--ignore-submodules=all`, `diff.ignoreSubmodules=all` and `submodule.<name>.ignore=all` all still let `add -A` run a submodule's clean filter; only the exclusion stopped it. An untracked folder holding `.git` is listed in the run as `nested repository, not diffed`.
 - **What is written.** The new worktree folder (its missing parents created 0700), `.git/worktrees/<name>/`, `refs/heads/<branch>` and its reflog. Nothing else: not the repository's `.git/config`, not the primary checkout's index, HEAD or files, no existing ref and no other worktree. Status writes no index (`GIT_OPTIONAL_LOCKS=0`).
@@ -5708,7 +5708,7 @@ These cases show only what is in the table, on one git version and one platform.
 | `core.untrackedCache`, `core.splitIndex` (write index extensions or shared index files) | status, add | overridden; `GIT_OPTIONAL_LOCKS=0` |
 | `gc.auto`, `gc.recentObjectsHook`, `maintenance.auto` | any command that may start auto maintenance | `gc.auto=0`, `maintenance.auto=false` |
 | `core.useReplaceRefs` (changes which objects git reads) | every read | `--no-replace-objects` |
-| `core.worktree`, `core.bare` | every command | refused in local and worktree scope |
+| `core.worktree`, `core.bare` | every command | in local and worktree scope: `core.worktree` refused; `core.bare` refused only when true |
 | `extensions.partialClone`, `remote.<name>.promisor` | checkout, status of a missing object | refused; `GIT_NO_LAZY_FETCH=1`, `protocol.allow=never` |
 | `core.sshCommand`, `ssh.variant`, `core.gitProxy`, `core.askPass`, `credential.helper`, `http.*`, `url.<base>.insteadOf`, `remote.<name>.uploadpack`, `.receivepack`, `.vcs`, `core.alternateRefsCommand` | network only | no command reaches the network: `protocol.allow=never` |
 | `trailer.<key>.cmd`, `.command` | `interpret-trailers`, `commit --trailer` | not run; formats use no `%(trailers)` |
@@ -6120,7 +6120,7 @@ The phase 7 and 8 guards hold. In addition:
 
   | Test | What it proves |
   | --- | --- |
-  | `TestSafeAddRunsNothing` | cases 0 to 3 of the evidence table: a control run without the rule first shows every marker, so a broken plant cannot pass; with the rule no marker appears; the target's `.git/config` bytes, primary index and status are the same before and after add and remove; a parent `GIT_CONFIG_PARAMETERS` and `GIT_DIR` change nothing; a partial clone is refused |
+  | `TestSafeAddRunsNothing` | cases 0 to 3 of the evidence table: a control run without the rule first shows every marker, so a broken plant cannot pass; with the rule no marker appears; the target's `.git/config` bytes, primary index and status are the same before and after add and remove; a parent `GIT_CONFIG_PARAMETERS` and `GIT_DIR` change nothing; a partial clone is refused; an ordinary `git init` repository, `core.bare=false` and all, is accepted |
   | `TestSafeGitAfterSession` | cases 4 to 7: signatures, submodules and nested repositories, keys added after the worktree exists, removal; a later `git_include` makes the compare keep no diff and `ai discard` remove nothing |
   | `TestSafeGitConfigSweep` | one planted test per key of the git-config(1) sweep, for every CI git version (a gate item) |
   | `TestSafeRemoveTouchesOnlyItsBranch` | |
@@ -6216,7 +6216,7 @@ The person's own layer, the account home and the harness binaries they installed
 **Security review (lanes 9.1, 9.2 and 9.3, before merge; the coordinator checks it at the gate).**
 
 - [ ] A delegation writes only into a repository listed in the person's `worktree.checkouts`, with the account layer agreeing. It writes only the new worktree, its admin folder and its branch. No input names a path.
-- [ ] Every git command for a delegation or a compare (add, status, private-index diff, reads, removal) is one of the fixed set. It runs with the fixed environment and the refusals and `-c` list computed from its directory's configuration as it is then. Local and worktree includes, `=` names, partial clones, `core.worktree` and `core.bare` are refused. Every key of the git-config(1) sweep has a planted test with a control run (`TestSafeAddRunsNothing`, `TestSafeGitAfterSession`, `TestSafeGitConfigSweep`). The target's `.git/config` bytes do not change. The confirmation shows the exact argv.
+- [ ] Every git command for a delegation or a compare (add, status, private-index diff, reads, removal) is one of the fixed set. It runs with the fixed environment and the refusals and `-c` list computed from its directory's configuration as it is then. Local and worktree includes, `=` names, partial clones, `core.worktree` and `core.bare=true` are refused, and an ordinary `git init` repository is accepted. Every key of the git-config(1) sweep has a planted test with a control run (`TestSafeAddRunsNothing`, `TestSafeGitAfterSession`, `TestSafeGitConfigSweep`). The target's `.git/config` bytes do not change. The confirmation shows the exact argv.
 - [ ] Every delegated session has the `confirm` ceiling, cannot delegate or start a session, and can be cancelled from home. Its asks are answered only in the target's scope, by a person.
 - [ ] Every session carries `AGENTFLOW_SESSION_REPO` for its own repository, and no agent `env` can change it.
 - [ ] A review sends only the listed parts (phase 8 filter, secrets and copies), posts nothing, and names files only by index. Its harness is in the person's list, in both layers.
@@ -6242,7 +6242,7 @@ The person's own layer, the account home and the harness binaries they installed
 1. **ACP delegation is additive:** an optional `harness` input, with tmux still the default. No `!`.
 2. **Plans hash deterministically.** IDs come from the request and the start commit, never the clock, so a preview's token applies. A repeated request is refused, not reused (R7).
 3. **No fetch.** The boundary counts a fetch as a write. The base is the local `origin/<default>`, else `<default>`, shown with its date.
-4. **Neutralize, then refuse what cannot be neutralized.** agentflow does not refuse every repository with a hook or filter, since most have LFS or a hook. It stops them and lists them. It refuses what a `-c` cannot override: local and worktree includes, names with `=`, partial clones, `core.worktree` and `core.bare`.
+4. **Neutralize, then refuse what cannot be neutralized.** agentflow does not refuse every repository with a hook or filter, since most have LFS or a hook. It stops them and lists them. It refuses what a `-c` cannot override: local and worktree includes, names with `=`, partial clones, `core.worktree` and `core.bare=true`.
 5. **Review is a draft with findings,** with its own Spec, so that `agentflow_ai_draft` keeps "no input names a harness". A finished review with no candidates is `ready`.
 6. **Compare is its own package**, and its runs are ordinary sessions. Tests are a separate person step.
 7. **Records are never pruned while their worktrees exist.** Only a person discards them.
