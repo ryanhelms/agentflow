@@ -955,8 +955,8 @@ answer its requests in the other one. The worktree stays (`finish` and `sweep`
 report it `protected`) until you run `agentflow ai discard ID`, which lists the
 changed, untracked and ignored files (edits git status hides too) and the commits that
 would be lost and asks y/N; it removes nothing if any of that changed before you
-answered, or if the worktree holds another repository (`nested_repository`), and
-agents cannot run it. [Repository boundary](docs/repo-boundary.md#over-acp-an-ai-session-in-a-new-worktree-there) [AI sessions](docs/ai-sessions.md) explains the checks, the limits and
+answered, or if the worktree holds or points at another repository
+(`nested_repository`, `git_config`), and agents cannot run it. [Repository boundary](docs/repo-boundary.md#over-acp-an-ai-session-in-a-new-worktree-there) [AI sessions](docs/ai-sessions.md) explains the checks, the limits and
 what agentflow cannot control.
 
 ### Draft with AI

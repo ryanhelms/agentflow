@@ -159,7 +159,10 @@ above are unchanged; `--harness` takes a third path:
   any path or commit it listed changed before you answered, it removes nothing; it
   does not bind what is in the files. It also removes nothing when anything inside the
   worktree is named `.git` (`nested_repository`, a nested repository or an initialized
-  submodule): move that repository out, or remove the worktree yourself. It also removes nothing when the record no longer matches your
+  submodule): move that repository out, or remove the worktree yourself. It refuses
+  in the same way when the worktree's `.git`, `gitdir` or `commondir` names another
+  repository (`git_config`), or when a `shallow` file cuts the history at a commit it
+  would lose (`shallow_history`). It also removes nothing when the record no longer matches your
   `worktree.root` and `worktree.checkouts`. It touches nothing else in that repository. When the other repository's
   configuration changed in a way the safe commands refuse, it removes nothing and
   prints the keys and the commands to drop them.

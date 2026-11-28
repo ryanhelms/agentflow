@@ -160,6 +160,10 @@ It refuses, and removes nothing, when anything inside a worktree is named `.git`
 commits and files it cannot list. Move that repository out of the worktree, or remove
 the worktree yourself. An uninitialised submodule folder does not refuse.
 
+It also refuses when a worktree's `.git`, `gitdir` or `commondir` names another
+repository (`git_config`), or when the repository's `shallow` file cuts the history at
+a commit the removal would lose (`shallow_history`). Remove such a worktree yourself.
+
 Discard, tests and cancel act only on what the compare made. A record whose run names
 any other worktree or branch (`compare.json` is in a folder a harness could write) is
 refused with `record_changed`, and nothing acts on it. Cancel and discard also reach a
