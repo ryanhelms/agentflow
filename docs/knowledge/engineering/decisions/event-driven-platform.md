@@ -6991,7 +6991,7 @@ The person, their personal layer, the account home and the harness binaries they
 4. **History needs no new route.** The projection carries the kept list, and full-text search is CLI and MCP only.
 5. **Usage is a ledger**, not an event family, so cost stays in the agentflow home.
 6. **Shared definitions land disabled.** Enabling one is a separate, visible loosening edit.
-7. **No fixed setting for the ledger's retention** (90 days, 4 MiB): it holds counts, not content.
+7. **The ledger's retention has no setting.** It is fixed at 90 days and 4 MiB, because the ledger holds counts, not content.
 8. **No contract Go files in the contract PR.**
 
 ### Phase 10 amendments to earlier contracts
