@@ -6309,3 +6309,16 @@ A lane changes only the files it owns. A lane that needs another lane's file, or
 
 - 9.1 lands its contract files first, then the fake modes. 9.2 lands its `internal/ai` additions first. 9.3 lands `internal/aicompare/types.go` first. Lane 9.2 codes against phase 8's framework. Lane 9.3 codes against the `aisession` and `gitx` declarations with fakes. Lane 9.4 codes against `AIState`. Each wires production in its last commit, after the lanes it uses have merged.
 - Exported contract types change only through an amendment.
+
+### Phase 9 integration amendments
+
+*Recorded on 2026-11-28 after lane 9.1 landed its declarations (issue #170). Where one differs from a paragraph above, the amendment holds.*
+
+| # | Replaces | Amendment |
+| --- | --- | --- |
+| 1 | `delegate.Plan` gains `Session *SessionPlan` | `Plan` already has `Session` (the tmux session name). The ACP plan is `Plan.ACP *SessionPlan`, JSON `acp`. |
+| 2 | (not given) | `delegate.BuildSession(ctx, home, from, req, deps)` and `ApplySession(ctx, plan, deps)`; `deps` is `SessionDeps{Home, User, Account, Prepare, Start}`. Also `DelegationIDPrefix` and `CodeUsage`. |
+| 3 | (not given) | Session, delegation and compare refusal codes are in `aisession`. Git refusals are `gitx.Code*` in `gitx.SafeRefusal{Code, Message, Keys}`; `Keys` is what `ai discard` prints. |
+| 4 | `personal:worktree.checkouts` Applies `live` | Applies stays `new-worktrees`, as every `worktree.*` key. |
+| 5 | The test command is "split into words by agentflow" | agentflow reads no quoting. A command holding `"`, `'` or `\` is refused, like the shell characters, so the words shown are the words that run. (9.1, `config.AICompareTestWords` and the settings check.) |
+| 6 | The directory rule reads `delegation.json` and `compare.json` | `delegate` and `aicompare` sit above `aisession`, so 9.1 declares in `aisession` what the rule reads. `delegation.json` is `aisession`'s own record type. For `compare.json` it reads `common`, `state`, `runs[].worktree` and `runs[].branch`, under the JSON names of `aicompare.Compare`. Both records store absolute, resolved paths; only output shortens them to `~/...`. |
