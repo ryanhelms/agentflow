@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -246,7 +247,10 @@ func TestDraftRefusals(t *testing.T) {
 		req  ai.Request
 		want string
 	}{
-		{"unknown feature", person(), ai.Request{Feature: "review"}, ai.CodeUnknownFeature},
+		{"unknown feature", person(), ai.Request{Feature: "summary"}, ai.CodeUnknownFeature},
+		// Phase 9: review is known, but only ai review --with names its harness.
+		{"a review without a harness", person(), ai.Request{Feature: ai.FeatureReview}, ai.CodeUsage},
+		{"a harness for a draft", person(), ai.Request{Feature: ai.FeatureCommit, With: "drafter"}, ai.CodeUsage},
 		{"another feature's input", person(), ai.Request{Feature: ai.FeatureCommit, Thread: "PRRT_1"}, ai.CodeUsage},
 		{"a hint past the limit", person(), ai.Request{Feature: ai.FeatureCommit, Hint: strings.Repeat("h", ai.MaxHint+1)}, ai.CodeUsage},
 		{"feature off", person(), ai.Request{Feature: ai.FeatureCommit}, ai.CodeFeatureOff},
@@ -340,6 +344,21 @@ func TestEveryFeatureHasAHarnessField(t *testing.T) {
 		if !ai.Known(f.ID()) {
 			t.Errorf("registered feature %s is not a FeatureID constant", f.ID())
 		}
+	}
+	// Review (phase 9) is not a draft feature: its harnesses are the list
+	// ai.features.review.harnesses, and no draft route reaches it.
+	if !ai.Known(ai.FeatureReview) || slices.Contains(ai.IDs(), ai.FeatureReview) || slices.Contains(ids, string(ai.FeatureReview)) {
+		t.Error("review must be known, and not a draft feature")
+	}
+	if cfg.SetHarness(string(ai.FeatureReview), "x") {
+		t.Error("review has a single-harness field; it takes the list ai.features.review.harnesses")
+	}
+	cfg.Review.Harnesses = []string{"x"}
+	if h, err := ai.RouteReview(&config.User{AI: config.UserAI{Features: cfg}}, "x"); err != nil || h != "x" {
+		t.Errorf("ai.features.review.harnesses does not route a review: %q %v", h, err)
+	}
+	if _, err := ai.Route(&config.User{AI: config.UserAI{Features: cfg}}, ai.FeatureReview); err == nil {
+		t.Error("the draft router routes a review")
 	}
 }
 

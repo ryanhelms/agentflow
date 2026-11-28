@@ -538,7 +538,7 @@ func runAIStatus(ctx context.Context, call command.CLICall[aiStatusIn], in aiSta
 				if v.Session.State == aisession.StateEnded && !in.asJSON {
 					printEnd(os.Stdout, v.Session.Session)
 					if v.Draft != nil {
-						_ = printDraftResult(os.Stdout, *v.Draft)
+						_ = printFinishedDraft(os.Stdout, *v.Draft)
 					}
 				}
 				return nil

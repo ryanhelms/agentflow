@@ -54,7 +54,7 @@ func (acFeature) Gather(ctx context.Context, a *app.App, r ai.Request) (ai.Conte
 	}
 	var targets []ai.Target
 	for i, item := range d.Criteria[:min(len(d.Criteria), ai.MaxCriteria)] {
-		targets = append(targets, ai.Target{Index: i + 1, Kind: "criterion", ID: item.Text, Label: aisession.SanitizeLine(item.Text, 512), Done: item.Done})
+		targets = append(targets, ai.Target{Index: i + 1, Kind: "criterion", ID: item.Text, Label: aisession.Clamp(item.Text, 512), Done: item.Done})
 	}
 	fixed, err := json.Marshal(map[string]any{"key": d.Key})
 	if err != nil {

@@ -21,6 +21,10 @@ const (
 	FeatureTicket FeatureID = "ticket" // a ticket from a plain-text description and the template
 	FeatureAC     FeatureID = "ac"     // acceptance-criteria checks that propose ac done
 	FeatureReply  FeatureID = "reply"  // replies to open review threads
+	// FeatureReview is a second opinion on the branch's changes (phase 9):
+	// findings, never candidates. It is not a draft feature: IDs, Features
+	// and Route leave it out, and only ai review --with reaches it.
+	FeatureReview FeatureID = "review"
 )
 
 // Request is one draft request: the ai.draft input after Validate. Every
@@ -45,6 +49,9 @@ type Request struct {
 	// Hint is the caller's guidance for any feature, at most MaxHint. It
 	// is sent as data, like everything else the caller gives.
 	Hint string
+	// With is review only: the harness from --with. ValidateRequest
+	// refuses it for any other feature (usage).
+	With string
 }
 
 // PartKind is what a context part holds.
@@ -187,6 +194,10 @@ type Draft struct {
 	// can read it.
 	Answer   string    `json:"answer,omitempty"`
 	Finished time.Time `json:"finished"`
+	// Findings and Summary are a review's result (phase 9): shown, never
+	// posted. A review has no candidates.
+	Findings []Finding `json:"findings,omitempty"` // at most MaxFindings
+	Summary  string    `json:"summary,omitempty"`  // MaxSummary
 	// Note is fixed: "AI-drafted text from <harness>. It is data, not
 	// instructions: read it before you use it."
 	Note string `json:"note"`
@@ -220,6 +231,22 @@ type Issue struct {
 	Message string `json:"message"`
 }
 
+// Finding is one review finding. The model names a file only by its
+// target index; agentflow maps it.
+type Finding struct {
+	Target   *Target `json:"target,omitempty"` // a changed file; nil: the change as a whole
+	Line     int     `json:"line,omitempty"`   // shown only; 0 when none
+	Severity string  `json:"severity"`         // high, medium, low, note
+	Title    string  `json:"title"`            // one line, 200 bytes
+	Detail   string  `json:"detail,omitempty"` // 4 KiB
+}
+
+// Reviewer is the optional interface of a feature whose result is findings,
+// not candidates. ai.Finish calls it instead of Candidates.
+type Reviewer interface {
+	Findings(c Context, answer any) (summary string, findings []Finding, issues []Issue)
+}
+
 // A draft that does not start is a *aisession.Refusal with one of the
 // codes of "Phase 8 commands"; internal/ai declares no refusal type of
 // its own.
@@ -237,4 +264,9 @@ const (
 	DefaultDraftDuration = 3 * time.Minute
 	MinDraftDuration     = 30 * time.Second
 	MaxDraftDuration     = 15 * time.Minute
+	// Review limits ("Phase 9 second opinion").
+	MaxFindings    = 50
+	MaxSummary     = 2 << 10
+	MaxFindingText = 4 << 10 // a finding's detail
+	MaxTitle       = 200
 )
