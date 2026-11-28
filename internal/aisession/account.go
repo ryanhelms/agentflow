@@ -301,5 +301,21 @@ func (o Options) Layers() (user, account *config.User, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return user, o.accountLayer(), nil
+	return user, o.listLayer(), nil
+}
+
+// listLayer is the account layer for the phase 9 lists (R2, R9: the
+// delegation targets, the worktree root, the review harnesses). When
+// AGENTFLOW_HOME names another home and the account's own home folder is
+// absent, those lists count as empty, so whatever they gate is refused
+// (coordinator ruling on R2). Otherwise it is accountLayer.
+func (o Options) listLayer() *config.User {
+	acct := o.accountStoreHome()
+	if acct == "" {
+		return nil
+	}
+	if _, err := os.Stat(acct); err != nil {
+		return &config.User{}
+	}
+	return o.accountLayer()
 }
