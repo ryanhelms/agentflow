@@ -494,3 +494,24 @@ func TestEventsCarryIDsCodesAndCounts(t *testing.T) {
 		t.Errorf("states %v", states)
 	}
 }
+
+// Records store resolved paths: a worktree.root through a link is resolved.
+func TestWorktreeRootIsResolved(t *testing.T) {
+	f := newFixture(t)
+	real := filepath.Join(f.tmp, "real")
+	if err := os.MkdirAll(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(f.tmp, "link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip(err)
+	}
+	_ = os.WriteFile(filepath.Join(f.home, "config.yml"), []byte("worktree:\n  root: "+filepath.Join(link, "wts")+"\n"), 0o600)
+	c, err := Start(f.ctx(aisession.RequesterPerson), f.deps(), f.request("editor", "editor2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(real, "wts", "repo", "compare", string(c.ID), "editor"); c.Runs[0].Worktree != want {
+		t.Errorf("worktree %s, want %s", c.Runs[0].Worktree, want)
+	}
+}

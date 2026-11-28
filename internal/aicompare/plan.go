@@ -317,10 +317,17 @@ func worktreeRoot(d Deps, u *config.User) (string, error) {
 			return "", unsafe("is inside an agentflow home")
 		}
 	}
-	if in, why := config.InsideRepository(nearestExisting(root)); in {
+	existing := nearestExisting(root)
+	if in, why := config.InsideRepository(existing); in {
 		return "", unsafe(why)
 	}
-	return root, nil
+	// Records store resolved paths (integration amendment 6): resolve the
+	// part that exists, and keep the rest as it is.
+	rest, err := filepath.Rel(existing, root)
+	if err != nil {
+		return "", unsafe("cannot be resolved")
+	}
+	return filepath.Join(resolved(existing), rest), nil
 }
 
 // nearestExisting is p or its nearest parent that exists.
