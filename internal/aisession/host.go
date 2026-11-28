@@ -20,6 +20,7 @@ import (
 
 	"github.com/ryanhelms/agentflow/internal/acp"
 	"github.com/ryanhelms/agentflow/internal/boundary"
+	"github.com/ryanhelms/agentflow/internal/bus"
 	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/gitx"
 	"github.com/ryanhelms/agentflow/internal/harness"
@@ -167,8 +168,22 @@ func (h *host) transition(ctx context.Context, to State, code string, fn func(*S
 	h.mu.Unlock()
 	if prev != s.State {
 		h.ev.changed(ctx, s, prev)
+		h.delegateChanged(ctx, s)
 	}
 	return s
+}
+
+// delegateChanged publishes ai.delegate.changed to the home repository of
+// a delegated session (phase 9), with IDs and codes only.
+func (h *host) delegateChanged(ctx context.Context, s Session) {
+	if s.Delegation == "" || s.Origin == "" || h.m.o.EmitDelegate == nil {
+		return
+	}
+	b, err := json.Marshal(bus.AIDelegateChanged{Delegation: s.Delegation, Session: string(s.ID), State: string(s.State), Code: s.Code})
+	if err != nil {
+		return
+	}
+	_ = h.m.o.EmitDelegate(context.WithoutCancel(ctx), s.Origin, bus.Event{Type: bus.TypeAIDelegateChanged, Source: "cli", Time: h.now().UTC(), Payload: b})
 }
 
 func (h *host) state() State {
@@ -314,6 +329,7 @@ func (h *host) setup(ctx context.Context) (string, error) {
 	env, ref := buildEnv(ctx, envInput{
 		Parent: os.Environ(), AccountHome: accountHome, SessionDir: dir, HomeMode: sess.Home,
 		HarnessDir: found.PathDir, Definition: found.Definition, WorkDirs: workDirs, Session: h.id, Windows: isWindows(),
+		SessionRepo: common,
 	})
 	if ref != nil {
 		return fail(CodeLaunch)
@@ -674,6 +690,10 @@ func (h *host) end(ctx context.Context, code string) Session {
 		t := h.now().UTC()
 		s.EndedAt = &t
 	})
+	// A compare run's diff is read before ai.session.ended (phase 9).
+	if s.Compare != "" && h.m.o.FinishCompare != nil {
+		h.m.o.FinishCompare(context.WithoutCancel(ctx), s)
+	}
 	h.ev.ended(ctx, s)
 	h.m.endStub(h.id)
 	keep := h.user == nil || h.user.AI.Sessions.KeepTranscriptsOn()
