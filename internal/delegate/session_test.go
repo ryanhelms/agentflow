@@ -1,37 +1,11 @@
 package delegate
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
+	"os/exec"
+	"strings"
 	"testing"
-
-	"github.com/ryanhelms/agentflow/internal/aisession"
 )
-
-// Until lane 9.1 implements them, an ACP delegation plans, writes and
-// starts nothing, and Build never takes --harness to tmux.
-func TestSessionDelegationRefusesUntilImplemented(t *testing.T) {
-	calls := fakeTmux(t, "")
-	started := 0
-	d := SessionDeps{Start: func(context.Context, aisession.StartRequest) (aisession.Session, error) {
-		started++
-		return aisession.Session{}, nil
-	}}
-	req := Request{Repo: "agentflow", Task: "fix the docs", Harness: "fake"}
-	if p, err := BuildSession(context.Background(), home, "/h/agent-commander", req, d); p != nil || !errors.Is(err, ErrSessionNotImplemented) {
-		t.Errorf("BuildSession: %+v %v", p, err)
-	}
-	if _, err := ApplySession(context.Background(), &Plan{Status: StatusSession}, d); !errors.Is(err, ErrSessionNotImplemented) {
-		t.Errorf("ApplySession: %v", err)
-	}
-	if p, err := Build(context.Background(), home, target, "/h/agentflow", req, false, resolve); p != nil || err == nil {
-		t.Errorf("Build with a harness: %+v %v", p, err)
-	}
-	if started != 0 || len(*calls) != 0 {
-		t.Errorf("started %d sessions, ran %v", started, *calls)
-	}
-}
 
 // Plan.ACP is additive: a tmux plan's JSON has no acp key, and the tmux
 // session name keeps its "session" key.
@@ -46,5 +20,23 @@ func TestPlanACPIsAdditive(t *testing.T) {
 	}
 	if _, ok := m["acp"]; ok || m["session"] != "agentflow-x" {
 		t.Errorf("%s", b)
+	}
+}
+
+var jsonMarshal = json.Marshal
+
+// TestDelegateImports: delegate imports internal/boundary, aisession,
+// gitx and config, and never the layers above.
+func TestDelegateImports(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", ".").Output()
+	if err != nil {
+		t.Skipf("go list: %v: the import rule is not proven", err)
+	}
+	for _, p := range strings.Fields(string(out)) {
+		for _, bad := range []string{"/internal/app", "/internal/ai", "/internal/command", "/internal/webui", "/internal/mcpserver", "/internal/cli", "/internal/plugin", "/internal/aicompare"} {
+			if strings.HasSuffix(p, bad) || (strings.Contains(p, bad+"/") && !strings.HasSuffix(p, "/internal/plugin/manifest")) {
+				t.Errorf("delegate depends on %s", p)
+			}
+		}
 	}
 }

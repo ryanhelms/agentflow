@@ -292,3 +292,14 @@ func (m *manager) endStub(id ID) {
 		st.endStub(id)
 	}
 }
+
+// Layers returns the person's own layer (the session home's config.yml as
+// written) and the account's layer when AGENTFLOW_HOME names another home
+// (nil otherwise), for the phase 9 checks that compare them (R2, R9).
+func (o Options) Layers() (user, account *config.User, err error) {
+	user, err = config.LoadUserAt(o.Home)
+	if err != nil {
+		return nil, nil, err
+	}
+	return user, o.accountLayer(), nil
+}
