@@ -67,7 +67,7 @@ func (ticketFeature) Gather(ctx context.Context, a *app.App, r ai.Request) (ai.C
 		c.Rules.Template = t
 		c.Parts = append(c.Parts, ai.Part{Kind: ai.PartTemplate, Label: "task template", Source: "git", Text: ticketTemplateText(*t)})
 		for i, s := range t.Sections {
-			c.Targets = append(c.Targets, ai.Target{Index: i + 1, Kind: "section", ID: s.Heading, Label: aisession.SanitizeLine(s.Heading, 256)})
+			c.Targets = append(c.Targets, ai.Target{Index: i + 1, Kind: "section", ID: s.Heading, Label: aisession.Clamp(s.Heading, 256)})
 		}
 	}
 	c.Fixed, err = json.Marshal(ticketFixed{Template: r.Template, TemplateRevision: r.TemplateRevision, Project: r.Project, Type: r.Type, LinkTo: r.LinkTo})

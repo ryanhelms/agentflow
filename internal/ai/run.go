@@ -171,9 +171,16 @@ func Prepare(ctx context.Context, a *app.App, o aisession.Options, r Request) (P
 	if err != nil {
 		return Prepared{}, err
 	}
+	// A target's label is shown, stored and sent as it is checked: hidden
+	// characters are written as <U+XXXX>, never deleted, so they cannot
+	// join two harmless pieces into a secret after the check.
 	targets := make([]Target, len(c.Targets))
 	for i, t := range c.Targets {
-		t.Label = visible(aisession.SanitizeLine(t.Label, 512))
+		t.Label = ShownLine(t.Label, 512)
+		if SecretText(t.Label) {
+			return Prepared{}, refuse(CodeSecretInContext, "A target's name still holds what looks like a secret, so agentflow does not send it.",
+				"Remove the secret from the task, template or review it comes from, then draft again.")
+		}
 		targets[i] = t
 	}
 	built := PromptBuilder{Feature: r.Feature, Task: f.Task(), Example: f.Example(), Targets: targets, Parts: parts}.Build()
@@ -181,7 +188,7 @@ func Prepare(ctx context.Context, a *app.App, o aisession.Options, r Request) (P
 		return Prepared{}, refuse(CodeTooLarge, fmt.Sprintf("The draft's prompt would be %d bytes, more than the %d agentflow sends.", len(built.Prompt), MaxPrompt),
 			"Draft with less context: fewer paths, a shorter hint or description.")
 	}
-	tf, err := json.Marshal(targetsFile{Feature: r.Feature, HarnessName: plan.HarnessName, Rules: c.Rules, Targets: c.Targets, Fixed: c.Fixed})
+	tf, err := json.Marshal(targetsFile{Feature: r.Feature, HarnessName: plan.HarnessName, Rules: c.Rules, Targets: targets, Fixed: c.Fixed})
 	if err != nil {
 		return Prepared{}, err
 	}
@@ -208,6 +215,14 @@ func Prepare(ctx context.Context, a *app.App, o aisession.Options, r Request) (P
 	}
 	if man.Parts == nil {
 		man.Parts = []Part{}
+	}
+	// The last check, on everything as it is sent and stored: the whole
+	// prompt, the manifest the transcript keeps and the targets file.
+	for _, s := range []string{built.Prompt, Record(man), string(tf)} {
+		if SecretText(s) {
+			return Prepared{}, refuse(CodeSecretInContext, "The draft still holds what looks like a secret, so agentflow does not send it.",
+				"Remove the secret from the change, the task or your hint, then draft again.")
+		}
 	}
 	return Prepared{Manifest: man, feature: r.Feature, harness: plan.Harness, prompt: built.Prompt, targets: tf, limit: plan.Limits.MaxDuration}, nil
 }
