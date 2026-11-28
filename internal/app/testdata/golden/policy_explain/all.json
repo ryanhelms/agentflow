@@ -45,6 +45,29 @@
     "mandatory": false
   },
   {
+    "action": "ai.compare",
+    "rules": [
+      {
+        "class": "local",
+        "action": "ai.compare",
+        "level": "confirm",
+        "source": "mandatory confirmation",
+        "user_class": "auto",
+        "user_class_default": false,
+        "repo_class": "auto",
+        "repo_class_default": true,
+        "force_confirm": true,
+        "approval_window": "5m0s",
+        "window_source": "default"
+      }
+    ],
+    "classes": [
+      "local"
+    ],
+    "confirmation": "Starts AI sessions in new worktrees, one per harness.",
+    "mandatory": true
+  },
+  {
     "action": "ai.draft",
     "rules": [
       {
@@ -158,6 +181,29 @@
     ],
     "confirmation": "A session's tool of an unknown kind always asks a person.",
     "mandatory": true
+  },
+  {
+    "action": "ai.review",
+    "rules": [
+      {
+        "class": "remote",
+        "action": "ai.review",
+        "level": "confirm",
+        "source": "policy.max_autonomy.remote",
+        "user_class": "auto",
+        "user_class_default": false,
+        "repo_class": "confirm",
+        "repo_class_default": false,
+        "force_confirm": false,
+        "approval_window": "5m0s",
+        "window_source": "default"
+      }
+    ],
+    "classes": [
+      "remote"
+    ],
+    "confirmation": "Sends the branch's changes to a harness for a second opinion.",
+    "mandatory": false
   },
   {
     "action": "ai.run",
@@ -392,6 +438,29 @@
     ],
     "confirmation": "Sends a task to, or starts, an agent session in another repository.",
     "mandatory": false
+  },
+  {
+    "action": "delegate.session",
+    "rules": [
+      {
+        "class": "local",
+        "action": "delegate.session",
+        "level": "confirm",
+        "source": "mandatory confirmation",
+        "user_class": "auto",
+        "user_class_default": false,
+        "repo_class": "auto",
+        "repo_class_default": true,
+        "force_confirm": true,
+        "approval_window": "5m0s",
+        "window_source": "default"
+      }
+    ],
+    "classes": [
+      "local"
+    ],
+    "confirmation": "Starts an AI session in a new worktree of another repository.",
+    "mandatory": true
   },
   {
     "action": "docs_publish",
