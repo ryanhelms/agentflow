@@ -243,6 +243,16 @@ type repoPin struct {
 	gitDir, common, work string
 }
 
+// adminPath is a path read from a file in a worktree's admin folder:
+// relative paths (worktree.useRelativePaths) are relative to that folder.
+func adminPath(admin string, b []byte) string {
+	p := strings.TrimSpace(string(b))
+	if p != "" && !filepath.IsAbs(p) {
+		p = filepath.Join(admin, p)
+	}
+	return p
+}
+
 func (r repoPin) env() []string {
 	if r.gitDir == "" {
 		return nil
@@ -293,7 +303,7 @@ func pinRepo(ctx context.Context, dir string) (repoPin, error) {
 		}
 		admin := resolve(gd)
 		if filepath.Base(filepath.Dir(admin)) != "worktrees" {
-			return refuse("The worktree's .git file names " + Visible(admin) + ", which is not a worktree's folder of a repository.")
+			return refuse("The .git file " + Visible(dotGit) + " names " + Visible(admin) + ", which is not a linked worktree's folder (a submodule or a --separate-git-dir clone has such a file). agentflow supports only a checkout whose .git is a folder, or a linked worktree of one: run it from such a checkout.")
 		}
 		common := filepath.Dir(filepath.Dir(admin))
 		cd, err := os.ReadFile(filepath.Join(admin, "commondir"))
@@ -308,7 +318,7 @@ func pinRepo(ctx context.Context, dir string) (repoPin, error) {
 			return refuse("The worktree's commondir (" + Visible(filepath.Join(admin, "commondir")) + ") names " + Visible(resolve(c)) + ", not the repository that holds the worktree (" + Visible(common) + "). Nothing was run.")
 		}
 		back, err := os.ReadFile(filepath.Join(admin, "gitdir"))
-		if err != nil || resolve(strings.TrimSpace(string(back))) != resolve(dotGit) {
+		if err != nil || resolve(adminPath(admin, back)) != resolve(dotGit) {
 			return refuse("The repository's record of the worktree (" + Visible(filepath.Join(admin, "gitdir")) + ") does not name " + Visible(dotGit) + ".")
 		}
 		pin = repoPin{gitDir: admin, common: common, work: resolve(top)}
@@ -1298,7 +1308,7 @@ func linkedWorktree(path, common, branch string) (string, error) {
 		return "", changed("it belongs to another repository")
 	}
 	back, err := os.ReadFile(filepath.Join(admin, "gitdir"))
-	if err != nil || resolve(strings.TrimSpace(string(back))) != resolve(filepath.Join(path, ".git")) {
+	if err != nil || resolve(adminPath(admin, back)) != resolve(filepath.Join(path, ".git")) {
 		return "", changed("the repository does not list it")
 	}
 	head, err := os.ReadFile(filepath.Join(admin, "HEAD"))
