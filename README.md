@@ -735,6 +735,8 @@ agentflow first shows what it would send and asks, unless you set `ai.draft` to 
   `--reviewer`, `--label` and `--run`.
 - Agents are refused (`needs_person`). They call `ai draft` or `agentflow_ai_draft`
   and pass the candidate's fields to the usual command.
+- In the primary checkout, `--ai` is refused (`primary_checkout`), with the feature on
+  or off. Draft in a task worktree (`agentflow start <task> --worktree`).
 - Secret files such as `.env` are left out of these diffs, whatever your git diff
   settings. A change that moves one, or deletes one, also sends no content of the
   file it moved to or the files it adds.
@@ -988,6 +990,12 @@ terminal and permission request is denied, and any other tool call ends the draf
 agent's draft always needs your confirmation, and an agent's `--yes` does not give it.
 `--ai` on `commit`, `pr`, `ac`, `task create` and `review reply` is for a person at a
 terminal.
+
+Drafts run only in a task worktree. In the primary checkout, `ai draft`, every `--ai`,
+`agentflow_ai_draft` and the console's Draft are refused (`primary_checkout`), with the
+feature on or off; start a task worktree first (`agentflow start <task> --worktree`).
+`ai status` still works there.
+
 [AI drafts](docs/ai-drafts.md) explains the manifest, the filters, the limits and the
 answer rules.
 

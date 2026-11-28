@@ -37,6 +37,23 @@ agentflow ai draft pr --json                  # the draft as JSON
 then runs that command's normal flow after you accept it. It is for a person at a
 terminal only.
 
+### Drafts run only in a task worktree
+
+In the primary checkout every draft is refused with `primary_checkout`: `ai draft`
+(its `--dry-run` too), every `--ai`, `agentflow_ai_draft` and the console's
+**Draft**. The refusal comes before every other check except `nested`, so it is the
+same whether the feature is on or off. Start a task worktree and draft there:
+
+```text
+agentflow start <task> --worktree
+```
+
+A subdirectory or a symlink of the primary checkout is the primary checkout. Agentflow
+asks git and reads the `.git` entry on disk, and both must name a linked worktree, so
+`GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` in the environment cannot make the
+primary checkout look like one. `ai status` still works there. For `--ai`, an agent or a
+command without a terminal is refused `needs_person` first, as before.
+
 ## Turn a feature on
 
 Set the harness for each feature you want, in Settings or with `agentflow config`:
@@ -128,7 +145,6 @@ A draft is an AI session with a draft profile:
 - The prompt file is deleted when the turn ends.
 - The session's host log counts what the harness writes on standard error but keeps
   none of it, and the transcript keeps only kinds and verdicts.
-- A draft may run in the primary checkout, because it changes nothing there.
 - If your worktree changed while the draft ran, the draft carries the warning
   `worktree_changed`. A harness's own tools are outside agentflow's checks, as for
   every session.

@@ -119,7 +119,8 @@ directory.
 
 When `ai draft` refuses, report the code and its fix and stop: `feature_off` (the
 user has not set a harness for it; do not set one yourself), `feature_off_account`,
-`unknown_feature`, `usage`, `nested`, `secret_in_context`, `too_large`,
+`unknown_feature`, `usage`, `nested`, `primary_checkout` (drafts run only in a task
+worktree: `agentflow start <task> --worktree`), `secret_in_context`, `too_large`,
 `limit_draft_worktree`, `limit_draft_rate`, or a session code from above.
 
 ```text
