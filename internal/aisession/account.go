@@ -292,3 +292,30 @@ func (m *manager) endStub(id ID) {
 		st.endStub(id)
 	}
 }
+
+// Layers returns the person's own layer (the session home's config.yml as
+// written) and the account's layer when AGENTFLOW_HOME names another home
+// (nil otherwise), for the phase 9 checks that compare them (R2, R9).
+func (o Options) Layers() (user, account *config.User, err error) {
+	user, err = config.LoadUserAt(o.Home)
+	if err != nil {
+		return nil, nil, err
+	}
+	return user, o.listLayer(), nil
+}
+
+// listLayer is the account layer for the phase 9 lists (R2, R9: the
+// delegation targets, the worktree root, the review harnesses). When
+// AGENTFLOW_HOME names another home and the account's own home folder is
+// absent, those lists count as empty, so whatever they gate is refused
+// (coordinator ruling on R2). Otherwise it is accountLayer.
+func (o Options) listLayer() *config.User {
+	acct := o.accountStoreHome()
+	if acct == "" {
+		return nil
+	}
+	if _, err := os.Stat(acct); err != nil {
+		return &config.User{}
+	}
+	return o.accountLayer()
+}

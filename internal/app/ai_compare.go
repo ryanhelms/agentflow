@@ -174,23 +174,6 @@ func (a *App) AICompareTest(ctx context.Context, o aisession.Options, id aicompa
 	return c, compareRefused(err)
 }
 
-// AICompareCancelPlan is the confirmation summary of ai cancel aic_...
-func (a *App) AICompareCancelPlan(ctx context.Context, o aisession.Options, id aicompare.ID) (map[string]any, error) {
-	v, err := a.AICompareStatus(ctx, o, id)
-	if err != nil {
-		return nil, err
-	}
-	view, _ := v.(aicompare.View)
-	running := 0
-	for _, r := range view.Runs {
-		if r.Session != "" && r.Code == "" {
-			running++
-		}
-	}
-	return map[string]any{"compare": id, "state": view.State, "runs": len(view.Runs), "running": running,
-		"keep": aicompare.KeepText(id)}, nil
-}
-
 // AICompareCancel cancels every running run of a compare (ai cancel aic_...).
 func (a *App) AICompareCancel(ctx context.Context, o aisession.Options, id aicompare.ID) (aicompare.Compare, error) {
 	ctx, err := a.compareScope(ctx)

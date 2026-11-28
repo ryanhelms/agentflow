@@ -26,7 +26,10 @@ you use their tools.
 5. Work only in this repository. For work in another repository, call
    `agentflow_delegate` with `repo` and `task`; never use `gh -R`, `git -C` or `cd` to
    change it. When it returns `status: native`, message or start a session in the
-   returned checkout with your client's session tools.
+   returned checkout with your client's session tools. With `harness`, it starts an AI
+   session in a new worktree there, only for a repository the user listed in
+   `worktree.checkouts`; it always asks first, and only the user removes that worktree
+   (`agentflow ai discard`).
 
 ## Commits
 

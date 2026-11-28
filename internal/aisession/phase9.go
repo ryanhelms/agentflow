@@ -360,3 +360,14 @@ func homeDisabled(fromRoot string) bool {
 	repo, _, err := config.LoadRepoCore(fromRoot)
 	return err == nil && repo != nil && repo.AI.Sessions.Disabled
 }
+
+// StoreHome is the agentflow home of a session store opened by
+// OpenStore, where the delegation and compare records live beside the
+// sessions; "" for any other Store. The console's AI projection reads the
+// records of the same home as the sessions it shows.
+func StoreHome(st Store) string {
+	if fs, ok := st.(*fileStore); ok {
+		return filepath.Dir(fs.dir)
+	}
+	return ""
+}

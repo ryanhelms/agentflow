@@ -139,3 +139,22 @@ func TestForbiddenAlwaysBlocksSignInAndHost(t *testing.T) {
 		}
 	}
 }
+
+// Phase 9: agents never run ai discard or ai compare test, in any mode.
+func TestForbiddenAlwaysBlocksDiscardAndCompareTest(t *testing.T) {
+	for _, cmd := range []string{
+		"agentflow ai discard aid_0123456789abcdef",
+		"agentflow ai discard --yes aic_0123456789abcdef",
+		`sh -c "agentflow ai discard aid_0123456789abcdef"`,
+		"agentflow ai compare test aic_0123456789abcdef",
+	} {
+		if reason := ForbiddenAlways(cmd); !strings.Contains(reason, "ai discard") {
+			t.Errorf("%q: %q, want it blocked", cmd, reason)
+		}
+	}
+	for _, cmd := range []string{"agentflow ai compare status aic_0123456789abcdef", "agentflow ai compare --harness a --harness b x", "agentflow ai status"} {
+		if reason := ForbiddenAlways(cmd); reason != "" {
+			t.Errorf("%q: blocked (%s), want it allowed", cmd, reason)
+		}
+	}
+}

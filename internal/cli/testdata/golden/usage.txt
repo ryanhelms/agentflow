@@ -49,9 +49,10 @@ Work
   finish [BRANCH] [--dry-run] [--yes]
                                  after the PR merges: remove the worktree, the local and the remote branch
   sweep [--all-repos] [--dry-run] [--stale-days N] [--json] [--yes]
-  delegate --repo NAME [--agent claude|codex] [--start] [--dry-run] [--json] [--yes] TASK
+  delegate --repo NAME [--harness H] [--agent claude|codex] [--start] [--dry-run] [--json] [--yes] TASK
                                  hand TASK to a session in another repository: a running tmux
-                                 session there, or a new one in its checkout
+                                 session there, or a new one in its checkout; --harness starts
+                                 an AI session over ACP in a new worktree there (always asks)
                                  finish merged worktrees; report dirty, unpushed, stale and orphaned ones
   promote [--from develop] [--to main] [--dry-run] [--yes]
                                  open the develop -> main release PR (merge commit); people only, not agents
@@ -95,8 +96,12 @@ Work
                                  AI sessions and their waiting requests, or one session's transcript
   ai respond SESSION ASK (--allow | --reject) [--json]
                                  answer a request a session waits on; --allow only in your own terminal, it always asks
-  ai cancel SESSION|COMPARE [--yes] [--json]
-                                 stop an AI session (its waiting requests are answered cancelled), or every run of a compare
+  ai discard ID [--json]
+                                 remove a delegation's (aid_) or compare's (aic_) worktrees and branches;
+                                 only you, in your own terminal: it lists what is lost and always asks
+  ai cancel (SESSION | COMPARE) [--yes] [--json]
+                                 stop an AI session, or every run of a compare (aic_); waiting requests
+                                 are answered cancelled
   push [--prepare | --confirm-token TOKEN] [--yes]   publish the current feature branch
   ai compare --harness H --harness H [--harness H]... [--detach] [--dry-run] [--yes] [--json] PROMPT
                                  run one prompt on 2 to 4 harnesses, each in a new worktree; always asks first

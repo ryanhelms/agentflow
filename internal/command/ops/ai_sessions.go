@@ -86,6 +86,7 @@ func AISessionOptions(a *app.App) aisession.Options {
 	// A compare run's diff, gathered by its host before ai.session.ended
 	// (ADR "Phase 9 compare", Finish).
 	o.FinishCompare = func(ctx context.Context, s aisession.Session) { aicompare.Finish(ctx, app.CompareDeps(o), s) }
+	o.EmitDelegate = emitDelegate // phase 9: a delegated session's home
 	return o
 }
 
@@ -576,8 +577,13 @@ func printAIStatus(w io.Writer, list app.AIStatusList, now time.Time) {
 			code = "-"
 		}
 		harness := printable(s.Harness)
-		if s.Kind == aisession.KindDraft {
+		switch {
+		case s.Kind == aisession.KindDraft:
 			harness += " draft:" + printable(s.Feature)
+		case s.Delegation != "":
+			harness += " delegate:" + printable(s.Delegation)
+		case s.Compare != "":
+			harness += " compare:" + printable(s.Compare)
 		}
 		fmt.Fprintf(w, "%s  %s  %s  %s  %s  %s\n", s.ID, harness, s.State, printable(code), age(now.Sub(s.CreatedAt)), printable(tilde(s.Worktree)))
 		for _, ask := range s.Asks {
@@ -891,7 +897,14 @@ type aiCancelIn struct {
 	asJSON bool
 }
 
-var aiCancelSpec = command.Spec[aiCancelIn, app.AICancelResult]{
+// CompareCancel is the aic_ part of ai cancel (lane 9.3): it cancels every
+// running run of a compare of a's repository. Nil until lane 9.3 sets it;
+// an aic_ ID is then refused. The gate runs before it, as for a session.
+var CompareCancel func(ctx context.Context, a *app.App, o aisession.Options, id string) (any, error)
+
+// The result is app.AICancelResult for a session and lane 9.3's compare
+// result for an aic_ ID.
+var aiCancelSpec = command.Spec[aiCancelIn, any]{
 	Name:    "ai.cancel",
 	CLIPath: []string{"ai", "cancel"},
 	CLI: &command.CLI[aiCancelIn]{
@@ -901,7 +914,7 @@ var aiCancelSpec = command.Spec[aiCancelIn, app.AICancelResult]{
 		},
 		Args: func(in *aiCancelIn, args []string) error {
 			if len(args) != 1 {
-				return errors.New("usage: agentflow ai cancel SESSION|COMPARE [--yes] [--json]")
+				return errors.New("usage: agentflow ai cancel (SESSION | COMPARE) [--yes] [--json]")
 			}
 			in.Session = args[0]
 			return nil
@@ -915,7 +928,7 @@ var aiCancelSpec = command.Spec[aiCancelIn, app.AICancelResult]{
 				return call.Invoke(ctx, next)
 			})
 		},
-		Usage:   "  ai cancel SESSION|COMPARE [--yes] [--json]\n                                 stop an AI session (its waiting requests are answered cancelled), or every run of a compare",
+		Usage:   "  ai cancel (SESSION | COMPARE) [--yes] [--json]\n                                 stop an AI session, or every run of a compare (aic_); waiting requests\n                                 are answered cancelled",
 		Section: command.SectionWork,
 		Order:   4100,
 	},
@@ -928,10 +941,9 @@ var aiCancelSpec = command.Spec[aiCancelIn, app.AICancelResult]{
 	Policy: command.Policy{Class: policy.Local, Action: aisession.ActionCancel, AuditByInvoker: true},
 	Events: command.ScopeWorktree,
 	Token:  func(in *aiCancelIn) *string { return &in.ConfirmToken },
-	// A compare ID (aic_...) cancels every running run of the compare.
 	Validate: func(in aiCancelIn) error {
-		if strings.HasPrefix(in.Session, aicompare.IDPrefix) {
-			return validCompare(in.Session)
+		if compareIDRe.MatchString(in.Session) {
+			return nil
 		}
 		return validSession(in.Session)
 	},
@@ -939,8 +951,18 @@ var aiCancelSpec = command.Spec[aiCancelIn, app.AICancelResult]{
 	Run: func(ctx context.Context, a *app.App, in aiCancelIn) (any, error) {
 		ctx = aiRequester(ctx, a)
 		o, id := AIOptions(a), aisession.ID(in.Session)
-		if strings.HasPrefix(in.Session, aicompare.IDPrefix) {
-			return cancelCompare(ctx, a, o, aicompare.ID(in.Session), in.ConfirmToken)
+		if compareIDRe.MatchString(in.Session) {
+			if CompareCancel == nil {
+				return nil, errors.New("cancelling a compare is not available in this build of agentflow")
+			}
+			if !consoleClick(ctx) {
+				summary := map[string]any{"compare": in.Session, "action": "cancel every running run"}
+				p, err := a.GateOperation(app.OperationGate{Class: policy.Local, Action: aisession.ActionCancel, Summary: summary, Token: in.ConfirmToken})
+				if err != nil || p != nil {
+					return p, err
+				}
+			}
+			return CompareCancel(ctx, a, o, in.Session)
 		}
 		if !consoleClick(ctx) {
 			summary, err := a.AICancelPlan(ctx, o, id)

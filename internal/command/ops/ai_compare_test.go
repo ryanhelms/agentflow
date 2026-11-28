@@ -35,7 +35,11 @@ func runCompareCLI(t *testing.T, f *fixture, args ...string) error {
 
 // compareGit runs plain git in the test's temporary repository in place of
 // the gitx safe commands (lane 9.1's).
-type compareGit struct{ adds []gitx.SafeAdd }
+type compareGit struct {
+	adds      []gitx.SafeAdd
+	removable bool     // PlanSafeRemove and ApplySafeRemove run plain git
+	removed   []string // the worktrees ApplySafeRemove removed
+}
 
 func plainGit(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
@@ -59,12 +63,23 @@ func (g *compareGit) ApplySafeAdd(ctx context.Context, a gitx.SafeAdd, _ gitx.Sa
 	return err
 }
 
-func (g *compareGit) PlanSafeRemove(context.Context, string, string, string) (gitx.SafePlan, gitx.Loss, error) {
-	return gitx.SafePlan{}, gitx.Loss{}, errors.New("compareGit: no removal in these tests")
+func (g *compareGit) PlanSafeRemove(_ context.Context, _, path, branch string) (gitx.SafePlan, gitx.Loss, error) {
+	if !g.removable {
+		return gitx.SafePlan{}, gitx.Loss{}, errors.New("compareGit: no removal in this test")
+	}
+	return gitx.SafePlan{Git: "git", Argv: []string{"git", "worktree", "remove", "--force", path}}, gitx.Loss{}, nil
 }
 
-func (g *compareGit) ApplySafeRemove(context.Context, string, string, string, gitx.SafePlan) error {
-	return errors.New("compareGit: no removal in these tests")
+func (g *compareGit) ApplySafeRemove(ctx context.Context, checkout, path, branch string, _ gitx.SafePlan) error {
+	if !g.removable {
+		return errors.New("compareGit: no removal in this test")
+	}
+	if _, err := plainGit(ctx, checkout, "worktree", "remove", "--force", path); err != nil {
+		return err
+	}
+	g.removed = append(g.removed, path)
+	_, err := plainGit(ctx, checkout, "branch", "-D", branch)
+	return err
 }
 
 func (g *compareGit) SafeGit(ctx context.Context, dir string, args ...string) (string, error) {
@@ -339,5 +354,40 @@ func TestCompareStatusPrefixesRunText(t *testing.T) {
 	}
 	if !strings.Contains(out, "\n| == editor2 (Editor Two)\n") || !strings.Contains(out, "\n| \n") {
 		t.Errorf("run text is not prefixed on every line:\n%s", out)
+	}
+}
+
+// ai discard aic_... reaches the compare through ops.CompareDiscard: the
+// plan lists each worktree for the question, and applying it removes what
+// the person saw and the record. Only a person at a terminal discards.
+func TestAIDiscardWiresCompares(t *testing.T) {
+	f, g := compareFixture(t)
+	g.removable = true
+	id := endedCompare(t, f)
+	o := ops.AIOptions(f.app)
+	agent := aisession.WithRequester(t.Context(), aisession.Requester{Kind: aisession.RequesterAgent, Surface: aisession.SurfaceMCP})
+	if _, err := ops.CompareDiscard.Plan(agent, f.app, o, string(id)); err == nil || !strings.Contains(err.Error(), aisession.AnswerNeedsPerson) {
+		t.Errorf("an agent's plan: %v", err)
+	}
+	person := aisession.WithRequester(t.Context(), aisession.Requester{Kind: aisession.RequesterPerson, Surface: aisession.SurfaceTerminal})
+	raw, err := ops.CompareDiscard.Plan(person, f.app, o, string(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p struct {
+		Worktrees []app.DiscardWorktree `json:"worktrees"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil || len(p.Worktrees) != 2 || p.Worktrees[0].Branch != "compare/"+string(id)+"/editor" {
+		t.Fatalf("plan %s: %v", raw, err)
+	}
+	out, err := ops.CompareDiscard.Apply(person, f.app, o, string(id), raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := out.(app.DiscardResult); !ok || r.ID != string(id) || len(r.Removed) != 2 || len(g.removed) != 2 {
+		t.Errorf("result %#v, removed %v", out, g.removed)
+	}
+	if _, err := os.Stat(aicompare.Dir(f.app.Home, id)); err == nil {
+		t.Error("the record is still there")
 	}
 }

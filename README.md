@@ -481,6 +481,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Clean up after the PR merges | `agentflow finish [BRANCH]` | `/agentflow:finish` |
 | Finish merged worktrees, report the rest | `agentflow sweep [--all-repos]` | `/agentflow:sweep` |
 | Hand work to a session in another repository | `agentflow delegate --repo NAME TASK` | `agentflow_delegate` or `/agentflow:delegate` |
+| Start an AI session in a new worktree of a listed repository (always confirmed first) | `agentflow delegate --repo NAME --harness ID TASK` | `agentflow_delegate` with `harness` |
 | Open the develop → main release PR (you, not an agent) | `agentflow promote` | – |
 | See the ticket context | `agentflow context` | loaded automatically at session start |
 | Track acceptance criteria | `agentflow ac`, `agentflow ac done ITEM --evidence SHA`, [`agentflow ac --ai`](#draft-a-commit-pr-or-criteria-check-with---ai) | `/agentflow:ac` |
@@ -503,7 +504,8 @@ Deployments and release lookup also support local JSON fixtures.
 | Run one prompt through a harness in this worktree (always confirmed first) | `agentflow ai run --harness ID [--detach] PROMPT` | `agentflow_ai_run` or `/agentflow:ai` |
 | Follow AI sessions, or one session's transcript | `agentflow ai status [SESSION] [--follow] [--since SEQ]` | `agentflow_ai_status` or `/agentflow:ai` |
 | Answer a request a session waits on (agents can only reject) | `agentflow ai respond SESSION ASK (--allow \| --reject)` | `agentflow_ai_respond` (reject only) |
-| Stop an AI session, or every run of a compare | `agentflow ai cancel SESSION\|COMPARE` | `agentflow_ai_cancel` or `/agentflow:ai` |
+| Stop an AI session, or every run of a compare | `agentflow ai cancel (SESSION \| COMPARE)` | `agentflow_ai_cancel` or `/agentflow:ai` |
+| Remove a delegation's or compare's worktrees after seeing what is lost (you, at a terminal) | `agentflow ai discard ID` | – |
 | Draft a commit message, PR, ticket, criteria check or review reply with a harness (always confirmed first; nothing is applied) | `agentflow ai draft FEATURE [--dry-run [--show-prompt]]` | `agentflow_ai_draft` or `/agentflow:ai` |
 | Compare 2 to 4 harnesses on one prompt, each in a new worktree (always confirmed first) | `agentflow ai compare --harness H --harness H [--detach] [--dry-run] PROMPT` | `agentflow_ai_compare` or `/agentflow:ai` |
 | See a compare's runs, diffs and test results | `agentflow ai compare status [ID]` | `agentflow_ai_compare_status` or `/agentflow:ai` |
@@ -663,6 +665,32 @@ model's words as plain text in a box of their own, the warnings, and the command
 to copy into a terminal, quoted for bash, zsh and fish. On Windows it offers the
 text to copy and no command. The console applies nothing.
 [Draft view design](docs/design/ui/ai-draft.md)
+
+**Delegated sessions** and **Compares**, further down the same page, show what
+`agentflow delegate --harness` and `agentflow ai compare` started. Both update over
+the event stream, and neither starts anything: each panel shows its command to copy
+into a terminal.
+
+- A delegated session shows its state, its task, what the agent did, and its changed
+  files once it ends. **Cancel session** asks once more. When the agent waits for
+  permission, the page shows each request and cannot answer it: an answer counts only
+  in the other repository, so each request comes with the
+  `agentflow ai respond SESSION ASK --allow` and `--reject` commands to copy, and the
+  `cd` line that goes to the delegation's worktree. The path in that line is quoted for
+  bash, zsh and fish. The page offers no such line on Windows, or when it cannot show
+  the path as it is.
+- A compare shows its runs side by side: for each harness the run's state, the changed
+  files, git's summary, the diff and, once you ran them, the test result with the end
+  of its output. A table sums the runs up. The page says where a diff is cut and why a
+  run has none. **Cancel compare** stops every run. The page runs no test: it shows
+  `agentflow ai compare test ID` to copy.
+- The page removes nothing. A delegation or a compare that is over shows
+  `agentflow ai discard ID` to copy.
+
+Every name, path, diff and test output is shown as plain text, and no address in it is
+a link.
+[Delegated-session view design](docs/design/ui/ai-delegate.md) ·
+[Compare view design](docs/design/ui/ai-compare.md)
 
 The **Configuration** page edits the other registered files (provider
 definitions, release units, the flow map, task templates). Add and reorder
@@ -915,7 +943,17 @@ for every write and command, and an agent can only reject a request, never allow
 one. **Cancel session** in the console's AI panel stops a session at once;
 `ai cancel` and `agentflow_ai_cancel` follow your autonomy policy. A session can
 never start a session. The harness's own tools stay outside
-these checks. [AI sessions](docs/ai-sessions.md) explains the checks, the limits and
+these checks.
+
+`delegate --harness ID` starts a session in another repository instead: in a new
+worktree on a new `delegate/<id>` branch at that repository's default branch, and
+only for a repository you listed in `worktree.checkouts`. It always asks first, an
+agent included, and the session asks you for every write and command whatever your
+rules allow. You follow and cancel it from the repository that delegated it, and
+answer its requests in the other one. The worktree stays (`finish` and `sweep`
+report it `protected`) until you run `agentflow ai discard ID`, which lists the
+changed files and the commits that would be lost and asks y/N; agents cannot run
+it. [Repository boundary](docs/repo-boundary.md#over-acp-an-ai-session-in-a-new-worktree-there) [AI sessions](docs/ai-sessions.md) explains the checks, the limits and
 what agentflow cannot control.
 
 ### Draft with AI
@@ -1127,6 +1165,9 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   `pre-commit` and `pre-push` hooks refuse commits and pushes from another repository's
   session. `policy.coordinator_merge` looks up the base in the PR's own repository.
   `agentflow delegate` hands the work to a session in the other repository.
+  With `--harness` it starts an AI session there in a new worktree, only for a
+  repository you listed; every git command it runs there uses a fixed environment and
+  `-c` list, so none of that repository's hooks, filters or configured programs run.
   [Repository boundary](docs/repo-boundary.md)
 - **Plugins.** A plugin is installed only from a local path, after a confirmation that
   lists every permission and that neither an approval setting nor `--yes` skips.

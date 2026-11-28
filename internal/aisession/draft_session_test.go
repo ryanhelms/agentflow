@@ -543,6 +543,16 @@ func TestReviewDraftHarnessList(t *testing.T) {
 	if _, err := m.Prepare(person(context.Background()), req); err != nil {
 		t.Fatalf("both layers list the harness: %v", err)
 	}
+	// R2 ruling: AGENTFLOW_HOME names another home and the account home
+	// folder is absent: its list counts as empty, and the review is refused.
+	gone := aisession.NewManager(aisession.Options{Home: r.home, Version: "test", AccountHome: filepath.Join(acct, "absent"), Detach: detach})
+	if _, err := gone.Prepare(person(context.Background()), req); refusal(t, err) != aisession.RefuseFeatureOffAccount {
+		t.Errorf("absent account home: %v", err)
+	}
+	o := aisession.Options{Home: r.home, AccountHome: filepath.Join(acct, "absent")}
+	if _, account, err := o.Layers(); err != nil || account == nil || len(account.Worktree.Checkouts) != 0 || account.Worktree.Root != "" {
+		t.Errorf("absent account home layers: %+v %v", account, err)
+	}
 	// The person's own list must hold it too.
 	other := req
 	other.Harness = "unlisted"

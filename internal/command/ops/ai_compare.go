@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"regexp"
 	"strings"
 	"time"
 
@@ -37,8 +36,6 @@ const ActionCompare = "ai.compare"
 // ActionCompareTest is the audit name of ai compare test: not an autonomy
 // action, only the person rules decide it.
 const ActionCompareTest = "ai.compare.test"
-
-var compareIDRe = regexp.MustCompile(`^aic_[0-9a-f]{16}$`)
 
 func validCompare(id string) error {
 	if !compareIDRe.MatchString(id) {
@@ -582,21 +579,35 @@ func printTestPlan(w io.Writer, p aicompare.TestPlan) {
 	fmt.Fprintln(w, "Warning: this runs code the harnesses wrote, with your rights and without a sandbox.")
 }
 
-// cancelCompare is ai cancel aic_...: the same gate as a session's cancel
-// (a person's Cancel click in the console is the confirmation), then every
-// running run of the compare is cancelled. The worktrees stay.
-func cancelCompare(ctx context.Context, a *app.App, o aisession.Options, id aicompare.ID, token string) (any, error) {
-	if !consoleClick(ctx) {
-		summary, err := a.AICompareCancelPlan(ctx, o, id)
-		if err != nil {
-			return nil, err
-		}
-		p, err := a.GateOperation(app.OperationGate{Class: policy.Local, Action: aisession.ActionCancel, Summary: summary, Token: token})
-		if err != nil || p != nil {
-			return p, err
-		}
+// compareCancel is the aic_ part of ai cancel (ops.CompareCancel): ai
+// cancel's gate runs first, then every running run of the compare is
+// cancelled. The worktrees stay.
+func compareCancel(ctx context.Context, a *app.App, o aisession.Options, id string) (any, error) {
+	return a.AICompareCancel(ctx, o, aicompare.ID(id))
+}
+
+// compareDiscardPlan is the aic_ plan of ai discard (ops.CompareDiscard):
+// each worktree, its branch, the git commands and the loss, as JSON for
+// the question.
+func compareDiscardPlan(ctx context.Context, a *app.App, o aisession.Options, id string) (json.RawMessage, error) {
+	p, err := a.AICompareDiscardPlan(ctx, o, aicompare.ID(id))
+	if err != nil {
+		return nil, err
 	}
-	return a.AICompareCancel(ctx, o, id)
+	return json.Marshal(p)
+}
+
+// compareDiscardApply removes what the person saw (seen, the plan's JSON).
+func compareDiscardApply(ctx context.Context, a *app.App, o aisession.Options, id string, seen json.RawMessage) (any, error) {
+	var p aicompare.DiscardPlan
+	if err := json.Unmarshal(seen, &p); err != nil {
+		return nil, err
+	}
+	r, err := a.AICompareDiscard(ctx, o, aicompare.ID(id), p)
+	if err != nil {
+		return nil, err
+	}
+	return app.DiscardResult{ID: string(r.ID), Removed: r.Removed, Loss: r.Loss}, nil
 }
 
 // compareTestInvoker runs ai.compare.test as the command line runs it: its
@@ -616,6 +627,8 @@ func runCompareTests(ctx context.Context, env command.CLIEnv, a *app.App, id aic
 }
 
 func init() {
+	CompareCancel = compareCancel
+	CompareDiscard.Plan, CompareDiscard.Apply = compareDiscardPlan, compareDiscardApply
 	command.Register(aiCompareSpec)
 	command.Register(aiCompareStatusSpec)
 	command.Register(aiCompareTestSpec)

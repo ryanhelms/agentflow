@@ -3,6 +3,7 @@ package aisession_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -15,9 +16,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryanhelms/agentflow/internal/acp"
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/aisession/aisessiontest"
 	"github.com/ryanhelms/agentflow/internal/bus"
+	"github.com/ryanhelms/agentflow/internal/config"
 )
 
 func gitIn(t *testing.T, dir string, args ...string) string {
@@ -50,7 +53,7 @@ type delegationRig struct {
 	homeEvents                       []bus.AIDelegateChanged
 }
 
-func newDelegationRig(t *testing.T, s aisessiontest.Script, set aisessiontest.Settings) *delegationRig {
+func newDelegationRig(t *testing.T, s aisessiontest.Script, set aisessiontest.Settings, extraPath ...string) *delegationRig {
 	t.Helper()
 	d := &delegationRig{id: "aid_0123456789abcdef"}
 	d.rig = newRigWith(t, s, set, func(o *aisession.Options) {
@@ -64,7 +67,7 @@ func newDelegationRig(t *testing.T, s aisessiontest.Script, set aisessiontest.Se
 			}
 			return nil
 		}
-	})
+	}, extraPath...)
 	_, d.target = aisessiontest.Worktree(t)
 	d.targetWT = filepath.Join(filepath.Dir(d.target), "delegate-wt")
 	gitIn(t, d.target, "worktree", "add", "-q", "-b", "delegate/"+d.id, d.targetWT)
@@ -329,5 +332,146 @@ func TestOnlyDelegateAndCompareSetStartDir(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestDelegatedSessionCeiling (R1): a delegated session always asks; the
+// person's allow rule for the program does not apply, and an agent cannot
+// allow the request.
+func TestDelegatedSessionCeiling(t *testing.T) {
+	bin := script(t, "cat", "/bin/cat \"$@\"\n")
+	allowCat := aisessiontest.Settings{AgentStart: true, Rules: map[string]config.AIRule{"cat": {Kind: config.AIRuleKindTerminal, Match: "cat", Decision: config.AIDecisionAllow}}}
+	d := newDelegationRig(t, aisessiontest.Script{Steps: []aisessiontest.Step{
+		call(acp.MethodTerminalCreate, map[string]any{"sessionId": "$SESSION", "command": "cat", "args": []string{"README.md"}}),
+		call(acp.MethodTerminalWaitForExit, map[string]any{"sessionId": "$SESSION", "terminalId": "$TERMINAL"}),
+	}}, allowCat, bin)
+	// Control: the rule allows the same terminal in an ai run session.
+	writeFile(t, filepath.Join(d.wt, "README.md"), "x\n")
+	writeFile(t, filepath.Join(d.targetWT, "README.md"), "x\n")
+	if run := d.run(t, person(context.Background()), "x"); run.Counters.Asks != 0 || run.Counters.Terminals != 1 {
+		t.Fatalf("control: the allow rule did not apply to ai run (%+v)", run.Counters)
+	}
+	d.record(t)
+	s, err := d.m.Start(person(context.Background()), d.req())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := askOrEnd(t, d.rig, s.ID)
+	if a == nil {
+		t.Fatal("the person's allow rule applied to a delegated session")
+	}
+	if _, err := d.m.Answer(agentCtx(context.Background()), aisession.AnswerRequest{Session: s.ID, Ask: a.ID, Decision: aisession.Allow, Fingerprint: a.Fingerprint}); refusal(t, err) != aisession.AnswerNeedsPerson {
+		t.Errorf("an agent allowed: %v", err)
+	}
+	denyAndWait(t, d.rig, s.ID, a)
+}
+
+// TestDelegateNoFurther: a delegated session cannot delegate on: its
+// terminal request for agentflow delegate is denied agentflow_in_session.
+func TestDelegateNoFurther(t *testing.T) {
+	bin := script(t, "agentflow", "exit 0\n")
+	d := newDelegationRig(t, aisessiontest.Script{Steps: []aisessiontest.Step{
+		call(acp.MethodTerminalCreate, map[string]any{"sessionId": "$SESSION", "command": "agentflow", "args": []string{"delegate", "--repo", "x", "y"}}),
+	}}, aisessiontest.Settings{AgentStart: true}, bin)
+	d.record(t)
+	s, err := d.m.Start(person(context.Background()), d.req())
+	if err != nil {
+		t.Fatal(err)
+	}
+	denyAndWait(t, d.rig, s.ID, askOrEnd(t, d.rig, s.ID))
+	creates := aisessiontest.Calls(aisessiontest.ReadLog(t, d.agent.Log), acp.MethodTerminalCreate)
+	if len(creates) != 1 || creates[0].ErrorData != aisession.VerdictAgentflowInSession {
+		t.Fatalf("terminal/create = %+v, want deny agentflow_in_session", creates)
+	}
+}
+
+// TestSessionRepoVariable: AGENTFLOW_SESSION_REPO is the common git
+// directory of the repository the session works in: the home's for ai
+// run, the target's for a delegated session.
+func TestSessionRepoVariable(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "repo.txt")
+	bin := script(t, "showrepo", "printf %s \"$AGENTFLOW_SESSION_REPO\" > \"$1\"\n")
+	steps := aisessiontest.Script{Steps: []aisessiontest.Step{
+		call(acp.MethodTerminalCreate, map[string]any{"sessionId": "$SESSION", "command": "showrepo", "args": []string{out}}),
+		call(acp.MethodTerminalWaitForExit, map[string]any{"sessionId": "$SESSION", "terminalId": "$TERMINAL"}),
+	}}
+	allow := aisessiontest.Settings{AgentStart: true, Rules: map[string]config.AIRule{"showrepo": {Kind: config.AIRuleKindTerminal, Match: "showrepo", Decision: config.AIDecisionAllow}}}
+	read := func() string {
+		b, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatalf("the terminal did not run: %v", err)
+		}
+		_ = os.Remove(out)
+		r, _ := filepath.EvalSymlinks(string(b))
+		return r
+	}
+	d := newDelegationRig(t, steps, allow, bin)
+	s := d.run(t, person(context.Background()), "x")
+	if s.State != aisession.StateEnded {
+		t.Fatalf("run %+v", s)
+	}
+	if got := read(); got != commonOf(t, d.wt) {
+		t.Errorf("ai run: %q, want %q", got, commonOf(t, d.wt))
+	}
+	d.record(t)
+	ds, err := d.m.Start(person(context.Background()), d.req())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := askOrEnd(t, d.rig, ds.ID)
+	if a == nil {
+		t.Fatal("the delegated terminal did not ask")
+	}
+	if _, err := d.m.Answer(person(context.Background()), aisession.AnswerRequest{Session: ds.ID, Ask: a.ID, Decision: aisession.Allow, Fingerprint: a.Fingerprint}); err != nil {
+		t.Fatal(err)
+	}
+	d.d.Wait(t, ds.ID, 60*time.Second)
+	if got := read(); got != commonOf(t, d.target) {
+		t.Errorf("delegate: %q, want %q", got, commonOf(t, d.target))
+	}
+}
+
+// TestStartGroupLaunchFailureStopsAll: when the second run's host cannot
+// be launched, the group returns no sessions and the first, already
+// launched run is stopped before StartGroup returns.
+func TestStartGroupLaunchFailureStopsAll(t *testing.T) {
+	var n int
+	var mu sync.Mutex
+	r := newRigWith(t, aisessiontest.Script{Steps: []aisessiontest.Step{{WaitCancel: true}}}, aisessiontest.Settings{AgentStart: true}, func(o *aisession.Options) {
+		orig := o.Detach
+		o.Detach = func(ctx context.Context, id aisession.ID) error {
+			mu.Lock()
+			n++
+			second := n == 2
+			mu.Unlock()
+			if second {
+				return errors.New("planted launch failure")
+			}
+			return orig(ctx, id)
+		}
+	})
+	id := "aic_1123456789abcdef"
+	var runs [][2]string
+	var rs []aisession.StartRequest
+	for _, h := range []string{"a", "b"} {
+		wt := filepath.Join(filepath.Dir(r.primary), "fail-"+h)
+		br := "compare/" + id + "/" + h
+		gitIn(t, r.primary, "worktree", "add", "-q", "-b", br, wt)
+		runs = append(runs, [2]string{wt, br})
+		rs = append(rs, aisession.StartRequest{Harness: "demo", Prompt: "p", Dir: wt, Detach: true, Compare: &aisession.CompareStart{ID: id, From: r.wt}})
+	}
+	writeCompare(t, r.home, id, commonOf(t, r.wt), "creating", runs)
+	ss, err := r.m.StartGroup(person(context.Background()), rs)
+	if err == nil || ss != nil {
+		t.Fatalf("a failed launch: %v %v", ss, err)
+	}
+	all, err := r.m.List(context.Background())
+	if err != nil || len(all) != 2 {
+		t.Fatalf("sessions %v %v", all, err)
+	}
+	for _, s := range all {
+		if s.State != aisession.StateEnded {
+			t.Errorf("%s is %s after StartGroup returned", s.ID, s.State)
+		}
 	}
 }

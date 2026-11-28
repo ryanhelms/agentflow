@@ -1089,3 +1089,32 @@ func ApplySafeRemove(ctx context.Context, checkout, path, branch string, p SafeP
 	_, err = pr.exec(ctx, checkout, argv)
 	return err
 }
+
+// SafeConfig returns the effective value of key (as git lists it:
+// section and variable lowercased) in dir, from the same listing and
+// refusals as every safe command. Nothing else runs.
+func SafeConfig(ctx context.Context, dir, key string) (string, bool, error) {
+	p, err := prepare(ctx, dir)
+	if err != nil {
+		return "", false, err
+	}
+	val, ok := "", false
+	for _, e := range p.a.entries {
+		if e.Key == key {
+			val, ok = e.Value, true
+		}
+	}
+	return val, ok, nil
+}
+
+// SafeIsPrimary reports whether checkout is a primary checkout: its .git
+// is a folder that is its common git directory. It returns the resolved
+// common directory.
+func SafeIsPrimary(ctx context.Context, checkout string) (string, error) {
+	p, err := prepare(ctx, checkout)
+	if err != nil {
+		return "", err
+	}
+	_, common, err := primary(ctx, p, checkout)
+	return common, err
+}

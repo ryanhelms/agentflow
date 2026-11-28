@@ -265,6 +265,9 @@ func ForbiddenAlways(cmd string) string {
 	if hostsSession(cmd) {
 		return "agentflow ai host is started by agentflow itself for a detached session; follow a session with agentflow ai status instead"
 	}
+	if personOnlyAI(cmd) {
+		return "removing a delegation's or compare's worktrees and running a compare's tests are the user's decisions; ask the user to run agentflow ai discard or agentflow ai compare test in their own terminal"
+	}
 	return ""
 }
 
@@ -297,6 +300,20 @@ func signInCommand(cmd string) bool {
 func hostsSession(cmd string) bool {
 	for _, args := range agentflowInvocations(cmd) {
 		if len(args) > 1 && args[0] == "ai" && args[1] == "host" {
+			return true
+		}
+	}
+	return false
+}
+
+// personOnlyAI reports agentflow ai discard and agentflow ai compare test
+// (phase 9): only a person runs them, in every mode.
+func personOnlyAI(cmd string) bool {
+	for _, args := range agentflowInvocations(cmd) {
+		if len(args) > 1 && args[0] == "ai" && args[1] == "discard" {
+			return true
+		}
+		if len(args) > 2 && args[0] == "ai" && args[1] == "compare" && args[2] == "test" {
 			return true
 		}
 	}
