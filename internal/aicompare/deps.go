@@ -137,6 +137,13 @@ func (d Deps) now() time.Time {
 
 // layers loads the person's layer and, when AGENTFLOW_HOME names another
 // home, the account's.
+// noAccount is the account layer when AGENTFLOW_HOME names another home
+// and the account's own home does not exist yet. It holds no test command,
+// so testSettings refuses one set in the session home alone; for every
+// other setting it is no layer, as in the session layer (aisession's
+// accountLayer), so max_running and test_timeout come from this home.
+var noAccount = &config.User{}
+
 func (d Deps) layers() (user, account *config.User, err error) {
 	user, err = config.LoadUserAt(d.Home)
 	if err != nil {
@@ -150,9 +157,9 @@ func (d Deps) layers() (user, account *config.User, err error) {
 				return nil, nil, err
 			}
 		case errors.Is(err, fs.ErrNotExist):
-			// No account home yet: its layer is empty, so a test command
-			// this home alone sets is refused (test_command_account).
-			account = &config.User{}
+			// No account home yet: noAccount, so a test command this home
+			// alone sets is refused (test_command_account).
+			account = noAccount
 		case err != nil:
 			return nil, nil, err
 		default:

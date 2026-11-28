@@ -326,3 +326,15 @@ func TestTestPlanNamesEveryWorktree(t *testing.T) {
 		t.Errorf("worktrees %v, want %v", p.Worktrees, want)
 	}
 }
+
+// A missing account home is no layer for max_running, as in the session
+// layer: a 3-harness compare under this home's raised limit plans.
+func TestMissingAccountHomeKeepsThisHomesLimit(t *testing.T) {
+	f := newFixture(t)
+	f.config("ai:\n  sessions:\n    max_running: 4\n")
+	d := f.deps()
+	d.AccountHome = filepath.Join(f.tmp, "no-such-agentflow-home")
+	if _, err := PlanCompare(f.ctx(aisession.RequesterPerson), d, f.request("editor", "editor2", "editor3")); err != nil {
+		t.Errorf("plan: %v", err)
+	}
+}

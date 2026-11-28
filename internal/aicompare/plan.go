@@ -81,7 +81,7 @@ func (d Deps) plan(ctx context.Context, r Request) (*planned, error) {
 		return nil, err
 	}
 	maxRunning := user.AI.Sessions.EffectiveMaxRunning()
-	if account != nil {
+	if account != nil && account != noAccount {
 		maxRunning = min(maxRunning, account.AI.Sessions.EffectiveMaxRunning())
 	}
 	running, err := d.running(ctx)
@@ -251,7 +251,7 @@ func statusEntries(out string) []statusEntry {
 // lower time limit.
 func testSettings(u, account *config.User) ([]string, time.Duration, error) {
 	timeout := u.AI.Compare.EffectiveTestTimeout()
-	if account != nil {
+	if account != nil && account != noAccount {
 		timeout = min(timeout, account.AI.Compare.EffectiveTestTimeout())
 	}
 	cmd := u.AI.Compare.TestCommand
