@@ -478,7 +478,7 @@ func TestSafeRemoveTouchesOnlyItsBranch(t *testing.T) {
 	if err != nil || len(loss.Commits) != 1 || !strings.HasSuffix(loss.Commits[0], " feat: session work") {
 		t.Fatalf("loss %+v %v", loss, err)
 	}
-	if !slices.Equal(rp.Then[len(rp.Then)-3:], []string{"branch", "-D", a.Branch}) {
+	if !slices.Equal(rp.Then[len(rp.Then)-4:], []string{"update-ref", "-d", "refs/heads/" + a.Branch, rp.Tip}) || len(rp.Tip) < 40 {
 		t.Errorf("then %q", rp.Then)
 	}
 	if err := ApplySafeRemove(c.ctx, c.R, path, a.Branch, rp); err != nil {

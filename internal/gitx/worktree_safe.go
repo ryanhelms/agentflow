@@ -8,12 +8,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Safe worktree creation and removal (ADR "Phase 9 safe worktree
@@ -48,15 +51,22 @@ type SafePlan struct {
 	Filters  []string `json:"filters"`   // filter drivers configured, all emptied
 	Writes   []string `json:"writes"`    // the worktree, .git/worktrees/<name>, refs/heads/<branch> and its reflog
 	Notes    []string `json:"notes"`     // e.g. "Git LFS files are checked out as pointers"
-	// Then is the second command line of a removal (branch -D), run with
-	// the -c list computed again (integration amendment).
+	// Then is the second command line of a removal (update-ref -d of the
+	// branch at the tip shown), run with the -c list computed again
+	// (integration amendment).
 	Then []string `json:"then,omitempty"`
+	// Tip is a removal's branch tip, a full SHA; Loss what removing loses.
+	// Both are bound into the plan: ApplySafeRemove refuses changed when
+	// either differs, and the branch is deleted only at Tip (review 1).
+	Tip  string `json:"tip,omitempty"`
+	Loss *Loss  `json:"loss,omitempty"`
 }
 
 // Loss is what discarding a worktree and its branch loses.
 type Loss struct {
 	Changed   []string `json:"changed"`   // tracked paths with changes, at most 50
 	Untracked []string `json:"untracked"` // at most 50
+	Ignored   []string `json:"ignored"`   // ignored files (by .gitignore, info/exclude or core.excludesFile), at most 50
 	Commits   []string `json:"commits"`   // "<short sha> <subject>" on the branch and on no other branch or remote ref, at most 50
 	More      int      `json:"more"`      // entries left out
 }
@@ -294,7 +304,7 @@ func analyze(es []cfgEntry, hooksDir string) (analysis, error) {
 		return r
 	}
 	var leaked, inc, names, unsafe, partial []cfgEntry
-	hooks, filters, protocols := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	hooks, filters, protocols, diffs := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, e := range es {
 		sec, sub, name, hasSub := e.split()
 		localish := e.Scope == "local" || e.Scope == "worktree"
@@ -314,15 +324,22 @@ func analyze(es []cfgEntry, hooksDir string) (analysis, error) {
 		case sec == "remote" && hasSub && name == "promisor" && !definitelyFalse(e):
 			partial = append(partial, e)
 		}
+		if sec == "diff" && hasSub {
+			if sub == "" || badName(sub) {
+				names = append(names, e)
+				continue
+			}
+			diffs[sub] = true
+		}
 		if sec == "protocol" && hasSub && name == "allow" {
-			if sub == "" || strings.ContainsAny(sub, "=\n\r") {
+			if sub == "" || badName(sub) {
 				names = append(names, e)
 				continue
 			}
 			protocols[sub] = true
 		}
 		if (sec == "filter" || sec == "hook") && hasSub {
-			if sub == "" || strings.ContainsAny(sub, "=\n\r") {
+			if sub == "" || badName(sub) {
 				names = append(names, e)
 				continue
 			}
@@ -339,7 +356,7 @@ func analyze(es []cfgEntry, hooksDir string) (analysis, error) {
 	case len(inc) > 0:
 		return a, refuse(CodeGitInclude, "The repository's own git configuration includes other files, which can add settings agentflow cannot see in advance.", inc)
 	case len(names) > 0:
-		return a, refuse(CodeGitConfigName, "The git configuration has a filter, hook or protocol whose name is empty or holds \"=\" or a line break, which agentflow cannot switch off.", names)
+		return a, refuse(CodeGitConfigName, "The git configuration has a filter, hook or protocol whose name is empty or holds \"=\", a line break or a hidden character, which agentflow cannot switch off or show.", names)
 	case len(unsafe) > 0:
 		return a, refuse(CodeGitConfigUnsafe, "The repository's git configuration changes which working tree or reference store git uses.", unsafe)
 	case len(partial) > 0:
@@ -353,11 +370,65 @@ func analyze(es []cfgEntry, hooksDir string) (analysis, error) {
 	for _, pr := range sortedKeys(protocols) {
 		a.overrides = append(a.overrides, "protocol."+pr+".allow=never")
 	}
+	// Review 7: every diff driver's programs emptied, whatever the flags.
+	for _, d := range sortedKeys(diffs) {
+		a.overrides = append(a.overrides, "diff."+d+".textconv=", "diff."+d+".command=")
+	}
 	for _, f := range sortedKeys(filters) {
 		a.filters = append(a.filters, f)
 		a.overrides = append(a.overrides, "filter."+f+".smudge=", "filter."+f+".clean=", "filter."+f+".process=", "filter."+f+".required=false")
 	}
 	return a, nil
+}
+
+// badName reports a subsection name -c cannot carry, or that would show
+// hidden: "=", a line break, or any control or hidden character.
+func badName(s string) bool {
+	if strings.ContainsAny(s, "=\n\r") || !utf8.ValidString(s) {
+		return true
+	}
+	for _, r := range s {
+		if hiddenRune(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// hiddenRune is a character a person cannot see or that changes what they
+// read: control, format, surrogate, private use, line and paragraph
+// separators and non-ASCII spaces.
+func hiddenRune(r rune) bool {
+	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Cs, r) || unicode.Is(unicode.Co, r) ||
+		unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) || (unicode.Is(unicode.Zs, r) && r != ' ')
+}
+
+// Visible shows a path, file name or commit subject as it is: every
+// hidden character is written as <U+XXXX> and every invalid byte as
+// <0xNN>, never deleted, so a person sees exactly what is there (review 3).
+func Visible(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && n <= 1:
+			fmt.Fprintf(&b, "<0x%02X>", s[i])
+		case hiddenRune(r):
+			fmt.Fprintf(&b, "<U+%04X>", r)
+		default:
+			b.WriteRune(r)
+		}
+		i += max(n, 1)
+	}
+	return b.String()
+}
+
+func visibleAll(list []string) []string {
+	out := make([]string, len(list))
+	for i, s := range list {
+		out[i] = Visible(s)
+	}
+	return out
 }
 
 func sortedKeys(m map[string]bool) []string {
@@ -518,14 +589,21 @@ var safeCommands = map[string][]string{
 	"for-each-ref": nil,
 }
 
-// refusedFlags are flags SafeGit never passes, as given or with "=...":
-// they run a program, write a file, leave the repository or reach into a
-// submodule.
-var refusedFlags = []string{
-	"--output", "--ext-diff", "--textconv", "--filters", "--show-signature", "--no-index",
-	"--recurse-submodules", "--ignore-submodules", "--submodule", "--exec-path", "--git-dir",
-	"--work-tree", "--namespace", "--batch-command", "--open-files-in-pager", "--paginate",
-	"--verbose", "-v", "-O",
+// allowedFlags are the only flags SafeGit passes, per command, exactly as
+// written: git accepts abbreviated long options, so a denylist can be
+// passed (review 7: cat-file --textc ran a textconv). A flag ending in "="
+// takes any value after it. Arguments that do not start with "-" are
+// revisions and paths; everything after "--" is a path.
+var allowedFlags = map[string][]string{
+	"status":       {"--porcelain=v1", "-z", "--untracked-files=all", "--untracked-files=normal", "--untracked-files=no", "--ignore-submodules=all", "--ignored=traditional"},
+	"diff":         {"--stat", "--name-only", "--name-status", "--numstat", "-z", "--cached", "--no-color", "--no-renames", "--ignore-submodules=all"},
+	"rev-list":     {"--count", "-1"},
+	"log":          {"-z", "-1", "-p", "--format=", "--not", "--exclude=", "--branches", "--remotes"},
+	"cat-file":     {"-t", "-e", "-p"},
+	"ls-tree":      {"-r", "-z", "--name-only"},
+	"ls-files":     {"-s", "-z"},
+	"rev-parse":    {"--path-format=absolute", "--git-common-dir", "--git-dir", "--show-toplevel", "--verify", "--quiet", "--abbrev-ref"},
+	"for-each-ref": {"--format="},
 }
 
 func checkArgs(args []string) error {
@@ -535,23 +613,26 @@ func checkArgs(args []string) error {
 	if len(args) == 0 {
 		return bad("no command")
 	}
-	if _, ok := safeCommands[args[0]]; !ok {
+	allowed, ok := allowedFlags[args[0]]
+	if !ok {
 		return bad("git " + args[0] + " is not in the fixed set")
 	}
 	for _, a := range args[1:] {
 		if a == "--" {
 			break
 		}
-		if a == "--ignore-submodules=all" {
-			continue // the same as the flag SafeGit adds
+		if !strings.HasPrefix(a, "-") {
+			continue // a revision, a path or cat-file's type
 		}
-		for _, r := range refusedFlags {
-			if a == r || strings.HasPrefix(a, r+"=") || (strings.HasPrefix(r, "--") && strings.HasPrefix(a, r)) {
-				return bad("the flag " + a)
+		okFlag := false
+		for _, f := range allowed {
+			if a == f || strings.HasSuffix(f, "=") && strings.HasPrefix(a, f) {
+				okFlag = true
+				break
 			}
 		}
-		if args[0] == "cat-file" && strings.HasPrefix(a, "--path") {
-			return bad("the flag " + a)
+		if !okFlag {
+			return bad("the flag " + Visible(a))
 		}
 		if strings.Contains(a, "%G") || strings.Contains(a, "%(signature") || strings.Contains(a, "%(trailers") {
 			return bad("a format that verifies signatures or reads trailers")
@@ -801,30 +882,77 @@ func tilde(p, home string) string {
 }
 
 // hookFiles lists the hook programs present that will not run: the files
-// in the repository's hooks folder (or its own core.hooksPath) that are
-// not samples, and every configured hook name.
-func hookFiles(a analysis, top, common, home string) []string {
-	dir := filepath.Join(common, "hooks")
+// in <common>/hooks that are not samples, and every configured hook name.
+// A configured core.hooksPath is shown as its path only, never its
+// contents: it may name any folder (review 8). Names are shown Visible.
+func hookFiles(a analysis, common, home string) []string {
+	out := []string{}
 	for _, e := range a.entries {
 		if e.Key == "core.hookspath" && e.HasValue && e.Value != "" {
-			dir = e.Value
-			if !filepath.IsAbs(dir) {
-				dir = filepath.Join(top, dir)
-			}
+			out = append(out, "core.hooksPath "+Visible(tilde(e.Value, home))+" (its hooks do not run; not listed)")
 		}
 	}
-	out := []string{}
+	dir := filepath.Join(common, "hooks")
 	ents, _ := os.ReadDir(dir)
 	for _, e := range ents {
 		if e.IsDir() || strings.HasSuffix(e.Name(), ".sample") {
 			continue
 		}
-		out = append(out, "file "+tilde(filepath.Join(dir, e.Name()), home))
+		out = append(out, "file "+Visible(tilde(filepath.Join(dir, e.Name()), home)))
 	}
 	for _, h := range a.hooks {
-		out = append(out, "config "+h)
+		out = append(out, "config "+Visible(h))
 	}
 	return out
+}
+
+// noLinks refuses when any folder git writes for a worktree or branch,
+// from the common directory down, is a symbolic link: worktrees, refs,
+// refs/heads and the branch's parent folders, logs, logs/refs,
+// logs/refs/heads and theirs, and packed-refs (review 4). A component
+// that does not exist yet is created by git as a folder.
+func noLinks(common, branch string) error {
+	parts := strings.Split(branch, "/")
+	var check []string
+	check = append(check, "worktrees", "packed-refs")
+	for _, base := range [][]string{{"refs", "heads"}, {"logs", "refs", "heads"}} {
+		for i := 1; i <= len(base); i++ {
+			check = append(check, filepath.Join(base[:i]...))
+		}
+		for i := 1; i < len(parts); i++ {
+			check = append(check, filepath.Join(append(slices.Clone(base), parts[:i]...)...))
+		}
+		check = append(check, filepath.Join(append(slices.Clone(base), parts...)...))
+	}
+	for _, rel := range check {
+		fi, err := os.Lstat(filepath.Join(common, rel))
+		if err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return &SafeRefusal{Code: CodeGitConfigUnsafe, Message: "The repository's " + filepath.ToSlash(rel) + " is a symbolic link, so git would write outside the repository."}
+		}
+	}
+	return nil
+}
+
+// realPathNote shows where a new path really lands when one of its
+// existing parents is a symbolic link (review 5).
+func realPathNote(path, home string) string {
+	d := path
+	for {
+		if _, err := os.Lstat(d); err == nil {
+			break
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return ""
+		}
+		d = parent
+	}
+	real := resolve(d)
+	if real == d {
+		return ""
+	}
+	rel, _ := filepath.Rel(d, path)
+	return "The worktree really lands at " + Visible(tilde(filepath.Join(real, rel), home)) + ": a parent folder is a link."
 }
 
 func filterNotes(a analysis) []string {
@@ -881,21 +1009,28 @@ func PlanSafeAdd(ctx context.Context, a SafeAdd) (SafePlan, error) {
 	if typ, err := p.run(ctx, top, "cat-file", "-t", a.Start); err != nil || strings.TrimSpace(typ) != "commit" {
 		return SafePlan{}, &SafeRefusal{Code: CodeGitArgs, Message: "The start " + a.Start + " is not a commit of the repository."}
 	}
+	if err := noLinks(common, a.Branch); err != nil {
+		return SafePlan{}, err
+	}
 	home := p.env.Home
 	exe := tilde(p.env.Git, home)
+	notes := filterNotes(p.a)
+	if n := realPathNote(a.Path, home); n != "" {
+		notes = append(notes, n)
+	}
 	return SafePlan{
 		Git:      exe,
 		Argv:     append(append([]string{exe}, p.head...), "worktree", "add", "-b", a.Branch, a.Path, a.Start),
 		EnvNames: p.envNames(),
-		Hooks:    hookFiles(p.a, top, common, home),
-		Filters:  nonNil(p.a.filters),
-		Writes: []string{
+		Hooks:    hookFiles(p.a, common, home),
+		Filters:  visibleAll(nonNil(p.a.filters)),
+		Writes: visibleAll([]string{
 			tilde(a.Path, home) + " (the new worktree; missing parent folders are created 0700)",
 			tilde(admin, home) + "/ (the worktree's admin folder)",
 			tilde(filepath.Join(common, "refs", "heads", filepath.FromSlash(a.Branch)), home) + " (the new branch)",
 			tilde(filepath.Join(common, "logs", "refs", "heads", filepath.FromSlash(a.Branch)), home) + " (its reflog)",
-		},
-		Notes: filterNotes(p.a),
+		}),
+		Notes: notes,
 	}, nil
 }
 
@@ -927,7 +1062,7 @@ func ApplySafeAdd(ctx context.Context, a SafeAdd, p SafePlan) error {
 func samePlan(a, b SafePlan) bool {
 	return a.Git == b.Git && slices.Equal(a.Argv, b.Argv) && slices.Equal(a.EnvNames, b.EnvNames) &&
 		slices.Equal(a.Hooks, b.Hooks) && slices.Equal(a.Filters, b.Filters) && slices.Equal(a.Writes, b.Writes) &&
-		slices.Equal(a.Notes, b.Notes) && slices.Equal(a.Then, b.Then)
+		slices.Equal(a.Notes, b.Notes) && slices.Equal(a.Then, b.Then) && a.Tip == b.Tip && reflect.DeepEqual(a.Loss, b.Loss)
 }
 
 // ---- remove ----
@@ -974,7 +1109,7 @@ func linkedWorktree(path, common, branch string) (string, error) {
 // PlanSafeRemove works out the commands that remove the worktree at path
 // and its branch, and what removing them loses.
 func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePlan, Loss, error) {
-	loss := Loss{Changed: []string{}, Untracked: []string{}, Commits: []string{}}
+	loss := Loss{Changed: []string{}, Untracked: []string{}, Ignored: []string{}, Commits: []string{}}
 	if !validBranch(branch) || !filepath.IsAbs(path) {
 		return SafePlan{}, loss, &SafeRefusal{Code: CodeGitArgs, Message: "The worktree path or branch is not one agentflow removes."}
 	}
@@ -990,8 +1125,16 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 	if err != nil {
 		return SafePlan{}, loss, err
 	}
-	// The worktree's own view, its worktree-scope configuration included.
-	st, err := SafeGit(ctx, path, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	if err := noLinks(common, branch); err != nil {
+		return SafePlan{}, loss, err
+	}
+	tip, err := p.run(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
+	if tip = strings.TrimSpace(tip); err != nil || !shaRe.MatchString(tip) {
+		return SafePlan{}, loss, &SafeRefusal{Code: CodeChanged, Message: "The branch " + branch + " does not point at a commit."}
+	}
+	// The worktree's own view, its worktree-scope configuration included;
+	// ignored files too, since removing the worktree deletes them (review 2).
+	st, err := SafeGit(ctx, path, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=traditional")
 	if err != nil {
 		return SafePlan{}, loss, err
 	}
@@ -1005,10 +1148,13 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 		if xy[0] == 'R' || xy[0] == 'C' {
 			i++ // the source path follows
 		}
-		if xy == "??" {
-			loss.Untracked = capAppend(loss.Untracked, name, &loss.More)
-		} else {
-			loss.Changed = capAppend(loss.Changed, name, &loss.More)
+		switch xy {
+		case "??":
+			loss.Untracked = capAppend(loss.Untracked, Visible(name), &loss.More)
+		case "!!":
+			loss.Ignored = capAppend(loss.Ignored, Visible(name), &loss.More)
+		default:
+			loss.Changed = capAppend(loss.Changed, Visible(name), &loss.More)
 		}
 	}
 	log, err := SafeGit(ctx, top, "log", "-z", "--format=%h %s", "refs/heads/"+branch, "--not", "--exclude="+branch, "--branches", "--remotes")
@@ -1017,7 +1163,7 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 	}
 	for _, c := range strings.Split(log, "\x00") {
 		if c = strings.TrimSpace(c); c != "" {
-			loss.Commits = capAppend(loss.Commits, c, &loss.More)
+			loss.Commits = capAppend(loss.Commits, Visible(c), &loss.More)
 		}
 	}
 	home := p.env.Home
@@ -1025,27 +1171,26 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 	plan := SafePlan{
 		Git:      exe,
 		Argv:     append(append([]string{exe}, p.head...), "worktree", "remove", "--force", path),
-		Then:     append(append([]string{exe}, p.head...), "branch", "-D", branch),
+		Then:     append(append([]string{exe}, p.head...), "update-ref", "-d", "refs/heads/"+branch, tip),
 		EnvNames: p.envNames(),
-		Hooks:    hookFiles(p.a, top, common, home),
-		Filters:  nonNil(p.a.filters),
+		Hooks:    hookFiles(p.a, common, home),
+		Filters:  visibleAll(nonNil(p.a.filters)),
+		Tip:      tip,
 		Writes: []string{
 			tilde(path, home) + " (removed, with every change and untracked file in it)",
 			tilde(admin, home) + "/ (removed)",
 			tilde(filepath.Join(common, "refs", "heads", filepath.FromSlash(branch)), home) + " (deleted)",
 			tilde(filepath.Join(common, "logs", "refs", "heads", filepath.FromSlash(branch)), home) + " (deleted)",
 		},
-		Notes: []string{fmt.Sprintf("loses %d changed and %d untracked paths and %d commits, and %d more", len(loss.Changed), len(loss.Untracked), len(loss.Commits), loss.More)},
+		Notes: []string{fmt.Sprintf("loses %d changed, %d untracked and %d ignored paths and %d commits, and %d more; the branch is deleted only at %s",
+			len(loss.Changed), len(loss.Untracked), len(loss.Ignored), len(loss.Commits), loss.More, tip)},
 	}
 	if packed, err := os.ReadFile(filepath.Join(common, "packed-refs")); err == nil && bytes.Contains(packed, []byte(" refs/heads/"+branch+"\n")) {
 		plan.Writes = append(plan.Writes, tilde(filepath.Join(common, "packed-refs"), home)+" (rewritten without the branch)")
 	}
-	for _, e := range p.a.entries {
-		if e.Scope == "local" && strings.HasPrefix(e.Key, "branch."+branch+".") {
-			plan.Writes = append(plan.Writes, tilde(filepath.Join(common, "config"), home)+" (its [branch \""+branch+"\"] section is removed)")
-			break
-		}
-	}
+	plan.Writes = visibleAll(plan.Writes)
+	shown := loss
+	plan.Loss = &shown
 	return plan, loss, nil
 }
 
@@ -1082,7 +1227,7 @@ func ApplySafeRemove(ctx context.Context, checkout, path, branch string, p SafeP
 	if pr, err = prepare(ctx, checkout); err != nil {
 		return err
 	}
-	argv = append(slices.Clone(pr.head), "branch", "-D", branch)
+	argv = append(slices.Clone(pr.head), "update-ref", "-d", "refs/heads/"+branch, p.Tip)
 	if !slices.Equal(argv, p.Then[1:]) {
 		return &SafeRefusal{Code: CodeChanged, Message: "The worktree is removed, but the command that deletes its branch changed, so the branch " + branch + " is kept."}
 	}
