@@ -39,11 +39,18 @@ func (a *App) ReviewDraftContext(ctx context.Context, git DraftGit) (*ReviewDraf
 	if err != nil {
 		return nil, err
 	}
-	branch, err := draftRange(ctx, git, from, "HEAD")
+	// One commit for both diffs, so the branch's changes and the staged ones
+	// are read against the same HEAD.
+	out, err := a.Repo.Git(ctx, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if err != nil {
+		return nil, deliveryRefusal("nothing_to_draft", "The branch has no commit to review.", "Commit your work, then ask again.")
+	}
+	head := strings.TrimSpace(out)
+	branch, err := draftRange(ctx, git, from, head)
 	if err != nil {
 		return nil, err
 	}
-	staged, err := draftRange(ctx, git, "--cached", "HEAD")
+	staged, err := draftRange(ctx, git, "--cached", head)
 	if err != nil {
 		return nil, err
 	}
