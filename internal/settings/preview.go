@@ -2,7 +2,8 @@ package settings
 
 import (
 	"context"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/ryanhelms/agentflow/internal/config"
@@ -22,6 +23,8 @@ type plan struct {
 	edits   []*edit
 	preview Preview
 	pub     *configconsole.PublicationPlan
+	// stuck is check.stuck.
+	stuck []string
 	// note is display text the SaveResult carries (Error): what an undo
 	// left out.
 	note string
@@ -57,7 +60,7 @@ func (s *Service) plan(ctx context.Context, cs ChangeSet, extra func(c *check)) 
 	if extra != nil {
 		extra(c)
 	}
-	p := &plan{cs: cs, files: f, next: c.next, edits: c.edits}
+	p := &plan{cs: cs, files: f, next: c.next, edits: c.edits, stuck: c.stuck}
 	pv := Preview{Status: StatusOK, Base: f.revisions(), Changes: []FieldChange{}, Effects: []Effect{}, Files: []FileChange{},
 		Diagnostics: c.diags, Confirm: []Confirmation{}}
 	if pv.Diagnostics == nil {
@@ -104,27 +107,35 @@ func (s *Service) describe(ctx context.Context, c *check, p *plan, pv *Preview) 
 	if p.next != [2]string{f0(p), f1(p)} {
 		after = s.values(s.evaluate(ctx, p.next[0], p.next[1]))
 	}
-	changed := map[valueKey]bool{}
+	was, is := byID(before), byID(after)
+	changed := map[string]bool{}
 	for _, e := range c.edits {
 		if e.failed || !e.known || !p.touches(e.layer) {
 			continue
 		}
-		key := valueKey{e.field.ID, e.field.Provider}
-		if changed[key] {
+		id := e.field.ID
+		if changed[id] {
 			if e.loosens != "" {
-				markLoosens(pv, key)
+				markLoosens(pv, id)
 			}
 			continue
 		}
-		b, a := before[key], after[key]
-		if sameValue(b.Layer, a.Layer) {
+		keys, err := config.ParseFieldPath(e.field.Path)
+		if err != nil || containsWildcard(keys) {
 			continue
 		}
-		changed[key] = true
-		fc := FieldChange{ID: e.field.ID, Provider: e.field.Provider, Edit: e.index, Before: b.Layer, After: a.Layer,
-			Applies: e.field.Meta.Applies, Loosens: e.loosens != ""}
-		if !sameValue(b.Effective, a.Effective) {
-			fc.Effect = &Effect{ID: e.field.ID, Before: b.Effective, After: a.Effective, SourceBefore: b.Source, SourceAfter: a.Source}
+		// The change is of the file's value, whichever provider's field
+		// reads it before and after.
+		b := stored(p.files.of(e.layer).Content, keys, e.field.Meta.Sensitive)
+		a := stored(p.next[layerIndex(e.layer)], keys, e.field.Meta.Sensitive)
+		if sameValue(b, a) {
+			continue
+		}
+		changed[id] = true
+		fc := FieldChange{ID: id, Provider: e.field.Provider, Edit: e.index, Before: b, After: a,
+			Applies: e.field.Meta.Applies, Loosens: e.loosens != "", Implied: e.implied}
+		if !sameValue(was[id].Effective, is[id].Effective) {
+			fc.Effect = &Effect{ID: id, Before: was[id].Effective, After: is[id].Effective, SourceBefore: was[id].Source, SourceAfter: is[id].Source}
 		}
 		if fc.Applies == config.AppliesRestart {
 			pv.Restart = true
@@ -136,25 +147,15 @@ func (s *Service) describe(ctx context.Context, c *check, p *plan, pv *Preview) 
 			pv.Confirm = append(pv.Confirm, Confirmation{ID: e.ID, Reason: CodeLoosens, Message: e.loosens})
 		}
 	}
-	keys := make([]valueKey, 0, len(after))
-	for k := range after {
-		keys = append(keys, k)
+	for _, s := range c.switched {
+		pv.Switches = append(pv.Switches, s.Switch)
 	}
-	sort.Slice(keys, func(i, j int) bool {
-		if keys[i].id != keys[j].id {
-			return keys[i].id < keys[j].id
-		}
-		return keys[i].provider < keys[j].provider
-	})
-	for _, k := range keys {
-		b, a := before[k], after[k]
-		if changed[k] || sameValue(b.Effective, a.Effective) && b.Active == a.Active {
+	for _, id := range slices.Sorted(maps.Keys(is)) {
+		b, a := was[id], is[id]
+		if changed[id] || !b.Active && !a.Active || sameValue(b.Effective, a.Effective) {
 			continue
 		}
-		if !b.Active && !a.Active {
-			continue
-		}
-		pv.Effects = append(pv.Effects, Effect{ID: k.id, Before: b.Effective, After: a.Effective, SourceBefore: b.Source, SourceAfter: a.Source})
+		pv.Effects = append(pv.Effects, Effect{ID: id, Before: b.Effective, After: a.Effective, SourceBefore: b.Source, SourceAfter: a.Source})
 	}
 	if len(pv.Changes) == 0 {
 		return
@@ -207,9 +208,15 @@ func (s *Service) sensitiveSet(content string) bool {
 func f0(p *plan) string { return p.files.personal.Content }
 func f1(p *plan) string { return p.files.repo.Content }
 
-func markLoosens(pv *Preview, key valueKey) {
+// stored is the value a layer file holds at keys.
+func stored(content string, keys []string, sensitive bool) Value {
+	raw, set, _ := consolecfg.LayerValue(content, keys)
+	return value(raw, set, sensitive)
+}
+
+func markLoosens(pv *Preview, id string) {
 	for i := range pv.Changes {
-		if pv.Changes[i].ID == key.id && pv.Changes[i].Provider == key.provider {
+		if pv.Changes[i].ID == id {
 			pv.Changes[i].Loosens = true
 		}
 	}

@@ -17,7 +17,8 @@ var ErrNothingToUndo = errors.New("no settings save to undo in this repository")
 // inverse ChangeSet, with each edit expecting the value the save left, so it
 // goes through the same checks, gate and writers. A field that changed since
 // conflicts: the undo refuses unless req.SkipConflicts, which reverts the
-// others. Fields whose pull request is still open get published. The undo
+// others, and nothing when the provider it restores cannot use a changed
+// one. Fields whose pull request is still open get published. The undo
 // writes its own record, so a second undo redoes the save.
 func (s *Service) Undo(ctx context.Context, req UndoRequest, token string, gate Gate) (any, error) {
 	p, rec, err := s.undoPlan(ctx, req)
@@ -95,7 +96,9 @@ func (s *Service) undoPlan(ctx context.Context, req UndoRequest) (*plan, *Journa
 	}
 	var keep []Edit
 	for i, e := range cs.Edits {
-		if !skip[i] {
+		if skip[i] {
+			cs.skipped = append(cs.skipped, e.ID)
+		} else {
 			keep = append(keep, e)
 		}
 	}
@@ -103,11 +106,20 @@ func (s *Service) undoPlan(ctx context.Context, req UndoRequest) (*plan, *Journa
 		return p, rec, nil
 	}
 	cs.Edits = keep
-	p, err = s.plan(ctx, cs, extra)
-	if p != nil {
-		p.note = note
+	rest, err := s.plan(ctx, cs, extra)
+	if err == nil && len(rest.stuck) > 0 {
+		// Putting the provider back would need a newer value gone: nothing
+		// is undone, and the conflicts say why.
+		for _, id := range rest.stuck {
+			p.preview.Diagnostics = append(p.preview.Diagnostics, Diagnostic{Severity: SeverityError, ID: id, Edit: -1, Code: CodeConflict,
+				Message: id + " changed since the save, and the provider this undo restores cannot use it. Nothing is undone. Remove it or set it back, then undo."})
+		}
+		return p, rec, nil
 	}
-	return p, rec, err
+	if rest != nil {
+		rest.note = note
+	}
+	return rest, rec, err
 }
 
 // personalEdits are the edits of the personal layer.
@@ -123,8 +135,10 @@ func personalEdits(edits []Edit) []Edit {
 
 // inverse builds the ChangeSet that reverts rec: each edit back to its
 // value before the save, newest first, expecting the value the save left.
+// What went with a provider switch comes last, once the provider is back.
 func inverse(rec *JournalRecord, target RepoTarget) ChangeSet {
-	cs := ChangeSet{Repo: target}
+	cs := ChangeSet{Repo: target, undo: true}
+	var implied []Edit
 	if cs.Repo.Mode == "" && rec.Publication != nil {
 		cs.Repo.Mode = rec.Publication.Mode
 	}
@@ -137,8 +151,13 @@ func inverse(rec *JournalRecord, target RepoTarget) ChangeSet {
 		if len(inv.Expect) == 0 {
 			inv.Expect = json.RawMessage("null")
 		}
+		if inv.implied = e.Implied; inv.implied {
+			implied = append(implied, inv)
+			continue
+		}
 		cs.Edits = append(cs.Edits, inv)
 	}
+	cs.Edits = append(cs.Edits, implied...)
 	return cs
 }
 

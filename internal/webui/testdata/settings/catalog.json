@@ -230,7 +230,15 @@
     "widget": "kv-table",
     "applies": "live",
     "placeholder": "git.example.com"
-   }
+   },
+   "used_by": [
+    {
+     "role": "code_hosting",
+     "providers": [
+      "auto"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:code_hosting.settings.hosts",
@@ -257,7 +265,15 @@
     "widget": "kv-table",
     "applies": "live",
     "placeholder": "git.example.com"
-   }
+   },
+   "used_by": [
+    {
+     "role": "code_hosting",
+     "providers": [
+      "github"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:code_hosting.settings.source_remote",
@@ -275,7 +291,15 @@
     "order": 20,
     "widget": "text",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "code_hosting",
+     "providers": [
+      "auto"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:code_hosting.settings.source_remote",
@@ -293,7 +317,15 @@
     "order": 20,
     "widget": "text",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "code_hosting",
+     "providers": [
+      "github"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:code_hosting.settings.target_remote",
@@ -311,7 +343,15 @@
     "order": 30,
     "widget": "text",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "code_hosting",
+     "providers": [
+      "auto"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:code_hosting.settings.target_remote",
@@ -329,7 +369,15 @@
     "order": 30,
     "widget": "text",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "code_hosting",
+     "providers": [
+      "github"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.project",
@@ -346,7 +394,16 @@
     "order": 10,
     "widget": "text",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "asana"
+     ]
+    }
+   ],
+   "required": true
   },
   {
    "id": "repo:task_management.settings.transitions",
@@ -369,7 +426,15 @@
     "order": 20,
     "widget": "kv-table",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "asana"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.site",
@@ -387,7 +452,16 @@
     "widget": "text",
     "applies": "live",
     "placeholder": "https://example.atlassian.net"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "jira"
+     ]
+    }
+   ],
+   "required": true
   },
   {
    "id": "repo:task_management.settings.projects",
@@ -407,7 +481,15 @@
     "order": 40,
     "widget": "chips",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "jira"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.repository",
@@ -426,7 +508,15 @@
     "widget": "text",
     "applies": "live",
     "placeholder": "owner/name"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "github-issues"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.labels",
@@ -446,7 +536,15 @@
     "order": 60,
     "widget": "chips",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "github-issues"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.search.open_only",
@@ -463,7 +561,15 @@
     "order": 70,
     "widget": "toggle",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "github-issues"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.search.limit",
@@ -483,7 +589,15 @@
     "applies": "live",
     "min": 0,
     "step": 1
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "github-issues"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.root",
@@ -504,7 +618,15 @@
      "kind": "dir",
      "base": "repo"
     }
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "filesystem"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.repository",
@@ -523,7 +645,15 @@
     "widget": "text",
     "applies": "live",
     "placeholder": "owner/name"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "repository"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.branch",
@@ -541,7 +671,15 @@
     "order": 110,
     "widget": "branch-picker",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "repository"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.directory",
@@ -562,7 +700,15 @@
      "kind": "dir",
      "base": "repo"
     }
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "repository"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.publication",
@@ -583,7 +729,15 @@
     "order": 130,
     "widget": "select",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "repository"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.scope",
@@ -600,7 +754,15 @@
     "order": 140,
     "widget": "text",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "filesystem"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.scope",
@@ -617,7 +779,15 @@
     "order": 140,
     "widget": "text",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "repository"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.transitions",
@@ -642,7 +812,15 @@
     "order": 150,
     "widget": "kv-table",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "filesystem"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.transitions",
@@ -667,7 +845,15 @@
     "order": 150,
     "widget": "kv-table",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "github-issues"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.settings.transitions",
@@ -692,7 +878,15 @@
     "order": 150,
     "widget": "kv-table",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "repository"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.templates.catalog",
@@ -713,7 +907,18 @@
      "base": "repo",
      "glob": "*.json"
     }
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "asana",
+      "filesystem",
+      "github-issues",
+      "repository"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.templates.default.name",
@@ -729,7 +934,18 @@
     "order": 170,
     "widget": "text",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "asana",
+      "filesystem",
+      "github-issues",
+      "repository"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:task_management.templates.default.revision",
@@ -746,7 +962,18 @@
     "widget": "text",
     "applies": "live",
     "advanced": true
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "asana",
+      "filesystem",
+      "github-issues",
+      "repository"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:knowledge_base.settings.site",
@@ -764,7 +991,16 @@
     "widget": "text",
     "applies": "live",
     "placeholder": "https://example.atlassian.net"
-   }
+   },
+   "used_by": [
+    {
+     "role": "knowledge_base",
+     "providers": [
+      "confluence"
+     ]
+    }
+   ],
+   "required": true
   },
   {
    "id": "repo:knowledge_base.settings.publish_spaces",
@@ -784,7 +1020,15 @@
     "order": 20,
     "widget": "chips",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "knowledge_base",
+     "providers": [
+      "confluence"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:knowledge_base.settings.repository",
@@ -803,7 +1047,15 @@
     "widget": "text",
     "applies": "live",
     "placeholder": "owner/name"
-   }
+   },
+   "used_by": [
+    {
+     "role": "knowledge_base",
+     "providers": [
+      "github-wiki"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:knowledge_base.settings.root",
@@ -824,7 +1076,15 @@
      "kind": "dir",
      "base": "repo"
     }
-   }
+   },
+   "used_by": [
+    {
+     "role": "knowledge_base",
+     "providers": [
+      "filesystem"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:knowledge_base.settings.repository",
@@ -843,7 +1103,15 @@
     "widget": "text",
     "applies": "live",
     "placeholder": "owner/name"
-   }
+   },
+   "used_by": [
+    {
+     "role": "knowledge_base",
+     "providers": [
+      "repository"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:knowledge_base.settings.branch",
@@ -861,7 +1129,15 @@
     "order": 60,
     "widget": "branch-picker",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "knowledge_base",
+     "providers": [
+      "repository"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:knowledge_base.settings.directory",
@@ -882,7 +1158,15 @@
      "kind": "dir",
      "base": "repo"
     }
-   }
+   },
+   "used_by": [
+    {
+     "role": "knowledge_base",
+     "providers": [
+      "repository"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:knowledge_base.settings.publication",
@@ -903,7 +1187,15 @@
     "order": 80,
     "widget": "select",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "knowledge_base",
+     "providers": [
+      "repository"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:knowledge_base.settings.format",
@@ -924,7 +1216,15 @@
     "order": 90,
     "widget": "select",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "knowledge_base",
+     "providers": [
+      "filesystem"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:knowledge_base.settings.format",
@@ -945,7 +1245,15 @@
     "order": 90,
     "widget": "select",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "knowledge_base",
+     "providers": [
+      "repository"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:devops.checks.settings.repository",
@@ -964,7 +1272,15 @@
     "widget": "text",
     "applies": "live",
     "placeholder": "owner/name"
-   }
+   },
+   "used_by": [
+    {
+     "role": "devops.checks",
+     "providers": [
+      "github"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:devops.deployments.settings.repository",
@@ -983,7 +1299,15 @@
     "widget": "text",
     "applies": "live",
     "placeholder": "owner/name"
-   }
+   },
+   "used_by": [
+    {
+     "role": "devops.deployments",
+     "providers": [
+      "github"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:devops.deployments.settings.path",
@@ -1005,7 +1329,16 @@
      "base": "repo",
      "glob": "*.json"
     }
-   }
+   },
+   "used_by": [
+    {
+     "role": "devops.deployments",
+     "providers": [
+      "fixture"
+     ]
+    }
+   ],
+   "required": true
   },
   {
    "id": "repo:devops.releases.settings.repository",
@@ -1024,7 +1357,15 @@
     "widget": "text",
     "applies": "live",
     "placeholder": "owner/name"
-   }
+   },
+   "used_by": [
+    {
+     "role": "devops.releases",
+     "providers": [
+      "github"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:devops.releases.settings.path",
@@ -1046,7 +1387,16 @@
      "base": "repo",
      "glob": "*.json"
     }
-   }
+   },
+   "used_by": [
+    {
+     "role": "devops.releases",
+     "providers": [
+      "fixture"
+     ]
+    }
+   ],
+   "required": true
   },
   {
    "id": "repo:secops.settings.repository",
@@ -1065,7 +1415,15 @@
     "widget": "text",
     "applies": "live",
     "placeholder": "owner/name"
-   }
+   },
+   "used_by": [
+    {
+     "role": "secops",
+     "providers": [
+      "github"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:secops.settings.findings",
@@ -1089,7 +1447,15 @@
     "order": 20,
     "widget": "chips",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "secops",
+     "providers": [
+      "github"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:secops.settings.min_severity",
@@ -1112,7 +1478,15 @@
     "order": 30,
     "widget": "select",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "secops",
+     "providers": [
+      "github"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:secops.settings.incidents.fixture",
@@ -1134,7 +1508,15 @@
      "base": "repo",
      "glob": "*.json"
     }
-   }
+   },
+   "used_by": [
+    {
+     "role": "secops",
+     "providers": [
+      "github"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:secops.settings.incidents.scope",
@@ -1151,7 +1533,15 @@
     "order": 50,
     "widget": "text",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "secops",
+     "providers": [
+      "github"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:notifications.settings.destination",
@@ -1169,7 +1559,15 @@
     "order": 10,
     "widget": "text",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "notifications",
+     "providers": [
+      "slack"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:notifications.settings.destination",
@@ -1187,7 +1585,15 @@
     "order": 10,
     "widget": "text",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "notifications",
+     "providers": [
+      "webhook"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:notifications.settings.credential_ref",
@@ -1205,7 +1611,15 @@
     "order": 20,
     "widget": "credential-ref",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "notifications",
+     "providers": [
+      "slack"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:notifications.settings.credential_ref",
@@ -1223,7 +1637,15 @@
     "order": 20,
     "widget": "credential-ref",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "notifications",
+     "providers": [
+      "webhook"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:notifications.settings.native.server",
@@ -1240,7 +1662,15 @@
     "order": 30,
     "widget": "text",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "notifications",
+     "providers": [
+      "slack"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:notifications.settings.native.workspace_id",
@@ -1257,7 +1687,15 @@
     "order": 40,
     "widget": "text",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "notifications",
+     "providers": [
+      "slack"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:notifications.settings.native.channel_id",
@@ -1274,7 +1712,15 @@
     "order": 50,
     "widget": "text",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "notifications",
+     "providers": [
+      "slack"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:notifications.settings.native.actor_id",
@@ -1292,7 +1738,15 @@
     "widget": "text",
     "applies": "live",
     "advanced": true
-   }
+   },
+   "used_by": [
+    {
+     "role": "notifications",
+     "providers": [
+      "slack"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:notifications.settings.header_refs",
@@ -1313,7 +1767,15 @@
     "widget": "kv-table",
     "applies": "live",
     "advanced": true
-   }
+   },
+   "used_by": [
+    {
+     "role": "notifications",
+     "providers": [
+      "webhook"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:notifications.settings.rejected_statuses",
@@ -1334,7 +1796,15 @@
     "widget": "chips",
     "applies": "live",
     "advanced": true
-   }
+   },
+   "used_by": [
+    {
+     "role": "notifications",
+     "providers": [
+      "webhook"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:notifications.settings.destinations",
@@ -1462,7 +1932,15 @@
      "widget": "chips",
      "applies": "live"
     }
-   }
+   },
+   "used_by": [
+    {
+     "role": "notifications",
+     "providers": [
+      "router"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:notifications.settings.routes",
@@ -1485,7 +1963,15 @@
     "order": 100,
     "widget": "kv-table",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "notifications",
+     "providers": [
+      "router"
+     ]
+    }
+   ]
   },
   {
    "id": "personal:autonomy.local",
@@ -2065,7 +2551,21 @@
     "widget": "text",
     "applies": "live",
     "placeholder": "you@example.com"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "jira"
+     ]
+    },
+    {
+     "role": "knowledge_base",
+     "providers": [
+      "confluence"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:jira.site",
@@ -2082,7 +2582,21 @@
     "widget": "text",
     "applies": "live",
     "placeholder": "https://example.atlassian.net"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "jira"
+     ]
+    },
+    {
+     "role": "knowledge_base",
+     "providers": [
+      "confluence"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:jira.projects",
@@ -2102,7 +2616,15 @@
     "order": 30,
     "widget": "chips",
     "applies": "live"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "jira"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:confluence.site",
@@ -2119,7 +2641,15 @@
     "widget": "text",
     "applies": "live",
     "placeholder": "https://example.atlassian.net"
-   }
+   },
+   "used_by": [
+    {
+     "role": "knowledge_base",
+     "providers": [
+      "confluence"
+     ]
+    }
+   ]
   },
   {
    "id": "repo:flow_map",
@@ -2137,7 +2667,15 @@
     "applies": "live",
     "advanced": true,
     "placeholder": "ryanhelms/agentflow@v0:flow-map.yml"
-   }
+   },
+   "used_by": [
+    {
+     "role": "task_management",
+     "providers": [
+      "jira"
+     ]
+    }
+   ]
   },
   {
    "id": "personal:update.auto",

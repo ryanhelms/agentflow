@@ -471,7 +471,7 @@ Deployments and release lookup also support local JSON fixtures.
 | --- | --- | --- |
 | Open the local repository console | `agentflow ui` | `agentflow_ui_open` or `/agentflow:ui` |
 | Inspect, edit and review configuration | `agentflow config OP` | `agentflow_config`, `agentflow_config_apply` |
-| List settings with values and sources | `agentflow config fields [--group G] [--search Q] [--modified]` | `agentflow_config_fields` |
+| List the settings the selected providers use, with values and sources | `agentflow config fields [--group G] [--search Q] [--modified]`, `agentflow config list --active` | `agentflow_config_fields`, `agentflow_config` with `active_only` |
 | Change settings in both layers as one confirmed save | `agentflow config set [--dry-run] [--unset KEY] KEY=VALUE...` | `agentflow_config_preview`, `agentflow_config_set` |
 | Undo (or redo) the last settings save | `agentflow config undo [--skip-conflicts]` | `agentflow_config_undo` |
 | Create a task | `agentflow task create` (`--ai --description TEXT` drafts it first) | `agentflow_ticket_create` |
@@ -598,6 +598,31 @@ the last save. A change made outside the page shows at once, with a choice to ke
 your edit or take the new value. You can search by name, description or ID and
 show only modified settings. **Providers** and **Autonomy** open their groups of
 this page. [Settings page design](docs/design/ui/settings.md)
+
+The page, `agentflow config fields` and `agentflow_config_fields` show only the
+settings the selected providers use. A stored value that nothing uses still shows,
+so you can remove it.
+
+**Switching a provider changes its settings with it**, from the page, `config set`
+or `agentflow_config_set`:
+
+- It **removes** the stored settings the new provider does not use, such as the
+  GitHub Issues repository when tasks move to Jira. Task templates and the Jira,
+  Confluence and flow-map keys go too when no selected provider reads them any
+  more. Personal settings are never removed.
+- It **keeps** the values the new provider also accepts.
+- It **needs** the settings the new provider cannot work without in the same save:
+  the Jira or Confluence site, the Asana project, or a fixture's file.
+
+The preview and the confirmation list every removal, and the page counts them in
+the Save bar and on its button. Undo (`agentflow config undo`) puts them back
+once this worktree has the change. While a pull request carries it, close the
+pull request instead. Undo holds only the last save, so after another save it can
+no longer restore them. Editing `.agentflow/config.yml` by hand removes nothing.
+
+```sh
+agentflow config set --dry-run task_management.provider=jira task_management.settings.site=https://example.atlassian.net
+```
 
 The **Plugins** page lists the plugins installed for your user, live: each one's
 name, version, tier and state (running, degraded, restarting with a countdown,
