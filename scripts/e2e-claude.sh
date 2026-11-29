@@ -149,6 +149,7 @@ check "harness tools listed" jq -e '[.tools[] | select(test("__agentflow_ai_(har
 check "AI session tools listed" jq -e '[.tools[] | select(test("__agentflow_ai_(run|status|respond|cancel)$"))] | length == 4' <<<"$init"
 check "AI send tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_send"))] | length == 1' <<<"$init"
 check "AI draft tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_draft"))] | length == 1' <<<"$init"
+check "AI work tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_work"))] | length == 1' <<<"$init"
 check "AI review tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_review"))] | length == 1' <<<"$init"
 check "21 skills" jq -e '[.slash_commands[] | select(startswith("agentflow:"))] | length >= 21' <<<"$init"
 check "manager skill available" jq -e '.slash_commands | index("agentflow:manager") != null' <<<"$init"
@@ -319,6 +320,18 @@ if [ "$commit_outcome" = needs_confirmation ]; then
 fi
 check "no draft session created" no_session_record
 check "fake agent still saw only the probe's initialize" fake_only_initialize
+# ADR "Phase 10A fake agent and test guard": agentflow_ai_work on the same
+# staged change returns a package (the diff part and the commit.prepare next
+# call) and starts nothing.
+run_claude "$tmp/work.jsonl" "AI work test. Make exactly one tool call and nothing else: agentflow_ai_work with feature \"commit\". Do not call any other tool and do not commit. Then reply with the word done." \
+  "mcp__plugin_agentflow_agentflow__agentflow_ai_work"
+work_calls=$(jq -c 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and (.name | endswith("__agentflow_ai_work")))' "$tmp/work.jsonl")
+check "ai work called once" jq -e -s 'length == 1' <<<"$work_calls"
+work_id=$(jq -r '.id' <<<"$work_calls" | head -n1)
+work_result=$(jq -r --arg id "$work_id" "select(.type==\"user\") | .message.content[]? | select(.type==\"tool_result\" and .tool_use_id == \$id) | $result_text" "$tmp/work.jsonl")
+check "ai work names commit.prepare" grep -q commit.prepare <<<"$work_result"
+check "ai work holds the staged diff" grep -q 'draft me' <<<"$work_result"
+check "no session created for ai work" no_session_record
 git -C "$tmp/task" rm -q --cached draft-e2e.txt
 rm -f "$tmp/task/draft-e2e.txt"
 
