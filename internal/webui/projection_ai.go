@@ -110,6 +110,15 @@ func aiStateOf(o AIOptions, repo, home string) AIState {
 		case len(st.Sessions) < aiMaxSessions:
 			st.Sessions = append(st.Sessions, aiSessionOf(o.Store, s, home))
 		}
+		// Phase 10A: a routed draft turn's result is listed under Drafts,
+		// with its session's ID, once its draft.json is written.
+		if s.Repo == repo && s.Kind == "" {
+			for _, n := range aisession.TurnDrafts(o.Store, s.ID) {
+				if len(st.Drafts) < aiMaxDrafts {
+					st.Drafts = append(st.Drafts, aiTurnDraftOf(o.Store, s, n, home))
+				}
+			}
+		}
 	}
 	return st
 }
@@ -371,6 +380,25 @@ func aiDraftOf(store aisession.Store, s aisession.Session, home string) AIDraft 
 	return out
 }
 
+// aiTurnDraftOf is the draft a routed draft turn n of s wrote (phase 10A).
+// It has no manifest: the turn's record is in the session's transcript.
+func aiTurnDraftOf(store aisession.Store, s aisession.Session, n int, home string) AIDraft {
+	out := AIDraft{
+		Session: string(s.ID), Harness: s.Harness, HarnessName: s.HarnessName,
+		Worktree: tildePath(s.Worktree, home), WorktreeID: s.WorktreeID, Branch: s.Branch,
+		State: string(ai.DraftFailed), StartedBy: s.StartedBy.Kind, CreatedAt: s.CreatedAt, Turn: n,
+	}
+	if raw, err := aisession.ReadTurnDraft(store, s.ID, n); err == nil {
+		var d ai.Draft
+		if json.Unmarshal(raw, &d) == nil {
+			out.Draft = &d
+			out.Feature = string(d.Feature)
+			out.State, out.Code, out.Warnings = string(d.State), d.Code, d.Warnings
+		}
+	}
+	return out
+}
+
 // aiDraftState is a running draft's state for the page.
 func aiDraftState(s aisession.State) string {
 	switch s {
@@ -442,6 +470,7 @@ func aiSessionOf(store aisession.Store, s aisession.Session, home string) AISess
 		State: string(s.State), Code: s.Code, StartedBy: s.StartedBy.Kind, Client: s.StartedBy.Client,
 		Ceiling: s.Ceiling, Home: s.Home, CreatedAt: s.CreatedAt, EndedAt: s.EndedAt,
 		Items: []AIItem{}, ToolCalls: []AIToolCall{}, ChangedFiles: s.ChangedFiles, Counters: s.Counters,
+		Turns: s.Turns, Queued: s.Queued,
 	}
 	if u := s.Usage; u != nil {
 		out.Usage = &AIUsage{Used: u.Used, Size: u.Size, CostAmount: u.CostAmount, CostCurrency: u.CostCurrency}

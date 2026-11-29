@@ -874,16 +874,6 @@ func (m *manager) Prune(context.Context) error {
 	return st.Prune(user.AI.Sessions.EffectiveKeepDays(), user.AI.Sessions.KeepTranscriptsOn())
 }
 
-// FollowUp queues a turn on an active session (phase 10A). This build
-// declares it only: every call is refused not_implemented until the queue
-// lands (ADR "Phase 10A follow-up turns", lane 10A.1).
-func (m *manager) FollowUp(ctx context.Context, id ID, prompt string, f FollowUp) (FollowUp, error) {
-	if selfOrSession(requester(ctx)) {
-		return FollowUp{}, refuse(RefuseNested, "A session cannot send a turn to a session.", "")
-	}
-	return FollowUp{}, refuse(RefuseNotImplemented, "This build cannot send a follow-up turn yet.", "")
-}
-
 // StartGroup starts every request as a run of one compare: each is
 // prepared (the directory rule included), then all records are created
 // under one store lock, counted together against max_running and the

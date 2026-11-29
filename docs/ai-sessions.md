@@ -1,6 +1,6 @@
 # AI sessions
 
-An AI session runs one prompt through an installed ACP harness (see
+An AI session runs a prompt through an installed ACP harness (see
 [AI harnesses](harnesses.md)) in your task worktree. Agentflow starts the harness,
 streams what it does, and checks every file and command request the harness
 sends to agentflow. When a request needs a person, the session waits for your
@@ -16,6 +16,7 @@ before you start one.
 agentflow ai run --harness ID [--detach] [--yes] [--json] PROMPT
 agentflow ai status [SESSION] [--follow] [--since SEQ] [--json]
 agentflow ai respond SESSION ASK (--allow | --reject) [--json]
+agentflow ai send SESSION [--yes] [--json] PROMPT
 agentflow ai cancel SESSION [--yes] [--json]
 ```
 
@@ -24,12 +25,13 @@ agentflow ai cancel SESSION [--yes] [--json]
 | `ai run` | `agentflow_ai_run` (`harness`, `prompt`, `confirm_token`) | starts a session for one prompt; always asks you to confirm first |
 | `ai status` | `agentflow_ai_status` (`session`, `since`) | lists sessions, or shows one session's transcript from a sequence number |
 | `ai respond` | `agentflow_ai_respond` (`session`, `ask`, `decision`) | answers a request the session is waiting on |
+| `ai send` | `agentflow_ai_send` (`session`, `prompt`, `confirm_token`) | queues a follow-up turn on a running session ([Follow-up turns](#follow-up-turns)) |
 | `ai cancel` | `agentflow_ai_cancel` (`session`, `confirm_token`) | stops a session |
 
 `PROMPT` may be `-` to read it from standard input. In Claude Code, use
 `/agentflow:ai`.
 
-`ai status`, `ai respond` and `ai cancel` see only the sessions of the
+`ai status`, `ai respond`, `ai send` and `ai cancel` see only the sessions of the
 repository you run them in (any of its worktrees). A session of another
 repository answers like an unknown ID. Outside a repository they refuse
 (`not_worktree`). The console's AI panel answers and cancels only the sessions
@@ -87,6 +89,56 @@ agentflow start <task> --worktree
 | `plugin_launch` | an agent asked for a harness a plugin chose how to start |
 | `unsafe_environment`, `home_unsafe` | your home, a configuration folder or the agentflow home is not safe to use |
 | `limit_running`, `limit_worktree`, `limit_rate` | too many sessions are running, one already runs in this worktree, or more than 10 started in the last hour |
+
+## Follow-up turns
+
+A session can run more than one prompt, one turn after another, on the same
+harness process and the same ACP session. Each later prompt builds on what the
+session already did.
+
+```text
+agentflow config set --yes ai.sessions.stay=10m
+agentflow ai run --harness ID "Add the notes file"
+agentflow ai send SESSION "Now add a test for it"
+```
+
+- **A turn ends, the next starts.** When a turn ends with `end_turn` and a
+  follow-up is queued, agentflow sends it to the harness. Any other end (a stop
+  reason, a limit, `ai cancel`) ends the session, and every queued turn is
+  dropped.
+- **Between turns the session is `idle`.** The harness keeps running for up to
+  `ai.sessions.stay`, waiting for a follow-up. With the default of 0 the session
+  ends after its turn, as it always did. `ai cancel` stops an idle session at
+  once.
+- **Who may send.** You may send to any session of this repository. An agent may
+  send only to a session an agent started, and always gets `needs_confirmation`
+  first; its `--yes` is ignored. A session never sends (`nested`), and the
+  console has no free prompts.
+- **What a turn may do.** A turn runs under the session's ceiling. A session you
+  started keeps your allow rules for every turn. A turn queued by someone other
+  than the starter raises the session to the `confirm` ceiling from that turn on,
+  and a ceiling is never lowered.
+- **Untrusted text.** Work that agentflow routes into a session you started (for
+  example a draft built from a diff or review comments) carries text written by
+  others. It runs under your allow rules: that text can make the harness write
+  files and run the commands your rules allow, without asking. The confirmation
+  for such a turn says so.
+- **What a follow-up counts as.** It is not a start, so it does not count toward
+  the 10 starts an hour. An idle session counts as running for
+  `ai.sessions.max_running` and holds its worktree.
+
+| Refusal | Why |
+| --- | --- |
+| `not_found` | no ai run session with that ID in this repository |
+| `ended` | the session has ended or is ending |
+| `needs_person` | an agent sent to a session a person started |
+| `limit_turns` | `ai.sessions.max_turns` turns are run or queued |
+| `limit_queue` | 3 turns are already queued |
+
+Queued turns are files in the session directory (0600), removed when the turn
+starts or is dropped. Events name the session, the turn number, its state
+(`queued`, `started`, `ended`, `dropped`), who sent it and a code, never the
+prompt.
 
 ## Requests and answers
 
@@ -217,8 +269,11 @@ environment says, and the `confirm` ceiling of an agent's session.
 | Sessions at once | 2 (1 to 4) | `ai.sessions.max_running` |
 | Sessions per worktree | 1 | |
 | Starts | 10 an hour | |
-| Session time | 30 minutes (1 minute to 4 hours) | `ai.sessions.max_duration` |
-| Idle time | 10 minutes (1 minute to 1 hour) | `ai.sessions.idle_timeout` |
+| Session time | 30 minutes (1 minute to 4 hours), for each turn | `ai.sessions.max_duration` |
+| Idle time | 10 minutes (1 minute to 1 hour), within a turn | `ai.sessions.idle_timeout` |
+| Time kept open between turns | 0: end after the turn (0 to 1 hour) | `ai.sessions.stay` |
+| Turns | 10 per session (1 to 50) | `ai.sessions.max_turns` |
+| Turns waiting | 3 per session | |
 | Time to answer a request | 5 minutes (30 seconds to 30 minutes) | `ai.sessions.ask_timeout` |
 | Requests waiting | 4 per session | |
 | Requests | 30 a minute per session | |

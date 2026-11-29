@@ -78,10 +78,11 @@ func (h *host) SessionUpdate(ctx context.Context, n acp.SessionNotification) {
 				text = "[" + SanitizeLine(u.Content.Type, 32) + "]"
 			}
 			h.countBytes(len(text))
-			if h.draft {
-				// A draft's words are kept only in draft.json, where Finish
-				// withholds an answer that looks like it holds a secret; the
-				// transcript says how much came, never what.
+			if h.draft || h.collectingTurn() {
+				// A draft's words, and a routed draft turn's (phase 10A),
+				// are kept only in draft.json, where Finish withholds an
+				// answer that looks like it holds a secret; the transcript
+				// says how much came, never what.
 				add(Item{Kind: kind, Text: fmt.Sprintf("[%d bytes: the draft's own text is in its result]", len(text))})
 				if kind == ItemMessage && u.Content.Type == "text" {
 					h.draftAnswer(ctx, u.Content.Text)
@@ -328,7 +329,7 @@ func (h *host) checkUnasked(ctx context.Context, ts *toolState) {
 	// Would the chain have allowed the equivalent request? (A dry run: no
 	// one is asked.)
 	r := &Request{Session: h.id, Kind: KindPermission, ToolKind: kind, Paths: paths}
-	if v := Run(ctx, h.chain, r); v.Decision == Allow {
+	if v := Run(ctx, h.currentChain(), r); v.Decision == Allow {
 		return
 	}
 	h.mu.Lock()

@@ -76,6 +76,14 @@ type host struct {
 	answer     strings.Builder
 	overflow   bool // the answer passed MaxDraftAnswer
 	draftStart map[string]string
+
+	// Phase 10A (ADR "Phase 10A follow-up turns"): the turn running (1 for
+	// the first), the routed draft turn running (its answer is collected
+	// like a draft's), and the chain's settings, kept so that R28 can
+	// raise the ceiling between turns.
+	turn      int
+	turnDraft *FollowUp
+	chainCfg  ChainConfig
 }
 
 // toolState is what the host follows of one tool call.
@@ -250,7 +258,20 @@ func (h *host) Run(ctx context.Context) (Session, error) {
 	if err != nil {
 		return h.end(ctx, code), nil
 	}
-	return h.end(ctx, h.prompt(ctx, start)), nil
+	text, code := h.firstPrompt()
+	if code != "" {
+		return h.end(ctx, code), nil
+	}
+	h.mu.Lock()
+	h.turn = 1
+	h.mu.Unlock()
+	h.transition(ctx, "", "", func(s *Session) { s.Turns = 1 })
+	code = h.prompt(ctx, start, text)
+	if h.draft {
+		// A draft's prompt lives only for its one turn.
+		_ = os.Remove(h.st.path(h.id, draftPromptFile))
+	}
+	return h.end(ctx, h.followUps(ctx, code)), nil
 }
 
 func (h *host) heartbeat(ctx context.Context) {
@@ -370,17 +391,15 @@ func (h *host) setup(ctx context.Context) (string, error) {
 	for _, hd := range expand["HOME"] {
 		protect = append(protect, filepath.Join(hd, ".agentflow-ui"))
 	}
-	chain := DefaultChain(ChainConfig{
+	h.chainCfg = ChainConfig{
 		Session: h.id, Worktree: root, Ceiling: sess.Ceiling, User: user, AccountRules: accountRules, Repo: repo, Gate: gate,
 		Protected: repo.Policy.ProtectedBranches, Branch: branch, CoordinatorMerge: repo.Policy.CoordinatorMerge,
 		MergeBase: h.m.o.MergeBase, RepoHome: repoHome, Resolve: boundary.GitResolver(ctx),
 		Protect: protect, Expand: expand, PluginDeny: h.m.o.PluginDeny, InTest: testing.Testing(), Guard: harness.GuardPath,
-	})
-	// The draft link runs first: a draft's chain only ever sees think.
-	if h.draft {
-		chain = append([]PermissionHandler{draftLink{}}, chain...)
 	}
-	h.chain = chain
+	h.mu.Lock()
+	h.chain = h.makeChain(h.chainCfg)
+	h.mu.Unlock()
 	// The harness of a draft starts in <session>/work, an empty folder in
 	// the session directory: not the worktree, so it loads none of the
 	// repository's agent configuration and has no files at hand.
@@ -490,6 +509,23 @@ func (h *host) setup(ctx context.Context) (string, error) {
 	return "", nil
 }
 
+// makeChain is the session's chain for cfg. The draft link runs first: a
+// draft's chain only ever sees think.
+func (h *host) makeChain(cfg ChainConfig) []PermissionHandler {
+	chain := DefaultChain(cfg)
+	if h.draft {
+		chain = append([]PermissionHandler{draftLink{}}, chain...)
+	}
+	return chain
+}
+
+// currentChain is the chain the next request goes through.
+func (h *host) currentChain() []PermissionHandler {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.chain
+}
+
 // setupCode maps a setup call's error to an end code.
 func setupCode(err error, ctx context.Context) string {
 	var rerr *jsonrpc.Error
@@ -504,23 +540,28 @@ func setupCode(err error, ctx context.Context) string {
 	return CodeProtocol
 }
 
-// prompt runs the one prompt turn and returns the end code.
-func (h *host) prompt(ctx context.Context, start time.Time) string {
+// firstPrompt is the first turn's prompt: the transcript's prompt item, or
+// a draft's draft-prompt.txt (the transcript holds its manifest). A code is
+// returned when it cannot be read.
+func (h *host) firstPrompt() (string, string) {
 	items, _ := h.st.Items(h.id, 0, 1)
 	text := ""
 	if len(items) > 0 && items[0].Kind == ItemPrompt {
 		text = items[0].Text
 	}
 	if h.draft {
-		// A draft's prompt is draft-prompt.txt, read for this one turn and
-		// removed when the turn ends; the transcript holds the manifest.
 		b, err := os.ReadFile(h.st.path(h.id, draftPromptFile))
 		if err != nil || len(b) > MaxDraftPrompt {
-			return CodeLaunch
+			return "", CodeLaunch
 		}
 		text = string(b)
-		defer func() { _ = os.Remove(h.st.path(h.id, draftPromptFile)) }()
 	}
+	return text, ""
+}
+
+// prompt runs one prompt turn, started at start, and returns its end code.
+// max_duration and idle_timeout apply to each turn.
+func (h *host) prompt(ctx context.Context, start time.Time, text string) string {
 	deadline := start.Add(h.limits.MaxDuration + CancelWait + 5*time.Second)
 	pctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
@@ -661,6 +702,11 @@ func (h *host) end(ctx context.Context, code string) Session {
 		}
 	}
 	h.terms.killAll()
+	// Phase 10A: every turn still queued is dropped, its files removed,
+	// and the queue closed before the session shows ended.
+	for _, f := range h.st.dropQueue(h.id) {
+		h.ev.turn(ctx, h.id, f, bus.TurnDropped, code)
+	}
 	if h.files != nil {
 		_ = h.files.Close()
 	}
@@ -744,7 +790,7 @@ func changedFiles(ctx context.Context, root string) []string {
 // decide runs the chain and, for an ask, holds the request for a person.
 func (h *host) decide(ctx context.Context, r *Request) Verdict {
 	h.touch()
-	v := Run(ctx, h.chain, r)
+	v := Run(ctx, h.currentChain(), r)
 	if h.draft {
 		// No ask is ever held for a draft, and no ask file is written.
 		v = draftVerdict(v)

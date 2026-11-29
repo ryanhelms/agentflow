@@ -66,6 +66,13 @@ tell the user to answer in the console's AI panel, or to run
 command yourself: agentflow refuses it from an agent and the pre-bash hook
 blocks it.
 
+`agentflow_ai_send` (`session`, `prompt`) queues a follow-up turn on a session an
+agent started; the session runs it on the same harness after its current turn.
+It always returns `needs_confirmation`: show the user the summary and apply the
+`confirm_token` only after they say yes. A session the user started is refused
+(`needs_person`): tell the user to run `agentflow ai send SESSION PROMPT` in their
+own terminal. `limit_turns`, `limit_queue` and `ended` are refusals to report.
+
 `agentflow_ai_cancel` (`session`) stops a session. It follows the user's
 autonomy policy, so it may return `needs_confirmation` first: show the summary
 and apply the token only after the user says yes. The user can also stop a
@@ -88,6 +95,7 @@ The CLI forms are:
 agentflow ai run --harness ID [--detach] [--yes] [--json] PROMPT
 agentflow ai status [SESSION] [--follow] [--since SEQ] [--json]
 agentflow ai respond SESSION ASK (--allow | --reject) [--json]
+agentflow ai send SESSION [--yes] [--json] PROMPT
 agentflow ai cancel (SESSION | COMPARE) [--yes] [--json]
 agentflow ai discard ID [--json]         # the user only
 ```

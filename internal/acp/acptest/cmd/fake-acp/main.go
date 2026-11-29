@@ -29,6 +29,8 @@
 //	                     unknown severity and 51 findings
 //	--mode=compare-edit  appends a line to notes.txt with its own write, reports
 //	                     an edit tool call without asking, end_turn
+//	--mode=multi-turn    every prompt on one session: a message naming the turn,
+//	                     end_turn; a draft line plays the valid draft answer
 //	--mode=delegate-demo reads a file, asks to write one, asks for terminals
 //	                     `agentflow delegate --repo x y` and `git -C HOME commit`
 //	--mode=resume        loadSession true; session/load replays three updates and

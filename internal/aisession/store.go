@@ -182,6 +182,8 @@ func (s *fileStore) removeEnded(id ID) {
 	_ = os.RemoveAll(s.path(id, asksDir))
 	_ = os.RemoveAll(s.path(id, "tmp"))
 	_ = os.Remove(s.path(id, answerKeyFile))
+	// Phase 10A: no queued turn or its prompt outlives the session.
+	_ = os.RemoveAll(s.path(id, queueDir))
 	// A draft's prompt and working folder live only while it runs.
 	s.removeDraftTurn(id)
 }
@@ -388,7 +390,7 @@ func checkCaps(all []Session, sess Session, caps Caps, now time.Time) error {
 	case perWorktree > 0 && here >= perWorktree && draft:
 		return &Refusal{Code: RefuseLimitDraftWorktree, Message: "A draft is already running in this worktree.", Fix: "Wait for it to end, or cancel it with agentflow ai cancel."}
 	case perWorktree > 0 && here >= perWorktree:
-		return &Refusal{Code: RefuseLimitWorktree, Message: "A session is already running in this worktree.", Fix: "Wait for it to end, or cancel it with agentflow ai cancel."}
+		return &Refusal{Code: RefuseLimitWorktree, Message: "A session is already running in this worktree.", Fix: "Send it a follow-up with agentflow ai send, wait for it to end, or cancel it with agentflow ai cancel."}
 	case caps.MaxRunning > 0 && running >= caps.MaxRunning:
 		return &Refusal{Code: RefuseLimitRunning, Message: fmt.Sprintf("%d sessions are already running, the most ai.sessions.max_running allows.", running), Fix: "Wait for one to end, or cancel one with agentflow ai cancel."}
 	case perHour > 0 && recent >= perHour && draft:

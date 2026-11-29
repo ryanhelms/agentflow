@@ -39,6 +39,10 @@ type SessionScript struct {
 	// NoLoadSession answers initialize with loadSession false.
 	Load          []Step `json:"load,omitempty"`
 	NoLoadSession bool   `json:"no_load_session,omitempty"`
+	// MultiTurn answers every prompt with a message naming its turn (or a
+	// draft answer), then end_turn; Steps are not played (phase 10A,
+	// turns.go).
+	MultiTurn bool `json:"multi_turn,omitempty"`
 }
 
 // DefaultSessionID is the sessionId the fake answers session/new with.
@@ -132,6 +136,7 @@ type player struct {
 	loaded    string // the sessionId of session/load (resume.go)
 	terminal  string
 	prompt    string // the first text block of session/prompt
+	turns     int    // the prompts played so far (MultiTurn)
 	cancelled chan struct{}
 	cancelOne sync.Once
 }
@@ -220,6 +225,9 @@ func (p *player) play(ctx context.Context) acp.PromptResponse {
 			r = acp.StopCancelled
 		}
 		return acp.PromptResponse{StopReason: r}
+	}
+	if p.s.MultiTurn {
+		return p.multiTurn(ctx)
 	}
 	for _, st := range p.s.Steps {
 		if p.isCancelled() || ctx.Err() != nil {

@@ -504,6 +504,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Run one prompt through a harness in this worktree (always confirmed first) | `agentflow ai run --harness ID [--detach] PROMPT` | `agentflow_ai_run` or `/agentflow:ai` |
 | Follow AI sessions, or one session's transcript | `agentflow ai status [SESSION] [--follow] [--since SEQ]` | `agentflow_ai_status` or `/agentflow:ai` |
 | Answer a request a session waits on (agents can only reject) | `agentflow ai respond SESSION ASK (--allow \| --reject)` | `agentflow_ai_respond` (reject only) |
+| Send a follow-up turn to a running session (an agent: only to its own sessions, always confirmed) | `agentflow ai send SESSION PROMPT` | `agentflow_ai_send` or `/agentflow:ai` |
 | Stop an AI session, or every run of a compare | `agentflow ai cancel (SESSION \| COMPARE)` | `agentflow_ai_cancel` or `/agentflow:ai` |
 | Remove a delegation's or compare's worktrees after seeing what is lost (you, at a terminal) | `agentflow ai discard ID` | – |
 | Draft a commit message, PR, ticket, criteria check or review reply with a harness (always confirmed first; nothing is applied) | `agentflow ai draft FEATURE [--dry-run [--show-prompt]]` | `agentflow_ai_draft` or `/agentflow:ai` |
@@ -952,6 +953,7 @@ agentflow ai run --harness gemini "Add a greeting"   # asks you to confirm, then
 agentflow ai status                                  # sessions and waiting requests
 agentflow ai status SESSION --follow                 # a detached session's transcript
 agentflow ai respond SESSION ASK --allow             # only you, in your own terminal
+agentflow ai send SESSION "Now add a test"           # a follow-up turn on the same session
 agentflow ai cancel SESSION
 ```
 
@@ -972,6 +974,16 @@ one. **Cancel session** in the console's AI panel stops a session at once;
 `ai cancel` and `agentflow_ai_cancel` follow your autonomy policy. A session can
 never start a session. The harness's own tools stay outside
 these checks.
+
+`ai send` queues a follow-up turn: the session runs it on the same harness after
+its current turn. Between turns a session waits `idle` for up to
+`ai.sessions.stay` (0 by default: it ends after its turn, as before), and takes at
+most `ai.sessions.max_turns` turns (10). An agent may send only to a session an
+agent started, always after confirmation. A session you started keeps your allow
+rules for every turn; a turn from anyone else raises it to asking for every write
+and command. Work agentflow routes into a session you started carries text others
+wrote, and that text can make it write without asking where your rules allow it.
+[AI sessions](docs/ai-sessions.md#follow-up-turns)
 
 `delegate --harness ID` starts a session in another repository instead: in a new
 worktree on a new `delegate/<id>` branch at that repository's default branch, and

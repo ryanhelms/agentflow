@@ -37,6 +37,10 @@ type fakeManager struct {
 	cancels    int
 	refuse     error
 	options    aisession.Options
+	// Phase 10A: who started the fake session (an agent unless set), and
+	// the follow-ups queued.
+	startedBy string
+	follows   []aisession.FollowUp
 }
 
 var fake = &fakeManager{}
@@ -55,6 +59,7 @@ func resetFake(t *testing.T) *fakeManager {
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
 	fake.requesters, fake.starts, fake.answers, fake.cancels, fake.refuse = nil, nil, nil, 0, nil
+	fake.startedBy, fake.follows = aisession.RequesterAgent, nil
 	// A test binary has no terminal and may run inside an agent: name the
 	// requester explicitly where a test needs a person.
 	for _, name := range []string{"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "AGENTFLOW_CODEX_HOST_ACTIVE", app.SessionEnv} {
@@ -126,7 +131,14 @@ func (f *fakeManager) Get(ctx context.Context, id aisession.ID) (aisession.Sessi
 	if id != testSession {
 		return aisession.Session{}, nil, &aisession.Refusal{Code: aisession.AnswerNotFound, Message: "no such session"}
 	}
-	return aisession.Session{ID: id, Harness: "fake", State: aisession.StateWaiting},
+	f.mu.Lock()
+	by := f.startedBy
+	f.mu.Unlock()
+	if by == "" {
+		by = aisession.RequesterAgent
+	}
+	return aisession.Session{ID: id, Harness: "fake", State: aisession.StateWaiting, Turns: 1,
+			StartedBy: aisession.Requester{Kind: by}},
 		[]aisession.AskRecord{{ID: testAsk, Session: id, Kind: aisession.KindWrite, Paths: []string{"src/hello.txt"}, Reason: aisession.ReasonCeiling, CanAllow: true, Fingerprint: "f00d"}}, nil
 }
 
@@ -162,8 +174,16 @@ func (f *fakeManager) StartGroup(context.Context, []aisession.StartRequest) ([]a
 	return nil, errors.New("fakeManager: StartGroup is not used")
 }
 
-func (f *fakeManager) FollowUp(context.Context, aisession.ID, string, aisession.FollowUp) (aisession.FollowUp, error) {
-	return aisession.FollowUp{}, errors.New("fakeManager: FollowUp is not used")
+func (f *fakeManager) FollowUp(ctx context.Context, id aisession.ID, _ string, fu aisession.FollowUp) (aisession.FollowUp, error) {
+	f.record(ctx)
+	if id != testSession {
+		return aisession.FollowUp{}, &aisession.Refusal{Code: aisession.AnswerNotFound, Message: "no such session"}
+	}
+	fu.Turn = 2
+	f.mu.Lock()
+	f.follows = append(f.follows, fu)
+	f.mu.Unlock()
+	return fu, nil
 }
 
 // aiTool serves one registered tool over an in-memory MCP connection whose
@@ -196,6 +216,7 @@ func TestAIToolInputsNameNoPath(t *testing.T) {
 		"agentflow_ai_status":  {"session", "since"},
 		"agentflow_ai_respond": {"ask", "decision", "session"},
 		"agentflow_ai_cancel":  {"confirm_token", "session"},
+		"agentflow_ai_send":    {"confirm_token", "prompt", "session"},
 	} {
 		_, spec := aiTool(t, f.app, tool)
 		raw, _ := json.Marshal(spec.InputSchema)
