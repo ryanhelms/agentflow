@@ -949,6 +949,8 @@ off `ai.harnesses.sign_in_check` and no sign-in command runs for anyone. A harne
 that a plugin added runs only when you probe it by name; `ai harnesses` and its card
 show the version command and the command that probe runs. Package runners,
 interpreters and shells are never run, also with a version in the name (`python3.12`).
+`ai.harnesses.disabled` lists the harnesses agentflow ignores, and only you can take
+one off it: in Settings, or with `config set` or `config undo` in your own terminal.
 [AI harnesses](docs/harnesses.md) explains the states, the checks and the
 overrides.
 
@@ -1316,6 +1318,9 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   harness a plugin defines is never probed automatically, for an agent or in a probe of
   every harness, only when you probe it by name (`--id`, or its card's **Probe now**),
   and its arguments must be plain words or flags, never a path, host or URL.
+  A settings save removes an ID from `ai.harnesses.disabled` only for a person: an
+  agent's `config set` or `config undo` that would is refused (`needs_person`),
+  whatever token it holds.
   [AI harnesses](docs/harnesses.md)
 - **AI sessions.** A session runs only in the worktree of the process that starts it,
   never in the primary checkout. It gets a listed environment without tokens, keys,

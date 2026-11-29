@@ -185,6 +185,34 @@ ai:
         args: [acp]
 ```
 
+## Only a person takes a harness off the ignore list
+
+`ai.harnesses.disabled` lists the harness IDs agentflow never lists or starts. Anyone
+who may save settings can add an ID. Only a person can remove one:
+
+- on the console's **Settings** page, or
+- with `agentflow config set` or `config undo` in a terminal outside an AI agent and
+  outside an AI session.
+
+Anyone else is refused (`needs_person`): every MCP call (`agentflow_config_set`,
+`agentflow_config_undo`), the command line inside an agent or a session, and a script
+with no terminal on standard input. A `confirm_token` or an approval does not change
+this.
+
+The rule covers every save that would remove an ID:
+
+- setting a shorter or different list;
+- `config set --unset ai.harnesses.disabled`;
+- `config undo`. An agent cannot undo a save that added an ID, even its own, because
+  that undo switches the harness back on.
+
+If your `config.yml` does not parse, agentflow cannot tell which harnesses are off. It
+then refuses every `config set` and `config undo` save that is not a person's.
+
+The rule covers this list only. `ai.harnesses.overrides` can still add or change a
+harness, after the usual confirmation. The rule stops ordinary agent behaviour, not a
+program running as you that fakes a terminal or edits `config.yml` itself.
+
 ## `ai doctor` checks
 
 `ai doctor` exits 1 when a check fails, so a script can use it. The MCP tool returns
