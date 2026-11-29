@@ -257,10 +257,20 @@ It is a draft with findings in place of candidates: it sends context the same wa
 draft does, and what comes back is shown and never posted. No comment, review, check or
 other write follows from it.
 
+With `--send`, after the findings are shown, agentflow asks whether to send them to the
+`ai run` session active in the worktree as its next turn, fenced as data with an
+instruction to check each one. The reviewer stays a separate harness: a review by the
+session that wrote the change would not be a second opinion. Nothing is sent with no
+active session, to a delegated or compare session, or when you answer no. In a session
+you started the findings run under your allow rules, so they can make it write without
+asking; the question says so. `--send` is for you at a terminal (`needs_person`
+otherwise) and takes neither `--dry-run` nor `--json`.
+
 | Task | CLI | MCP tool |
 | --- | --- | --- |
 | See what a review would send, without sending it | `agentflow ai review --with H --dry-run [--show-prompt]` | `agentflow_ai_review` with `dry_run: true` |
 | Ask for a second opinion (always confirmed first) | `agentflow ai review --with H [--hint TEXT] [--yes] [--json]` | `agentflow_ai_review` |
+| Then send the findings to the active session (you, at a terminal; asks first) | `agentflow ai review --with H --send` | – |
 | See a finished review (its findings, or with `--json` the draft) | `agentflow ai status SESSION [--json]` | `agentflow_ai_status` with `session` |
 
 **Turn it on.** Review is off until you list the harnesses it may ask, in your personal

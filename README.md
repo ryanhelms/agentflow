@@ -1086,7 +1086,10 @@ otherwise), and so is one your account's own home does not list when `AGENTFLOW_
 points somewhere else (`feature_off_account`). An agent's review always needs your
 confirmation, and an agent's `--yes` does not give it. `ai draft review` is refused:
 only `ai review` names a harness. The console shows finished reviews but cannot ask
-for one. [AI drafts](docs/ai-drafts.md#second-opinions) has the details.
+for one. With `--send` (you, at a terminal), agentflow then asks whether to send the
+findings to the `ai run` session active in the worktree as its next turn; the reviewer
+stays a separate harness, and nothing is sent when no session is active.
+[AI drafts](docs/ai-drafts.md#second-opinions) has the details.
 
 ## Commit convention
 
