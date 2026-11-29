@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -30,11 +31,13 @@ const (
 // HistoryKindRun is Query.Kind for ai run sessions, whose own Kind is empty.
 const HistoryKindRun = "run"
 
-// What one search reads of transcripts, and for how long. Variables only
-// for tests.
+// What one search reads of transcripts, for how long, and how much of one
+// run of message chunks it joins. The last bounds what is still searched
+// after the time check passes. Variables only for tests.
 var (
 	historyMaxBytes int64 = 64 << 20
 	historyMaxTime        = 2 * time.Second
+	historyMaxRun         = 1 << 20
 	historyNow            = time.Now
 )
 
@@ -42,7 +45,10 @@ var (
 // scanItems.
 const maxHistoryLine = 4 << 20
 
-// ErrHistoryTruncated: the search stopped at a limit or could not read part
+// tokenChars are the characters of the token shapes Redact knows.
+const tokenChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+
+// ErrHistoryTruncated: the search stopped at a limit, or did not search part
 // of a transcript. What History returns with it is what was found.
 var ErrHistoryTruncated = errors.New("aisession: the history search is incomplete")
 
@@ -200,13 +206,12 @@ func historyEntry(st Store, s Session, resumedBy ID) HistoryEntry {
 		e.Resumes = s.Resumes
 	}
 	dir := st.Dir(s.ID)
-	if info, err := os.Lstat(filepath.Join(dir, transcriptFile)); err == nil && info.Mode().IsRegular() {
+	transcript := filepath.Join(dir, transcriptFile)
+	if info, err := os.Lstat(transcript); err == nil && info.Mode().IsRegular() {
 		e.Transcript = true
 		// A draft's first item is its manifest, not a prompt someone wrote.
 		if !s.IsDraft() {
-			if first, err := st.Items(s.ID, 0, 1); err == nil && len(first) == 1 && first[0].Kind == ItemPrompt {
-				e.Prompt = SanitizeLine(first[0].Text, MaxHistoryPrompt)
-			}
+			e.Prompt = firstPrompt(transcript)
 		}
 	}
 	// R17 from the record alone: an ai run session (never a draft, a
@@ -216,6 +221,55 @@ func historyEntry(st Store, s Session, resumedBy ID) HistoryEntry {
 		e.Resumable = ok && printableASCII(agentSession, maxAgentSessionID)
 	}
 	return e
+}
+
+// ---- transcripts ----
+
+// openTranscript opens a transcript so that nothing waits and nothing is
+// redirected: openHistoryFile neither waits on a FIFO nor follows a link,
+// and the open file itself must be a regular one.
+func openTranscript(path string) (*os.File, error) {
+	f, err := openHistoryFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, errors.New("aisession: the transcript is not a regular file")
+	}
+	return f, nil
+}
+
+func transcriptLines(r io.Reader) *bufio.Scanner {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 64<<10), maxHistoryLine)
+	return sc
+}
+
+// firstPrompt is the start of the prompt the transcript at path opens with.
+func firstPrompt(path string) string {
+	f, err := openTranscript(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	sc := transcriptLines(f)
+	var it Item
+	if !sc.Scan() || json.Unmarshal(sc.Bytes(), &it) != nil || it.Kind != ItemPrompt {
+		return ""
+	}
+	return SanitizeLine(it.Text, MaxHistoryPrompt)
+}
+
+// stripText is Sanitize without its redaction and its limit: each chunk is
+// stripped alone, and unit redacts the joined text once.
+func stripText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && Hazard(r) {
+			return -1
+		}
+		return r
+	}, StripTerminal(s))
 }
 
 // ---- search ----
@@ -242,6 +296,26 @@ type seqMark struct {
 type messageRun struct {
 	text  strings.Builder
 	marks []seqMark
+	cut   bool // chunks past historyMaxRun are left out
+}
+
+// add appends the chunk of item seq.
+func (r *messageRun) add(seq int64, chunk string) {
+	if r.cut {
+		return
+	}
+	chunk = stripText(chunk)
+	// The host redacts each chunk alone, so the rest of a token that a chunk
+	// boundary split is stored in the clear after the [redacted]: dropped.
+	if strings.HasSuffix(r.text.String(), Redacted) {
+		chunk = strings.TrimLeft(chunk, tokenChars)
+	}
+	if r.text.Len()+len(chunk) > historyMaxRun {
+		r.cut = true
+		return
+	}
+	r.marks = append(r.marks, seqMark{off: r.text.Len(), seq: seq})
+	r.text.WriteString(chunk)
 }
 
 func (h *historySearch) stop() { h.stopped, h.partial = true, true }
@@ -249,20 +323,14 @@ func (h *historySearch) stop() { h.stopped, h.partial = true, true }
 // transcript searches the transcript at path, one match per prompt, run of
 // message chunks, tool call and terminal. A missing one was not kept.
 func (h *historySearch) transcript(id ID, path string) {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		// Only regular files are opened: nothing may block the search.
+	f, err := openTranscript(path)
+	if err != nil {
+		// A missing one was not kept; anything else was not searched.
 		h.partial = h.partial || !errors.Is(err, fs.ErrNotExist)
 		return
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		h.partial = true
-		return
-	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64<<10), maxHistoryLine)
+	sc := transcriptLines(f)
 	var run messageRun
 	tools, terminals := map[string]bool{}, map[string]bool{} // already matched
 	for !h.stopped && sc.Scan() {
@@ -277,20 +345,19 @@ func (h *historySearch) transcript(id ID, path string) {
 			continue
 		}
 		if it.Kind == ItemMessage {
-			run.marks = append(run.marks, seqMark{off: run.text.Len(), seq: it.Seq})
-			run.text.WriteString(Sanitize(it.Text, 0))
+			run.add(it.Seq, it.Text)
 			continue
 		}
 		h.flush(id, &run)
 		switch it.Kind {
 		case ItemPrompt:
-			h.unit(id, it.Kind, Sanitize(it.Text, 0), []seqMark{{seq: it.Seq}})
+			h.unit(id, it.Kind, stripText(it.Text), []seqMark{{seq: it.Seq}})
 		case ItemTool:
 			var call struct {
 				Title string `json:"title"`
 			}
 			if json.Unmarshal(it.Data, &call) == nil && !tools[it.ToolCall] {
-				if h.unit(id, it.Kind, Sanitize(call.Title, 0), []seqMark{{seq: it.Seq}}) && it.ToolCall != "" {
+				if h.unit(id, it.Kind, stripText(call.Title), []seqMark{{seq: it.Seq}}) && it.ToolCall != "" {
 					tools[it.ToolCall] = true
 				}
 			}
@@ -300,33 +367,53 @@ func (h *historySearch) transcript(id ID, path string) {
 				Line string `json:"line"`
 			}
 			if json.Unmarshal(it.Data, &term) == nil && !terminals[term.ID] {
-				if h.unit(id, it.Kind, Sanitize(term.Line, 0), []seqMark{{seq: it.Seq}}) && term.ID != "" {
+				if h.unit(id, it.Kind, stripText(term.Line), []seqMark{{seq: it.Seq}}) && term.ID != "" {
 					terminals[term.ID] = true
 				}
 			}
 		}
 	}
-	// A line past the limit ends this transcript, not the query.
-	if sc.Err() != nil {
+	// A line past the limit ends this transcript. What was read of it still
+	// counts against the limits.
+	if err := sc.Err(); err != nil {
 		h.partial = true
+		if errors.Is(err, bufio.ErrTooLong) {
+			h.read += maxHistoryLine
+			if h.read >= historyMaxBytes || historyNow().After(h.deadline) {
+				h.stop()
+			}
+		}
 	}
-	// What was read is searched, whatever stopped the reading.
+	// What was read is searched, unless the time is up (unit).
 	h.flush(id, &run)
 }
 
+// flush searches the run and empties it.
 func (h *historySearch) flush(id ID, run *messageRun) {
-	if len(run.marks) == 0 {
-		return
+	text := run.text.String()
+	if run.cut {
+		h.partial = true
+		// The cut may leave the head of a token, too short to be known as one.
+		text = strings.TrimRight(text, tokenChars)
 	}
-	h.unit(id, ItemMessage, run.text.String(), run.marks)
-	run.text.Reset()
-	run.marks = nil
+	if len(run.marks) > 0 {
+		h.unit(id, ItemMessage, text, run.marks)
+	}
+	*run = messageRun{}
 }
 
-// unit searches one text and reports whether it added a match. The whole
-// text is redacted before the snippet is cut, so no part of a token that a
-// chunk or the snippet's edge splits is ever returned.
+// unit searches one text and reports whether it added a match; past the
+// deadline it searches nothing. The text is redacted as a whole before the
+// snippet is cut, so a token that two chunks or the snippet's edge split is
+// replaced like any other. As Redact, this is a help, not a guarantee: the
+// host redacts chunk by chunk, and of what it stored after its own
+// [redacted] only a leading run of token characters is dropped
+// (messageRun.add).
 func (h *historySearch) unit(id ID, kind, text string, marks []seqMark) bool {
+	if historyNow().After(h.deadline) {
+		h.stop()
+		return false
+	}
 	text, marks = redactMarked(text, marks)
 	// ToLower maps each character to one character, but not to one of the
 	// same length: positions are carried over as character counts.

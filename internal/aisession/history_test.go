@@ -222,33 +222,62 @@ func TestHistoryScopeAndSearch(t *testing.T) {
 		}
 	})
 
-	t.Run("snippets are capped and redacted before they are cut", func(t *testing.T) {
-		r := newHistoryRig(t)
+	t.Run("a token split between chunks", func(t *testing.T) {
 		secret := "Zq9Kd2Lm7Pw4Rt8Xv3Bn6Hj1Fs5Gc0Ya2Ee4Uu"
 		token := "ghp_" + secret
-		// A cut of the raw text around the hit would start inside the token;
-		// the token is also split between two chunks.
-		before, after := strings.Repeat("a ", 50)+token[:20], token[20:]+" "+strings.Repeat("b ", 40)
-		r.add(r.here, Session{}, "p", msg(before), msg(after+"needle "+strings.Repeat("é", 300)))
-		_, matches := r.search(Query{Text: "needle"})
-		if len(matches) != 1 {
-			t.Fatalf("matches %+v", matches)
+		// A cut of the raw text around the hit would start inside the token.
+		lead := strings.Repeat("a ", 50)
+		rest := " needle " + strings.Repeat("é", 300)
+		for name, chunks := range map[string][]string{
+			"neither half is a token alone": {lead + token[:20], token[20:] + rest},
+			"the head is a token alone":     {lead + token[:28], token[28:] + rest},
+			// The host redacts each chunk before it stores it (client.go).
+			"as the host stores it": {Sanitize(lead+token[:28], 0), Sanitize(token[28:]+rest, 0)},
+			"stored in three parts": {Sanitize(lead+token[:28], 0), token[28:32], token[32:] + rest},
+		} {
+			t.Run(name, func(t *testing.T) {
+				r := newHistoryRig(t)
+				var items []Item
+				for _, c := range chunks {
+					items = append(items, msg(c))
+				}
+				r.add(r.here, Session{}, "p", items...)
+				_, matches := r.search(Query{Text: "needle"})
+				if len(matches) != 1 {
+					t.Fatalf("matches %+v", matches)
+				}
+				s := matches[0].Snippet
+				if len(s) > MaxHistorySnippet || !utf8.ValidString(s) || !strings.Contains(s, "needle") || !strings.Contains(s, Redacted) {
+					t.Errorf("snippet (%d bytes) %q", len(s), s)
+				}
+				for i := 0; i+6 <= len(secret); i++ {
+					if strings.Contains(s, secret[i:i+6]) {
+						t.Fatalf("part of the token is in the snippet: %q", s)
+					}
+					if _, found := r.search(Query{Text: secret[i : i+6]}); len(found) != 0 {
+						t.Fatalf("a token was found by its own characters: %+v", found)
+					}
+				}
+				if want := int64(1 + len(chunks)); matches[0].Seq != want {
+					t.Errorf("seq %d, want the last chunk's %d", matches[0].Seq, want)
+				}
+			})
 		}
-		s := matches[0].Snippet
-		if len(s) > MaxHistorySnippet || !utf8.ValidString(s) || !strings.Contains(s, "needle") || !strings.Contains(s, Redacted) {
-			t.Errorf("snippet (%d bytes) %q", len(s), s)
+	})
+
+	t.Run("a key block split between chunks", func(t *testing.T) {
+		r := newHistoryRig(t)
+		// Redacted as one block, not by what each chunk shows alone.
+		r.add(r.here, Session{}, "p",
+			msg("-----BEGIN "+"PRIVATE KEY-----\nfirstpart"),
+			msg("more+second/line==\n-----END "+"PRIVATE KEY-----\nneedle"))
+		if _, matches := r.search(Query{Text: "needle"}); len(matches) != 1 || matches[0].Snippet != Redacted+" needle" {
+			t.Errorf("matches %+v", matches)
 		}
-		for i := 0; i+6 <= len(secret); i++ {
-			if strings.Contains(s, secret[i:i+6]) {
-				t.Fatalf("part of the token is in the snippet: %q", s)
-			}
-		}
-		if matches[0].Seq != 3 {
-			t.Errorf("seq %d, want the second chunk's 3", matches[0].Seq)
-		}
-		if _, matches := r.search(Query{Text: secret[:12]}); len(matches) != 0 {
-			t.Errorf("a token was found by its own characters: %+v", matches)
-		}
+	})
+
+	t.Run("snippets are capped", func(t *testing.T) {
+		r := newHistoryRig(t)
 		// A character whose lower case is longer (or shorter) does not move
 		// the window off the hit.
 		for _, c := range []string{"Ⱥ", "İ"} {
@@ -266,7 +295,7 @@ func TestHistoryScopeAndSearch(t *testing.T) {
 		}
 		// Control and bidirectional characters never come back.
 		r.add(r.here, Session{}, "p", msg("esc\x1b[31mape \u202eme\nline\ttab"))
-		_, matches = r.search(Query{Text: "escape"})
+		_, matches := r.search(Query{Text: "escape"})
 		if len(matches) != 1 || matches[0].Snippet != "escape me line tab" {
 			t.Errorf("sanitized snippet: %+v", matches)
 		}
@@ -308,19 +337,62 @@ func TestHistoryScopeAndSearch(t *testing.T) {
 	})
 
 	t.Run("time cap", func(t *testing.T) {
-		r := newHistoryRig(t)
-		r.add(r.here, Session{}, "needle old")
-		r.add(r.here, Session{}, "needle new", msg("a"), msg("b"), msg("c"))
-		old := historyNow
-		t.Cleanup(func() { historyNow = old })
-		at := time.Unix(0, 0)
-		historyNow = func() time.Time {
-			at = at.Add(historyMaxTime/2 + time.Millisecond)
-			return at
+		// The clock is past the deadline from its nth reading on. Readings:
+		// one for the deadline, then one per line and one per searched text.
+		pastFrom := func(t *testing.T, n int) {
+			old := historyNow
+			t.Cleanup(func() { historyNow = old })
+			calls := 0
+			historyNow = func() time.Time {
+				if calls++; calls >= n {
+					return time.Unix(0, 0).Add(2 * historyMaxTime)
+				}
+				return time.Unix(0, 0)
+			}
 		}
+		t.Run("stops reading", func(t *testing.T) {
+			r := newHistoryRig(t)
+			r.add(r.here, Session{}, "needle old")
+			r.add(r.here, Session{}, "needle new", msg("a"), msg("needle later"))
+			pastFrom(t, 4)
+			entries, matches, err := History(r.st, r.here, Query{Text: "needle"})
+			if !errors.Is(err, ErrHistoryTruncated) || len(matches) != 1 || len(entries) != 1 {
+				t.Errorf("entries %d, matches %+v, %v", len(entries), matches, err)
+			}
+		})
+		t.Run("a run read in time is not searched after it", func(t *testing.T) {
+			r := newHistoryRig(t)
+			r.add(r.here, Session{}, "p", msg("needle"))
+			pastFrom(t, 5)
+			if _, matches, err := History(r.st, r.here, Query{Text: "needle"}); !errors.Is(err, ErrHistoryTruncated) || len(matches) != 0 {
+				t.Errorf("past the deadline: matches %+v, %v", matches, err)
+			}
+			pastFrom(t, 6)
+			if _, matches := r.search(Query{Text: "needle"}); len(matches) != 1 {
+				t.Errorf("in time: matches %+v", matches)
+			}
+		})
+	})
+
+	t.Run("a run of chunks past the cap", func(t *testing.T) {
+		old := historyMaxRun
+		t.Cleanup(func() { historyMaxRun = old })
+		historyMaxRun = 64
+		r := newHistoryRig(t)
+		older := r.add(r.here, Session{}, "needle older")
+		long := r.add(r.here, Session{}, "p",
+			msg("needle one ghp_Zq9Kd2"), msg(strings.Repeat("a ", 40)), msg(" needle two"),
+			toolItem("t1", "needle tool"))
 		entries, matches, err := History(r.st, r.here, Query{Text: "needle"})
-		if !errors.Is(err, ErrHistoryTruncated) || len(matches) != 1 || len(entries) != 1 {
-			t.Errorf("entries %d, matches %+v, %v", len(entries), matches, err)
+		var snippets []string
+		for _, m := range matches {
+			snippets = append(snippets, m.Snippet)
+		}
+		// The head of a token at the cut is dropped, nothing more of the run
+		// is searched, and what follows it is.
+		want := []string{"needle one", "needle tool", "needle older"}
+		if !errors.Is(err, ErrHistoryTruncated) || !slices.Equal(snippets, want) || !slices.Equal(entryIDs(entries), []ID{long, older}) {
+			t.Errorf("entries %v, snippets %q, %v", entryIDs(entries), snippets, err)
 		}
 	})
 
@@ -342,6 +414,14 @@ func TestHistoryScopeAndSearch(t *testing.T) {
 		entries, matches, err := History(r.st, r.here, Query{Text: "needle"})
 		if !errors.Is(err, ErrHistoryTruncated) || len(matches) != 2 || !slices.Equal(entryIDs(entries), []ID{long, older}) {
 			t.Errorf("entries %v, matches %d, %v", entryIDs(entries), len(matches), err)
+		}
+		// What the scanner read of that line counts against the byte cap.
+		old := historyMaxBytes
+		t.Cleanup(func() { historyMaxBytes = old })
+		historyMaxBytes = maxHistoryLine
+		entries, matches, err = History(r.st, r.here, Query{Text: "needle"})
+		if !errors.Is(err, ErrHistoryTruncated) || len(matches) != 1 || !slices.Equal(entryIDs(entries), []ID{long}) {
+			t.Errorf("under the byte cap: entries %v, matches %d, %v", entryIDs(entries), len(matches), err)
 		}
 	})
 }
@@ -413,5 +493,60 @@ func TestHistoryEntries(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(r.st.Dir(unkept), sessionFile)); err != nil {
 		t.Error(err)
+	}
+}
+
+// What a record or a transcript holds is made safe, whoever wrote it.
+func TestHistoryHostileText(t *testing.T) {
+	const esc = "\x1b[31m"
+	token := "ghp_" + strings.Repeat("A", 30)
+	r := newHistoryRig(t)
+	id := r.add(r.here, Session{Resumes: "../../elsewhere"}, "p",
+		Item{Kind: ItemPrompt, Text: "pro" + esc + "mpt\u202eword " + token},
+		toolItem("t1", "to"+esc+"ol\u202eword "+token),
+		termItem("term1", "com"+esc+"mand\u202eline "+token),
+	)
+	if _, err := r.st.Update(id, func(s *Session) error {
+		s.Branch = "de" + esc + "mo\u202e\nbranch " + token
+		s.Code = "end" + esc + "\u202e_turn\n" + token
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Create sanitizes the first prompt: put a raw one in its place.
+	path := r.st.path(id, transcriptFile)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, after, _ := strings.Cut(string(data), "\n")
+	first, err := json.Marshal(Item{Seq: 1, Kind: ItemPrompt, Text: "first" + esc + "\u202e\nprompt " + token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(string(first)+"\n"+after), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	entries, _ := r.search(Query{})
+	if len(entries) != 1 {
+		t.Fatalf("entries %+v", entries)
+	}
+	e := entries[0]
+	for _, f := range []struct{ name, got, want string }{
+		{"branch", e.Branch, "demo branch " + Redacted},
+		{"code", e.Code, "end_turn " + Redacted},
+		{"prompt", e.Prompt, "first prompt " + Redacted},
+		{"resumes", string(e.Resumes), ""},
+	} {
+		if f.got != f.want {
+			t.Errorf("%s = %q, want %q", f.name, f.got, f.want)
+		}
+	}
+	for _, word := range []string{"promptword", "toolword", "commandline"} {
+		_, matches := r.search(Query{Text: word})
+		if len(matches) != 1 || matches[0].Snippet != word+" "+Redacted {
+			t.Errorf("%q: %+v", word, matches)
+		}
 	}
 }

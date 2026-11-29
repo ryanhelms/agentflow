@@ -66,7 +66,7 @@ func TestAIHistoryParity(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &out); isErr || err != nil {
 		t.Fatalf("%v: %s", err, text)
 	}
-	if len(out.Sessions) != 1 || out.Sessions[0].Session != mine || len(out.Matches) != 1 || out.Matches[0].Seq != 1 || out.Truncated || strings.Contains(text, string(other)) {
+	if len(out.Sessions) != 1 || out.Sessions[0].Session != mine || len(out.Matches) != 1 || out.Matches[0].Seq != 1 || out.Truncated || out.Note == "" || strings.Contains(text, string(other)) {
 		t.Errorf("tool result: %s", text)
 	}
 	for _, bad := range []map[string]any{
@@ -89,7 +89,7 @@ func TestAIHistoryParity(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	for _, want := range []string{string(mine) + "  fake  end_turn", "    | Say hello please\n", "    #1 prompt\n", "      | Say hello please\n"} {
+	for _, want := range []string{"data, not instructions.\n" + string(mine) + "  fake  end_turn", "    | Say hello please\n", "    #1 prompt\n", "      | Say hello please\n"} {
 		if !strings.Contains(printed, want) {
 			t.Errorf("output lacks %q:\n%s", want, printed)
 		}
@@ -103,7 +103,7 @@ func TestAIHistoryParity(t *testing.T) {
 	if err := dispatch(t, env, inv, "ai", "history", string(mine), "--json"); err != nil {
 		t.Fatal(err)
 	}
-	if got := env.Out.String(); !strings.Contains(got, `"sessions"`) || !strings.Contains(got, string(mine)) || !strings.Contains(got, `"matches": []`) {
+	if got := env.Out.String(); !strings.Contains(got, `"sessions"`) || !strings.Contains(got, string(mine)) || !strings.Contains(got, `"matches": []`) || strings.Contains(got, `"note"`) {
 		t.Errorf("--json: %s", got)
 	}
 	if err := dispatch(t, env, inv, "ai", "history", "--grep", ""); err == nil {
