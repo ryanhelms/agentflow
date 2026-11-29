@@ -177,6 +177,11 @@ func (f *fakeManager) Prepare(ctx context.Context, r aisession.StartRequest) (ai
 	return aisession.Plan{Harness: r.Harness, HarnessName: "Name of " + r.Harness, Worktree: r.Dir, StartedBy: req, Prompt: r.Prompt, Detached: r.Detach}, nil
 }
 
+// FollowUp is not used by compares.
+func (f *fakeManager) FollowUp(context.Context, aisession.ID, string, aisession.FollowUp) (aisession.FollowUp, error) {
+	return aisession.FollowUp{}, errors.New("fakeManager: FollowUp is not used")
+}
+
 func (f *fakeManager) StartGroup(_ context.Context, rs []aisession.StartRequest) ([]aisession.Session, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -162,6 +162,10 @@ func (f *fakeManager) StartGroup(context.Context, []aisession.StartRequest) ([]a
 	return nil, errors.New("fakeManager: StartGroup is not used")
 }
 
+func (f *fakeManager) FollowUp(context.Context, aisession.ID, string, aisession.FollowUp) (aisession.FollowUp, error) {
+	return aisession.FollowUp{}, errors.New("fakeManager: FollowUp is not used")
+}
+
 // aiTool serves one registered tool over an in-memory MCP connection whose
 // calls run on a, as the MCP server runs them.
 func aiTool(t *testing.T, a *app.App, name string) (*mcp.ClientSession, *mcp.Tool) {
