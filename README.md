@@ -1326,7 +1326,8 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   agent's `config set` or `config undo` that would is refused (`needs_person`),
   whatever token it holds. The same holds in your own `~/.agentflow` for adding,
   changing or removing a harness in `ai.harnesses.overrides`; an agent may only change
-  display names, or add a new ID that the same save lists as disabled. A save that
+  display names, or add a new ID that the same save lists as disabled, with a bare
+  command name, plain arguments and no sign-in or credential field. A save that
   would leave a `config.yml` that does not load is refused for everyone.
   [AI harnesses](docs/harnesses.md)
 - **AI sessions.** A session runs only in the worktree of the process that starts it,

@@ -226,8 +226,12 @@ settings:
 - changing an entry's `name` or `base_name`, which are display names only;
 - offering a new harness: an ID that the registry, agentflow, an installed plugin and
   your overrides do not define yet, listed in `ai.harnesses.disabled` by the same save.
-  It stays off until you take it off that list. Read its command, arguments and
-  `credential_env` before you do. An agent cannot change or undo its offer.
+  Its entry must also keep the rules of a plugin's harness: a bare command name looked
+  up on your `PATH` (no absolute path), never a package runner, interpreter, shell or
+  downloader, arguments that are plain words or flags (no path, host or URL), and no
+  `status_*`, `credential_env` or `config_env` field. It stays off until you take it
+  off that list. Read its command and arguments before you do. An agent cannot change
+  or undo its offer.
 
 Where the rule does not apply:
 

@@ -208,7 +208,8 @@ func (s *Service) personOnly(ctx context.Context, p *plan) error {
 	if id := s.overrideNeedingPerson(p, was, next); id != "" {
 		return refuse("only a person may add or change a harness: this save changes ai.harnesses.overrides."+harnessdef.SafeID(id),
 			"Ask the person to make the change in Settings, or to run agentflow config set or config undo in their own terminal. "+
-				"Without them you may only change display names, or add a new harness ID that the same save lists in ai.harnesses.disabled")
+				"Without them you may only change display names, or add a new harness ID that the same save lists in ai.harnesses.disabled, "+
+				"with a bare command name, plain arguments and no status_*, credential_env or config_env field")
 	}
 	return nil
 }
@@ -265,11 +266,14 @@ func withoutNames(d harnessdef.Definition) harnessdef.Definition {
 // offered reports whether the change to id only offers a new harness: the
 // entry is new, nothing else defines the ID, and the file as written lists it
 // in ai.harnesses.disabled, so it stays off until a person takes it off the
-// list. When what else defines it cannot be read, it is not offered.
+// list. The entry must also pass the rules of a shared harness file (R23),
+// which are those of the plugin layer: a bare command name that is no refused
+// launcher, plain arguments, and no status_*, credential_env or config_env
+// field. When what else defines the ID cannot be read, it is not offered.
 func (s *Service) offered(id string, was, next map[string]harnessdef.Definition, disabled []string) bool {
 	_, existed := was[id]
-	_, exists := next[id]
-	if existed || !exists || !slices.Contains(disabled, id) {
+	d, exists := next[id]
+	if existed || !exists || !slices.Contains(disabled, id) || harnessdef.Validate(id, d, harnessdef.LayerPlugin) != nil {
 		return false
 	}
 	defined, err := s.definedHarnesses()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -378,6 +379,69 @@ func TestOverridePersonOnlyOffer(t *testing.T) {
 		saves(t, f.saving(t.Context(), change(offer("offered", "mine")...)))
 		refused(t, f, []settings.Edit{set(overridesID+".offered.command", "other-agent")}, "offered")
 		refused(t, f, []settings.Edit{unset(overridesID + ".offered")}, "offered")
+	})
+}
+
+// An offered harness keeps the rules of a shared harness file (R23).
+func TestOverridePersonOnlyOfferRules(t *testing.T) {
+	// offering is an offer of the harness whose entry is fields over a
+	// command.
+	offering := func(fields map[string]any) settings.ChangeSet {
+		entry := map[string]any{"command": "offered-acp"}
+		maps.Copy(entry, fields)
+		return change(set(overridesID+".offered", entry), set(disabledID, []string{"mine", "offered"}))
+	}
+	self := func(field string, v any) map[string]any {
+		return map[string]any{"status_from": "self", field: v}
+	}
+	for name, fields := range map[string]map[string]any{
+		"an absolute command":              {"command": filepath.Join(t.TempDir(), "offered-acp")},
+		"a path in the arguments":          {"args": []string{"--log=../run.log"}},
+		"a host in the arguments":          {"args": []string{"--api=https://example.test"}},
+		"a path in the version arguments":  {"version_args": []string{"/etc/passwd"}},
+		"status_from":                      {"status_from": "self"},
+		"status_args":                      self("status_args", []string{"status"}),
+		"status_signed_in":                 self("status_signed_in", []int{0}),
+		"status_signed_out":                self("status_signed_out", []int{1}),
+		"status_signed_out_line":           self("status_signed_out_line", "Signed out"),
+		"status_source":                    {"status_source": "https://example.test/docs"},
+		"a credential variable":            {"credential_env": []string{"ANTHROPIC_API_KEY"}},
+		"a configuration variable":         {"config_env": []string{"CODEX_HOME"}},
+		"a sign-in check of the base tool": {"kind": "adapter", "base_commands": []string{"base-cli"}, "status_from": "base"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := accountFixture(t, overridden)
+			cs := offering(fields)
+			for who, ctx := range notPersons(t) {
+				f.refusedNeedsPerson(t, who, func() (any, error) { return f.svc.Save(ctx, cs, "", noGate(t)) })
+			}
+			// A person may add the same entry.
+			saves(t, f.saving(asPerson(t), cs))
+		})
+	}
+
+	// No one may set a launcher, so these are refused before the question of
+	// who asks.
+	for name, fields := range map[string]map[string]any{
+		"a launcher":              {"command": "bash"},
+		"a launcher as base tool": {"base_commands": []string{"npx"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := accountFixture(t, overridden)
+			out, err := f.svc.Save(t.Context(), offering(fields), "", noGate(t))
+			pv, ok := out.(settings.Preview)
+			if err != nil || !ok || pv.Status != settings.StatusInvalid || f.personal(t) != overridden {
+				t.Errorf("got %#v, %v, file %q; want an invalid preview", out, err, f.personal(t))
+			}
+		})
+	}
+
+	t.Run("every field a shared file may set", func(t *testing.T) {
+		f := accountFixture(t, overridden)
+		saves(t, f.saving(t.Context(), offering(map[string]any{
+			"name": "Offered", "kind": "adapter", "args": []string{"--acp", "--mode=draft"}, "version_args": []string{"--version"},
+			"base_name": "Base", "base_commands": []string{"base-cli"}, "min_version": "1.2.0", "no_version": true,
+		})))
 	})
 }
 
