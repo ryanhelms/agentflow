@@ -84,7 +84,8 @@ func (p *aiProjection) State(_ context.Context, key ProjectionKey) (json.RawMess
 // that cannot be read gives no sessions.
 func aiStateOf(o AIOptions, repo, home string) AIState {
 	st := AIState{Sessions: []AISession{}, MaxRunning: aisession.DefaultMaxRunning, Drafts: []AIDraft{}, Features: aiFeatures(),
-		Delegations: []AIDelegation{}, Compares: []AICompare{}}
+		Delegations: []AIDelegation{}, Compares: []AICompare{},
+		History: []AIHistoryEntry{}, Usage: AIUsageSummary{Rows: []AIUsageRow{}}}
 	if o.MaxRunning != nil {
 		st.MaxRunning = o.MaxRunning()
 	}
