@@ -104,6 +104,8 @@ Work
                                  the context and instructions for commit, pr, ticket, ac or reply, for you to write the text yourself
   ai status [SESSION] [--follow] [--since SEQ] [--json]
                                  AI sessions and their waiting requests, or one session's transcript
+  ai history [SESSION] [--grep TEXT] [--harness H] [--kind K] [--limit N] [--json]
+                                 list and search this repository's ended AI sessions and drafts
   ai respond SESSION ASK (--allow | --reject) [--json]
                                  answer a request a session waits on; --allow only in your own terminal, it always asks
   ai discard ID [--json]

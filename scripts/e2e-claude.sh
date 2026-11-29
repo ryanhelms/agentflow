@@ -149,6 +149,7 @@ check "harness tools listed" jq -e '[.tools[] | select(test("__agentflow_ai_(har
 check "AI session tools listed" jq -e '[.tools[] | select(test("__agentflow_ai_(run|status|respond|cancel)$"))] | length == 4' <<<"$init"
 check "AI send tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_send"))] | length == 1' <<<"$init"
 check "AI resume tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_resume"))] | length == 1' <<<"$init"
+check "AI history tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_history"))] | length == 1' <<<"$init"
 check "AI draft tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_draft"))] | length == 1' <<<"$init"
 check "AI work tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_work"))] | length == 1' <<<"$init"
 check "AI review tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_review"))] | length == 1' <<<"$init"
@@ -414,6 +415,19 @@ check "no session, compare or delegation record" no_phase9_records
 same_worktrees() { [ "$(git -C "$tmp/task" worktree list --porcelain | grep -c '^worktree ' || true)" = "$worktrees_before" ]; }
 check "no worktree added" same_worktrees
 check "fake agent still saw only the probe's initialize" fake_only_initialize
+
+echo "10. AI history, with no sessions"
+# ADR "Phase 10B fake agent and test guard": no session has run, so
+# agentflow_ai_history lists none and starts nothing.
+run_claude "$tmp/history.jsonl" "AI history test. Make exactly one tool call and nothing else: agentflow_ai_history with no arguments at all. Then reply with the word done." \
+  "mcp__plugin_agentflow_agentflow__agentflow_ai_history"
+history_calls=$(jq -c 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and (.name | endswith("__agentflow_ai_history")))' "$tmp/history.jsonl")
+check "history called once" jq -e -s 'length == 1' <<<"$history_calls"
+history_id=$(jq -r '.id' <<<"$history_calls" | head -n1)
+history_result=$(jq -r --arg id "$history_id" "select(.type==\"user\") | .message.content[]? | select(.type==\"tool_result\" and .tool_use_id == \$id) | $result_text" "$tmp/history.jsonl")
+check "history lists no sessions" grep -Eq '"sessions": \[\]' <<<"$history_result"
+check "no session created by the history" no_session_record
+check "fake agent saw only the probe's initialize after the history" fake_only_initialize
 
 # Turn sessions and probes off again before the last check.
 write_config false false ${disabled[@]+"${disabled[@]}"}

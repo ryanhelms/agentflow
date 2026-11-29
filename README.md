@@ -507,6 +507,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Answer a request a session waits on (agents can only reject) | `agentflow ai respond SESSION ASK (--allow \| --reject)` | `agentflow_ai_respond` (reject only) |
 | Send a follow-up turn to a running session (an agent: only to its own sessions, always confirmed) | `agentflow ai send SESSION PROMPT` | `agentflow_ai_send` or `/agentflow:ai` |
 | Resume an ended session with a new prompt (always confirmed; an agent: only its own sessions) | `agentflow ai resume SESSION PROMPT` | `agentflow_ai_resume` or `/agentflow:ai` |
+| List and search this repository's ended AI sessions and drafts (a read) | `agentflow ai history [SESSION] [--grep TEXT]` | `agentflow_ai_history` or `/agentflow:ai` |
 | Stop an AI session, or every run of a compare | `agentflow ai cancel (SESSION \| COMPARE)` | `agentflow_ai_cancel` or `/agentflow:ai` |
 | Remove a delegation's or compare's worktrees after seeing what is lost (you, at a terminal) | `agentflow ai discard ID` | – |
 | Draft a commit message, PR, ticket, criteria check or review reply with a harness (always confirmed first; nothing is applied) | `agentflow ai draft FEATURE [--dry-run [--show-prompt]]` | `agentflow_ai_draft` or `/agentflow:ai` |
@@ -969,6 +970,7 @@ agentflow ai status SESSION --follow                 # a detached session's tran
 agentflow ai respond SESSION ASK --allow             # only you, in your own terminal
 agentflow ai send SESSION "Now add a test"           # a follow-up turn on the same session
 agentflow ai resume SESSION "Carry on"               # continue an ended session
+agentflow ai history --grep "greeting"               # find an ended session
 agentflow ai cancel SESSION
 ```
 
@@ -1007,6 +1009,14 @@ old session's and yours. An agent may resume only a session an agent started. A
 harness that cannot load sessions is refused; agentflow never pastes a transcript
 into a prompt. The harness reloads its own record, which agentflow cannot read or
 check. [AI sessions](docs/ai-sessions.md#resuming-a-session)
+
+`ai history` lists this repository's ended sessions and drafts, newest first, and
+with `--grep` searches their transcripts: prompts, the agent's messages, tool
+call titles and command lines. The search is plain text, never a pattern, returns
+at most 50 short snippets and only reads. Agents may use it
+(`agentflow_ai_history`), for this repository only; a session may not. It shows
+only what retention still keeps, and nothing deletes from it.
+[AI sessions](docs/ai-sessions.md#session-history)
 
 `delegate --harness ID` starts a session in another repository instead: in a new
 worktree on a new `delegate/<id>` branch at that repository's default branch, and
@@ -1522,7 +1532,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. AI agents working on this repo fo
 | [docs/plugins.md](docs/plugins.md) | Add, turn on and remove plugins, what a plugin may do, and how to write one |
 | [docs/events.md](docs/events.md) | Live events: `agentflow events`, `agentflow_events` and the console's event stream |
 | [docs/harnesses.md](docs/harnesses.md) | AI harness detection: states, `ai harnesses`, `ai doctor`, what a probe runs and who may ask |
-| [docs/ai-sessions.md](docs/ai-sessions.md) | AI sessions: `ai run`, `status`, `respond` and `cancel`, the request checks, who may answer, limits and what agentflow cannot control |
+| [docs/ai-sessions.md](docs/ai-sessions.md) | AI sessions: `ai run`, `status`, `respond`, `cancel` and `history`, the request checks, who may answer, limits and what agentflow cannot control |
 | [docs/ai-drafts.md](docs/ai-drafts.md) | AI drafts and second opinions: `ai draft`, `ai review`, the feature settings, the manifest, what is filtered and never sent, and the answer rules |
 | [docs/ai-compare.md](docs/ai-compare.md) | AI compares: `ai compare`, `status` and `test`, the worktrees, who runs tests, what is kept and how `ai discard` removes it |
 | [docs/repo-boundary.md](docs/repo-boundary.md) | One session, one repository: what is refused, and `agentflow delegate` |

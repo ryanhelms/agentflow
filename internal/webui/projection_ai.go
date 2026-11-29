@@ -72,6 +72,7 @@ func (p *aiProjection) State(_ context.Context, key ProjectionKey) (json.RawMess
 	o := p.runtime()
 	st := aiStateOf(o, string(p.repo.id), osHome())
 	if o.Store != nil {
+		st.History = aiHistory(o.Store, p.repo.common)
 		if h := aisession.StoreHome(o.Store); h != "" {
 			st.Delegations = aiDelegationsOf(o.Store, h, p.repo.common, osHome())
 			st.Compares = aiCompares(o.Store, h, p.repo.common, osHome())
@@ -123,6 +124,28 @@ func aiStateOf(o AIOptions, repo, home string) AIState {
 		}
 	}
 	return st
+}
+
+// ---- history (phase 10B; ADR "Phase 10B AI projection additions") ----
+
+// aiHistory lists the kept, ended sessions and drafts of the repository
+// whose common git directory is common, newest first. A store that cannot
+// be read gives none.
+func aiHistory(store aisession.Store, common string) []AIHistoryEntry {
+	out := []AIHistoryEntry{}
+	entries, _, err := aisession.History(store, common, aisession.Query{})
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		out = append(out, AIHistoryEntry{
+			Session: string(e.Session), Kind: e.Kind, Feature: e.Feature, Harness: e.Harness, HarnessName: e.HarnessName,
+			Branch: e.Branch, Code: e.Code, StartedBy: e.StartedBy, CreatedAt: e.CreatedAt, EndedAt: e.EndedAt,
+			Prompt: e.Prompt, ChangedFiles: e.ChangedFiles, Resumes: string(e.Resumes), ResumedBy: string(e.ResumedBy),
+			Transcript: e.Transcript, Resumable: e.Resumable,
+		})
+	}
+	return out
 }
 
 // ---- delegations and compares (phase 9; ADR "Phase 9 AI projection") ----
