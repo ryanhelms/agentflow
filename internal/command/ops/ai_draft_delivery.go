@@ -58,7 +58,7 @@ func draftForPerson(ctx context.Context, env command.CLIEnv, inv command.Invoker
 		d = v.Draft
 	case AIDraftQueued:
 		printQueued(os.Stdout, v)
-		return nil, nil
+		return nil, errDraftQueued(v)
 	case AIDraftRunning:
 		if !v.foreground {
 			return nil, env.Print(v, nil)
