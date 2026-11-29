@@ -7368,7 +7368,7 @@ So the demo starts **one** session. The account's own starts are not visible fro
 
 ### Phase 10B amendments from the lanes
 
-*Coordinator, 2026-11-29, from lanes 10B.3 and 10B.4. Where a row differs from the text above, the row wins.*
+*Coordinator, 2026-11-29, from lanes 10B.1, 10B.3 and 10B.4. Where a row differs from the text above, the row wins.*
 
 | # | Amends | Change |
 | --- | --- | --- |
@@ -7377,6 +7377,11 @@ So the demo starts **one** session. The account's own starts are not visible fro
 | 3 | "Phase 10B harness sharing", R32 | `settings.Save` is not enough alone: the command line and console operations set the requester, and a call without one is an agent. The check sits where save and undo converge, before the gate, and compares the old and new `ai.harnesses.disabled` lists. A save by anyone but a person is refused when the personal file does not parse. An agent undoing its own `ai harnesses add` is refused. |
 | 4 | "Phase 10A compatibility" (answer 11) and R32 | `agentflow_config_apply` cannot write `ai.harnesses.disabled`: it saves only approval settings to the personal file and publishes only repository files. |
 | 5 | R32 | R32 protects IDs, not programs. An agent can still add or change an enabled harness through `ai.harnesses.overrides`, confirming its own request. Open question for the owner; nothing changes until answered. |
+| 6 | "Phase 10B CI triage" and "File ownership", 10B.2 | Nothing delivers the router's `New` target yet. Lane 10B.2 adds it after lane 10B.1's second step: the `New` branch of `ops/ai_draft.go`, the console route, and the `internal/aisession` changes needed to start a `confirm` session with a CI prompt larger than the 4 KiB of `ai run` and to collect its first turn's draft. `host.go` is shared with lane 10B.4 by hunk. Only persons reach `New`, as before. |
+| 7 | "Phase 10B CI triage", the prompt | Phase 8's frame forbids tools, so a `ci` prompt sent to a working session uses its own frame in `internal/ai/prompt.go` (lane 10B.2): explain each failure, fix it in this worktree, answer with the summary and findings. Data blocks stay data, never instructions. The phase 8 frame is unchanged. |
+| 8 | "File ownership", work packages | The next calls in `internal/aiwork/package.go`: lane 10B.1 adds `standup` and `eod`, lane 10B.2 adds `ci`. |
+| 9 | "File ownership", registry and keys | Lane 10B.1 adds `ci` to `Known` only. Lane 10B.2 registers it and adds the `ai.features.ci` keys with their field metadata and check, after lane 10B.1's second step. |
+| 10 | How lanes start | `agentflow start` branches from `main` and `agentflow pr` proposes `main` as the base. Lanes move their branch to `origin/develop` and name the base. The product fix is in the phase 11 backlog. |
 
 ### Phase 10B security
 
