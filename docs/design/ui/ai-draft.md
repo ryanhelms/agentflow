@@ -164,7 +164,9 @@ and it has no **Cancel draft**: the only cancel is the session's, which stops ev
 The session that wrote it has the worktree's files and terminals, so "a draft changes
 nothing" does not hold for that turn: the draft text applies nothing, but the session
 could have acted during the turn. Its route box says where it ran and whose allow rules
-applied; see "Turns, the queue and the ceiling" in [ai-panel.md](ai-panel.md).
+applied; see "Turns, the queue and the ceiling" in [ai-panel.md](ai-panel.md). The same
+section describes the box **Where this draft would run** that the confirm step shows above
+**Send** when the console's answer carries a route and a warning.
 
 Every draft shows who requested it, the harness, the worktree, the branch, the times, its
 ID, and a closed **What this draft sent** with the same list as above. It also shows the

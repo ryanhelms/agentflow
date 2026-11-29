@@ -54,6 +54,7 @@
   const armAfter = 1200;               // how long Send waits after it appeared or moved
   const startWithin = 10000;           // how long "Sent" waits for the stream to show the draft
   const forgetAfter = 120000;          // when the page stops waiting for a draft it sent
+  const forgetTurnAfter = 3600000;     // the same for a queued turn, which waits for the session's current turn
 
   // A command line for bash, zsh and fish. A word of plain characters is
   // written as it is, unless it starts with = or %, which zsh and fish
@@ -295,7 +296,7 @@
       }
       return {features, drafts, offers: Array.isArray(raw.features)};
     }
-    return {state, manifest, draft, candidate, issue};
+    return {state, manifest, draft, candidate, issue, route};
   }
 
   // options: those of AgentflowAI.createAI ({root, announce, request,
@@ -628,12 +629,17 @@
         find("ai-draft-title").focus({preventScroll: true});
         return;
       }
-      confirm = {id: confirmForm.test(id) ? id : "", manifest: read.manifest(answer.manifest), until: now() + confirmFor, armedAt: now() + armFor, place: "", said: ""};
+      // Phase 10A: where the draft would run, and for a session a person
+      // started the allow-rules warning, both Agentflow's words. An older
+      // console sends neither: the draft then runs in a fresh draft session.
+      const going = record(answer.route) ? read.route(answer.route, "") : null;
+      const warning = shown(answer.warning, 600);
+      confirm = {id: confirmForm.test(id) ? id : "", manifest: read.manifest(answer.manifest), route: going, warning, until: now() + confirmFor, armedAt: now() + armFor, place: "", said: ""};
       step = "confirm";
       note = {text: "", bad: false};
       render();
       find("ai-draft-confirm-title").focus();
-      options.announce("Nothing has been sent yet. Read what this draft would send, then choose Send or Discard.");
+      options.announce("Nothing has been sent yet. Read what this draft would send, then choose Send or Discard." + (going ? " " + goingSentence(going) : "") + (warning ? " " + warning : ""));
     }
 
     // ---- The reader's decision ----
@@ -642,6 +648,38 @@
     function where(button) {
       const box = button.getBoundingClientRect();
       return [Math.round(box.top + scrollY), Math.round(box.left + scrollX), Math.round(box.width)].join(":");
+    }
+    // Where the draft would run, said once in the announcement and shown
+    // next to Send.
+    function goingSentence(r) {
+      if (r.target === "session") return "It would run as a turn of the agentflow session in this worktree.";
+      if (r.target === "new") return "It would run in a new session in this worktree, which asks before every write and command.";
+      if (r.target === "draft") return "It would run in a fresh draft session that cannot change files.";
+      return "It would run in a place this console does not know.";
+    }
+    const confirmRouteNames = {draft: "A fresh draft session", session: "A turn of this worktree's session", new: "A new session in this worktree", unknown: "A place this console does not know"};
+    function confirmRouteView(r, warning, m) {
+      const out = [];
+      const facts = element("dl", "", "ai-facts");
+      facts.append(term("Where it will run", confirmRouteNames[r.target]));
+      facts.append(term("Data goes to", m?.name || r.harness || "Not reported"));
+      facts.append(term("Asks you first", r.target === "draft" ? "Nothing to ask: a draft session gets no files, commands or tools." : r.ceiling === "confirm" || r.target === "new" ? "Every write and command." : "Anything your allow rules do not allow."));
+      if (r.reason) facts.append(term("Why there", r.reason));
+      out.push(facts);
+      if (r.target === "session") out.push(element("p", "It waits for the session's current turn, so the draft can take as long as that turn. Cancel draft cannot stop it: only Cancel session on that session does.", "ai-ask-fixed"));
+      if (warning) out.push(element("p", warning, "ai-warn"));
+      return out;
+    }
+    function routeBox() {
+      let box = find("ai-draft-confirm-route");
+      if (!box) {
+        box = element("div", "", "ai-draft-route ai-draft-confirm-route");
+        box.id = "ai-draft-confirm-route";
+        box.setAttribute("role", "group");
+        box.setAttribute("aria-label", "Where this draft would run");
+        find("ai-draft-confirm-time").before(box);
+      }
+      return box;
     }
     function renderConfirm() {
       const box = find("ai-draft-confirm");
@@ -652,6 +690,12 @@
       const name = featureNames[feature] || "Draft";
       put(find("ai-draft-confirm-lead"), "Nothing has been sent yet. This is everything a " + name.toLowerCase() + " draft would send from this computer. Send starts the draft. Discard sends nothing.");
       refill(find("ai-draft-confirm-body"), confirm.id + ":" + (m?.hash || ""), () => manifestView(m, true));
+      const going = routeBox();
+      going.hidden = !confirm.route;
+      if (confirm.route) {
+        going.dataset.target = confirm.route.target;
+        refill(going, confirm.id + ":" + JSON.stringify(confirm.route) + ":" + confirm.warning, () => confirmRouteView(confirm.route, confirm.warning, m));
+      }
       const left = confirm.until - t, over = left <= 0;
       const whole = Boolean(confirm.id && m && m.complete);
       const blocked = find("ai-draft-confirm-blocked");
@@ -663,6 +707,8 @@
       put(clock_, over ? "The time to send ran out. Nothing was sent. Request the draft again." : whole ? "Send within " + remaining(left) + ". After that, nothing is sent." : "");
       clock_.dataset.state = over ? "over" : left <= 60000 ? "soon" : "";
       const send = find("ai-draft-send"), discard = find("ai-draft-discard");
+      // Send is described by where it runs and the warning, not only by the title.
+      send.setAttribute("aria-describedby", "ai-draft-confirm-title" + (confirm.route ? " ai-draft-confirm-route" : "") + " ai-draft-confirm-status");
       put(send.querySelector(".ai-draft-send-label"), "Send to " + (m?.name || "the harness"));
       if (over && !confirm.over) {
         // Said once; focus stays on a control that is still there.
@@ -714,7 +760,7 @@
         confirm.said = "The button just " + (moved ? "moved" : "appeared") + ". Read the list, then choose again.";
         return renderConfirm();
       }
-      const turn = ++sequence, asked = feature, name = confirm.manifest.name;
+      const turn = ++sequence, asked = feature, name = confirm.manifest.name, toSession = confirm.route?.target === "session";
       const known = new Set((current?.drafts || []).map(item => item.key));
       step = "sending";
       confirm.said = "Sending…";
@@ -732,9 +778,13 @@
         find("ai-draft-compose-title").focus();
         return;
       }
-      pending = {feature: asked, at: now(), known};
+      pending = {feature: asked, at: now(), known, session: toSession};
       step = "";
-      note = {text: "Sent to " + name + ". The draft appears under Drafts when it starts.", bad: false};
+      // A turn's draft is listed only when the turn ends (the console's
+      // answer to a queued turn is 202 with nothing in it).
+      note = {text: toSession
+        ? "Sent to " + name + " as a queued turn of the session in this worktree. Its draft appears under Drafts when that turn ends, which can take as long as the session's current turn. Cancel draft cannot stop it: only Cancel session on that session does."
+        : "Sent to " + name + ". The draft appears under Drafts when it starts.", bad: false};
       render();
       find("ai-draft-title").focus({preventScroll: true});
     }
@@ -971,7 +1021,7 @@
     function renderNote() {
       const line = find("ai-draft-status");
       let said = note.text;
-      if (pending && !note.bad && now() - pending.at > startWithin) said = "The draft has not shown up yet. The console accepted it, so it may still start.";
+      if (pending && !pending.session && !note.bad && now() - pending.at > startWithin) said = "The draft has not shown up yet. The console accepted it, so it may still start.";
       put(line, said);
       line.dataset.state = note.bad ? "bad" : "";
     }
@@ -1007,7 +1057,7 @@
     // waits for a draft it sent, and the page is open. It stops otherwise.
     const counting = () => open() && Boolean((step === "confirm" && confirm) || pending);
     function tick() {
-      if (pending && now() - pending.at > forgetAfter) {
+      if (pending && now() - pending.at > (pending.session ? forgetTurnAfter : forgetAfter)) {
         pending = null;
         if (!note.bad) note = {text: "", bad: false};
         if (current) renderNote();

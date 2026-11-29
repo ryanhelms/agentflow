@@ -176,6 +176,20 @@ Under R30 a person-started session's ceiling is never raised today (only a perso
 on it), so the last three rows cover a rule change. A draft from a daemon before phase 10A has no route and reads as a fresh draft
 session.
 
+**Before Send.** Lane 10A.2's `POST api/ai/draft` answer adds `route` and `warning`. The
+confirm step then shows a box **Where this draft would run** right above **Send**: "Where
+it will run", "Data goes to" (the manifest's harness), "Asks you first" (nothing for a draft
+session; "Every write and command." for `new` or a `confirm` ceiling; otherwise "Anything
+your allow rules do not allow."), the reason, and `warning` as Agentflow wrote it. **Send**
+is `aria-describedby` the title, that box and the status line. The route and the warning are
+announced once, with the list. For `session` the box adds "It waits for the session's
+current turn, so the draft can take as long as that turn. Cancel draft cannot stop it: only
+Cancel session on that session does." The console's answer to a queued turn is `202 {}`, so
+after **Send** the page says the turn is queued and that its draft appears when the turn
+ends; it waits up to an hour for it, not two minutes, and does not say "has not shown up
+yet". If the session ends before the turn runs, no draft appears: the session's own row
+shows how it ended. An older console sends no route, and the step looks as before.
+
 A turn's draft carries its session's starter and start time, not its own. So its row reads
 "Written by turn 3 of a session", its facts say **Session started by**, and it has no
 **Started**, **Ended** or **Cancel draft** (a cancel would stop the whole session). **What
@@ -495,7 +509,9 @@ Then open `http://127.0.0.1:41736/w/first/`. Add `?view=stream` to watch output 
 **Cancel**. Its fourth request is a command with a program inside the worktree, three
 variables and a hidden character; its fifth is a read through a link.
 
-`go test ./internal/webui -run TestAITurnsBrowser` runs `testdata/ai-turns/ai-turns-test.js`:
+`go test ./internal/webui -run 'TestAITurnsBrowser|TestAIDraftRouteConfirm'` runs
+`testdata/ai-turns/ai-turns-test.js` and `ai-route-confirm-test.js` (the confirm step with a
+route and a warning, against the fake draft endpoints). The first covers
 between turns, the queue, turn headings, a raised ceiling, routed draft turns with their
 route, the allow-rules sentences, what is announced, and that the page sends nothing. To
 look at turns without a backend:

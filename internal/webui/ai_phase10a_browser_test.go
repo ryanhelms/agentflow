@@ -24,6 +24,16 @@ func TestAITurnsBrowser(t *testing.T) {
 	})
 }
 
+// TestAIDraftRouteConfirm drives the console's confirm step for a routed
+// draft against the fake draft endpoints: the answer of POST /api/ai/draft
+// with a route and a warning (lane 10A.2's shape), the route and warning
+// shown before Send, and a draft queued as a session's turn.
+func TestAIDraftRouteConfirm(t *testing.T) {
+	runBrowserFixture(t, "/w/first/", func(mux *http.ServeMux, origin string) {
+		aiDraftConsoleFixture(t, mux, origin, "testdata/ai-turns/ai-route-confirm-test.js")
+	})
+}
+
 // AGENTFLOW_AI_TURNS_DEMO is an address such as 127.0.0.1:41740. With it
 // set, this test serves the console with scripted follow-up turns and routed
 // drafts (testdata/ai-turns/demo.js) until the test is stopped, for a design

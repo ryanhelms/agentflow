@@ -688,7 +688,10 @@ button and links to the AI settings. **Draft** opens the request, and **Show wha
 would be sent** lists the harness, each part with its size, what is left out, cut
 or replaced, and what is never sent. Nothing is sent to get that list. You then
 choose **Send** or **Discard**; **Send** answers only after it has stood still for
-a moment, and is absent when the page cannot show the whole list. A draft session
+a moment, and is absent when the page cannot show the whole list. Next to **Send**
+the page shows where the draft would run, which harness gets the data and what
+asks you first; a draft sent into a session you started also shows that session's
+allow-rules warning, and waits for the session's current turn. A draft session
 shows as it runs and can be cancelled. A draft that a turn of a running session
 wrote appears once it is written, with no **Cancel draft**: cancelling it would stop
 the session. Each draft has a **Where this draft ran** box: a fresh draft session or
