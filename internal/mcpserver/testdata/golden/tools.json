@@ -1147,7 +1147,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Reverse the last settings save in this repository through the same checks and confirmation as agentflow_config_set; a second undo redoes it. Fields changed since the save conflict unless skip_conflicts. Fields whose pull request is still open cannot be undone: close the pull request instead.",
+    "description": "Reverse the last settings save in this repository through the same checks and confirmation as agentflow_config_set; a second undo redoes it. Fields changed since the save conflict unless skip_conflicts, which never removes one of them and undoes nothing when the restored provider cannot use it. Fields whose pull request is still open cannot be undone: close the pull request instead.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1177,7 +1177,7 @@
           "type": "object"
         },
         "skip_conflicts": {
-          "description": "revert the fields that did not change since the save and leave the others",
+          "description": "revert the fields that did not change since the save and leave the others; nothing is undone when the restored provider cannot use one that is left",
           "type": "boolean"
         }
       },

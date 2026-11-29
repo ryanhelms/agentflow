@@ -156,7 +156,9 @@ sends the same change set with the token. Any change to the draft, the mode or t
 drops the token. A refusal comes back as a preview and its diagnostics show in the dialog.
 Undo uses the same dialog: it shows what the undo puts back and asks for **Confirm and
 undo**. When some settings changed since the save, **Undo the other settings** retries
-with `skip_conflicts`. Closing the Undo dialog returns the focus to **Undo**.
+with `skip_conflicts`. When the restored provider cannot use a value that would be left
+behind, nothing is undone, the dialog says why and that button goes. Closing the Undo
+dialog returns the focus to **Undo**.
 
 ## Outside edits
 

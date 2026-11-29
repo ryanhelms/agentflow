@@ -101,7 +101,7 @@ func undoSchema() (*jsonschema.Schema, error) {
 		return nil, err
 	}
 	s.Required = nil
-	describe(s, "skip_conflicts", "revert the fields that did not change since the save and leave the others")
+	describe(s, "skip_conflicts", "revert the fields that did not change since the save and leave the others; nothing is undone when the restored provider cannot use one that is left")
 	describe(s, "repo", "how an inverse repository change is saved; default: the save's own mode")
 	repo := s.Properties["repo"]
 	repo.Required = nil
@@ -159,7 +159,7 @@ var (
 		Name:    "config.undo",
 		CLIPath: []string{"config", "undo"},
 		MCP: &command.MCP{Tool: "agentflow_config_undo", Annotations: command.RemoteWrite, InputSchema: undoSchema,
-			Description: "Reverse the last settings save in this repository through the same checks and confirmation as agentflow_config_set; a second undo redoes it. Fields changed since the save conflict unless skip_conflicts. Fields whose pull request is still open cannot be undone: close the pull request instead."},
+			Description: "Reverse the last settings save in this repository through the same checks and confirmation as agentflow_config_set; a second undo redoes it. Fields changed since the save conflict unless skip_conflicts, which never removes one of them and undoes nothing when the restored provider cannot use it. Fields whose pull request is still open cannot be undone: close the pull request instead."},
 		// Run audits itself, like config.set.
 		Policy:   command.Policy{Class: policy.Remote, Action: "console.settings"},
 		Events:   command.ScopeWorktree,
@@ -333,7 +333,7 @@ func runConfigFields(ctx context.Context, env command.CLIEnv, inv command.Invoke
 func runConfigUndo(ctx context.Context, env command.CLIEnv, inv command.Invoker, args []string) error {
 	fs := flag.NewFlagSet("config undo", flag.ContinueOnError)
 	var in configUndoIn
-	fs.BoolVar(&in.SkipConflicts, "skip-conflicts", false, "revert only the fields that did not change since the save")
+	fs.BoolVar(&in.SkipConflicts, "skip-conflicts", false, "revert only the fields that did not change since the save; nothing when the restored provider cannot use a changed one")
 	mode := fs.String("mode", "", "draft, direct or worktree for an inverse repository change")
 	fs.StringVar(&in.Repo.Title, "title", "", "conventional title of an inverse pull request")
 	yes := fs.Bool("yes", false, "skip the confirmation prompt")

@@ -17,7 +17,8 @@ var ErrNothingToUndo = errors.New("no settings save to undo in this repository")
 // inverse ChangeSet, with each edit expecting the value the save left, so it
 // goes through the same checks, gate and writers. A field that changed since
 // conflicts: the undo refuses unless req.SkipConflicts, which reverts the
-// others. Fields whose pull request is still open get published. The undo
+// others, and nothing when the provider it restores cannot use a changed
+// one. Fields whose pull request is still open get published. The undo
 // writes its own record, so a second undo redoes the save.
 func (s *Service) Undo(ctx context.Context, req UndoRequest, token string, gate Gate) (any, error) {
 	p, rec, err := s.undoPlan(ctx, req)

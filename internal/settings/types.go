@@ -299,7 +299,8 @@ type SaveResult struct {
 // UndoRequest is the input of config.undo.
 type UndoRequest struct {
 	// SkipConflicts reverts the fields that did not change since the save
-	// and leaves the others. Without it a conflict refuses the undo.
+	// and leaves the others, or nothing when the restored provider cannot
+	// use one it leaves. Without it a conflict refuses the undo.
 	SkipConflicts bool `json:"skip_conflicts,omitempty"`
 	// Repo says how an inverse repository change is saved.
 	Repo RepoTarget `json:"repo,omitzero"`

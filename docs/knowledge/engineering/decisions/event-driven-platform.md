@@ -1452,6 +1452,7 @@ A lane changes only the files it owns. A lane that needs another lane's file, or
 | `settings.FieldChange` | `implied`: the change goes with a provider switch |
 | `settings.Preview` | `switches`: `{role, from, to, kept}` |
 | `settings.JournalEdit` | `implied`, so undo restores the provider first |
+| `settings.SaveSummary` | `removed`: how many IDs a switch removed |
 | `settings.FieldsRequest` | `All`, set only by the console: its page filters by the unsaved selection |
 
 **Which settings apply.** A provider's own setting applies when its role selects the provider. `jira.site` and `atlassian.email` apply when tasks are `jira` or knowledge is `confluence`; `jira.projects` and `flow_map` when tasks are `jira`; `confluence.site` when knowledge is `confluence`; `task_management.templates.*` when tasks are `asana`, `filesystem`, `github-issues` or `repository`. Every other setting always applies. `config.fields` lists the fields that apply, the ones a layer sets and, for an ID nothing reads or sets, the ones named in `ids`.
@@ -1461,11 +1462,11 @@ A lane changes only the files it owns. A lane that needs another lane's file, or
 - each stored setting under the role that the new provider has no field for, or whose value it rejects;
 - each stored repository setting outside the role's settings that applied before the switch and applies no longer.
 
-It adds nothing for a value the new provider accepts (those are `kept`), for a path the ChangeSet already edits, or for a personal setting. A mapping a removal leaves empty is removed too. The edits are part of the save: the preview and the confirmation summary (`removes`) list them, the token binds them, and the journal records them. A removal alone needs no confirmation beyond the save's.
+It adds nothing for a value the new provider accepts (those are `kept`), for a path the ChangeSet already edits, or for a personal setting. A mapping a removal leaves empty is removed too. The edits are part of the save: the preview and the confirmation summary (`removes`, beside the kept values under `keeps`) list them, the token binds them, and the journal records them. A removal alone needs no confirmation beyond the save's.
 
-**Required settings.** A link after the whole-file link refuses (`required`) a switch that would leave the new provider without `task_management.settings.project` (asana), `task_management.settings.site` (jira), `knowledge_base.settings.site` (confluence) or a DevOps `settings.path` (fixture).
+**Required settings.** A link after the whole-file link refuses (`required`) a switch that would leave the new provider without `task_management.settings.project` (asana), `task_management.settings.site` (jira), `knowledge_base.settings.site` (confluence) or a DevOps `settings.path` (fixture). A value that only the person's own provider definitions give is accepted with a warning.
 
-**Undo** restores exactly. It reverts the caller's edits first, then the removals, so the old provider is selected again. It requires nothing and removes only what the file needs to load: settings the restored provider rejects.
+**Undo** restores exactly. It reverts the caller's edits first, then the removals, so the old provider is selected again. It requires nothing and removes only what the file needs to load: settings the restored provider rejects. With `skip_conflicts` it never removes a skipped value: when the restored provider rejects one, nothing is undone and the preview carries a `conflict` of no edit.
 
 `agentflow_config` takes `active_only` (CLI `config list --active`): each role's selected schema only, without the core settings nothing reads or sets, and an `omitted` field saying what was left out. Without it the output is unchanged. `compose` is unchanged: a `select` still drops the role's whole `settings` section.
 
