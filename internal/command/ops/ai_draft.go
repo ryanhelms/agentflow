@@ -16,6 +16,7 @@ import (
 	"github.com/ryanhelms/agentflow/internal/ai"
 	_ "github.com/ryanhelms/agentflow/internal/ai/features" // the features register themselves
 	"github.com/ryanhelms/agentflow/internal/aisession"
+	"github.com/ryanhelms/agentflow/internal/aiwork"
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/command"
 	"github.com/ryanhelms/agentflow/internal/policy"
@@ -67,9 +68,10 @@ func (in aiDraftIn) request() ai.Request {
 // AIDraftRunning is ai draft's answer when the wait ended before the
 // draft: it goes on, and ai status shows it with its draft.
 type AIDraftRunning struct {
-	Session aisession.ID `json:"session"`
-	State   string       `json:"state"` // running
-	Next    string       `json:"next"`
+	Session aisession.ID  `json:"session"`
+	State   string        `json:"state"` // running
+	Next    string        `json:"next"`
+	Route   *aiwork.Route `json:"route,omitempty"` // phase 10A, additive
 	// foreground: the caller hosts the session (a person at a terminal).
 	foreground bool
 }
@@ -161,35 +163,205 @@ var aiDraftSpec = command.Spec[aiDraftIn, any]{
 	},
 }
 
-// aiDraft prepares the draft, gates it on its manifest, starts it and
-// waits for its result.
+// aiDraft prepares the draft, routes it (ADR "Phase 10A delivery targets
+// and the router"), gates it on its manifest and route, then starts it and
+// waits for its result, or queues it on the active session.
 func aiDraft(ctx context.Context, a *app.App, in aiDraftIn) (any, error) {
 	o := AIOptions(a)
-	p, err := ai.Prepare(ctx, a, o, in.request())
+	// The checks before the harness come first, so a refusal there (nested,
+	// primary_checkout, usage, unknown_feature) is the same wherever the
+	// draft would go. Then the router picks the target.
+	if err := ai.Check(ctx, a, in.request()); err != nil {
+		return nil, aiRefused(err)
+	}
+	rt, err := draftRoute(ctx, a, o, ai.FeatureID(in.Feature))
 	if err != nil {
 		return nil, aiRefused(err)
 	}
-	if in.DryRun {
-		return p.Manifest, nil
+	var p ai.Prepared
+	switch rt.Target {
+	case aiwork.Draft:
+		p, err = ai.Prepare(ctx, a, o, in.request())
+	case aiwork.Session:
+		// A follow-up is not a start: no draft caps, no draft session.
+		p, err = ai.PrepareTurn(ctx, a, o, in.request())
+	default:
+		return nil, fmt.Errorf("ai draft: route %s is not a draft", rt.Target)
 	}
-	// An agent is always asked (Force turns its auto into confirm); a
-	// person's own auto holds for their own drafts.
-	pending, err := a.GateOperation(app.OperationGate{Class: policy.Remote, Action: ActionDraft, Summary: p.Manifest, Token: in.ConfirmToken, Force: !isPerson(ctx)})
+	if err != nil {
+		return nil, aiRefused(err)
+	}
+	summary := AIDraftSummary{Manifest: p.Manifest, Route: rt}
+	if rt.Target == aiwork.Session {
+		// The data goes to the active session's harness, not the
+		// feature's: the confirmation and the record name that one.
+		summary.Manifest = sessionManifest(p.Manifest, rt)
+		if rt.Ceiling == "" {
+			summary.Warning = aiwork.PersonRulesWarning
+		}
+	}
+	if in.DryRun {
+		if rt.Target == aiwork.Session {
+			// Where it would run, and the allow-rules warning.
+			return summary, nil
+		}
+		return summary.Manifest, nil
+	}
+	// An agent is always asked (Force turns its auto into confirm). A
+	// person's own auto holds for their own drafts, except a turn that
+	// carries the request's data into a session under their allow rules:
+	// that one always asks, so they see the route and the warning.
+	force := !isPerson(ctx) || (rt.Target == aiwork.Session && personRules(rt.Ceiling))
+	pending, err := a.GateOperation(app.OperationGate{Class: policy.Remote, Action: ActionDraft, Summary: summary, Token: in.ConfirmToken, Force: force})
 	if err != nil || pending != nil {
 		return pending, err
+	}
+	if rt.Target == aiwork.Session {
+		q, err := queueDraft(ctx, o, p, summary.Manifest, rt)
+		if err != nil {
+			return nil, err
+		}
+		if consoleClick(ctx) {
+			// The console does not wait: the turn's draft arrives over
+			// the stream.
+			return q, nil
+		}
+		if isPerson(ctx) {
+			fmt.Fprintf(os.Stderr, "Waiting for turn %d of session %s to write the draft… (Ctrl-C stops waiting; the turn stays queued and its draft appears in agentflow ai status %s)\n", q.Turn, q.Session, q.Session)
+		}
+		return waitTurnDraft(ctx, a, o, q, p.Manifest.MaxDuration)
 	}
 	foreground := in.foreground && isPerson(ctx)
 	s, err := ai.Start(ctx, a, p, o, !foreground)
 	if err != nil {
 		return nil, aiRefused(err)
 	}
-	running := AIDraftRunning{Session: s.ID, State: "running", Next: "agentflow ai status " + string(s.ID), foreground: foreground}
+	running := AIDraftRunning{Session: s.ID, State: "running", Next: "agentflow ai status " + string(s.ID), Route: &rt, foreground: foreground}
 	// A person at a terminal hosts the draft next; the console does not
 	// wait: its result arrives over the stream.
 	if foreground || consoleClick(ctx) {
 		return running, nil
 	}
-	return waitDraft(ctx, o, s.ID, p.Manifest.MaxDuration+aisession.DraftWait, running)
+	out, err := waitDraft(ctx, o, s.ID, p.Manifest.MaxDuration+aisession.DraftWait, running)
+	if d, ok := out.(ai.Draft); ok {
+		return AIDraftResult{Draft: d, Route: rt}, err
+	}
+	return out, err
+}
+
+// turnPoll is how often a routed draft reads the store while it waits.
+var turnPoll = 250 * time.Millisecond
+
+// waitTurnDraft waits for the draft of the queued turn q: until the turn
+// has started, at most the session's own time limit (the turns before it
+// run); from its start, the draft's time limit. A turn that ended without
+// a draft (it failed, or the session ended and dropped it) returns a
+// failed Draft with its code. When the wait ends first, or ctx is done,
+// the turn stays queued and the answer says where its draft appears.
+func waitTurnDraft(ctx context.Context, a *app.App, o aisession.Options, q AIDraftQueued, limit time.Duration) (any, error) {
+	m := aiManagerOf(o)
+	before := aisession.DefaultMaxDuration
+	if a.User != nil {
+		before = a.User.AI.Sessions.EffectiveMaxDuration()
+	}
+	deadline := time.Now().Add(before + aisession.DraftWait)
+	started := false
+	for {
+		s, raw, err := m.TurnDraft(ctx, q.Session, q.Turn)
+		if err != nil {
+			return nil, aiRefused(err)
+		}
+		if raw != nil {
+			var d ai.Draft
+			if err := json.Unmarshal(raw, &d); err != nil {
+				return nil, fmt.Errorf("the turn's draft does not load: %w", err)
+			}
+			return AIDraftResult{Draft: d, Route: q.Route, Turn: q.Turn}, nil
+		}
+		if s.State == aisession.StateEnded {
+			code := s.Code
+			if s.Turns < q.Turn {
+				code = "dropped"
+			}
+			return AIDraftResult{Draft: ai.Draft{Session: q.Session, Feature: ai.FeatureID(q.Feature), State: ai.DraftFailed, Code: code, Candidates: []ai.Candidate{}},
+				Route: q.Route, Turn: q.Turn}, nil
+		}
+		if !started && s.Turns >= q.Turn {
+			started, deadline = true, time.Now().Add(limit+aisession.DraftWait)
+		}
+		if time.Now().After(deadline) {
+			return q, nil
+		}
+		select {
+		case <-ctx.Done():
+			return q, nil
+		case <-time.After(turnPoll):
+		}
+	}
+}
+
+// AIDraftSummary is ai.draft's confirmation summary: the manifest, where
+// the draft goes, and for a session a person started the warning of owner
+// answer 10.
+type AIDraftSummary struct {
+	ai.Manifest
+	Route   aiwork.Route `json:"route"`
+	Warning string       `json:"warning,omitempty"`
+}
+
+// AIDraftResult is a finished draft with its route (phase 10A, additive).
+type AIDraftResult struct {
+	ai.Draft
+	Route aiwork.Route `json:"route"`
+	Turn  int          `json:"turn,omitempty"`
+}
+
+// AIDraftQueued is ai draft's answer when the draft was queued as a
+// follow-up turn on the active session.
+type AIDraftQueued struct {
+	Session aisession.ID `json:"session"`
+	Turn    int          `json:"turn"`
+	State   string       `json:"state"` // queued
+	Feature string       `json:"feature"`
+	Route   aiwork.Route `json:"route"`
+	Next    string       `json:"next"`
+}
+
+// sessionManifest is m for a draft routed to the session rt names: the
+// harness is that session's. The prompt and its hash are unchanged.
+func sessionManifest(m ai.Manifest, rt aiwork.Route) ai.Manifest {
+	m.Harness, m.HarnessName, m.Version, m.Path = rt.Harness, rt.Harness, "", ""
+	return m
+}
+
+// draftRoute is where a draft for this worktree goes: the router on who
+// asks, the feature and the place, never on the request's text.
+func draftRoute(ctx context.Context, a *app.App, o aisession.Options, f ai.FeatureID) (aiwork.Route, error) {
+	req, _ := aisession.RequesterFrom(ctx)
+	sessions, err := aiManagerOf(o).List(ctx)
+	if err != nil {
+		return aiwork.Route{}, err
+	}
+	place, err := aiwork.PlaceOf(ctx, a.Repo.Dir, sessions)
+	if err != nil {
+		return aiwork.Route{}, err
+	}
+	return aiwork.DecideDraft(req, place, f)
+}
+
+// queueDraft queues the prepared draft as the next turn of the active
+// session rt names. Its answer becomes that turn's draft; nothing is
+// applied.
+func queueDraft(ctx context.Context, o aisession.Options, p ai.Prepared, man ai.Manifest, rt aiwork.Route) (AIDraftQueued, error) {
+	req, _ := aisession.RequesterFrom(ctx)
+	f, err := aiManagerOf(o).FollowUp(ctx, rt.Session, p.Prompt(), aisession.FollowUp{
+		By: req, Feature: string(man.Feature), Record: ai.Record(man), Untrusted: true, Targets: p.Targets(), Queued: time.Now(),
+	})
+	if err != nil {
+		return AIDraftQueued{}, aiRefused(err)
+	}
+	return AIDraftQueued{Session: rt.Session, Turn: f.Turn, State: "queued", Feature: string(man.Feature), Route: rt,
+		Next: fmt.Sprintf("agentflow ai status %s (its turn %d draft is listed there and in the console's AI panel)", rt.Session, f.Turn)}, nil
 }
 
 // waitDraft reads the store until the draft's result is there, the
@@ -263,8 +435,17 @@ func runAIDraft(ctx context.Context, call command.CLICall[aiDraftIn], in aiDraft
 	case ai.Manifest:
 		printManifest(os.Stdout, v)
 		return nil
+	case AIDraftSummary:
+		printManifest(os.Stdout, v.Manifest)
+		printRoute(os.Stdout, v)
+		return nil
 	case ai.Draft:
 		return printDraftResult(os.Stdout, v)
+	case AIDraftResult:
+		return printDraftResult(os.Stdout, v.Draft)
+	case AIDraftQueued:
+		printQueued(os.Stdout, v)
+		return nil
 	case AIDraftRunning:
 		if !v.foreground {
 			return call.Env.Print(v, nil)
@@ -344,6 +525,10 @@ func confirmDraft(yes bool, run func(token string) (any, error)) (any, error) {
 	b, _ := json.Marshal(p.Summary)
 	_ = json.Unmarshal(b, &m)
 	printManifest(os.Stderr, m)
+	var sum AIDraftSummary
+	if json.Unmarshal(b, &sum) == nil && sum.Route.Target != "" {
+		printRoute(os.Stderr, sum)
+	}
 	if !yes && !strings.HasPrefix(strings.ToLower(askLine("Send this to "+printable(m.HarnessName)+"? [y/N]: ")), "y") {
 		return nil, errors.Join(errors.New("cancelled: nothing was sent"), p.Cancel())
 	}
@@ -423,6 +608,34 @@ func printManifest(w io.Writer, m ai.Manifest) {
 	fmt.Fprintf(w, "Prompt:    %d bytes, sha256 %s\n", m.Bytes, m.PromptSHA256)
 	fmt.Fprintf(w, "Time limit: %s\n", m.MaxDuration)
 	fmt.Fprintf(w, "Never sent: %s\n", strings.Join(m.NeverSent, "; "))
+}
+
+// printRoute shows where the draft goes and why, in agentflow's words.
+func printRoute(w io.Writer, s AIDraftSummary) {
+	fmt.Fprintf(w, "Runs in:   %s", printable(string(s.Route.Target)))
+	if s.Route.Session != "" {
+		fmt.Fprintf(w, " %s (harness %s)", s.Route.Session, printable(s.Route.Harness))
+	}
+	fmt.Fprintf(w, "\n           %s\n", s.Route.Reason)
+	if s.Warning != "" {
+		fmt.Fprintf(w, "Warning:   %s\n", s.Warning)
+	}
+}
+
+// personRules reports whether a session's turns run under its starter's
+// allow rules: a session a person started, whose ceiling was not raised.
+func personRules(ceiling string) bool { return ceiling != aisession.CeilingConfirm }
+
+// errDraftQueued ends --ai when the wait for the turn's draft ended first
+// (its time limit, or Ctrl-C): nothing is used and the command exits 1.
+// The turn stays queued.
+func errDraftQueued(q AIDraftQueued) error {
+	return fmt.Errorf("stopped waiting for the draft: turn %d of session %s is still queued or running, and nothing was used. Its draft appears in agentflow ai status %s and in the console's AI panel; run the command again with its text", q.Turn, q.Session, q.Session)
+}
+
+// printQueued shows a draft queued on the active session.
+func printQueued(w io.Writer, q AIDraftQueued) {
+	fmt.Fprintf(w, "Draft queued as turn %d of session %s. %s\nIts draft appears with: %s\n", q.Turn, q.Session, q.Route.Reason, q.Next)
 }
 
 // printDraftResult prints a draft: its state; per candidate its target,

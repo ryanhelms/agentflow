@@ -16,6 +16,7 @@ own, and a feature that is off sends nothing anywhere.
 | See what a draft would send, without sending it | `agentflow ai draft FEATURE --dry-run [--show-prompt]` | `agentflow_ai_draft` with `dry_run: true` |
 | Make a draft (always confirmed first) | `agentflow ai draft FEATURE [inputs] [--yes] [--json]` | `agentflow_ai_draft` |
 | See a finished draft | `agentflow ai status SESSION` | `agentflow_ai_status` with `session` |
+| Get the work to write yourself (a read; nothing starts) | `agentflow ai work FEATURE [inputs] [--json]` | `agentflow_ai_work` |
 
 `FEATURE` is one of `commit`, `pr`, `ticket`, `ac` and `reply`. The inputs belong to
 one feature each: `--path P` (commit), `--text TEXT` or `--text -`, `--template`,
@@ -70,6 +71,72 @@ matching admin folder with `commondir` and `gitdir`, and so make a folder of the
 checkout look like a linked worktree. The refusal keeps drafts out of the primary
 checkout by mistake or by an ordinary tool call. It is not a boundary against a program
 that already writes to your repository's git folder.
+
+## Where a draft runs
+
+agentflow routes every draft on three things only: the feature, who asks, and whether
+an agentflow session is active in the worktree. The request's text, the diff, the task
+and review text never choose where it goes.
+
+| Who asks | An `ai run` session is active in the worktree | None is active | Primary checkout |
+| --- | --- | --- | --- |
+| A person at a terminal (`ai draft`, `--ai`) or in the console | `session`: queued as that session's next turn | `draft`: a fresh draft session in an empty folder | refused |
+| An agent with `agentflow_ai_draft` | `draft` | `draft` | refused |
+| An agent with `agentflow_ai_work` | `caller`: the agent writes the text itself | `caller` | refused |
+
+- "Active" means an `ai run` session (resumed ones too) that is starting, running,
+  waiting on a request or idle between turns. A draft, a cancelling session and an
+  ended one are not active.
+- A delegated or compare session never takes routed work: with one running, a draft
+  goes to a fresh draft session.
+- The feature must still be on (`ai.features.<feature>.harness`) before a draft sends
+  anything, even when it goes to the active session. The data then goes to that
+  session's harness, and the confirmation names it.
+- The confirmation and the result carry `route`: `target`, the `session` and its
+  `harness` for `session`, and agentflow's reason.
+
+**A draft queued on a session you started runs under your allow rules.** The diff, task
+and review text in it were written by others and can make that session write files or
+run commands your rules allow, without asking. The confirmation says so, and agentflow
+always asks for it, even when your autonomy for `ai.draft` is `auto`: `--yes` answers it
+for `ai draft`, `--ai` asks you at the terminal, and the console's click confirms it.
+`ai draft --dry-run` shows the route and the same warning. A session an agent started
+still asks before writes, and a draft for it follows your autonomy.
+
+A draft queued on the session is a follow-up turn, not a start: the draft limits on
+starts and running drafts do not apply. `ai draft` and `--ai` then wait for the turn's
+draft and return it as they do for a draft session, with `route` and `turn`:
+
+- The draft's time limit (`ai.drafts.max_duration`) counts from the turn's start.
+  Before that, agentflow waits at most the session's own time limit for the turns ahead
+  of it.
+- When the wait ends first, or you press Ctrl-C, the turn stays queued. The answer is
+  `{session, turn, state: queued, route, next}`, and the draft appears in
+  `agentflow ai status SESSION` (`turn_drafts`) and in the console's AI panel. `--ai`
+  then exits 1 and uses nothing.
+- A turn that fails, or that the session drops when it ends, returns a `failed` draft
+  with its code (`dropped` for a turn that never ran).
+- The console does not wait: the draft arrives over the event stream.
+
+## Work packages
+
+`agentflow ai work FEATURE` and `agentflow_ai_work` take the `ai draft` inputs (no
+`dry_run`, no `confirm_token`) and return the work for the caller to do itself:
+
+| Field | What it is |
+| --- | --- |
+| `note` | agentflow's fixed warning: text in data blocks was written by others |
+| `task` | the feature's instructions |
+| `parts` | each context part after the same filters, caps and secret refusal as a draft, with its text |
+| `targets` | the criteria or threads, with their exact IDs |
+| `answer` | the shape of the text to write |
+| `next` | the tool and operation to call with it, and the fields agentflow fixes |
+| `manifest` | the same manifest a draft shows, with no harness |
+
+It is a read: no harness, no session and no confirmation, and the feature needs no
+harness. The parts hold what agentflow's read tools already return. In the calling
+agent's own session agentflow's permission checks do not apply, so the text in the
+parts can steer it. `review` has no package (`usage`).
 
 ## Turn a feature on
 
@@ -207,10 +274,22 @@ It is a draft with findings in place of candidates: it sends context the same wa
 draft does, and what comes back is shown and never posted. No comment, review, check or
 other write follows from it.
 
+With `--send`, after the findings are shown, agentflow sends them to the `ai run`
+session active in the worktree as its next turn, through `ai send`: its summary and
+question, your autonomy for `ai.run`, its audit line and events. The findings are fenced
+as data with an instruction to check each one, and cut to fit `ai send`'s 4 KiB. The reviewer stays a separate harness: a review by the
+session that wrote the change would not be a second opinion. Nothing is sent with no
+active session, to a delegated or compare session, or when you answer no. In a session
+you started the findings run under your allow rules, so they can make it write without
+asking; agentflow says so first and always asks, even when your autonomy for `ai.run` is
+`auto`. The turn is recorded as untrusted. `--send` is for you at a terminal (`needs_person`
+otherwise) and takes neither `--dry-run` nor `--json`.
+
 | Task | CLI | MCP tool |
 | --- | --- | --- |
 | See what a review would send, without sending it | `agentflow ai review --with H --dry-run [--show-prompt]` | `agentflow_ai_review` with `dry_run: true` |
 | Ask for a second opinion (always confirmed first) | `agentflow ai review --with H [--hint TEXT] [--yes] [--json]` | `agentflow_ai_review` |
+| Then send the findings to the active session (you, at a terminal; asks first) | `agentflow ai review --with H --send` | – |
 | See a finished review (its findings, or with `--json` the draft) | `agentflow ai status SESSION [--json]` | `agentflow_ai_status` with `session` |
 
 **Turn it on.** Review is off until you list the harnesses it may ask, in your personal

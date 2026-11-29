@@ -71,6 +71,11 @@ func tasksDraft(ctx context.Context, env command.CLIEnv, a *app.App, in aiDraftI
 	switch v := out.(type) {
 	case ai.Draft:
 		d = v
+	case AIDraftResult:
+		d = v.Draft
+	case AIDraftQueued:
+		printQueued(os.Stdout, v)
+		return nil, errDraftQueued(v)
 	case AIDraftRunning:
 		if !v.foreground {
 			return nil, env.Print(v, nil)
