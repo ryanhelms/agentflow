@@ -213,8 +213,9 @@ then refuses every `config set` and `config undo` save that is not a person's.
 ## Only a person adds or changes a harness
 
 An entry of `ai.harnesses.overrides` chooses the program agentflow runs for a harness
-and what that program receives. In your account's own agentflow home (`~/.agentflow`),
-only a person can add, change or remove one: on the **Settings** page, or with
+and what that program receives. In your account's own agentflow home (`~/.agentflow`,
+or the older `~/.devflow`), only a person can add, change or remove one: on the
+**Settings** page, or with
 `config set` or `config undo` in a terminal outside an AI agent and outside an AI
 session. Anyone else is refused (`needs_person`), and a `confirm_token` or an approval
 does not change this.
@@ -233,8 +234,12 @@ settings:
   off that list. Read its command and arguments before you do. An agent cannot change
   or undo its offer.
 
-Where the rule does not apply:
+Limits of the rule:
 
+- **An offer can meet a later harness.** A plugin or an agentflow update can later add
+  a harness with the ID you offered earlier. The two then merge, and the offered
+  fields win. The harness stays off. If you switch it on, you get the offered fields,
+  so read them first.
 - **Another agentflow home.** A home set with `AGENTFLOW_HOME`, such as the temporary
   one of a test, is not covered, unless its `config.yml` is or links to the file in
   your own home. This includes a home of your own that you moved there for good.

@@ -125,6 +125,9 @@ func (s *Service) commit(ctx context.Context, p *plan, operation, undoOf, token 
 	if p.preview.Status != StatusOK {
 		return p.preview, nil
 	}
+	// The personal file is checked and written at one path, every link on the
+	// way followed now: apply refuses when the way leads elsewhere by then.
+	p.files.personal.abs = followLinks(p.files.personal.abs)
 	class, action, related := p.gate()
 	id, _ := policy.OperationIDOf(token)
 	audit := func(outcome, code string) {
@@ -280,6 +283,9 @@ func (s *Service) offered(id string, was, next map[string]harnessdef.Definition,
 	return err == nil && !defined[id]
 }
 
+// loadOverlay is agentflow's overlay; tests replace it.
+var loadOverlay = harness.LoadOverlay
+
 // definedHarnesses are the IDs the pinned registry, agentflow's overlay or an
 // installed plugin, enabled or not, defines.
 func (s *Service) definedHarnesses() (map[string]bool, error) {
@@ -287,7 +293,7 @@ func (s *Service) definedHarnesses() (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	overlay, err := harness.LoadOverlay()
+	overlay, err := loadOverlay()
 	if err != nil {
 		return nil, err
 	}
@@ -299,8 +305,8 @@ func (s *Service) definedHarnesses() (map[string]bool, error) {
 		out[id] = true
 	}
 	homes := []string{s.Home}
-	if account, err := config.AccountAgentflowHome(); err == nil {
-		homes = append(homes, account)
+	if account, err := config.AccountAgentflowHomes(); err == nil {
+		homes = append(homes, account...)
 	}
 	for _, home := range homes {
 		reg, err := manifest.ReadRegistry(home)
@@ -317,14 +323,17 @@ func (s *Service) definedHarnesses() (map[string]bool, error) {
 }
 
 // writesAccountFile reports whether the personal file this save writes is the
-// account's own: the home is config.AccountAgentflowHome(), or its config.yml
-// is, or links to, the account's. When that cannot be told, it is.
+// account's own: the home is ~/.agentflow or ~/.devflow of the account
+// (config.AccountAgentflowHomes), or the file is, or links to, the config.yml
+// of one of them. When that cannot be told, it is.
 func (s *Service) writesAccountFile(p *plan) bool {
-	account, err := config.AccountAgentflowHome()
+	homes, err := config.AccountAgentflowHomes()
 	if err != nil {
 		return true
 	}
-	return samePlace(s.Home, account) || samePlace(p.files.personal.abs, filepath.Join(account, "config.yml"))
+	return slices.ContainsFunc(homes, func(home string) bool {
+		return samePlace(s.Home, home) || samePlace(p.files.personal.abs, filepath.Join(home, "config.yml"))
+	})
 }
 
 // samePlace reports whether a and b lead to the same file or folder, links
@@ -541,6 +550,13 @@ func (s *Service) apply(ctx context.Context, p *plan, id, undoOf string) (any, e
 	if now.revisions() != p.files.revisions() {
 		return nil, fmt.Errorf("a settings file changed after the review: %w", policy.ErrChanged)
 	}
+	// The same content is not the same file: a home or a config.yml that has
+	// become a link since commit checked it, to the account's file for one,
+	// is not written.
+	moved := func() bool { return followLinks(now.personal.abs) != p.files.personal.abs }
+	if p.touches(config.FieldPersonal) && moved() {
+		return nil, fmt.Errorf("the personal settings file moved after the review: %w", policy.ErrChanged)
+	}
 	// A save that cannot be journaled would leave the previous record to
 	// be undone over it: refuse before writing anything.
 	if err := s.journalWritable(); err != nil {
@@ -575,7 +591,8 @@ func (s *Service) apply(ctx context.Context, p *plan, id, undoOf string) (any, e
 	}
 	personalDone := false
 	if p.touches(config.FieldPersonal) {
-		if err := writePersonalFile(now.personal.abs, p.next[0]); err != nil {
+		// Asked again: publishing the repository half takes time.
+		if moved() || writePersonalFile(p.files.personal.abs, p.next[0]) != nil {
 			if !repoDone {
 				return nil, errors.New("could not write the personal settings")
 			}

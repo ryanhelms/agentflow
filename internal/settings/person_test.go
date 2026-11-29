@@ -14,6 +14,8 @@ import (
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/config"
+	"github.com/ryanhelms/agentflow/internal/configconsole"
+	"github.com/ryanhelms/agentflow/internal/gitx"
 	"github.com/ryanhelms/agentflow/internal/plugin/manifest"
 	"github.com/ryanhelms/agentflow/internal/policy"
 	"github.com/ryanhelms/agentflow/internal/settings"
@@ -332,6 +334,32 @@ func TestOverridePersonOnly(t *testing.T) {
 	}
 }
 
+// Each field of an entry counts on its own, the sign-in check fields and
+// no_version among them.
+func TestOverridePersonOnlyEachField(t *testing.T) {
+	const checked = "ai:\n  harnesses:\n    overrides:\n      mine:\n        name: Mine\n        command: my-agent\n" +
+		"        kind: adapter\n        status_from: self\n        status_args: [status]\n        status_signed_in: [0]\n" +
+		"        status_signed_out: [1]\n        status_signed_out_line: Signed out\n        status_source: here\n"
+	for field, v := range map[string]any{
+		"status_from":            "base",
+		"status_args":            []string{"whoami"},
+		"status_signed_in":       []int{2},
+		"status_signed_out":      []int{3},
+		"status_signed_out_line": "Not signed in",
+		"status_source":          "there",
+		"no_version":             true,
+	} {
+		t.Run(field, func(t *testing.T) {
+			f := accountFixture(t, checked)
+			cs := change(set(mineID+"."+field, v))
+			for who, ctx := range notPersons(t) {
+				f.refusedNeedsPerson(t, who, func() (any, error) { return f.svc.Save(ctx, cs, "", noGate(t)) })
+			}
+			saves(t, f.saving(asPerson(t), cs))
+		})
+	}
+}
+
 // An offered harness is new, defined nowhere else and switched off.
 func TestOverridePersonOnlyOffer(t *testing.T) {
 	refused := func(t *testing.T, f *fixture, edits []settings.Edit, names string) {
@@ -536,6 +564,153 @@ func TestOverridePersonOnlyAccountHome(t *testing.T) {
 		t.Cleanup(config.OverrideAccountHome(account))
 		refused(t, f)
 	})
+}
+
+// Both folders that can be the account's own home are covered: which one is
+// in use changes when a folder is made or removed.
+func TestOverridePersonOnlyBothAccountFolders(t *testing.T) {
+	for own, other := range map[string]string{".devflow": ".agentflow", ".agentflow": ".devflow"} {
+		for name, otherToo := range map[string]bool{"alone": false, "beside " + other: true} {
+			t.Run(own+" "+name, func(t *testing.T) {
+				f := newFixture(t, "task-1")
+				account := t.TempDir()
+				f.home = filepath.Join(account, own)
+				if err := os.Mkdir(f.home, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("AGENTFLOW_HOME", f.home)
+				t.Cleanup(config.OverrideAccountHome(account))
+				f.writePersonal(t, overridden)
+				if otherToo {
+					if err := os.Mkdir(filepath.Join(account, other), 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				f.refusedNeedsPerson(t, "an agent", func() (any, error) {
+					return f.svc.Save(t.Context(), change(set(mineID+".command", "other-agent")), "", noGate(t))
+				})
+			})
+		}
+	}
+}
+
+// accountFile makes an account home whose personal file holds content, and
+// returns that file. The fixture's home stays a temporary one.
+func accountFile(t *testing.T, content string) string {
+	t.Helper()
+	account := t.TempDir()
+	own := filepath.Join(account, ".agentflow", "config.yml")
+	if err := os.Mkdir(filepath.Dir(own), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(own, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(config.OverrideAccountHome(account))
+	return own
+}
+
+// swaps turn a temporary home into the account's after it was checked.
+var swaps = map[string]func(home, own string) error{
+	"config.yml becomes a link": func(home, own string) error {
+		path := filepath.Join(home, "config.yml")
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+		return os.Symlink(own, path)
+	},
+	"the home becomes a link": func(home, own string) error {
+		if err := os.Rename(home, home+".was"); err != nil {
+			return err
+		}
+		return os.Symlink(filepath.Dir(own), home)
+	},
+}
+
+// swapping runs swap after the gate has let the save through.
+func (f *fixture) swapping(t *testing.T, swap func(home, own string) error, own string) settings.Gate {
+	return func(g app.OperationGate) (*app.Pending, error) {
+		pend, err := f.app.GateOperation(g)
+		if err == nil && pend == nil {
+			if err := swap(f.home, own); err != nil {
+				t.Error(err)
+			}
+		}
+		return pend, err
+	}
+}
+
+func unchanged(t *testing.T, own, content string) {
+	t.Helper()
+	b, err := os.ReadFile(own)
+	if err != nil || string(b) != content {
+		t.Errorf("the account's file: %q, %v; want it unchanged", b, err)
+	}
+}
+
+// A temporary home that comes to lead to the account's file between the check
+// and the write is not written: the same content is not the same file.
+func TestOverridePersonOnlyHomeSwapped(t *testing.T) {
+	cs := change(set(mineID+".command", "other-agent"))
+	for name, swap := range swaps {
+		t.Run(name+" before a save", func(t *testing.T) {
+			f := newFixture(t, "task-1")
+			own := accountFile(t, overridden)
+			f.writePersonal(t, overridden)
+			token := asks(t, f.saving(t.Context(), cs))
+			out, err := f.svc.Save(t.Context(), cs, token, f.swapping(t, swap, own))
+			if !errors.Is(err, policy.ErrChanged) {
+				t.Errorf("got %#v, %v; want a changed refusal", out, err)
+			}
+			unchanged(t, own, overridden)
+		})
+		t.Run(name+" before an undo", func(t *testing.T) {
+			f := newFixture(t, "task-1")
+			own := accountFile(t, overridden)
+			f.writePersonal(t, overridden)
+			saves(t, f.saving(t.Context(), cs))
+			// The account's file holds what the temporary one holds now.
+			now := f.personal(t)
+			if err := os.WriteFile(own, []byte(now), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			token := asks(t, f.undoing(t.Context()))
+			out, err := f.svc.Undo(t.Context(), settings.UndoRequest{}, token, f.swapping(t, swap, own))
+			if !errors.Is(err, policy.ErrChanged) {
+				t.Errorf("got %#v, %v; want a changed refusal", out, err)
+			}
+			unchanged(t, own, now)
+		})
+		// Publishing the repository half takes time: the path is asked again.
+		t.Run(name+" while publishing", func(t *testing.T) {
+			f := newFixture(t, "task-1")
+			own := accountFile(t, overridden)
+			f.writePersonal(t, overridden)
+			f.svc.Publisher = swappingPublisher{f.pub, func() {
+				if err := swap(f.home, own); err != nil {
+					t.Error(err)
+				}
+			}}
+			both := change(cs.Edits[0], set("repo:commit.subject_max", 60))
+			token := asks(t, f.saving(t.Context(), both))
+			out, err := f.saving(t.Context(), both)(token)
+			if res, ok := out.(settings.PartialResult); err != nil || !ok || res.Status != settings.StatusPartial {
+				t.Errorf("got %#v, %v; want a partial save", out, err)
+			}
+			unchanged(t, own, overridden)
+		})
+	}
+}
+
+type swappingPublisher struct {
+	settings.Publisher
+	swap func()
+}
+
+func (p swappingPublisher) Publish(ctx context.Context, repo *gitx.Repo, plan configconsole.PublicationPlan, path, original, content string, draft bool, taskRef string) (settings.Publication, error) {
+	out, err := p.Publisher.Publish(ctx, repo, plan, path, original, content, draft, taskRef)
+	p.swap()
+	return out, err
 }
 
 // A needs_person refusal of either rule is audited, on save and on undo.
