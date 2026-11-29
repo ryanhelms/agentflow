@@ -36,6 +36,9 @@ type AISendPlan struct {
 	// one at the confirm ceiling.
 	Asks   string `json:"asks"`
 	Prompt string `json:"prompt"` // sanitized: the bytes the session gets (M1)
+	// Untrusted is set when the prompt carries data written by others
+	// (ai review --send's findings), never from a tool input.
+	Untrusted bool `json:"untrusted,omitempty"`
 }
 
 func sendRefusal(code, msg, fix string) error {
@@ -82,8 +85,10 @@ func (a *App) AISendPrepare(ctx context.Context, o aisession.Options, id aisessi
 	return AISendPlan{Session: s.ID, Harness: s.Harness, Worktree: tildePath(s.Worktree), Ceiling: ceiling, Asks: asks, Prompt: prompt}, nil
 }
 
-// AISend queues the turn.
-func (a *App) AISend(ctx context.Context, o aisession.Options, id aisession.ID, prompt string) (AISendResult, error) {
+// AISend queues the turn. untrusted marks a prompt that carries data
+// written by others, in the turn's record and events; only agentflow's own
+// callers set it (ai review --send), never a tool input.
+func (a *App) AISend(ctx context.Context, o aisession.Options, id aisession.ID, prompt string, untrusted bool) (AISendResult, error) {
 	if err := a.sendCheck(ctx); err != nil {
 		return AISendResult{}, err
 	}
@@ -95,7 +100,7 @@ func (a *App) AISend(ctx context.Context, o aisession.Options, id aisession.ID, 
 	if err != nil {
 		return AISendResult{}, err
 	}
-	f, err := m.FollowUp(ctx, id, prompt, aisession.FollowUp{})
+	f, err := m.FollowUp(ctx, id, prompt, aisession.FollowUp{Untrusted: untrusted})
 	if err != nil {
 		return AISendResult{}, refused(err)
 	}

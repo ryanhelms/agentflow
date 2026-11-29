@@ -201,11 +201,18 @@ func aiDraft(ctx context.Context, a *app.App, in aiDraftIn) (any, error) {
 		}
 	}
 	if in.DryRun {
+		if rt.Target == aiwork.Session {
+			// Where it would run, and the allow-rules warning.
+			return summary, nil
+		}
 		return summary.Manifest, nil
 	}
-	// An agent is always asked (Force turns its auto into confirm); a
-	// person's own auto holds for their own drafts.
-	pending, err := a.GateOperation(app.OperationGate{Class: policy.Remote, Action: ActionDraft, Summary: summary, Token: in.ConfirmToken, Force: !isPerson(ctx)})
+	// An agent is always asked (Force turns its auto into confirm). A
+	// person's own auto holds for their own drafts, except a turn that
+	// carries the request's data into a session under their allow rules:
+	// that one always asks, so they see the route and the warning.
+	force := !isPerson(ctx) || (rt.Target == aiwork.Session && personRules(rt.Ceiling))
+	pending, err := a.GateOperation(app.OperationGate{Class: policy.Remote, Action: ActionDraft, Summary: summary, Token: in.ConfirmToken, Force: force})
 	if err != nil || pending != nil {
 		return pending, err
 	}
@@ -428,6 +435,10 @@ func runAIDraft(ctx context.Context, call command.CLICall[aiDraftIn], in aiDraft
 	case ai.Manifest:
 		printManifest(os.Stdout, v)
 		return nil
+	case AIDraftSummary:
+		printManifest(os.Stdout, v.Manifest)
+		printRoute(os.Stdout, v)
+		return nil
 	case ai.Draft:
 		return printDraftResult(os.Stdout, v)
 	case AIDraftResult:
@@ -611,11 +622,15 @@ func printRoute(w io.Writer, s AIDraftSummary) {
 	}
 }
 
-// errDraftQueued ends --ai when its draft was queued on the active session:
-// this build cannot wait for a turn's draft, so nothing is used and the
-// command exits 1.
+// personRules reports whether a session's turns run under its starter's
+// allow rules: a session a person started, whose ceiling was not raised.
+func personRules(ceiling string) bool { return ceiling != aisession.CeilingConfirm }
+
+// errDraftQueued ends --ai when the wait for the turn's draft ended first
+// (its time limit, or Ctrl-C): nothing is used and the command exits 1.
+// The turn stays queued.
 func errDraftQueued(q AIDraftQueued) error {
-	return fmt.Errorf("the draft runs as turn %d of session %s, and this build cannot wait for it: read it with agentflow ai status %s, then run the command with its text", q.Turn, q.Session, q.Session)
+	return fmt.Errorf("stopped waiting for the draft: turn %d of session %s is still queued or running, and nothing was used. Its draft appears in agentflow ai status %s and in the console's AI panel; run the command again with its text", q.Turn, q.Session, q.Session)
 }
 
 // printQueued shows a draft queued on the active session.

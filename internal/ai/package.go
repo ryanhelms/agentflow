@@ -21,6 +21,11 @@ import (
 // and size cap. No harness is routed, no session is checked or started,
 // and the feature needs no harness: the data goes only to the caller.
 func PrepareWork(ctx context.Context, a *app.App, r Request) (Prepared, error) {
+	// precheck skips the primary checkout for review, since ai review keeps
+	// its own checks; ai work refuses there for every feature.
+	if r.Feature == FeatureReview && !Nested(ctx) && a != nil && a.Repo != nil && a.Repo.Dir != "" && InPrimaryCheckout(ctx, a.Repo.Dir) {
+		return Prepared{}, RefusePrimary()
+	}
 	f, err := precheck(ctx, a, r)
 	if err != nil {
 		return Prepared{}, err

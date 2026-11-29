@@ -1046,7 +1046,8 @@ session is active in the worktree, never from the request's text:
 The confirmation shows where the draft runs and why (`route`). **A session you started
 keeps your allow rules for that turn.** The diff, task and review text in the draft were
 written by others and can make that session write files or run commands your rules
-allow, without asking. A session an agent started still asks. A delegated or compare
+allow, without asking, so agentflow always asks before it sends a draft or review
+findings to such a session, even under `auto`. A session an agent started still asks. A delegated or compare
 session never takes a draft; a fresh draft session writes it.
 
 `agentflow ai work FEATURE` (and `agentflow_ai_work`) takes the `ai draft` inputs and

@@ -115,6 +115,7 @@ func TestPrimaryCheckoutRefusesAI(t *testing.T) {
 						{"ai", "draft", "commit", "--dry-run", "--show-prompt"},
 						{"ai", "work", "commit"},
 						{"ai", "work", "pr", "--json"},
+						{"ai", "work", "review"},
 						{"commit", "--ai"},
 						{"commit", "--ai", "--prepare"},
 						{"pr", "--ai"},

@@ -29,6 +29,9 @@ type aiSendIn struct {
 	// Command-line only.
 	yes    bool
 	asJSON bool
+	// untrusted is set by ai review --send only: the prompt carries data
+	// written by others. No flag or tool input sets it.
+	untrusted bool
 }
 
 var aiSendSpec = command.Spec[aiSendIn, app.AISendResult]{
@@ -87,12 +90,16 @@ var aiSendSpec = command.Spec[aiSendIn, app.AISendResult]{
 		if err != nil {
 			return command.Plan{}, err
 		}
-		// R30: for anyone but a person, auto counts as confirm.
-		return command.Plan{Summary: plan, Force: !isPerson(ctx)}, nil
+		plan.Untrusted = in.untrusted
+		// R30: for anyone but a person, auto counts as confirm. Data
+		// written by others going into a session under a person's allow
+		// rules always asks, so the person sees the warning.
+		force := !isPerson(ctx) || (in.untrusted && personRules(plan.Ceiling))
+		return command.Plan{Summary: plan, Force: force}, nil
 	},
 	Run: func(ctx context.Context, a *app.App, in aiSendIn) (any, error) {
 		ctx = aiRequester(ctx, a)
-		return a.AISend(ctx, AIOptions(a), aisession.ID(in.Session), in.Prompt)
+		return a.AISend(ctx, AIOptions(a), aisession.ID(in.Session), in.Prompt, in.untrusted)
 	},
 }
 

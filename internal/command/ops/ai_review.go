@@ -338,7 +338,7 @@ func sendFindings(ctx context.Context, call command.CLICall[aiReviewIn], d ai.Dr
 		fmt.Println("Warning: " + aiwork.PersonRulesWarning)
 	}
 	inv, origin := reviewSendInvoker(), call.Env.Origin(a)
-	in := aiSendIn{Session: string(s.ID), Prompt: aiwork.FindingsPrompt(d, aisession.MaxPrompt)}
+	in := aiSendIn{Session: string(s.ID), Prompt: aiwork.FindingsPrompt(d, aisession.MaxPrompt), untrusted: true}
 	return call.Env.Confirm(false, func(token string) (any, error) {
 		next := in
 		next.ConfirmToken = token

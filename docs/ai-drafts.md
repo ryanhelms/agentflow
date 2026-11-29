@@ -97,8 +97,11 @@ and review text never choose where it goes.
 
 **A draft queued on a session you started runs under your allow rules.** The diff, task
 and review text in it were written by others and can make that session write files or
-run commands your rules allow, without asking. The confirmation says so. A session an
-agent started still asks before writes.
+run commands your rules allow, without asking. The confirmation says so, and agentflow
+always asks for it, even when your autonomy for `ai.draft` is `auto`: `--yes` answers it
+for `ai draft`, `--ai` asks you at the terminal, and the console's click confirms it.
+`ai draft --dry-run` shows the route and the same warning. A session an agent started
+still asks before writes, and a draft for it follows your autonomy.
 
 A draft queued on the session is a follow-up turn, not a start: the draft limits on
 starts and running drafts do not apply. `ai draft` and `--ai` then wait for the turn's
@@ -278,7 +281,8 @@ as data with an instruction to check each one, and cut to fit `ai send`'s 4 KiB.
 session that wrote the change would not be a second opinion. Nothing is sent with no
 active session, to a delegated or compare session, or when you answer no. In a session
 you started the findings run under your allow rules, so they can make it write without
-asking; agentflow says so first. `--send` is for you at a terminal (`needs_person`
+asking; agentflow says so first and always asks, even when your autonomy for `ai.run` is
+`auto`. The turn is recorded as untrusted. `--send` is for you at a terminal (`needs_person`
 otherwise) and takes neither `--dry-run` nor `--json`.
 
 | Task | CLI | MCP tool |

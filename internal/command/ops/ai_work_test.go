@@ -185,11 +185,12 @@ func TestPersonDraftRoutesToSession(t *testing.T) {
 	if json.Unmarshal([]byte(m.turns[0].Record), &rec) != nil || rec.Harness != "busy" || rec.HarnessName != "busy" || rec.Path != "" {
 		t.Errorf("record %s", m.turns[0].Record)
 	}
-	// commit --ai gets the turn's draft and asks "Use this draft?"; with
-	// no yes it commits nothing.
+	// commit --ai asks before it sends the data to the session, even
+	// under auto (the turn carries untrusted data into a session with the
+	// person's allow rules); with no yes nothing is queued.
 	var aiErr error
 	out := captureStdout(t, func() { aiErr = taskRun(t, env, inv, "commit", "--ai") })
-	if aiErr == nil || !strings.Contains(aiErr.Error(), "not used") || !strings.Contains(out, "feat: add notes") || len(m.turns) != 2 {
+	if aiErr == nil || !strings.Contains(aiErr.Error(), "nothing was sent") || len(m.turns) != 1 {
 		t.Errorf("commit --ai: %v\n%s", aiErr, out)
 	}
 	// A turn the session dropped returns a failed draft with its code.
@@ -348,5 +349,57 @@ func TestReviewSendQueuesFindings(t *testing.T) {
 	captureStdout(t, func() { err = ops.SendFindingsForTest(t.Context(), r.a, env, inv, d) })
 	if err != nil || len(m.turns) != 1 {
 		t.Errorf("no active session: %v %+v", err, m.turns)
+	}
+}
+
+// Untrusted data going into a session under a person's allow rules always
+// asks, even when that person's autonomy is auto: a routed draft (--yes
+// answers it for ai draft, as the who-may-do-what table says) and review
+// --send's findings. A session at the confirm ceiling keeps autonomy.
+func TestUntrustedTurnsAlwaysAsk(t *testing.T) {
+	r := newDraftOps(t, config.Autonomy{Local: config.Auto, Remote: config.Auto,
+		Actions: map[string]config.Level{ops.ActionDraft: config.Auto, aisession.ActionRun: config.Auto}})
+	m := routed(t, r)
+	person(t)
+	_, inv := recording()
+	// No yes: the auto policy does not queue the turn.
+	no := &commandtest.Env{App: r.a}
+	if err := taskRun(t, no, inv, "ai", "draft", "commit", "--json"); err == nil || len(m.turns) != 0 {
+		t.Fatalf("without a yes: %v, %d turns", err, len(m.turns))
+	}
+	// --yes answers the question: a token is applied.
+	yes := &commandtest.Env{App: r.a}
+	if err := taskRun(t, yes, inv, "ai", "draft", "commit", "--json", "--yes"); err != nil || len(m.turns) != 1 {
+		t.Fatalf("--yes: %v, %d turns", err, len(m.turns))
+	}
+	if len(yes.Tokens) != 2 || yes.Tokens[1] == "" {
+		t.Errorf("--yes applied no token: %v", yes.Tokens)
+	}
+	// The dry run shows the route and the warning.
+	dry := &commandtest.Env{App: r.a}
+	if err := taskRun(t, dry, inv, "ai", "draft", "commit", "--json", "--dry-run"); err != nil {
+		t.Fatal(err)
+	}
+	var sum ops.AIDraftSummary
+	if json.Unmarshal(dry.Out.Bytes(), &sum) != nil || sum.Route.Target != aiwork.Session || sum.Warning != aiwork.PersonRulesWarning || sum.Feature != "commit" {
+		t.Errorf("dry run: %s", dry.Out.String())
+	}
+	// Findings: declined under auto, then sent and marked untrusted.
+	d := ai.Draft{Session: "ais_00000000000000000000000000000def", Feature: ai.FeatureReview, State: ai.DraftReady,
+		Findings: []ai.Finding{{Severity: "low", Title: "Typo", Detail: "In the README."}}}
+	var err error
+	captureStdout(t, func() { err = ops.SendFindingsForTest(t.Context(), r.a, &commandtest.Env{App: r.a}, inv, d) })
+	if err == nil || len(m.turns) != 1 {
+		t.Fatalf("findings without a yes: %v, %d turns", err, len(m.turns))
+	}
+	captureStdout(t, func() { err = ops.SendFindingsForTest(t.Context(), r.a, &commandtest.Env{App: r.a, Answer: true}, inv, d) })
+	if err != nil || len(m.turns) != 2 || !m.turns[1].Untrusted {
+		t.Fatalf("findings: %v %+v", err, m.turns)
+	}
+	// A session at the confirm ceiling: the person's auto holds.
+	m.active.Ceiling = aisession.CeilingConfirm
+	held := &commandtest.Env{App: r.a}
+	if err := taskRun(t, held, inv, "ai", "draft", "commit", "--json"); err != nil || len(m.turns) != 3 || len(held.Tokens) != 1 {
+		t.Errorf("confirm ceiling: %v, %d turns, tokens %v", err, len(m.turns), held.Tokens)
 	}
 }
