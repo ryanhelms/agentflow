@@ -69,7 +69,8 @@ func CheckFollowUp(s Session, req Requester, f FollowUp, promptLen, maxTurns int
 	case s.Kind != "" || s.Elsewhere:
 		return refuse(AnswerNotFound, "Only an ai run session takes follow-up turns.", "Start one with agentflow ai run.")
 	case !activeForFollowUp(s):
-		return refuse(AnswerEnded, "The session has ended.", "Start a new one with agentflow ai run.")
+		// None active (the operation table): not_found.
+		return refuse(AnswerNotFound, "The session has ended.", "Start a new one with agentflow ai run.")
 	case req.Kind == RequesterAgent && s.StartedBy.Kind != RequesterAgent:
 		// R30: an agent queues only on a session an agent started.
 		return refuse(AnswerNeedsPerson, "An agent may send turns only to a session an agent started.", "Ask the person to run agentflow ai send in their own terminal.")
@@ -135,7 +136,7 @@ func (s *fileStore) enqueue(id ID, prompt string, f FollowUp, check func(Session
 		}
 		dir := s.path(id, queueDir)
 		if _, err := os.Stat(filepath.Join(dir, queueClosedFile)); err == nil {
-			return refuse(AnswerEnded, "The session takes no more turns.", "Start a new one with agentflow ai run.")
+			return refuse(AnswerNotFound, "The session takes no more turns.", "Start a new one with agentflow ai run.")
 		}
 		if err := mkdirPrivate(dir); err != nil {
 			return err

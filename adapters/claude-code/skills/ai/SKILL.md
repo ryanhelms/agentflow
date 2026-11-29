@@ -71,7 +71,7 @@ agent started; the session runs it on the same harness after its current turn.
 It always returns `needs_confirmation`: show the user the summary and apply the
 `confirm_token` only after they say yes. A session the user started is refused
 (`needs_person`): tell the user to run `agentflow ai send SESSION PROMPT` in their
-own terminal. `limit_turns`, `limit_queue` and `ended` are refusals to report.
+own terminal. `not_found`, `limit_turns` and `limit_queue` are refusals to report.
 
 `agentflow_ai_cancel` (`session`) stops a session. It follows the user's
 autonomy policy, so it may return `needs_confirmation` first: show the summary

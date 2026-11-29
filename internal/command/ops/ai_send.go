@@ -62,7 +62,7 @@ var aiSendSpec = command.Spec[aiSendIn, app.AISendResult]{
 	MCP: &command.MCP{Tool: "agentflow_ai_send", Annotations: command.LocalWrite,
 		Description: "Queue a follow-up turn on an AI session an agent started, in this repository: the session runs the prompt on the same harness after its current turn. " +
 			"It always returns needs_confirmation first: show the user the summary (session, harness, worktree, turn, how its writes are decided, prompt) and call again with confirm_token only after the user approves. " +
-			"A session a person started is refused (needs_person): ask the person to run agentflow ai send. Refusals carry a code and a fix (not_found, ended, limit_turns, limit_queue, nested): report them, do not work around them."},
+			"A session a person started is refused (needs_person): ask the person to run agentflow ai send. Refusals carry a code and a fix (not_found, limit_turns, limit_queue, nested): report them, do not work around them."},
 	Policy: command.Policy{Class: policy.Local, Action: aisession.ActionRun, Gate: command.GateByInvoker, AuditByInvoker: true},
 	Events: command.ScopeWorktree,
 	Token:  func(in *aiSendIn) *string { return &in.ConfirmToken },

@@ -129,8 +129,7 @@ agentflow ai send SESSION "Now add a test for it"
 
 | Refusal | Why |
 | --- | --- |
-| `not_found` | no ai run session with that ID in this repository |
-| `ended` | the session has ended or is ending |
+| `not_found` | no active ai run session with that ID in this repository: none, or it has ended or is ending |
 | `needs_person` | an agent sent to a session a person started |
 | `limit_turns` | `ai.sessions.max_turns` turns are run or queued |
 | `limit_queue` | 3 turns are already queued |

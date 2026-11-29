@@ -156,7 +156,7 @@ func TestFollowUpTurns(t *testing.T) {
 	if joined := strings.Join(answers, ""); !strings.Contains(joined, "Turn 1 done.") || !strings.Contains(joined, "Turn 3 done.") {
 		t.Errorf("transcript messages %q", joined)
 	}
-	if _, err := r.m.FollowUp(ctx, s.ID, "Late", aisession.FollowUp{}); refusal(t, err) != aisession.AnswerEnded {
+	if _, err := r.m.FollowUp(ctx, s.ID, "Late", aisession.FollowUp{}); refusal(t, err) != aisession.AnswerNotFound {
 		t.Errorf("a follow-up on an ended session: %v", err)
 	}
 }
@@ -455,8 +455,8 @@ func TestCheckFollowUp(t *testing.T) {
 		{"session", running, aisession.Requester{Kind: aisession.RequesterSession}, aisession.FollowUp{}, 5, aisession.RefuseNested},
 		{"draft", with(running, func(s *aisession.Session) { s.Kind = aisession.KindDraft }), personReq, aisession.FollowUp{}, 5, aisession.AnswerNotFound},
 		{"delegate", with(running, func(s *aisession.Session) { s.Kind = aisession.KindDelegate }), personReq, aisession.FollowUp{}, 5, aisession.AnswerNotFound},
-		{"cancelling", with(running, func(s *aisession.Session) { s.State = aisession.StateCancelling }), personReq, aisession.FollowUp{}, 5, aisession.AnswerEnded},
-		{"ended", with(running, func(s *aisession.Session) { s.State = aisession.StateEnded }), personReq, aisession.FollowUp{}, 5, aisession.AnswerEnded},
+		{"cancelling", with(running, func(s *aisession.Session) { s.State = aisession.StateCancelling }), personReq, aisession.FollowUp{}, 5, aisession.AnswerNotFound},
+		{"ended", with(running, func(s *aisession.Session) { s.State = aisession.StateEnded }), personReq, aisession.FollowUp{}, 5, aisession.AnswerNotFound},
 		{"max turns", with(running, func(s *aisession.Session) { s.Turns, s.Queued = 3, 2 }), personReq, aisession.FollowUp{}, 5, aisession.RefuseLimitTurns},
 		{"queue", with(running, func(s *aisession.Session) { s.Queued = aisession.MaxQueued }), personReq, aisession.FollowUp{}, 10, aisession.RefuseLimitQueue},
 	} {
