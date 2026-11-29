@@ -392,7 +392,9 @@ func TestUntrustedTurnsAlwaysAsk(t *testing.T) {
 	if err == nil || len(m.turns) != 1 {
 		t.Fatalf("findings without a yes: %v, %d turns", err, len(m.turns))
 	}
-	captureStdout(t, func() { err = ops.SendFindingsForTest(t.Context(), r.a, &commandtest.Env{App: r.a, Answer: true}, inv, d) })
+	captureStdout(t, func() {
+		err = ops.SendFindingsForTest(t.Context(), r.a, &commandtest.Env{App: r.a, Answer: true}, inv, d)
+	})
 	if err != nil || len(m.turns) != 2 || !m.turns[1].Untrusted {
 		t.Fatalf("findings: %v %+v", err, m.turns)
 	}
