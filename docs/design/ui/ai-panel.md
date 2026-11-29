@@ -73,6 +73,7 @@ The tag's text carries the state; the tone and the mark's shape repeat it.
 | `starting`, `initializing`, `creating` | Starting | `--info` | hollow circle, pulsing |
 | `running` | Running | `--info` | hollow circle, pulsing |
 | `waiting` | Waiting for you | `--warn` | half-filled circle |
+| `idle` | Between turns | neutral | dashed circle, still |
 | `cancelling` | Cancelling | `--warn` | half-filled circle |
 | `ended`, `end_turn` | Finished | `--ok` | filled circle |
 | `ended`, `cancelled` | Cancelled | neutral | hollow circle |
@@ -104,6 +105,106 @@ From top to bottom:
 | Totals | context tokens, the cost "reported by the harness. Agentflow does not check it.", tool calls, and requests asked, allowed and rejected |
 
 The requests sit above everything that grows, so new output never moves them.
+
+## Turns, the queue and the ceiling
+
+A session can run more than one prompt turn (phase 10A, ADR "Phase 10A follow-up
+turns"). The page shows only what `AISession.turns`, `AISession.queued`, the state `idle`,
+the session's items and `AIDraft.turn` and `AIDraft.route` carry.
+
+| Case | The page shows |
+| --- | --- |
+| `idle` | the tag **Between turns** and "The last turn ended. The harness stays open for another turn, then the session ends." With turns queued: "The queued turn starts next." It does not say how long the session stays open: `ai.sessions.stay` is not in the state |
+| `running`, `turns` over 1 | "The agent is working on turn 3." |
+| `turns` over 1, or `queued` | **Turns** among the facts and a line on the row: "3 turns so far · 1 queued" ("3 turns" once the session ended) |
+| A queued turn and **Cancel session** | the question adds "The queued turn is dropped and never runs." |
+| The summary | sessions between turns are counted apart: "2 sessions · 1 running · 1 between turns." |
+
+**Each turn's start is a heading in the stream.** Every `prompt` item after the first is a
+turn's start: an `h4` "Turn 2 started" with a rule above it, and a closed **What turn 2 was
+asked** that holds the prompt as text. When a session has more than one turn, "Turn 1
+started" heads the stream too and points to **Prompt**. Items carry no turn number, so
+turns are counted in order. When older items are no longer kept (`truncated`), the count
+could be wrong, so the heading reads "A new turn started" with no number.
+
+**The ceiling.** Facts say what asks first:
+
+| Session | **Limits** says |
+| --- | --- |
+| an agent started it | "An agent started this session. Everything except reading inside the worktree asks you first." (unchanged) |
+| a person started it, `ceiling` empty, live or more than one turn | "Your allow rules apply to every turn of this session. Work routed here can carry text others wrote, such as a diff or review comments, and that text can make it write without asking." |
+| a person started it, `ceiling` `confirm`, the raise note kept | "From turn 4 on, everything except reading inside the worktree asks you first. That turn came from someone other than you." |
+| a person started it, `ceiling` `confirm`, no raise note | "Everything except reading inside the worktree asks you first." (a session Agentflow started for routed work, or a raise whose note is no longer kept) |
+
+The session host writes the raise as an `info` item, just before that turn's prompt. The page
+draws it as **Asks you first** in the warning tone, so it sits right above the turn that
+raised it. The turn number comes from the note's own words ("Turn 4 came from someone
+other than…"), which only Agentflow writes. If the wording changes, the note shows as an
+ordinary note and the facts leave the number out.
+
+**Routed draft turns.** A routed draft is listed under `drafts` with its session's ID and
+`turn` once its draft is written. The turn's heading then adds "Agentflow routed draft work
+here. The draft this turn wrote is under Draft with AI." When a person started the session
+and the turn ran before any raise, it also says, in the warning tone: "This turn ran under
+your allow rules. Its data was written by others and could make it write without asking."
+Before the draft is written, nothing in the state says a turn carries routed work, so the
+page cannot mark it.
+
+**Where a draft ran.** The draft view shows a box **Where this draft ran** above the
+candidates, from `AIDraft.route`:
+
+| Fact | Shows |
+| --- | --- |
+| Where it ran | `draft`: "A fresh draft session"; `session`: "A turn of this worktree's session"; `new`: "A new session in this worktree"; anything else: "A place this console does not know" |
+| What that means | the route's `reason` (Agentflow's words), or the page's own sentence when there is none. For `session` always the page's own sentence: the route's reason says "running", which stops being true when the session ends |
+| Turn | "Turn 3 of the session", for a turn's draft |
+| Data went to, Asks you first now | for `session` and `new`: the harness, and "Every write and command." (`confirm`, and always for `new`) or "Anything your allow rules do not allow." |
+| **Show the session** | a button that selects the session and moves focus to its name, when the session is listed |
+
+For `session` with a session a person started, the box warns about their allow rules.
+`route.ceiling` is the session's ceiling now, not the one the turn ran under, so the page
+compares the draft's turn with the turn whose note raised the ceiling:
+
+| Ceiling now | The box says |
+| --- | --- |
+| not `confirm` | "This session uses your allow rules. The data in this request was written by others and can make it write without asking." |
+| `confirm`, raised after this turn | "This turn ran under your allow rules, before the session began to ask first. …" |
+| `confirm`, raise note not kept | "This turn may have run under your allow rules. …" |
+| `confirm`, raised at or before this turn | no warning |
+
+Under R30 a person-started session's ceiling is never raised today (only a person may queue
+on it), so the last three rows cover a rule change. A draft from a daemon before phase 10A has no route and reads as a fresh draft
+session.
+
+**Before Send.** Lane 10A.2's `POST api/ai/draft` answer adds `route` and `warning`. The
+confirm step then shows a box **Where this draft would run** right above **Send**: "Where
+it will run", "Data goes to" (the manifest's harness), "Asks you first" (nothing for a draft
+session; "Every write and command." for `new` or a `confirm` ceiling; otherwise "Anything
+your allow rules do not allow."), the reason, and `warning` as Agentflow wrote it. **Send**
+is `aria-describedby` the title, that box and the status line. The route and the warning are
+announced once, with the list. For `session` the box adds "It waits for the session's
+current turn, so the draft can take as long as that turn. Cancel draft cannot stop it: only
+Cancel session on that session does." The console's answer to a queued turn is `202 {}`, so
+after **Send** the page says the turn is queued and that its draft appears when the turn
+ends; it waits up to an hour for it, not two minutes, and does not say "has not shown up
+yet". If the session ends before the turn runs, no draft appears: the session's own row
+shows how it ended. An older console sends no route, and the step looks as before.
+
+A turn's draft carries its session's starter and start time, not its own. So its row reads
+"Written by turn 3 of a session", its facts say **Session started by**, and it has no
+**Started**, **Ended** or **Cancel draft** (a cancel would stop the whole session). **What
+this draft sent** points to the turn's prompt in the session's stream, because a turn's
+draft has no manifest. Drafts are told apart by session and turn, so two turns of one
+session are two rows.
+
+**Announced**, one sentence per session and update: "Session Claude Agent: turn 3 started"
+in place of the change back to running, "between turns", "2 turns queued" when the queue
+grows, and "everything except reading now asks you first" when the ceiling rises. A turn's
+draft is announced once, when it appears: "Commit message draft from turn 3: ready to read,
+1 candidate."
+
+There is still no box to type a prompt in. A follow-up turn is queued from a terminal with
+`agentflow ai send`.
 
 ## Permission cards
 
@@ -407,3 +508,17 @@ Then open `http://127.0.0.1:41736/w/first/`. Add `?view=stream` to watch output 
 `testdata/ai/demo.js` writes the frames and answers **Allow once**, **Reject** and
 **Cancel**. Its fourth request is a command with a program inside the worktree, three
 variables and a hidden character; its fifth is a read through a link.
+
+`go test ./internal/webui -run 'TestAITurnsBrowser|TestAIDraftRouteConfirm'` runs
+`testdata/ai-turns/ai-turns-test.js` and `ai-route-confirm-test.js` (the confirm step with a
+route and a warning, against the fake draft endpoints). The first covers
+between turns, the queue, turn headings, a raised ceiling, routed draft turns with their
+route, the allow-rules sentences, what is announced, and that the page sends nothing. To
+look at turns without a backend:
+
+```bash
+AGENTFLOW_AI_TURNS_DEMO=127.0.0.1:41740 go test ./internal/webui -run TestAITurnsDemo -timeout 0
+```
+
+Then open `http://127.0.0.1:41740/w/first/`. Add `?view=play` to watch a session move
+through its turns, or `?view=raised` for a ceiling a later turn raised.

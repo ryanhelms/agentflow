@@ -482,7 +482,7 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-row-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
 .ai-row-name { min-width: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
 .ai-row-asks { color: var(--warn); font-size: var(--fs-xs); font-weight: 650; }
-.ai-row-start, .ai-row-path { color: var(--text-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.ai-row-start, .ai-row-path, .ai-row-turns { color: var(--text-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .ai-row-branch { justify-self: start; max-width: 100%; padding: .05rem .3rem; border: var(--keyline) solid var(--border); background: var(--surface-2); }
 .ai-row[aria-current=true] .ai-row-branch { background: var(--surface); }
 
@@ -497,6 +497,9 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-state[data-tone=warn] > .state-mark { background: linear-gradient(to right, currentColor 50%, transparent 50%); }
 .ai-state[data-tone=bad] { color: var(--bad); background: var(--bad-bg); }
 .ai-state[data-tone=bad] > .state-mark { border-radius: 0; background: currentColor; }
+/* Between turns (phase 10A): alive but doing nothing, so a dashed ring that does not pulse. */
+.ai-state[data-tone=idle] { color: var(--text); background: var(--surface-2); }
+.ai-state[data-tone=idle] > .state-mark { border-style: dashed; }
 
 /* The selected session. */
 .ai-session-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
@@ -518,6 +521,7 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-cancel { margin-top: var(--s-4); }
 .ai-cancel-confirm { max-width: 62ch; padding: var(--s-3); border: var(--keyline) solid var(--border-strong); border-inline-start: 3px solid var(--bad); background: var(--surface-2); font-size: var(--fs-sm); }
 .ai-cancel-actions { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); margin-top: var(--s-3); }
+.ai-cancel-queued { margin-top: var(--s-2); font-weight: 600; }
 .button.secondary.ai-danger { border-color: var(--bad); color: var(--bad); }
 .button.secondary.ai-danger:hover:enabled { border-color: var(--bad); color: var(--bad); background: var(--bad-bg); }
 .ai-cancel-status { margin-top: var(--s-2); color: var(--text-muted); font-size: var(--fs-sm); }
@@ -607,6 +611,13 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-event { color: var(--text-muted); overflow-wrap: anywhere; }
 .ai-item[data-tone=warn] > .ai-event { color: var(--warn); }
 .ai-item[data-tone=bad] > .ai-event { color: var(--bad); }
+/* A turn's start (phase 10A): a rule across the stream and a heading, so turns read apart without colour. */
+.ai-item[data-kind=turn] { padding-top: var(--s-3); border-top: 2px solid var(--border-strong); }
+.ai-items > .ai-item[data-kind=turn]:first-child { padding-top: 0; border-top: 0; }
+.ai-item[data-kind=turn][data-tone=warn] { padding-inline-start: var(--s-3); border-inline-start: 3px solid var(--warn); }
+.ai-turn-title { color: var(--text); font: 700 var(--fs-sm)/1.45 var(--font); letter-spacing: 0; }
+.ai-turn-note { max-width: 78ch; margin-top: var(--s-1); }
+.ai-item[data-kind=ceiling] > .ai-event { padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--warn); color: var(--text); background: var(--warn-bg); }
 .ai-more { margin-top: var(--s-1); }
 .ai-more > summary { font-size: var(--fs-xs); }
 .ai-text { max-height: 22rem; overflow: auto; margin: var(--s-2) 0 0; padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--border); color: var(--text); background: var(--surface); font-size: var(--fs-xs); line-height: 1.55; tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -650,6 +661,7 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
   .ai-asks, .ai-ask, .ai-ask-facts, .ai-mark, .ai-ask-leads { border-color: CanvasText; }
   .ai-row[aria-current=true] { outline: 2px solid Highlight; outline-offset: -2px; }
   .ai-state > .state-mark { color: CanvasText; }
+  .ai-item[data-kind=turn], .ai-item[data-kind=ceiling] > .ai-event, .ai-draft-route { border-color: CanvasText; }
 }
 
 /* The draft view on the AI sessions page (docs/design/ui/ai-draft.md). Tokens only: light and dark share these rules. */
@@ -681,6 +693,11 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-draft-manifest .ai-ask-label, .ai-draft-sent .ai-ask-label { margin-top: var(--s-3); }
 .ai-draft-manifest .ai-ask-label:first-child { margin-top: 0; }
 .ai-draft-held { max-width: 78ch; margin-top: var(--s-3); font-size: var(--fs-sm); }
+/* Where a draft ran (phase 10A): its own box above the facts. */
+.ai-draft-route { max-width: 52rem; margin-top: var(--s-4); padding: var(--s-3); border: var(--keyline) solid var(--border-strong); border-inline-start: 3px solid var(--border-strong); background: var(--surface); }
+.ai-draft-route[data-target=session], .ai-draft-route[data-target=new] { border-inline-start-color: var(--accent); }
+.ai-draft-route > .ai-facts { margin-top: 0; }
+.ai-draft-route-open { margin-top: var(--s-3); }
 .ai-draft-parts { width: 100%; margin-top: var(--s-3); border-collapse: collapse; font-size: var(--fs-sm); }
 .ai-draft-parts caption { padding-bottom: var(--s-1); color: var(--text); font-weight: 700; text-align: start; }
 .ai-draft-parts th, .ai-draft-parts td { padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--border-strong); font-weight: 400; text-align: start; vertical-align: top; }

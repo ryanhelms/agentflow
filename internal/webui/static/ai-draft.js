@@ -54,6 +54,7 @@
   const armAfter = 1200;               // how long Send waits after it appeared or moved
   const startWithin = 10000;           // how long "Sent" waits for the stream to show the draft
   const forgetAfter = 120000;          // when the page stops waiting for a draft it sent
+  const forgetTurnAfter = 3600000;     // the same for a queued turn, which waits for the session's current turn
 
   // A command line for bash, zsh and fish. A word of plain characters is
   // written as it is, unless it starts with = or %, which zsh and fish
@@ -126,7 +127,19 @@
     default: return {label: "Unknown state", tone: "neutral", live: false, detail: "This console does not know this draft state. Update Agentflow." + code};
     }
   }
-  const cancellable = draft => draft.state === "starting" || draft.state === "running";
+  // A draft a session's turn wrote is cancelled only with its session, so
+  // the draft view offers no Cancel for it.
+  const cancellable = draft => (draft.state === "starting" || draft.state === "running") && draft.route.target !== "session";
+
+  // Where a draft ran (phase 10A, aiwork.Route), in Agentflow's words.
+  const routeTargets = ["draft", "session", "new"];
+  // The name, and what it means when the route gives no reason.
+  const routeNames = {
+    draft: ["A fresh draft session", "It ran in an empty folder with no tools, so it could not change files."],
+    session: ["A turn of this worktree's session", "It ran as a follow-up turn of the agentflow session in this worktree, which has the worktree's files and terminals."],
+    new: ["A new session in this worktree", "It asks you before every write and command."],
+    unknown: ["A place this console does not know", "Update Agentflow to see what it means."]
+  };
 
   // The readers. They are defensive: unknown fields are ignored and missing
   // ones read as empty, so the shape can grow. k is the kit of ai-panel.js.
@@ -227,14 +240,28 @@
       };
     }
 
+    // The route a draft ran on. A daemon before phase 10A sends none: a
+    // draft was then always a fresh draft session.
+    function route(raw, harness) {
+      raw = record(raw);
+      if (!raw) return {target: "draft", session: "", harness, ceiling: "", reason: ""};
+      const session = text(raw.session);
+      return {
+        target: pick(raw.target, routeTargets, "unknown"), session: sessionForm.test(session) ? session : "",
+        harness: shown(raw.harness, 64), ceiling: pick(raw.ceiling, ["confirm"]), reason: shown(raw.reason, 300)
+      };
+    }
     function draft(raw) {
       raw = record(raw);
       const id = text(raw?.session);
       if (!raw || !sessionForm.test(id)) return null;
       const feature = pick(raw.feature, featureIDs);
       const harness = shown(raw.harness, 64);
+      // Every draft a session's turns wrote carries that session's ID, so
+      // the list tells them apart by the turn too.
+      const turn = count(raw.turn);
       return {
-        id, feature, label: featureNames[feature] || "Draft", harness, name: shown(raw.harness_name, 64) || harness || "Harness",
+        id, key: turn ? id + ":" + turn : id, turn, route: route(raw.route, harness), feature, label: featureNames[feature] || "Draft", harness, name: shown(raw.harness_name, 64) || harness || "Harness",
         worktree: shown(raw.worktree, 1024), branch: shown(raw.branch, 256),
         state: pick(raw.state, draftStates, "unknown"), code: plainCode.test(text(raw.code)) ? raw.code : "",
         startedBy: pick(raw.started_by, ["person", "agent"]), created: time(raw.created_at), ended: time(raw.ended_at),
@@ -265,11 +292,11 @@
       }
       for (const item of list(raw.drafts)) {
         const next = draft(item);
-        if (next && !seen.has(next.id) && drafts.length < maxDrafts) { seen.add(next.id); drafts.push(next); }
+        if (next && !seen.has(next.key) && drafts.length < maxDrafts) { seen.add(next.key); drafts.push(next); }
       }
       return {features, drafts, offers: Array.isArray(raw.features)};
     }
-    return {state, manifest, draft, candidate, issue};
+    return {state, manifest, draft, candidate, issue, route};
   }
 
   // options: those of AgentflowAI.createAI ({root, announce, request,
@@ -341,7 +368,7 @@
       });
       return button;
     }
-    const draft = () => current?.drafts.find(item => item.id === selected) || null;
+    const draft = () => current?.drafts.find(item => item.key === selected) || null;
     const offered = id => current?.features.find(item => item.id === id && item.available) || null;
     const settings = () => options.settingsRoute ? options.settingsRoute("ai") : "#settings?group=ai";
     const offline = () => live.state === "offline";
@@ -578,7 +605,7 @@
         if (bytes(input.hint) > maxHint) return fail("The hint is too long.", "ai-draft-hint");
       }
       const turn = ++sequence, asked = feature;
-      const known = new Set((current?.drafts || []).map(item => item.id));
+      const known = new Set((current?.drafts || []).map(item => item.key));
       step = "preparing";
       note = {text: "Agentflow is gathering what this draft would send. Nothing is sent yet.", bad: false};
       render();
@@ -602,12 +629,17 @@
         find("ai-draft-title").focus({preventScroll: true});
         return;
       }
-      confirm = {id: confirmForm.test(id) ? id : "", manifest: read.manifest(answer.manifest), until: now() + confirmFor, armedAt: now() + armFor, place: "", said: ""};
+      // Phase 10A: where the draft would run, and for a session a person
+      // started the allow-rules warning, both Agentflow's words. An older
+      // console sends neither: the draft then runs in a fresh draft session.
+      const going = record(answer.route) ? read.route(answer.route, "") : null;
+      const warning = shown(answer.warning, 600);
+      confirm = {id: confirmForm.test(id) ? id : "", manifest: read.manifest(answer.manifest), route: going, warning, until: now() + confirmFor, armedAt: now() + armFor, place: "", said: ""};
       step = "confirm";
       note = {text: "", bad: false};
       render();
       find("ai-draft-confirm-title").focus();
-      options.announce("Nothing has been sent yet. Read what this draft would send, then choose Send or Discard.");
+      options.announce("Nothing has been sent yet. Read what this draft would send, then choose Send or Discard." + (going ? " " + goingSentence(going) : "") + (warning ? " " + warning : ""));
     }
 
     // ---- The reader's decision ----
@@ -616,6 +648,38 @@
     function where(button) {
       const box = button.getBoundingClientRect();
       return [Math.round(box.top + scrollY), Math.round(box.left + scrollX), Math.round(box.width)].join(":");
+    }
+    // Where the draft would run, said once in the announcement and shown
+    // next to Send.
+    function goingSentence(r) {
+      if (r.target === "session") return "It would run as a turn of the agentflow session in this worktree.";
+      if (r.target === "new") return "It would run in a new session in this worktree, which asks before every write and command.";
+      if (r.target === "draft") return "It would run in a fresh draft session that cannot change files.";
+      return "It would run in a place this console does not know.";
+    }
+    const confirmRouteNames = {draft: "A fresh draft session", session: "A turn of this worktree's session", new: "A new session in this worktree", unknown: "A place this console does not know"};
+    function confirmRouteView(r, warning, m) {
+      const out = [];
+      const facts = element("dl", "", "ai-facts");
+      facts.append(term("Where it will run", confirmRouteNames[r.target]));
+      facts.append(term("Data goes to", m?.name || r.harness || "Not reported"));
+      facts.append(term("Asks you first", r.target === "draft" ? "Nothing to ask: a draft session gets no files, commands or tools." : r.ceiling === "confirm" || r.target === "new" ? "Every write and command." : "Anything your allow rules do not allow."));
+      if (r.reason) facts.append(term("Why there", r.reason));
+      out.push(facts);
+      if (r.target === "session") out.push(element("p", "It waits for the session's current turn, so the draft can take as long as that turn. Cancel draft cannot stop it: only Cancel session on that session does.", "ai-ask-fixed"));
+      if (warning) out.push(element("p", warning, "ai-warn"));
+      return out;
+    }
+    function routeBox() {
+      let box = find("ai-draft-confirm-route");
+      if (!box) {
+        box = element("div", "", "ai-draft-route ai-draft-confirm-route");
+        box.id = "ai-draft-confirm-route";
+        box.setAttribute("role", "group");
+        box.setAttribute("aria-label", "Where this draft would run");
+        find("ai-draft-confirm-time").before(box);
+      }
+      return box;
     }
     function renderConfirm() {
       const box = find("ai-draft-confirm");
@@ -626,6 +690,12 @@
       const name = featureNames[feature] || "Draft";
       put(find("ai-draft-confirm-lead"), "Nothing has been sent yet. This is everything a " + name.toLowerCase() + " draft would send from this computer. Send starts the draft. Discard sends nothing.");
       refill(find("ai-draft-confirm-body"), confirm.id + ":" + (m?.hash || ""), () => manifestView(m, true));
+      const going = routeBox();
+      going.hidden = !confirm.route;
+      if (confirm.route) {
+        going.dataset.target = confirm.route.target;
+        refill(going, confirm.id + ":" + JSON.stringify(confirm.route) + ":" + confirm.warning, () => confirmRouteView(confirm.route, confirm.warning, m));
+      }
       const left = confirm.until - t, over = left <= 0;
       const whole = Boolean(confirm.id && m && m.complete);
       const blocked = find("ai-draft-confirm-blocked");
@@ -637,6 +707,8 @@
       put(clock_, over ? "The time to send ran out. Nothing was sent. Request the draft again." : whole ? "Send within " + remaining(left) + ". After that, nothing is sent." : "");
       clock_.dataset.state = over ? "over" : left <= 60000 ? "soon" : "";
       const send = find("ai-draft-send"), discard = find("ai-draft-discard");
+      // Send is described by where it runs and the warning, not only by the title.
+      send.setAttribute("aria-describedby", "ai-draft-confirm-title" + (confirm.route ? " ai-draft-confirm-route" : "") + " ai-draft-confirm-status");
       put(send.querySelector(".ai-draft-send-label"), "Send to " + (m?.name || "the harness"));
       if (over && !confirm.over) {
         // Said once; focus stays on a control that is still there.
@@ -688,8 +760,8 @@
         confirm.said = "The button just " + (moved ? "moved" : "appeared") + ". Read the list, then choose again.";
         return renderConfirm();
       }
-      const turn = ++sequence, asked = feature, name = confirm.manifest.name;
-      const known = new Set((current?.drafts || []).map(item => item.id));
+      const turn = ++sequence, asked = feature, name = confirm.manifest.name, toSession = confirm.route?.target === "session";
+      const known = new Set((current?.drafts || []).map(item => item.key));
       step = "sending";
       confirm.said = "Sending…";
       renderConfirm();
@@ -706,9 +778,13 @@
         find("ai-draft-compose-title").focus();
         return;
       }
-      pending = {feature: asked, at: now(), known};
+      pending = {feature: asked, at: now(), known, session: toSession};
       step = "";
-      note = {text: "Sent to " + name + ". The draft appears under Drafts when it starts.", bad: false};
+      // A turn's draft is listed only when the turn ends (the console's
+      // answer to a queued turn is 202 with nothing in it).
+      note = {text: toSession
+        ? "Sent to " + name + " as a queued turn of the session in this worktree. Its draft appears under Drafts when that turn ends, which can take as long as the session's current turn. Cancel draft cannot stop it: only Cancel session on that session does."
+        : "Sent to " + name + ". The draft appears under Drafts when it starts.", bad: false};
       render();
       find("ai-draft-title").focus({preventScroll: true});
     }
@@ -716,6 +792,9 @@
     // ---- The drafts ----
 
     function startedText(item) {
+      // A turn's draft carries its session's starter and start time, not
+      // the draft's own, so the row names the turn instead.
+      if (item.turn) return "Written by turn " + item.turn + " of a session";
       const who = item.startedBy === "agent" ? "Requested by an agent" : item.startedBy === "person" ? "Requested by you" : "Requested";
       return who + (item.created ? " at " + clock(item.created, now()) : "");
     }
@@ -723,28 +802,28 @@
       const row = element("li");
       const button = element("button", "", "ai-row");
       button.type = "button";
-      button.dataset.draft = item.id;
+      button.dataset.draft = item.key;
       const view = stateView(item);
       const head = element("span", "", "ai-row-head");
       head.append(element("strong", item.label, "ai-row-name"), stateTag(view.label, view.tone));
       button.append(head, element("span", startedText(item), "ai-row-start"));
       if (item.branch) button.append(element("code", item.branch, "ai-row-branch"));
       if (item.worktree) button.append(element("span", item.worktree, "ai-row-path"));
-      if (item.id === selected) button.setAttribute("aria-current", "true");
-      button.addEventListener("click", () => select(item.id, true));
+      if (item.key === selected) button.setAttribute("aria-current", "true");
+      button.addEventListener("click", () => select(item.key, true));
       row.append(button);
       return row;
     }
     function renderList() {
       const target = find("ai-draft-list");
       const focused = target.contains(document.activeElement) ? document.activeElement.dataset?.draft : "";
-      const signature = JSON.stringify(current.drafts.map(item => [item.id, item.state, item.code, item.startedBy, item.created, item.branch, item.worktree, item.id === selected]));
+      const signature = JSON.stringify(current.drafts.map(item => [item.key, item.state, item.code, item.startedBy, item.created, item.branch, item.worktree, item.route.target, item.key === selected]));
       if (refill(target, signature, () => current.drafts.map(buildRow))) {
         (target.querySelector('.ai-row[data-draft="' + focused + '"]') || find("ai-draft-title")).focus({preventScroll: true});
       }
     }
     function select(id, byReader) {
-      if (!current?.drafts.some(item => item.id === id)) return;
+      if (!current?.drafts.some(item => item.key === id)) return;
       selected = id;
       render();
       if (byReader) find("ai-draft-item-title").focus({preventScroll: true});
@@ -844,6 +923,8 @@
       }
       if (item.warnings.length) out.push(notes(item.warnings, "ai-draft-warnings"));
       if (item.denied) out.push(element("p", "The harness asked " + plural(item.denied, "time") + " for a file, a command or a tool. A draft gets none, so Agentflow refused.", "ai-warn ai-draft-denied"));
+      // Where it ran comes before what it wrote, so the reader knows whose words these are first.
+      out.push(...routeView(item));
       const result = item.result;
       if (result?.candidates.length) {
         out.push(element("h4", plural(result.candidates.length, "candidate"), "ai-draft-part-title"));
@@ -870,16 +951,57 @@
         out.push(again);
       }
       const facts = element("dl", "", "ai-facts");
-      facts.append(term("Requested by", item.startedBy === "agent" ? "An agent" : item.startedBy === "person" ? "You" : "Not reported"), term("Harness", item.name + (item.harness && item.harness !== item.name ? " (" + item.harness + ")" : "")));
+      const who = item.startedBy === "agent" ? "An agent" : item.startedBy === "person" ? "You" : "Not reported";
+      // A turn's draft is read from its session: who started that session, not who asked for the draft.
+      facts.append(term(item.turn ? "Session started by" : "Requested by", who), term("Harness", item.name + (item.harness && item.harness !== item.name ? " (" + item.harness + ")" : "")));
       if (item.worktree) facts.append(term("Worktree", element("code", item.worktree)));
       if (item.branch) facts.append(term("Branch", element("code", item.branch)));
-      if (item.created) facts.append(term("Started", clock(item.created, now())));
-      if (item.ended) facts.append(term("Ended", clock(item.ended, now())));
-      facts.append(term("Draft", element("code", item.id)));
+      if (item.created && !item.turn) facts.append(term("Started", clock(item.created, now())));
+      if (item.ended && !item.turn) facts.append(term("Ended", clock(item.ended, now())));
+      facts.append(term(item.turn ? "Session" : "Draft", element("code", item.id)));
       out.push(facts);
       const sent = element("details", "", "ai-more ai-draft-sent");
-      sent.append(element("summary", "What this draft sent"), ...manifestView(item.manifest, false));
+      sent.append(element("summary", "What this draft sent"), ...(item.turn
+        ? [element("p", "Turn " + item.turn + " of the session wrote this draft. What the turn was asked is in that session's stream, under Turn " + item.turn + ".", "ai-ask-fixed")]
+        : manifestView(item.manifest, false)));
       out.push(sent);
+      return out;
+    }
+
+    // Where the draft ran, from its route (phase 10A): the target in
+    // Agentflow's words, the session and the harness that got the data,
+    // and what the session may do without asking.
+    function routeView(item) {
+      const r = item.route, out = [];
+      const box = element("section", "", "ai-draft-route");
+      box.dataset.target = r.target;
+      box.setAttribute("aria-label", "Where this draft ran");
+      const facts = element("dl", "", "ai-facts");
+      // For a turn, the page's own words: the route's reason says "running", which stops being true when the session ends.
+      facts.append(term("Where it ran", routeNames[r.target][0]), term("What that means", (r.target !== "session" && r.reason) || routeNames[r.target][1]));
+      if (item.turn) facts.append(term("Turn", "Turn " + item.turn + " of the session"));
+      if (r.target === "session" || r.target === "new") {
+        const harness = r.harness && r.harness !== item.harness ? r.harness : item.name + (item.harness && item.harness !== item.name ? " (" + item.harness + ")" : "");
+        facts.append(term("Data went to", harness || "Not reported"));
+        // A new session always asks first. A session's ceiling is the one it has now, not the one the turn ran under.
+        facts.append(term("Asks you first now", r.ceiling === "confirm" || r.target === "new" ? "Every write and command." : item.startedBy === "person" ? "Anything your allow rules do not allow." : "Not reported."));
+      }
+      box.append(facts);
+      // A session a person started keeps their allow rules for routed work (owner answer 10).
+      if (r.target === "session" && item.startedBy === "person") {
+        // Compare the turn with the one that raised the ceiling, when the session's note is still kept.
+        const raised = r.ceiling === "confirm" ? k.raisedAt?.(item.id) || 0 : 0;
+        if (r.ceiling !== "confirm") box.append(element("p", "This session uses your allow rules. The data in this request was written by others and can make it write without asking.", "ai-warn"));
+        else if (raised && item.turn < raised) box.append(element("p", "This turn ran under your allow rules, before the session began to ask first. Its data was written by others and could make it write without asking.", "ai-warn"));
+        else if (!raised) box.append(element("p", "This turn may have run under your allow rules. Its data was written by others and could make it write without asking.", "ai-warn"));
+      }
+      if (r.session && k.hasSession?.(r.session)) {
+        const button = element("button", "Show the session", "button secondary small ai-draft-route-open");
+        button.type = "button";
+        button.addEventListener("click", () => k.showSession(r.session));
+        box.append(button);
+      }
+      out.push(box);
       return out;
     }
     function renderItem() {
@@ -890,7 +1012,7 @@
       put(find("ai-draft-item-name"), item.label);
       setTag(find("ai-draft-item-state"), view.label, view.tone);
       put(find("ai-draft-item-detail"), view.detail);
-      const signature = JSON.stringify([item, cancel.session === item.id ? cancel : null, view.live && offline(), Boolean(offered(item.feature)), windows]);
+      const signature = JSON.stringify([item, Boolean(k.hasSession?.(item.route.session)), k.raisedAt?.(item.id) || 0, cancel.session === item.id ? cancel : null, view.live && offline(), Boolean(offered(item.feature)), windows]);
       if (refill(find("ai-draft-item-body"), signature, () => buildItem(item, view))) find("ai-draft-item-title").focus({preventScroll: true});
     }
 
@@ -899,7 +1021,7 @@
     function renderNote() {
       const line = find("ai-draft-status");
       let said = note.text;
-      if (pending && !note.bad && now() - pending.at > startWithin) said = "The draft has not shown up yet. The console accepted it, so it may still start.";
+      if (pending && !pending.session && !note.bad && now() - pending.at > startWithin) said = "The draft has not shown up yet. The console accepted it, so it may still start.";
       put(line, said);
       line.dataset.state = note.bad ? "bad" : "";
     }
@@ -910,9 +1032,9 @@
         step = "";
         note = {text: "This feature is no longer available, so the request was closed.", bad: true};
       }
-      if (!current.drafts.some(item => item.id === selected)) {
+      if (!current.drafts.some(item => item.key === selected)) {
         if (selected && find("ai-draft-item").contains(document.activeElement)) find("ai-draft-title").focus({preventScroll: true});
-        selected = (current.drafts.find(item => stateView(item).live) || current.drafts[0] || {id: ""}).id;
+        selected = (current.drafts.find(item => stateView(item).live) || current.drafts[0] || {key: ""}).key;
       }
       renderFeatures();
       const composing = step === "compose" || step === "preparing";
@@ -935,7 +1057,7 @@
     // waits for a draft it sent, and the page is open. It stops otherwise.
     const counting = () => open() && Boolean((step === "confirm" && confirm) || pending);
     function tick() {
-      if (pending && now() - pending.at > forgetAfter) {
+      if (pending && now() - pending.at > (pending.session ? forgetTurnAfter : forgetAfter)) {
         pending = null;
         if (!note.bad) note = {text: "", bad: false};
         if (current) renderNote();
@@ -959,20 +1081,23 @@
       if (!next) return current;
       const before = flash ? current : null;
       // A draft this page sent arrives as one the page has not seen, for the feature it asked.
-      const born = pending && next.drafts.find(item => !pending.known.has(item.id) && item.feature === pending.feature);
+      const born = pending && next.drafts.find(item => !pending.known.has(item.key) && item.feature === pending.feature);
       if (born) {
-        mine.add(born.id);
-        selected = born.id;
+        mine.add(born.key);
+        selected = born.key;
         pending = null;
         if (!note.bad) note = {text: "", bad: false};
       }
-      const old = new Map((before?.drafts || []).map(item => [item.id, item]));
+      const old = new Map((before?.drafts || []).map(item => [item.key, item]));
       const said = [];
       if (before) {
         for (const item of next.drafts) {
-          const was = old.get(item.id), view = stateView(item);
-          if (!was) said.push({text: item.label + " draft started", always: false});
-          else if (was.state !== item.state) said.push({text: item.label + " draft: " + view.label.toLowerCase() + (item.state === "ready" && item.result ? ", " + plural(item.result.candidates.length, "candidate") : ""), always: mine.has(item.id) && !view.live});
+          const was = old.get(item.key), view = stateView(item);
+          const ending = item.state === "ready" && item.result ? ", " + plural(item.result.candidates.length, "candidate") : "";
+          // A turn's draft is listed once it is written, so it never "starts" here.
+          if (!was && item.turn) said.push({text: item.label + " draft from turn " + item.turn + ": " + view.label.toLowerCase() + ending, always: false});
+          else if (!was) said.push({text: item.label + " draft started", always: false});
+          else if (was.state !== item.state) said.push({text: item.label + " draft: " + view.label.toLowerCase() + ending, always: mine.has(item.key) && !view.live});
         }
       }
       current = next;
