@@ -7382,6 +7382,7 @@ So the demo starts **one** session. The account's own starts are not visible fro
 | 8 | "File ownership", work packages | The next calls in `internal/aiwork/package.go`: lane 10B.1 adds `standup` and `eod`, lane 10B.2 adds `ci`. |
 | 9 | "File ownership", registry and keys | Lane 10B.1 adds `ci` to `Known` only. Lane 10B.2 registers it and adds the `ai.features.ci` keys with their field metadata and check, after lane 10B.1's second step. |
 | 10 | How lanes start | `agentflow start` branches from `main` and `agentflow pr` proposes `main` as the base. Lanes move their branch to `origin/develop` and name the base. The product fix is in the phase 11 backlog. |
+| 11 | Row 5 and R32 (owner answer, 2026-11-29) | Only a person adds, changes or removes a harness's program through `ai.harnesses.overrides` in the account's own agentflow home; temporary homes are unaffected. A save by anyone else may only add a new ID, defined in no layer, that the same save lists in `ai.harnesses.disabled`. Display names alone may change. It sits where R32 sits and refuses `needs_person`. Lane 10B.4, PR `feat: let only a person add or change a harness`, with no `!`. |
 
 ### Phase 10B security
 
@@ -7503,4 +7504,4 @@ The contract rests on reading the code on `develop` at `1afc947`. Nothing below 
 
 The questions of 2026-11-28 are answered and recorded in "Phase 10A owner decisions" (decisions 1 to 11).
 
-Open since 2026-11-29: should only a person be able to add a harness, or change its program or arguments, through `ai.harnesses.overrides` in their own agentflow home ("Phase 10B amendments from the lanes", row 5)?
+Answered on 2026-11-29: only a person adds or changes a harness's program in their own agentflow home ("Phase 10B amendments from the lanes", row 11). None is open.
