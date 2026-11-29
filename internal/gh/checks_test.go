@@ -65,12 +65,13 @@ func TestCIBoundedReads(t *testing.T) {
 	t.Run("rest json", func(t *testing.T) {
 		var wrote atomic.Int64
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			unit := fmt.Sprintf(`{"id":1,"name":"lint","head_sha":%q,"conclusion":"failure","output":{"text":"%s"}},`, ciSHA, strings.Repeat("x", 4096))
+			// 16 KiB items: the 1 MiB cap stops the list before 100 of them.
+			unit := fmt.Sprintf(`{"id":1,"name":"lint","head_sha":%q,"conclusion":"failure","output":{"text":"%s"}},`, ciSHA, strings.Repeat("x", 16<<10))
 			endless(w, `{"check_runs":[`, unit, &wrote)
 		}))
 		defer srv.Close()
 		checks, truncated, err := restClient(srv).FailedChecks(t.Context(), "o/r", ciSHA)
-		if err != nil || !truncated || len(checks) == 0 || len(checks) > 100 {
+		if err != nil || !truncated || len(checks) == 0 || len(checks) >= (1<<20)/(16<<10) {
 			t.Fatalf("checks %d, truncated %v, err %v", len(checks), truncated, err)
 		}
 	})
@@ -113,6 +114,13 @@ func ciCheck() FailedCheck {
 // documented fields and redirects its log to location.
 func ciAPI(t *testing.T, location string) *httptest.Server {
 	t.Helper()
+	return ciAPIJobs(t, location, fmt.Sprintf(`{"jobs":[{"id":554,"run_id":11,"head_sha":%[1]q,"check_run_url":"https://api.github.com/repos/o/r/check-runs/177"},
+				{"id":555,"run_id":11,"head_sha":%[1]q,"check_run_url":"https://api.github.com/repos/o/r/check-runs/77"}]}`, ciSHA))
+}
+
+// ciAPIJobs is ciAPI with jobs as the run's job list.
+func ciAPIJobs(t *testing.T, location, jobs string) *httptest.Server {
+	t.Helper()
 	return httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture-token" {
 			t.Errorf("API request without the token: %s", r.URL)
@@ -124,8 +132,7 @@ func ciAPI(t *testing.T, location string) *httptest.Server {
 			}
 			fmt.Fprintf(w, `{"workflow_runs":[{"id":10,"head_sha":"other","check_suite_id":9},{"id":11,"head_sha":%q,"check_suite_id":9}]}`, ciSHA)
 		case "/repos/o/r/actions/runs/11/jobs":
-			fmt.Fprintf(w, `{"jobs":[{"id":554,"run_id":11,"head_sha":%[1]q,"check_run_url":"https://api.github.com/repos/o/r/check-runs/177"},
-				{"id":555,"run_id":11,"head_sha":%[1]q,"check_run_url":"https://api.github.com/repos/o/r/check-runs/77"}]}`, ciSHA)
+			fmt.Fprint(w, jobs)
 		case "/repos/o/r/actions/jobs/555/logs":
 			w.Header().Set("Location", location)
 			w.WriteHeader(http.StatusFound)
@@ -174,13 +181,25 @@ func TestJobLogTailRangeAndNoToken(t *testing.T) {
 }
 
 func TestJobLogTailRefusesUnsafeRedirects(t *testing.T) {
-	for _, location := range []string{"http://example.com/log", "https://user:pw@example.com/log", "", "/relative"} {
+	// Local servers only, each counting hits: a regression reaches no
+	// other host, and must not reach these either.
+	var hits atomic.Int64
+	count := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) })
+	plain := httptest.NewServer(count)
+	defer plain.Close()
+	tls := httptest.NewTLSServer(count)
+	defer tls.Close()
+	withUser := strings.Replace(tls.URL, "https://", "https://user:pw@", 1)
+	for _, location := range []string{plain.URL + "/log", withUser + "/log", "", "/relative"} {
 		api := ciAPI(t, location)
 		_, err := restClient(api).JobLogTail(t.Context(), "o/r", ciSHA, ciCheck(), 1024)
 		api.Close()
 		if !errors.Is(err, ErrLogUnavailable) {
 			t.Errorf("%q: err = %v", location, err)
 		}
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("an unsafe redirect was followed %d times", hits.Load())
 	}
 	// A second redirect is not followed.
 	var hops atomic.Int64
@@ -199,7 +218,26 @@ func TestJobLogTailRefusesUnsafeRedirects(t *testing.T) {
 }
 
 func TestJobLogTailNeedsAMatchingJob(t *testing.T) {
-	api := ciAPI(t, "https://example.invalid/log")
+	var hits atomic.Int64
+	logs := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	defer logs.Close()
+	for name, jobs := range map[string]string{
+		"other run":  fmt.Sprintf(`{"jobs":[{"id":555,"run_id":12,"head_sha":%q,"check_run_url":"https://api.github.com/repos/o/r/check-runs/77"}]}`, ciSHA),
+		"other sha":  `{"jobs":[{"id":555,"run_id":11,"head_sha":"other","check_run_url":"https://api.github.com/repos/o/r/check-runs/77"}]}`,
+		"longer id":  fmt.Sprintf(`{"jobs":[{"id":555,"run_id":11,"head_sha":%q,"check_run_url":"https://api.github.com/repos/o/r/check-runs/177"}]}`, ciSHA),
+		"empty list": `{"jobs":[]}`,
+	} {
+		api := ciAPIJobs(t, logs.URL+"/log", jobs)
+		_, err := restClient(api).JobLogTail(t.Context(), "o/r", ciSHA, ciCheck(), 1024)
+		api.Close()
+		if !errors.Is(err, ErrLogUnavailable) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("a log was downloaded for an unmatched job")
+	}
+	api := ciAPI(t, logs.URL+"/log")
 	defer api.Close()
 	check := ciCheck()
 	check.ID = 78 // no job names it
@@ -230,5 +268,42 @@ func TestTailRange(t *testing.T) {
 		if _, ok := tailRange(v); ok {
 			t.Errorf("%q accepted", v)
 		}
+	}
+}
+
+// More check runs than the page held is a cut list, wherever total_count
+// stands in the object.
+func TestFailedChecksTotalCount(t *testing.T) {
+	for _, body := range []string{
+		`{"total_count":150,"check_runs":[{"id":1,"head_sha":"%s","conclusion":"success"}]}`,
+		`{"check_runs":[{"id":1,"head_sha":"%s","conclusion":"success"}],"total_count":150}`,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintf(w, body, ciSHA) }))
+		checks, truncated, err := restClient(srv).FailedChecks(t.Context(), "o/r", ciSHA)
+		srv.Close()
+		if err != nil || !truncated || len(checks) != 0 {
+			t.Fatalf("%s: %d %v %v", body, len(checks), truncated, err)
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"total_count":1,"check_runs":[{"id":1,"head_sha":"%s","conclusion":"success"}]}`, ciSHA)
+	}))
+	defer srv.Close()
+	if _, truncated, err := restClient(srv).FailedChecks(t.Context(), "o/r", ciSHA); err != nil || truncated {
+		t.Fatalf("a full page is not cut: %v %v", truncated, err)
+	}
+}
+
+// A tail that the cap cut exactly at a line break keeps its first line.
+func TestTailKeepsAWholeFirstLine(t *testing.T) {
+	tb := newTailBuffer(len("two\nthree\n"))
+	_, _ = tb.Write([]byte("one\ntwo\nthree\n"))
+	if got := tb.result(false); got.Text != "two\nthree\n" || !got.Cut {
+		t.Fatalf("got %+v", got)
+	}
+	tb = newTailBuffer(len("wo\nthree\n"))
+	_, _ = tb.Write([]byte("one\ntwo\nthree\n"))
+	if got := tb.result(false); got.Text != "three\n" {
+		t.Fatalf("got %+v", got)
 	}
 }

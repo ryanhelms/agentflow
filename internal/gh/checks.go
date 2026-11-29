@@ -61,13 +61,15 @@ const (
 
 // FailedChecks lists the failed check runs of sha in repo: the first 100
 // (the latest of each name), of which those whose head_sha is sha and
-// whose conclusion is one of FailingConclusions. truncated is true when the
-// response went past MaxJSON and later check runs were not read.
+// whose conclusion is one of FailingConclusions. truncated is true when
+// later check runs were not read: the response went past MaxJSON, or its
+// total_count is more than the page held.
 func (c *Client) FailedChecks(ctx context.Context, repo, sha string) (checks []FailedCheck, truncated bool, err error) {
 	path := "/repos/" + repo + "/commits/" + url.PathEscape(sha) + "/check-runs?filter=latest&per_page=100"
+	total, read := 0, 0
 	err = c.getStream(ctx, path, func(r *capReader) error {
 		var derr error
-		truncated, derr = decodeList(r, "check_runs", 100, func(raw json.RawMessage) error {
+		read, truncated, derr = decodeListMeta(r, "check_runs", 100, func(raw json.RawMessage) error {
 			var run struct {
 				ID         int64  `json:"id"`
 				Name       string `json:"name"`
@@ -94,10 +96,15 @@ func (c *Client) FailedChecks(ctx context.Context, repo, sha string) (checks []F
 			checks = append(checks, FailedCheck{ID: run.ID, Name: run.Name, App: run.App.Slug, Conclusion: run.Conclusion,
 				SuiteID: run.CheckSuite.ID, Title: run.Output.Title, Summary: run.Output.Summary, Text: run.Output.Text})
 			return nil
+		}, func(key string, raw json.RawMessage) {
+			if key == "total_count" {
+				_ = json.Unmarshal(raw, &total)
+			}
 		})
 		return derr
 	})
-	return checks, truncated, err
+	// One page is read: more check runs than that is a cut list.
+	return checks, truncated || total > read, err
 }
 
 func failing(conclusion string) bool {

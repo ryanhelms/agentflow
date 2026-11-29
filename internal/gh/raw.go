@@ -201,14 +201,23 @@ func readCLIHead(output io.Reader) (int, http.Header, io.Reader, error) {
 // elements (0: no limit) and reports truncated when the reader's cap cut
 // the array short. A body that ends early without the cap is an error.
 func decodeList(r *capReader, field string, maxItems int, each func(json.RawMessage) error) (truncated bool, err error) {
+	_, truncated, err = decodeListMeta(r, field, maxItems, each, nil)
+	return truncated, err
+}
+
+// decodeListMeta is decodeList that also passes every other top-level key
+// of the object, before and after the array, to meta (which may be nil),
+// and returns how many elements it decoded. A cap hit after the array is
+// not a truncation: every element was read.
+func decodeListMeta(r *capReader, field string, maxItems int, each func(json.RawMessage) error, meta func(string, json.RawMessage)) (n int, truncated bool, err error) {
 	dec := json.NewDecoder(r)
 	// Any decode error after the cap is the cap's doing: the elements
 	// passed so far are complete, the rest was not read.
-	short := func(err error) (bool, error) {
+	short := func(err error) (int, bool, error) {
 		if r.hit {
-			return true, nil
+			return n, true, nil
 		}
-		return false, fmt.Errorf("github response is not the expected json: %w", err)
+		return n, false, fmt.Errorf("github response is not the expected json: %w", err)
 	}
 	delim := func(want json.Delim) error {
 		tok, err := dec.Token()
@@ -227,7 +236,7 @@ func decodeList(r *capReader, field string, maxItems int, each func(json.RawMess
 		for {
 			if !dec.More() {
 				// The object ended without the field: an empty list.
-				return false, nil
+				return 0, false, nil
 			}
 			tok, err := dec.Token()
 			if err != nil {
@@ -240,29 +249,45 @@ func decodeList(r *capReader, field string, maxItems int, each func(json.RawMess
 			if err := dec.Decode(&skip); err != nil {
 				return short(err)
 			}
+			if key, _ := tok.(string); meta != nil {
+				meta(key, skip)
+			}
 		}
 	}
 	if err := delim('['); err != nil {
 		return short(err)
 	}
-	n := 0
 	for dec.More() {
 		if maxItems > 0 && n >= maxItems {
-			return true, nil
+			return n, true, nil
 		}
 		var raw json.RawMessage
 		if err := dec.Decode(&raw); err != nil {
 			return short(err)
 		}
 		if err := each(raw); err != nil {
-			return false, err
+			return n, false, err
 		}
 		n++
 	}
 	if _, err := dec.Token(); err != nil {
 		return short(err)
 	}
-	return false, nil
+	// The keys after the array, for meta; what cannot be read is left.
+	for field != "" && meta != nil && dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			break
+		}
+		var raw json.RawMessage
+		if dec.Decode(&raw) != nil {
+			break
+		}
+		if key, ok := tok.(string); ok {
+			meta(key, raw)
+		}
+	}
+	return n, false, nil
 }
 
 // logLocation asks the documented log endpoint for its redirect and returns
@@ -366,6 +391,7 @@ type tailBuffer struct {
 	n       int
 	buf     []byte
 	dropped bool
+	last    byte // the last byte dropped
 }
 
 func newTailBuffer(n int) *tailBuffer { return &tailBuffer{n: n} }
@@ -373,6 +399,7 @@ func newTailBuffer(n int) *tailBuffer { return &tailBuffer{n: n} }
 func (t *tailBuffer) Write(p []byte) (int, error) {
 	t.buf = append(t.buf, p...)
 	if over := len(t.buf) - t.n; over > 0 {
+		t.last = t.buf[over-1]
 		t.buf = append(t.buf[:0], t.buf[over:]...)
 		t.dropped = true
 	}
@@ -380,11 +407,13 @@ func (t *tailBuffer) Write(p []byte) (int, error) {
 }
 
 // result is the kept text. When anything before it was left out (by the
-// range or the cap), the first, partial line goes too.
+// range or the cap), the first line goes too, unless the cap dropped
+// exactly up to a line break, so that line is whole.
 func (t *tailBuffer) result(partial bool) LogTail {
 	text := string(t.buf)
 	cut := t.dropped || partial
-	if cut {
+	whole := t.dropped && t.last == '\n'
+	if cut && !whole {
 		if i := strings.IndexByte(text, '\n'); i >= 0 {
 			text = text[i+1:]
 		} else {
