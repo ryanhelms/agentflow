@@ -37,6 +37,9 @@ type ChangeSet struct {
 	// there, so a switch inside it requires and removes nothing more than
 	// the file needs to load.
 	undo bool
+	// skipped are the IDs an undo leaves alone because each changed since
+	// the save. A switch never removes them.
+	skipped []string
 }
 
 // Op is what an Edit does.
@@ -203,6 +206,8 @@ type Switch struct {
 	To   string `json:"to"`
 	// Kept are the stored settings the new provider also accepts.
 	Kept []string `json:"kept,omitempty"`
+	// kept are their values, in the same order, for the confirmation.
+	kept []Value
 }
 
 // Effect is a change of a field's effective value, after defaults, the
@@ -337,6 +342,8 @@ type SaveSummary struct {
 	// Undoable is false while the repository part waits in an open pull
 	// request, or when every field changed since.
 	Undoable bool `json:"undoable"`
+	// Removed counts the IDs a provider switch removed.
+	Removed int `json:"removed,omitempty"`
 }
 
 // FieldValue is one field's current value in a worktree.

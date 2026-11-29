@@ -23,6 +23,8 @@ type plan struct {
 	edits   []*edit
 	preview Preview
 	pub     *configconsole.PublicationPlan
+	// stuck is check.stuck.
+	stuck []string
 	// note is display text the SaveResult carries (Error): what an undo
 	// left out.
 	note string
@@ -58,7 +60,7 @@ func (s *Service) plan(ctx context.Context, cs ChangeSet, extra func(c *check)) 
 	if extra != nil {
 		extra(c)
 	}
-	p := &plan{cs: cs, files: f, next: c.next, edits: c.edits}
+	p := &plan{cs: cs, files: f, next: c.next, edits: c.edits, stuck: c.stuck}
 	pv := Preview{Status: StatusOK, Base: f.revisions(), Changes: []FieldChange{}, Effects: []Effect{}, Files: []FileChange{},
 		Diagnostics: c.diags, Confirm: []Confirmation{}}
 	if pv.Diagnostics == nil {

@@ -274,20 +274,56 @@
     await until(() => !panel.hidden && shownText("settings-bar-checks") === "1 required setting missing","the switch is not described: " + shownText("settings-bar-checks"));
     check(row("repo:task_management.settings.site|jira") && row("repo:jira.site|") && row("repo:jira.projects|") && !row("repo:task_management.settings.labels|github-issues") && !row("repo:task_management.settings.search.limit|github-issues"),"the page does not show the drafted provider's settings only");
     check(panel.textContent.includes("from github-issues to jira") && panel.querySelector(".st-switch-needs") && panel.querySelector(".st-switch-removes").textContent.includes("agentflow") && !panel.querySelector(".st-switch-kept"),"the switch panel is wrong: " + panel.textContent);
-    check(byID("settings-review-open").disabled && row("repo:task_management.settings.site|jira").querySelector(".st-diagnostics").textContent.includes("jira needs"),"a missing required setting does not stop the review, or is not on its field");
+    const siteRow = () => row("repo:task_management.settings.site|jira");
+    const siteLabel = siteRow().querySelector(".st-label").textContent;
+    const missing = siteRow().querySelector(".st-diagnostics").textContent;
+    check(byID("settings-review-open").disabled && missing.includes("jira needs a value for " + siteLabel) && !missing.includes("task_management.settings.site"),"a missing required setting does not stop the review, or is not named by its label: " + missing);
+    check([...siteRow().querySelectorAll(".st-facts .tag")].some(tag => tag.textContent === "Required" && !tag.hidden) && control("repo:task_management.settings.site|jira","input").getAttribute("aria-required") === "true","a required setting is not marked");
+    check(shownText("settings-bar-removes") === "removes 1 stored setting" && panel.textContent.includes("Personal settings stay") && panel.querySelector(".st-switch-heading .state-mark"),"the bar or the panel does not say what is removed: " + shownText("settings-bar-removes"));
+    check(picker.getAttribute("aria-describedby").split(" ").includes(panel.id) && !panel.hasAttribute("aria-label") && byID(panel.getAttribute("aria-labelledby")),"the panel does not describe the picker");
+    await until(() => said().includes("Switching Task management from github-issues to jira. Saving removes 1 stored setting. jira needs " + siteLabel + ". Checked: 1 error."),"the switch was not announced: " + said());
+    panel.querySelector(".st-switch-needs button").click();
+    check(document.activeElement === control("repo:task_management.settings.site|jira","input"),"the needed setting is not linked");
     await answer("preview",previewOf([picked("jira"),{id:"repo:task_management.settings.site",provider:"jira",edit:1,applies:"next-run",before:unset,after:set("https://acme.atlassian.net")},gone],{switches,repo:{mode:"draft",title:"chore: change the task provider",destination:"acme/widgets@main"}}));
     input(control("repo:task_management.settings.site|jira","input"),"https://acme.atlassian.net");
     await until(() => !byID("settings-review-open").disabled && shownText("settings-bar-checks") === "No problems found","the required setting did not allow the review: " + shownText("settings-bar-checks"));
     byID("settings-review-open").click();
-    await until(() => byID("settings-review").open && byID("settings-review-changes").querySelector(".st-change-group") && !byID("settings-save").disabled,"the review does not group the removals, or the removals need a tick");
-    const listed = [...byID("settings-review-changes").children];
-    check(listed.length === 4 && listed[2].textContent.startsWith("Removed with this save (1)") && listed[3].querySelector(".added").textContent === "removed" && byID("settings-review-count").textContent === "3 changes","the removals are wrong: " + byID("settings-review-changes").textContent);
+    await until(() => byID("settings-review").open && !byID("settings-review-removals-section").hidden && !byID("settings-save").disabled,"the review does not list the removals, or they need a tick");
+    const removals = byID("settings-review-removals");
+    check(byID("settings-review-changes").children.length === 2 && removals.children.length === 1 && shownText("settings-review-removals-title") === "Removed with this save (1)" && removals.querySelector(".gone").textContent === "removed" && !removals.querySelector(".added") && !removals.textContent.includes("Applies to"),"the removals are wrong: " + removals.textContent);
+    check(byID("settings-review-count").textContent === "2 changes, 1 removed" && byID("settings-save").textContent === "Save 2 changes, remove 1","the review does not count the removals: " + byID("settings-save").textContent);
+    const note = () => shownText("settings-review-removes");
+    check(note().includes("from the repository file, .agentflow/config.yml. Personal settings stay.") && note().includes("While the pull request is open, Undo cannot restore it") && byID("settings-save").getAttribute("aria-describedby") === "settings-review-removes","the review does not say where the removal happens: " + note());
+    document.querySelector('input[name="settings-mode"][value="worktree"]').click();
+    await until(() => note().includes("Undo can restore it until your next save.") && !note().includes("pull request"),"the Undo promise does not follow the save mode: " + note());
+    document.querySelector('input[name="settings-mode"][value="draft"]').click();
     byID("settings-review-close").click();
+
+    // Reverting the picker drops what only the abandoned provider read, the
+    // role's own settings and the top-level ones. A drafted removal stays.
+    const webhook = "repo:notifications.settings.destination|webhook";
     await answer("preview",previewOf([]));
+    input(control("repo:jira.site|","input"),"https://acme.atlassian.net");
+    row(webhook).querySelector(".st-row-state button:last-child").click(); // Remove
     row("repo:task_management.provider|").querySelector(".st-row-state button").click(); // Revert the switch
-    await until(() => row("repo:task_management.settings.labels|github-issues") && !row("repo:jira.site|") && panel.hidden,"reverting the picker did not undo the switch");
-    row("repo:task_management.settings.site|jira").querySelector(".st-row-state button").click(); // Revert the typed site
-    await until(() => byID("settings-bar-draft").hidden && !row("repo:task_management.settings.site|jira"),"the drafted site was not dropped");
+    await until(() => row("repo:task_management.settings.labels|github-issues") && !siteRow() && !row("repo:jira.site|") && panel.hidden,"reverting the picker kept a value of the abandoned provider");
+    const stored = () => JSON.parse(localStorage.getItem("agentflow.settings:/w/first/")).edits.map(item => item.op + " " + item.id).sort().join();
+    check(stored() === "unset repo:notifications.settings.destination","the draft kept an orphan, or lost the removal: " + stored());
+    check(row("repo:task_management.provider|").querySelector(".st-dropped").textContent.startsWith("Dropped your unsaved ") && !picker.getAttribute("aria-describedby").includes(panel.id),"the picker does not say what it dropped");
+    // Another provider than the first choice drops them too.
+    choose(picker,"v:jira");
+    input(control("repo:task_management.settings.site|jira","input"),"https://acme.atlassian.net");
+    choose(picker,"v:none");
+    check(!siteRow() && stored() === "set repo:task_management.provider,unset repo:notifications.settings.destination","a third provider kept an orphan: " + stored());
+    row("repo:task_management.provider|").querySelector(".st-row-state button").click();
+    row(webhook).querySelector(".st-row-state button").click(); // Revert the removal
+    await until(() => byID("settings-bar-draft").hidden,"the draft did not empty");
+
+    // A search that only hidden settings match says so and links the pickers.
+    input(byID("settings-search"),"task_management.settings.site");
+    const empty = byID("settings-empty");
+    check(!empty.hidden && /^No settings match\. \d+ match(es)? belongs? to providers that are not selected\./.test(empty.textContent) && empty.querySelector("a").getAttribute("href") === "#providers" && !document.querySelector(".st-field"),"a hidden match is not reported: " + empty.textContent);
+    input(byID("settings-search"),"");
 
     // Review and save: changes, effects, the diff, mode and title, and a tick for each loosening edit.
     const loosening = previewOf([
@@ -391,6 +427,42 @@
     check(!dialog.open && row("repo:commit.subject_max|").dataset.state === "error" && control("repo:commit.subject_max|","input").getAttribute("aria-invalid") === "true","the error is not on its field");
     row("repo:commit.subject_max|").querySelector(".st-row-state button").click(); // Revert
     await until(() => byID("settings-bar-draft").hidden,"Revert did not drop the edit");
+
+    // A save with removals counts them apart.
+    const labels = "repo:task_management.settings.labels";
+    const switched = [{id:"repo:task_management.provider",edit:0,applies:"restart",before:set("github-issues"),after:set("none")},{id:labels,provider:"github-issues",edit:-1,implied:true,applies:"next-run",before:set(["agentflow"]),after:unset}];
+    await answer("preview",previewOf(switched,{switches:[{role:"task_management",from:"github-issues",to:"none"}],repo:{mode:"draft",title:"chore: switch the task provider off",destination:"acme/widgets@main"}}));
+    choose(control("repo:task_management.provider|","select"),"v:none");
+    await until(() => shownText("settings-bar-removes") === "removes 1 stored setting","the bar does not count the removal");
+    byID("settings-review-open").click();
+    await until(() => dialog.open && !byID("settings-save").disabled && byID("settings-save").textContent === "Save 1 change, remove 1","the button does not count the removal: " + byID("settings-save").textContent);
+    await answer("save",{status:"needs_confirmation",approval:"token-3",reason:"Settings saves require confirmation.",summary:{}});
+    byID("settings-save").click();
+    await until(() => byID("settings-save").textContent === "Confirm and save, remove 1" && !byID("settings-save").disabled && shownText("settings-review-removes").includes("also removes 1 stored setting"),"the confirmation does not count the removal");
+    await answer("save",{status:"saved",operation_id:"op_save3",changes:switched,revisions:{personal:"sha256:p3",repo:"sha256:r6"},publication:{mode:"worktree",branch:"issue-71"},undo:true});
+    byID("settings-save").click();
+    await until(() => !dialog.open && shownText("settings-last-text").startsWith("Saved 1 setting, 1 removed."),"the result does not count the removal: " + shownText("settings-last-text"));
+    // Fields the switch brings into view did not change; an unsaved value
+    // that no provider reads after an outside switch warns on its row.
+    values = [...change(values,"repo:task_management.provider",set("jira"),set("jira")).filter(item => !item.id.startsWith("repo:task_management.settings.")),value("repo:jira.site",unset,unset,"default")];
+    const removed = {...lastSave,operation_id:"op_save3",ids:["repo:task_management.provider",labels],removed:1,publication:{mode:"worktree",branch:"issue-71"},undoable:true};
+    await post("emit",frame("delta",7,{event:{id:"e7",type:"op.applied",repo,seq:7},states:[entry(state(values,{revisions:{personal:"sha256:p3",repo:"sha256:r6"},last_save:removed}))]}));
+    await until(() => shownText("settings-last-text").startsWith("Last save: 1 setting, 1 removed") && row("repo:jira.site|"),"the last save does not count the removal: " + shownText("settings-last-text"));
+    check(!said().includes("changed to not set"),"a field that only became visible was announced: " + said());
+    await answer("preview",previewOf([]));
+    input(control("repo:jira.site|","input"),"https://acme.atlassian.net");
+    values = change(values,"repo:task_management.provider",set("github-issues"),set("github-issues"));
+    await post("emit",frame("delta",8,{event:{id:"e8",type:"config.layer.changed",repo,seq:8},states:[entry(state(values,{revisions:{personal:"sha256:p3",repo:"sha256:r7"},last_save:removed}))]}));
+    await until(() => row("repo:jira.site|").querySelector(".st-diagnostics").textContent.includes("No selected provider uses this setting") && byID("settings-bar").dataset.tone === "warn","an orphaned value does not warn");
+    check(![...row("repo:jira.site|").querySelectorAll(".st-row-state button")].some(node => node.textContent === "Remove" && !node.hidden),"Remove shows for a value that is not in the file");
+    row("repo:jira.site|").querySelector(".st-row-state button").click();
+    await until(() => byID("settings-bar-draft").hidden,"the orphaned value was not reverted");
+    // Cancelling the Undo review returns to the Undo button.
+    await answer("undo",{status:"needs_confirmation",approval:"token-4",reason:"Settings saves require confirmation.",summary:previewOf([{id:"repo:task_management.provider",edit:0,applies:"restart",before:set("none"),after:set("github-issues")}])});
+    byID("settings-undo").click();
+    await until(() => dialog.open,"the undo review did not open");
+    byID("settings-review-close").click();
+    await until(() => !dialog.open && document.activeElement === byID("settings-undo"),"cancelling Undo moved the focus away from its button");
 
     // Leave a draft, then reload.
     await answer("preview",previewOf([]));

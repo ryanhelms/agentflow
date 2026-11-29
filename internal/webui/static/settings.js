@@ -149,7 +149,8 @@
       revisions: {personal: text(revisions.personal), repo: text(revisions.repo)}, catalogRevision: text(raw.catalog_revision), values,
       problems: list(raw.problems).map(readDiagnostic).filter(Boolean),
       lastSave: save && text(save.operation_id) ? {id: save.operation_id, time: time(save.time), client: text(save.client), ids: list(save.ids).filter(id => typeof id === "string"),
-        publication: readPublication(save.publication), undoOf: text(save.undo_of), undoable: save.undoable === true} : null,
+        publication: readPublication(save.publication), undoOf: text(save.undo_of), undoable: save.undoable === true,
+        removed: Number.isSafeInteger(save.removed) && save.removed > 0 ? save.removed : 0} : null,
       branch: text(raw.branch), protected: raw.protected === true
     };
   }
@@ -199,6 +200,10 @@
     return out.length > 160 ? out.slice(0, 157) + "…" : out;
   }
   const showValue = value => !value.set ? "not set" : value.redacted ? "hidden value" : show(value.json);
+  // A stored setting a provider switch takes away, and a save's size with
+  // those counted apart.
+  const removal = change => change.implied === true && !change.after.set;
+  const tally = (count, removed) => plural(count, "setting") + (removed ? ", " + removed + " removed" : "");
 
   // Does field match the search text? Every word must be in its label,
   // description or ID.
@@ -280,6 +285,8 @@
     let dialogMode = "";        // "", "save", "undo"
     let reviewError = "", undoView = null, undoBusy = false, undoError = "";
     let lastResult = null, justSaved = new Set(), rowSerial = 0;
+    const dropped = new Map();  // picker key -> the unsaved values its last change dropped
+    let unsaid = "", switchSaid = "", wanted = "";
 
     // ---- the draft and its storage -------------------------------------
 
@@ -326,6 +333,48 @@
     const labelOf = key => fieldOf(key)?.meta.label || key.split("|")[0];
     const isPicker = field => field?.meta.widget === "provider-picker";
     const groupLabel = id => catalog?.groups.find(group => group.id === id)?.label || id;
+    const nameOf = (id, provider) => fieldOf(fieldKey(id, provider))?.meta.label || fieldOf(fieldKey(id))?.meta.label || fields.find(field => field.id === id)?.meta.label || id;
+    // The removals of the preview that matches the draft.
+    const removing = () => draft.size && !checking && preview ? preview.changes.filter(removal) : [];
+    // The console names a required setting by its path; the page, by its label.
+    function named(view) {
+      for (const item of view?.diagnostics || []) {
+        const field = item.code === "required" ? fields.find(other => other.id === item.id && other.required) : null;
+        if (field) item.message = item.message.replace(item.id.slice(item.id.indexOf(":") + 1), field.meta.label);
+      }
+      return view;
+    }
+    // An unsaved value that no selected provider would read.
+    function orphaned(key) {
+      const field = fieldOf(key);
+      return draft.get(key)?.op === "set" && Boolean(field) && !isPicker(field) && !inUse(field);
+    }
+
+    // Changing a provider selection, by any control, drops the unsaved values
+    // only the abandoned provider read: a save would store them unread. A
+    // drafted removal stays. It returns what to tell the reader.
+    function repick(picker, change) {
+      const read = [...new Set([...draft.keys(), ...local.keys()])].filter(key => { const field = fieldOf(key); return field && !isPicker(field) && inUse(field); });
+      change();
+      const gone = [];
+      for (const key of read) {
+        const field = fieldOf(key);
+        if (inUse(field) || draft.get(key)?.op === "unset") continue;
+        draft.delete(key);
+        local.delete(key);
+        const row = rows.get(key);
+        if (row) row.incomplete = false;
+        gone.push(field.meta.label);
+      }
+      const note = gone.length ? "Dropped your unsaved " + gone.join(", ") + ": no selected provider uses " + (gone.length === 1 ? "it." : "them.") : "";
+      if (note) dropped.set(picker, note); else dropped.delete(picker);
+      return note;
+    }
+    // Say what repick dropped: with the next check, or now if none will run.
+    function tell(note) {
+      if (!note) return;
+      if (draft.size) unsaid = note; else options.announce(note);
+    }
 
     function previewChange(key) {
       const at = sentKeys.indexOf(key);
@@ -428,13 +477,17 @@
       const first = !draft.size;
       const blind = field.meta.sensitive;
       const expect = before ? before.expect : layerJSON(key);
-      if (next.inherit) {
-        if (expect === null && !blind) draft.delete(key);
-        else draft.set(key, {key, id: field.id, provider: field.provider, op: "unset", expect, blind, theirs: before?.theirs});
-      } else if (!blind && expect !== null && same(next.value, expect)) draft.delete(key);
-      else draft.set(key, {key, id: field.id, provider: field.provider, op: "set", value: next.value, expect, blind, theirs: before?.theirs});
+      const apply = () => {
+        if (next.inherit) {
+          if (expect === null && !blind) draft.delete(key);
+          else draft.set(key, {key, id: field.id, provider: field.provider, op: "unset", expect, blind, theirs: before?.theirs});
+        } else if (!blind && expect !== null && same(next.value, expect)) draft.delete(key);
+        else draft.set(key, {key, id: field.id, provider: field.provider, op: "set", value: next.value, expect, blind, theirs: before?.theirs});
+      };
+      const note = isPicker(field) ? repick(key, apply) : (apply(), "");
       if (first && draft.size) options.announce("1 unsaved change. Review and save is in the bar at the bottom of the page.");
       changed();
+      tell(note);
     }
 
     // Compare each edit with the layer value it was made against. A field
@@ -461,7 +514,7 @@
       clearTimeout(previewTimer);
       previewSeq++;
       if (!draft.size || !current || !catalog) {
-        preview = null; previewError = ""; checking = false; sentKeys = [];
+        preview = null; previewError = ""; checking = false; sentKeys = []; switchSaid = "";
         return;
       }
       checking = true;
@@ -474,7 +527,7 @@
       try {
         const raw = await options.request("api/settings/preview", body);
         if (seq !== previewSeq) return;
-        const next = readPreview(raw);
+        const next = named(readPreview(raw));
         if (!next) throw new Error("The console returned no preview.");
         preview = next; previewError = ""; sentKeys = keys;
       } catch (error) {
@@ -484,12 +537,30 @@
       checking = false;
       for (const id of [...ticks]) if (!preview?.confirm.some(item => item.id === id)) ticks.delete(id);
       render();
+      // One message: the live region keeps only the last one.
       const {errors, warnings} = counts();
       const signature = errors + "/" + warnings + "/" + previewError;
-      if (signature !== checkSignature) {
-        checkSignature = signature;
-        options.announce(previewError ? "The changes could not be checked." : errors || warnings ? "Checked: " + [errors && plural(errors, "error"), warnings && plural(warnings, "warning")].filter(Boolean).join(", ") + "." : "Checked: no problems.");
-      }
+      const switched = (preview?.switches || []).map(switchSentence).join(" ");
+      const said = [unsaid, switched !== switchSaid ? switched : ""].filter(Boolean);
+      if (signature !== checkSignature || said.length) said.push(previewError ? "The changes could not be checked." : errors || warnings ? "Checked: " + [errors && plural(errors, "error"), warnings && plural(warnings, "warning")].filter(Boolean).join(", ") + "." : "Checked: no problems.");
+      checkSignature = signature; switchSaid = switched; unsaid = "";
+      if (said.length) options.announce(said.join(" "));
+    }
+
+    // What a drafted switch needs, removes and keeps.
+    function switchFacts(change) {
+      const role = change.role;
+      const touches = id => fields.some(field => field.id === id && field.uses.some(use => use.role === role));
+      return {
+        needs: preview.diagnostics.filter(item => item.code === "required" && touches(item.id)).map(item => ({key: fields.find(field => field.id === item.id && field.required)?.key || fieldKey(item.id, change.to), label: nameOf(item.id, change.to)})),
+        removed: preview.changes.filter(item => removal(item) && touches(item.id)),
+        kept: change.kept.map(id => { const held = heldAt(fieldKey(id, change.to)); return nameOf(id, change.to) + (held ? ": " + showValue(held.layer) : ""); })
+      };
+    }
+    const switchTitle = change => "Switching " + groupLabel("providers." + change.role) + " from " + change.from + " to " + change.to;
+    function switchSentence(change) {
+      const {needs, removed} = switchFacts(change);
+      return switchTitle(change) + "." + (removed.length ? " Saving removes " + plural(removed.length, "stored setting") + "." : "") + (needs.length ? " " + change.to + " needs " + needs.map(item => item.label).join(", ") + "." : "");
     }
 
     // The diagnostics of one field: its edit's, and the stream's own for the files on disk.
@@ -505,6 +576,7 @@
         if (missing || (item.edit >= 0 && item.edit === at) || (item.edit < 0 && item.id && (item.id === id || id.startsWith(item.id + ".")) && draft.has(key))) out.push(item);
       }
       if (!draft.has(key)) for (const item of current?.problems || []) if (item.id === id) out.push(item);
+      if (orphaned(key) && !out.some(item => item.code === "inactive")) out.push({severity: "warning", code: "orphan", message: "No selected provider uses this setting. Revert it, or select its provider."});
       return out.sort((a, b) => severities.indexOf(a.severity) - severities.indexOf(b.severity));
     }
     const general = () => (preview?.diagnostics || []).filter(item => item.edit < 0 && !item.id || (item.edit >= sentKeys.length));
@@ -516,6 +588,7 @@
         if (item.severity === "error") errors++;
         else if (item.severity === "warning") warnings++;
       }
+      warnings += [...draft.keys()].filter(key => orphaned(key) && !preview?.diagnostics.some(item => item.code === "inactive" && item.id === draft.get(key).id)).length;
       return {errors, warnings, conflicts: conflicts().length};
     }
 
@@ -585,7 +658,7 @@
 
     function buildRow(field) {
       const n = ++rowSerial;
-      const ids = {control: "st-c-" + n, label: "st-l-" + n, about: "st-d-" + n, source: "st-s-" + n, checks: "st-g-" + n, conflict: "st-x-" + n};
+      const ids = {control: "st-c-" + n, label: "st-l-" + n, about: "st-d-" + n, source: "st-s-" + n, checks: "st-g-" + n, conflict: "st-x-" + n, switching: "st-w-" + n};
       const node = element("div", "", "st-field");
       const about = element("div", "", "st-about");
       const label = element("label", "", "st-label");
@@ -597,7 +670,8 @@
       const id = element("code", "", "st-id");
       const layer = element("span", "", "tag");
       const applies = element("span", "", "st-applies");
-      facts.append(layer, applies, id);
+      const required = element("span", "Required", "tag");
+      facts.append(layer, required, applies, id);
       about.append(label, description, facts);
 
       const side = element("div", "", "st-edit");
@@ -607,7 +681,8 @@
         inherit: () => inheritLabel(fieldOf(field.key) || field),
         change: next => edit(fieldOf(field.key) || field, next)
       });
-      control.main.setAttribute("aria-describedby", [ids.about, ids.source, ids.checks].join(" "));
+      const described = [ids.about, ids.source, ids.checks];
+      control.main.setAttribute("aria-describedby", described.join(" "));
       holder.append(control.node);
       // A table needs the full width: it goes below the description.
       if (["kv-table", "list"].includes(control.kind)) node.classList.add("st-wide");
@@ -616,7 +691,13 @@
       const cap = element("p", "", "st-cap");
       const state = element("div", "", "st-row-state");
       const edited = element("span", "", "tag st-edited");
-      const revert = button("Revert", "st-link", () => { draft.delete(field.key); local.delete(field.key); row.incomplete = false; changed(); control.focus(); });
+      const forget = () => { draft.delete(field.key); local.delete(field.key); row.incomplete = false; };
+      const drop = () => {
+        const note = isPicker(field) ? repick(field.key, forget) : (forget(), "");
+        changed();
+        tell(note);
+      };
+      const revert = button("Revert", "st-link", () => { drop(); control.focus(); });
       const inherit = button("Inherit", "st-link", () => { edit(fieldOf(field.key) || field, {inherit: true}); control.focus(); });
       state.append(edited, revert, inherit);
       const conflict = element("div", "", "st-conflict");
@@ -633,9 +714,8 @@
         control.focus();
       });
       const take = button("Use the new value", "button secondary small", () => {
-        draft.delete(field.key);
         options.announce("Dropped your edit of " + labelOf(field.key) + ".");
-        changed();
+        drop();
         control.focus();
       });
       const choices = element("div", "", "st-conflict-actions");
@@ -645,10 +725,12 @@
       checks.id = ids.checks;
       const switching = element("div", "", "st-switch");
       switching.setAttribute("role", "group");
+      switching.id = ids.switching;
       switching.hidden = true;
-      side.append(holder, source, cap, state, conflict, checks, switching);
+      const note = element("p", "", "st-dropped");
+      side.append(holder, source, cap, state, conflict, checks, note, switching);
       node.append(about, side);
-      const row = {node, control, incomplete: false, parts: {label, description, id, layer, applies, holder, source, cap, edited, revert, inherit, conflict, theirs, keep, take, checks, switching}};
+      const row = {node, control, described, incomplete: false, parts: {label, description, id, layer, required, applies, holder, source, cap, edited, revert, inherit, conflict, theirs, keep, take, checks, note, switching}};
       rows.set(field.key, row);
       return node;
     }
@@ -690,31 +772,44 @@
     function drawSwitch(field, target) {
       const role = isPicker(field) ? field.path.slice(0, -".provider".length) : "";
       const change = role && draft.has(field.key) ? preview?.switches.find(item => item.role === role) : null;
-      const touches = id => fields.some(other => other.id === id && other.uses.some(use => use.role === role));
-      const missing = change ? preview.diagnostics.filter(item => item.code === "required" && touches(item.id)) : [];
-      const removed = change ? preview.changes.filter(item => item.implied && !item.after.set && touches(item.id)) : [];
-      const nameOf = (id, provider) => fieldOf(fieldKey(id, provider))?.meta.label || fields.find(other => other.id === id)?.meta.label || id;
-      const needs = missing.map(item => nameOf(item.id, change.to));
-      const gone = removed.map(item => nameOf(item.id, item.provider) + ": " + showValue(item.before));
-      const kept = (change?.kept || []).map(id => nameOf(id, change.to));
-      const signature = JSON.stringify([change?.from, change?.to, needs, gone, kept]);
+      const facts = change ? switchFacts(change) : {needs: [], removed: [], kept: []};
+      const gone = facts.removed.map(item => nameOf(item.id, item.provider) + ": " + showValue(item.before));
+      const signature = JSON.stringify([change?.from, change?.to, facts.needs, gone, facts.kept]);
       target.hidden = !change;
       if (target.dataset.items === signature) return;
       target.dataset.items = signature;
-      if (!change) { target.replaceChildren(); return; }
-      const title = "Switching " + groupLabel("providers." + role) + " from " + change.from + " to " + change.to;
-      target.setAttribute("aria-label", title);
-      const parts = [element("p", title + ". Nothing is saved yet.", "st-switch-title")];
+      if (!change) { target.replaceChildren(); target.removeAttribute("aria-labelledby"); return; }
+      // Labelled by its title, not aria-label: as a description of the picker
+      // the panel's whole text is then read.
+      const title = element("p", switchTitle(change) + ". Nothing is saved yet.", "st-switch-title");
+      title.id = target.id + "-title";
+      target.setAttribute("aria-labelledby", title.id);
+      const parts = [title];
       const section = (heading, items, klass) => {
-        if (!items.length) return;
-        const items_ = element("ul", "", klass);
-        items_.append(...items.map(item => element("li", item)));
-        parts.push(element("p", heading, "st-switch-heading"), items_);
+        if (!items.length) return null;
+        const listed = element("ul", "", klass);
+        listed.append(...items.map(item => { const line = element("li"); line.append(item); return line; }));
+        const head = element("p", heading, "st-switch-heading");
+        parts.push(head, listed);
+        return head;
       };
-      section(change.to + " needs", needs, "st-switch-needs");
-      section("Saving removes", gone, "st-switch-removes");
-      section("Kept", kept, "st-switch-kept");
+      section(change.to + " needs", facts.needs.map(item => button(item.label, "st-link", () => jump(item.key))), "st-switch-needs");
+      const removes = section("Saving removes", gone, "st-switch-removes");
+      if (removes) {
+        removes.prepend(mark());
+        parts.push(element("p", "From the repository file, .agentflow/config.yml. Personal settings stay.", "st-switch-note"));
+      }
+      section("Kept", facts.kept, "st-switch-kept");
       target.replaceChildren(...parts);
+    }
+
+    // Bring a setting into view and focus its control.
+    function jump(key) {
+      filters.query = ""; filters.modified = false;
+      render();
+      if (rows.has(key)) { rows.get(key).control.focus(); return; }
+      wanted = key;
+      scope.location.hash = options.route(fieldOf(key)?.meta.group || "");
     }
 
     function updateRow(field, live_) {
@@ -728,14 +823,20 @@
       fact(parts.id, field.id);
       fact(parts.layer, layerNames[field.layer] + (field.provider ? " · " + field.provider : ""));
       fact(parts.applies, appliesText[field.meta.applies] || "");
+      const needed = field.required && inUse(field);
+      parts.required.hidden = !needed;
+      if (control.main.matches("input, select, textarea")) {
+        if (needed) control.main.setAttribute("aria-required", "true");
+        else control.main.removeAttribute("aria-required");
+      }
       parts.id.title = "Setting ID, as agentflow config set uses it";
 
       // The control: skip it while the reader's input is not a value yet.
       if (!row.incomplete) {
         const inheriting = inherits(field);
-        const wanted = shown(field);
-        control.ghost?.(inheriting ? wanted : undefined);
-        const display = inheriting && (control.ghost || control.refresh) ? undefined : wanted;
+        const next = shown(field);
+        control.ghost?.(inheriting ? next : undefined);
+        const display = inheriting && (control.ghost || control.refresh) ? undefined : next;
         if (!same(control.get(), display)) {
           control.set(display);
           if (live_ && !item) flash(parts.holder);
@@ -757,10 +858,11 @@
       fact(parts.edited, item ? (item.op === "unset" ? "Edited: inherit" : "Edited") + " · " + where(field.layer) : "");
       parts.revert.hidden = !item && !local.has(field.key);
       parts.revert.setAttribute("aria-label", "Revert " + field.meta.label + " to the saved value");
-      const canInherit = item ? item.op === "set" : value?.layer.set === true;
-      parts.inherit.hidden = !canInherit || busy;
-      // A stored value nothing reads has only one use for this button.
+      // A stored value nothing reads has only one use for this button, and an
+      // unsaved one that is not in a file has none.
       const stale = !inUse(field);
+      const stored = value?.layer.set === true;
+      const canInherit = item ? item.op === "set" && (!stale || stored) : stored;
       fact(parts.inherit, stale ? "Remove" : "Inherit");
       parts.inherit.hidden = !canInherit || busy;
       parts.inherit.setAttribute("aria-label", (stale ? "Remove " : "Inherit ") + field.meta.label + (stale ? " from " : ": remove it from ") + layerFiles[field.layer]);
@@ -775,6 +877,10 @@
       }
       drawDiagnostics(parts.checks, checks);
       drawSwitch(field, parts.switching);
+      if (isPicker(field)) {
+        fact(parts.note, dropped.get(field.key) || "");
+        control.main.setAttribute("aria-describedby", [...row.described, ...(parts.switching.hidden ? [] : [parts.switching.id])].join(" "));
+      } else fact(parts.note, "");
       row.node.dataset.state = clash ? "conflict" : bad ? "error" : item ? "edited" : "";
     }
 
@@ -841,8 +947,19 @@
       find("settings-all").hidden = !(filters.group && filtered && elsewhere);
       find("settings-clear").hidden = !filtered;
       const empty = find("settings-empty");
-      empty.textContent = filters.modified && !filters.query ? "No setting is edited or set in a file" + (filters.group ? " in this group." : ".")
+      const nothing = filters.modified && !filters.query ? "No setting is edited or set in a file" + (filters.group ? " in this group." : ".")
         : !filtered && filters.group && !fields.some(field => relevant(field) && inGroup(field, filters.group)) ? "The selected provider has no settings here. Switch it under Providers." : "No settings match.";
+      // Matches that are hidden are counted, not shown.
+      const hidden = filters.query && !visible.length ? new Set(fields.filter(field => !relevant(field) && matches(field, filters.query)).map(field => field.id)).size : 0;
+      if (empty.dataset.items !== nothing + hidden) {
+        empty.dataset.items = nothing + hidden;
+        empty.textContent = nothing;
+        if (hidden) {
+          const link = element("a", "Choose a provider");
+          link.href = options.route("providers");
+          empty.append(" " + plural(hidden, "match belongs", "matches belong") + " to providers that are not selected. ", link);
+        }
+      }
       empty.hidden = Boolean(visible.length);
       return {shown: visible.length, total};
     }
@@ -880,6 +997,8 @@
       const {errors, warnings, conflicts: clashes} = counts();
       if (size) {
         fact(find("settings-bar-count"), plural(size, "unsaved change"));
+        const removes = removing().length;
+        fact(find("settings-bar-removes"), removes ? "removes " + plural(removes, "stored setting") : "");
         const missing = preview?.diagnostics.filter(item => item.code === "required").length || 0;
         const others = errors - missing;
         const parts = [clashes && plural(clashes, "conflict"), missing && plural(missing, "required setting") + " missing", others && plural(others, "error"), warnings && plural(warnings, "warning")].filter(Boolean);
@@ -904,13 +1023,13 @@
       const why = find("settings-undo-why");
       link.replaceChildren();
       if (result) {
-        fact(line, (result.status === "partial" ? "Partly saved: " : "Saved ") + plural(result.count, "setting") + "." + (result.error ? " " + result.error : "") + (result.restart ? " Restart running AI sessions to use the new provider selection." : ""));
+        fact(line, (result.status === "partial" ? "Partly saved: " : "Saved ") + tally(result.count, result.removed) + "." + (result.error ? " " + result.error : "") + (result.restart ? " Restart running AI sessions to use the new provider selection." : ""));
         const target = publicationLink(result.publication);
         if (target) link.append(target);
         undo.hidden = true;
         fact(why, "");
       } else if (save) {
-        fact(line, (save.undoOf ? "Last undo: " : "Last save: ") + plural(save.ids.length, "setting") + (save.time ? ", " + clock(save.time) : "") + ", from " + clientName(save.client) + ".");
+        fact(line, (save.undoOf ? "Last undo: " : "Last save: ") + tally(save.ids.length - save.removed, save.removed) + (save.time ? ", " + clock(save.time) : "") + ", from " + clientName(save.client) + ".");
         const target = publicationLink(save.publication);
         if (target) link.append(target);
         undo.hidden = false;
@@ -946,24 +1065,28 @@
       const shownNow = drawGroups(live_);
       drawBar();
       renderReview();
+      if (wanted && rows.has(wanted)) {
+        const key = wanted;
+        wanted = "";
+        rows.get(key).control.focus();
+      }
       return shownNow;
     }
 
     // ---- the review -----------------------------------------------------
 
     function changeItem(change, fallbackEdit) {
-      const key = fieldKey(change.id, change.provider);
-      const field = fieldOf(key) || fieldOf(fieldKey(change.id));
       const node = element("li", "", "st-change");
       const head = element("div", "", "st-change-head");
-      head.append(element("strong", field?.meta.label || change.id), element("code", change.id, "st-id"));
+      head.append(element("strong", nameOf(change.id, change.provider)), element("code", change.id, "st-id"));
       const layer = change.id.startsWith("personal:") ? "personal" : "repo";
       head.append(element("span", layer === "personal" ? "Personal file" : dialogMode === "undo" ? "Repository" : modeText[repo.mode].tag, "tag"));
       const values = element("p", "", "st-change-values");
-      const removal = change.implied && !change.after.set;
-      values.append(element("span", fallbackEdit ? "current value" : showValue(change.before), "removed"), element("span", " → ", "st-arrow"), element("span", removal ? "removed" : showValue(change.after), "added"));
+      const taken = removal(change);
+      values.append(element("span", fallbackEdit ? "current value" : showValue(change.before), "removed"), element("span", " → ", "st-arrow"), element("span", taken ? "removed" : showValue(change.after), taken ? "gone" : "added"));
       values.querySelector(".st-arrow").setAttribute("aria-label", "changes to");
       node.append(head, values);
+      if (taken) return node;
       const notes = [];
       if (change.effect) notes.push(same(change.effect.before.json, change.effect.after.json) && change.effect.before.set === change.effect.after.set
         ? "The effective value stays " + showValue(change.effect.after) + "." : "Effective value: " + showValue(change.effect.before) + " → " + showValue(change.effect.after) + (sourceNames[change.effect.sourceAfter] ? ", from " + sourceNames[change.effect.sourceAfter] : "") + ".");
@@ -1003,16 +1126,30 @@
       return view.status === "ok" && !checking && !local.size && !conflicts().length && (phase === "idle" || phase === "confirm");
     }
 
+    // What a save's removals mean, and whether Undo can bring them back: it
+    // cannot while the pull request that makes them is open.
+    function removalNote(undo, count) {
+      const them = count === 1 ? "it" : "them";
+      const what = " also removes " + plural(count, "stored setting") + " from the repository file, .agentflow/config.yml. Personal settings stay.";
+      if (undo) return "This undo" + what;
+      if (repo.mode === "worktree") return "This save" + what + " Undo can restore " + them + " until your next save.";
+      return "This save" + what + " While the pull request is open, Undo cannot restore " + them + ": close the pull request to discard the whole change. Once this worktree has the merged change, Undo can restore " + them + " until your next save.";
+    }
+
     function drawReviewActions() {
       const undo = dialogMode === "undo";
       const redo = undo && current?.lastSave?.undoOf;
       const save = find("settings-save");
+      const view = reviewView();
+      const removes = view && (undo || !checking) ? view.changes.filter(removal).length : 0;
+      const also = removes ? ", remove " + removes : "";
       save.textContent = phase === "asking" ? "Asking…" : phase === "saving" ? "Saving…"
-        : undo ? (redo ? "Confirm and redo" : "Confirm and undo") : phase === "confirm" ? "Confirm and save" : "Save " + plural(draft.size, "change");
+        : (undo ? (redo ? "Confirm and redo" : "Confirm and undo") : phase === "confirm" ? "Confirm and save" : "Save " + plural(draft.size, "change")) + also;
+      fact(find("settings-review-removes"), removes ? removalNote(undo, removes) : "");
       save.disabled = !canConfirm();
       save.hidden = undo && phase === "idle";
-      find("settings-undo-skip").hidden = !(undo && phase === "idle" && undoView?.status === "conflict");
-      const view = reviewView();
+      // A conflict of no single edit: leaving some out was tried and refused.
+      find("settings-undo-skip").hidden = !(undo && phase === "idle" && undoView?.status === "conflict" && !undoView.diagnostics.some(item => item.code === "conflict" && item.edit < 0));
       const unticked = view ? view.confirm.filter(item => !ticks.has(item.id)).length : 0;
       fact(find("settings-save-why"), unticked ? "Tick " + plural(unticked, "confirmation") + " above to continue." : "");
       const note = find("settings-review-confirm");
@@ -1042,11 +1179,9 @@
       fact(status_, note);
       status_.classList.toggle("error", bad);
 
-      // The changes, each with its loosening tick.
+      // The changes, each with its loosening tick; removals in their own list.
       const changes = find("settings-review-changes");
-      const removal = change => change.implied && !change.after.set;
-      const ordered = view ? [...view.changes.filter(change => !removal(change)), ...view.changes.filter(removal)] : [];
-      const items = ordered.length ? ordered.map(change => {
+      const entry = change => {
         const node = changeItem(change, false);
         const loosening = view.confirm.filter(item => item.id === change.id);
         if (change.loosens || loosening.length) {
@@ -1055,7 +1190,10 @@
         }
         for (const item of loosening) node.append(tick(item));
         return node;
-      }) : undo ? (current?.lastSave?.ids || []).map(id => changeItem({id, provider: "", before: readValue(undefined), after: readValue(undefined), applies: ""}, true))
+      };
+      const taken = view ? view.changes.filter(removal) : [];
+      const items = view?.changes.length ? view.changes.filter(change => !removal(change)).map(entry)
+        : undo ? (current?.lastSave?.ids || []).map(id => changeItem({id, provider: "", before: readValue(undefined), after: readValue(undefined), applies: ""}, true))
         : [...draft.values()].map(item => changeItem({id: item.id, provider: item.provider, before: readValue(item.expect), after: readValue(item.op === "set" ? item.value : null), applies: ""}, false));
       const orphans = view ? view.confirm.filter(item => !view.changes.some(change => change.id === item.id)) : [];
       for (const item of orphans) {
@@ -1064,18 +1202,16 @@
         node.append(element("strong", labelOf(fieldKey(item.id))), tick(item));
         items.push(node);
       }
-      const removals = ordered.filter(removal).length;
-      const count = items.length;
-      if (removals) {
-        const heading = element("li", "Removed with this save (" + removals + "): the new provider does not use them.", "st-change-group");
-        items.splice(ordered.length - removals, 0, heading);
-      }
       const signature = JSON.stringify([dialogMode, view?.changes, view?.confirm, view ? "" : [...draft.values()], repo.mode]);
       if (changes.dataset.items !== signature) {
         changes.dataset.items = signature;
         changes.replaceChildren(...items);
+        find("settings-review-removals").replaceChildren(...taken.map(entry));
       }
-      fact(find("settings-review-count"), plural(count, "change"));
+      fact(find("settings-review-count"), plural(items.length, "change") + (taken.length ? ", " + taken.length + " removed" : ""));
+      find("settings-review-removals-section").hidden = !taken.length;
+      find("settings-review-removals-title").textContent = (undo ? "Removed by this undo (" : "Removed with this save (") + taken.length + ")";
+      find("settings-review-removals-why").textContent = "The " + (undo ? "restored" : "new") + " provider does not use " + (taken.length === 1 ? "it." : "them.");
 
       const effects = view?.effects || [];
       find("settings-review-effects-section").hidden = !effects.length;
@@ -1144,10 +1280,15 @@
     function finish(raw, undo) {
       const publication = readPublication(raw.publication);
       const partial = raw.status === "partial";
-      const count = list(raw.changes).length || (undo ? current?.lastSave?.ids.length || 0 : draft.size);
-      lastResult = {status: raw.status, operation: text(raw.operation_id), count, publication, error: text(raw.error), restart: raw.restart === true};
+      const done = list(raw.changes).map(record).filter(Boolean);
+      const removed = done.filter(change => change.implied === true && !readValue(change.after ?? {set: false}).set).length;
+      const count = done.length ? done.length - removed : undo ? current?.lastSave?.ids.length || 0 : draft.size;
+      lastResult = {status: raw.status, operation: text(raw.operation_id), count, removed, publication, error: text(raw.error), restart: raw.restart === true};
+      // What this save wrote is not an outside change, under any provider.
+      justSaved = new Set(done.map(change => change.id));
       if (!undo) {
-        justSaved = new Set(draft.keys());
+        for (const item of draft.values()) justSaved.add(item.id);
+        dropped.clear();
         // A partial save published the repository half and kept the personal one.
         for (const [key, item] of [...draft]) if (!partial || item.id.startsWith("repo:")) draft.delete(key);
         ticks.clear();
@@ -1160,7 +1301,7 @@
       schedulePreview();
       closeReview();
       render();
-      options.announce((partial ? "Partly saved. " + lastResult.error : (undo ? "Undone: " : "Saved ") + plural(count, "setting") + ".") + (publication?.number ? " Pull request #" + publication.number + " is open." : ""));
+      options.announce((partial ? "Partly saved. " + lastResult.error : (undo ? "Undone: " : "Saved ") + tally(count, removed) + ".") + (publication?.number ? " Pull request #" + publication.number + " is open." : ""));
       (find("settings-undo").hidden || find("settings-undo").disabled ? find("settings-title") : find("settings-undo")).focus({preventScroll: true});
     }
 
@@ -1182,7 +1323,7 @@
       pending = null; phase = "idle";
       if (["ok", "invalid", "conflict", "unchanged"].includes(status_)) {
         if (undo) undoView = readPreview(raw);
-        else { preview = readPreview(raw); previewError = ""; }
+        else { preview = named(readPreview(raw)); previewError = ""; }
         if (status_ === "ok") reviewError = "The console did not save the changes. Try again.";
         return;
       }
@@ -1294,9 +1435,12 @@
         if (live_ && previous) {
           let others = 0;
           for (const [key, value] of next.values) {
-            if (draft.has(key) || justSaved.has(key) || !fieldOf(key)) continue;
+            if (draft.has(key) || justSaved.has(value.id) || !fieldOf(key)) continue;
             const before = previous.values.get(key);
             if (before && same(before.layer, value.layer) && same(before.effective, value.effective)) continue;
+            // A field a provider switch brought into view did not change: it
+            // is unset, or holds what the file held under another provider.
+            if (!before && (!value.layer.set || [...previous.values.values()].some(old => old.id === value.id && same(old.layer, value.layer)))) continue;
             if (said.length < 3) said.push(labelOf(key) + " changed to " + showValue(value.layer.set ? value.layer : value.effective));
             else others++;
           }
@@ -1363,7 +1507,7 @@
     find("settings-discard").addEventListener("click", () => {
       if (!draft.size || !ask("Discard " + plural(draft.size, "unsaved settings change") + "?")) return;
       const count = draft.size;
-      draft.clear(); local.clear(); ticks.clear();
+      draft.clear(); local.clear(); ticks.clear(); dropped.clear(); unsaid = "";
       for (const row of rows.values()) row.incomplete = false;
       repo = {mode: "draft", title: "", task: ""};
       changed();
@@ -1382,9 +1526,14 @@
     find("settings-review-close").addEventListener("click", closeReview);
     find("settings-review").addEventListener("close", () => {
       if (phase === "confirm") { pending = null; phase = "idle"; }
-      if (dialogMode === "undo") undoView = null;
+      const undone = dialogMode === "undo";
+      if (undone) undoView = null;
       dialogMode = ""; reviewError = "";
       render();
+      if (undone) {
+        const again = find("settings-undo");
+        (again.hidden || again.disabled || find("settings-bar-last").hidden ? find("settings-title") : again).focus({preventScroll: true});
+      }
     });
     find("settings-review-form").addEventListener("submit", event => event.preventDefault());
     for (const input of find("settings-review-modes").querySelectorAll("input[type=radio]")) {

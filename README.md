@@ -614,8 +614,11 @@ or `agentflow_config_set`:
 - It **needs** the settings the new provider cannot work without in the same save:
   the Jira or Confluence site, the Asana project, or a fixture's file.
 
-The preview and the confirmation list every removal, and `agentflow config undo`
-puts them back. Editing `.agentflow/config.yml` by hand removes nothing.
+The preview and the confirmation list every removal, and the page counts them in
+the Save bar and on its button. Undo (`agentflow config undo`) puts them back
+once this worktree has the change. While a pull request carries it, close the
+pull request instead. Undo holds only the last save, so after another save it can
+no longer restore them. Editing `.agentflow/config.yml` by hand removes nothing.
 
 ```sh
 agentflow config set --dry-run task_management.provider=jira task_management.settings.site=https://example.atlassian.net

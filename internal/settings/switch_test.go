@@ -198,6 +198,13 @@ func TestSwitchRemovesWhatTheNewProviderDoesNotUse(t *testing.T) {
 	}
 
 	f.save(t, settings.ChangeSet{Edits: cs, Repo: settings.RepoTarget{Mode: settings.RepoWorktree}})
+	state, err := f.svc.State(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.LastSave == nil || state.LastSave.Removed != len(want) {
+		t.Errorf("the last save does not count its removals: %+v", state.LastSave)
+	}
 	got := f.config(t)
 	for _, gone := range []string{"repository: acme", "transitions", "templates", "engineering-task"} {
 		if strings.Contains(got, gone) {
@@ -256,6 +263,57 @@ func TestSwitchKeepsWhatTheNewProviderAccepts(t *testing.T) {
 	kept := slices.Sorted(slices.Values(pv.Switches[0].Kept))
 	if !slices.Equal(kept, []string{"repo:task_management.settings.scope", "repo:task_management.settings.transitions"}) {
 		t.Errorf("kept %v", kept)
+	}
+	// The confirmation lists them with their values.
+	out, err := f.svc.Save(t.Context(), settings.ChangeSet{Edits: []settings.Edit{set("repo:task_management.provider", "filesystem")}, Repo: settings.RepoTarget{Mode: settings.RepoWorktree}}, "", f.app.GateOperation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(out)
+	var pending struct {
+		Summary struct {
+			Keeps []struct {
+				ID    string
+				Value settings.Value
+			}
+		}
+	}
+	if err := json.Unmarshal(raw, &pending); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, k := range pending.Summary.Keeps {
+		got[k.ID] = string(k.Value.JSON)
+	}
+	if got["repo:task_management.settings.scope"] != `"team"` || got["repo:task_management.settings.transitions"] != `{"pr.merged":"closed"}` {
+		t.Errorf("keeps %v: %s", got, raw)
+	}
+}
+
+// A required setting that only the person's own provider definitions give is
+// accepted with a warning: the committed file would not carry it.
+func TestSwitchWarnsWhenARequiredSettingIsOnlyPersonal(t *testing.T) {
+	f := newFixture(t, "task-1")
+	f.write(t, issuesConfig)
+	if err := os.MkdirAll(filepath.Join(f.home, "providers"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	definition := "version: 1\nproviders:\n  jira:\n    task_management:\n      settings: {site: " + jiraSite + "}\n"
+	if err := os.WriteFile(filepath.Join(f.home, "providers", "jira.yml"), []byte(definition), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	warned := func(pv settings.Preview) bool {
+		return slices.ContainsFunc(pv.Diagnostics, func(d settings.Diagnostic) bool {
+			return d.Severity == settings.SeverityWarning && d.ID == "repo:task_management.settings.site" && strings.Contains(d.Message, "your own provider definitions")
+		})
+	}
+	pv := switchTo(t, f, set("repo:task_management.provider", "jira"))
+	if pv.Status != settings.StatusOK || !warned(pv) {
+		t.Fatalf("%s %+v", pv.Status, pv.Diagnostics)
+	}
+	pv = switchTo(t, f, set("repo:task_management.provider", "jira"), set("repo:task_management.settings.site", jiraSite))
+	if pv.Status != settings.StatusOK || warned(pv) {
+		t.Fatalf("a value in the repository still warns: %s %+v", pv.Status, pv.Diagnostics)
 	}
 }
 
@@ -338,5 +396,40 @@ func TestSwitchRemovesALocalFlowMap(t *testing.T) {
 	}
 	if _, ok := f.undo(t, settings.UndoRequest{}).(settings.SaveResult); !ok || !strings.Contains(f.config(t), ".agentflow/flow-map.yml") {
 		t.Fatalf("undo did not restore the flow map:\n%s", f.config(t))
+	}
+}
+
+// Undo with skip_conflicts leaves a value changed since the save. The switch
+// back must not remove it as something the restored provider does not use:
+// the undo refuses instead.
+func TestUndoSkippingConflictsNeverRemovesTheChangedValue(t *testing.T) {
+	f := newFixture(t, "task-1")
+	f.write(t, issuesConfig)
+	f.save(t, settings.ChangeSet{Edits: []settings.Edit{set("repo:task_management.provider", "jira"), set("repo:task_management.settings.site", jiraSite)}, Repo: settings.RepoTarget{Mode: settings.RepoWorktree}})
+	const newer = "https://newer.atlassian.net"
+	f.write(t, strings.Replace(f.config(t), jiraSite, newer, 1))
+	before := f.config(t)
+
+	req := settings.UndoRequest{SkipConflicts: true}
+	pv, err := f.svc.PreviewUndo(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pv.Status != settings.StatusConflict {
+		t.Errorf("status %s %+v", pv.Status, pv.Diagnostics)
+	}
+	if !slices.ContainsFunc(pv.Diagnostics, func(d settings.Diagnostic) bool {
+		return d.Code == settings.CodeConflict && d.Edit < 0 && d.ID == "repo:task_management.settings.site"
+	}) {
+		t.Errorf("the refusal does not name the value: %+v", pv.Diagnostics)
+	}
+	if got := removed(pv); slices.Contains(got, "repo:task_management.settings.site") {
+		t.Errorf("the preview removes the newer value: %v", got)
+	}
+	if _, ok := f.undo(t, req).(settings.SaveResult); ok {
+		t.Error("the undo saved")
+	}
+	if got := f.config(t); got != before {
+		t.Errorf("the file changed:\n%s", got)
 	}
 }

@@ -58,6 +58,8 @@ type check struct {
 	rules *rulePlugins
 	// switched are the roles whose provider the change changes.
 	switched []providerSwitch
+	// stuck are skipped IDs that the restored provider would reject.
+	stuck []string
 }
 
 type link func(c *check)

@@ -74,6 +74,11 @@
 .st-switch-title, .st-switch-heading { margin: 0; }
 .st-switch-heading { font-weight: 600; }
 .st-switch ul { margin: 0; padding-inline-start: var(--s-4); }
+.st-switch-heading .state-mark { display: inline-block; margin-inline-end: .45rem; color: var(--warn); border-radius: 0; transform: rotate(45deg); }
+.st-switch ul.st-switch-removes { padding-block: var(--s-1); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); }
+.st-switch-note { margin: 0; color: var(--text-muted); font-size: var(--fs-xs); }
+.st-dropped { margin: 0; color: var(--warn); font-size: var(--fs-sm); }
+.st-bar-removes { color: var(--warn); font-weight: 600; }
 .st-field [aria-invalid=true]:is(input, select) { border-color: var(--bad); }
 
 /* Controls. */
@@ -161,7 +166,7 @@
 .st-change-values .removed { text-decoration: line-through; text-decoration-thickness: 1px; }
 .st-arrow { color: var(--text-muted); }
 .st-change-note { margin-top: var(--s-1); color: var(--text-muted); font-size: var(--fs-sm); }
-.st-change-group { padding: var(--s-3) 0 var(--s-1); border-top: var(--keyline) solid var(--border); font-size: var(--fs-sm); font-weight: 600; }
+.st-change-values .gone { color: var(--bad); background: var(--bad-bg); }
 .st-tick { display: flex; align-items: start; gap: var(--s-2); margin-top: var(--s-2); font-weight: 600; }
 .st-tick input { margin-top: .2rem; }
 .st-modes { display: grid; gap: var(--s-2); min-width: 0; margin: 0 0 var(--s-4); padding: 0; border: 0; }
@@ -198,7 +203,7 @@
 @media (forced-colors: active) {
   .st-toggle[aria-checked=true] .st-toggle-track { background: Highlight; }
   .st-toggle-knob { background: CanvasText; }
-  .st-field[data-state], .st-change[data-loosens], .st-conflict, .st-confirm { border-inline-start-color: CanvasText; }
+  .st-field[data-state], .st-change[data-loosens], .st-conflict, .st-confirm, .st-switch ul.st-switch-removes { border-inline-start-color: CanvasText; }
   .st-nav a[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
   .st-link { color: LinkText; }
 }

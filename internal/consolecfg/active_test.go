@@ -29,6 +29,10 @@ func TestActiveOnlyListsWhatTheSelectedProvidersUse(t *testing.T) {
 	if s.Core["flow_map"] != nil || s.Core["jira"] != nil {
 		t.Errorf("core still lists Jira's settings: %v", s.Core)
 	}
+	// The snapshot it narrowed is unchanged.
+	if full.Core["flow_map"] == nil || full.Core["jira"] == nil {
+		t.Errorf("ActiveOnly deleted from its input: %v", full.Core)
+	}
 	// A value the file sets stays, though no selected provider reads it.
 	if s.Core["confluence"] == nil {
 		t.Errorf("a stored value is hidden: %v", s.Core)

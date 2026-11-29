@@ -95,7 +95,9 @@ func (s *Service) undoPlan(ctx context.Context, req UndoRequest) (*plan, *Journa
 	}
 	var keep []Edit
 	for i, e := range cs.Edits {
-		if !skip[i] {
+		if skip[i] {
+			cs.skipped = append(cs.skipped, e.ID)
+		} else {
 			keep = append(keep, e)
 		}
 	}
@@ -103,11 +105,20 @@ func (s *Service) undoPlan(ctx context.Context, req UndoRequest) (*plan, *Journa
 		return p, rec, nil
 	}
 	cs.Edits = keep
-	p, err = s.plan(ctx, cs, extra)
-	if p != nil {
-		p.note = note
+	rest, err := s.plan(ctx, cs, extra)
+	if err == nil && len(rest.stuck) > 0 {
+		// Putting the provider back would need a newer value gone: nothing
+		// is undone, and the conflicts say why.
+		for _, id := range rest.stuck {
+			p.preview.Diagnostics = append(p.preview.Diagnostics, Diagnostic{Severity: SeverityError, ID: id, Edit: -1, Code: CodeConflict,
+				Message: id + " changed since the save, and the provider this undo restores cannot use it. Nothing is undone. Remove it or set it back, then undo."})
+		}
+		return p, rec, nil
 	}
-	return p, rec, err
+	if rest != nil {
+		rest.note = note
+	}
+	return rest, rec, err
 }
 
 // personalEdits are the edits of the personal layer.

@@ -197,7 +197,7 @@
           <div id="settings-bar" class="st-bar" role="region" aria-label="Save settings" hidden>
             <p id="settings-storage" class="st-bar-note" data-tone="bad" hidden></p>
             <div id="settings-bar-draft" class="st-bar-row" hidden>
-              <p class="st-bar-facts"><strong id="settings-bar-count"></strong><span id="settings-bar-checks" class="st-bar-checks"></span><span id="settings-bar-where" class="muted"></span></p>
+              <p class="st-bar-facts"><strong id="settings-bar-count"></strong><span id="settings-bar-removes" class="st-bar-removes" hidden></span><span id="settings-bar-checks" class="st-bar-checks"></span><span id="settings-bar-where" class="muted"></span></p>
               <div class="st-bar-actions"><button id="settings-discard" class="button secondary" type="button">Discard</button><button id="settings-review-open" class="button primary" type="button">Review and save</button></div>
             </div>
             <div id="settings-bar-last" class="st-bar-row st-bar-last" hidden>
@@ -564,6 +564,11 @@
         <h3 id="settings-review-changes-title">Changes</h3>
         <ul id="settings-review-changes" class="st-changes"></ul>
       </section>
+      <section id="settings-review-removals-section" aria-labelledby="settings-review-removals-title" hidden>
+        <h3 id="settings-review-removals-title"></h3>
+        <p id="settings-review-removals-why" class="st-change-note"></p>
+        <ul id="settings-review-removals" class="st-changes"></ul>
+      </section>
       <section id="settings-review-effects-section" aria-labelledby="settings-review-effects-title" hidden>
         <h3 id="settings-review-effects-title">Other settings this changes</h3>
         <ul id="settings-review-effects" class="st-changes"></ul>
@@ -586,9 +591,10 @@
       </section>
       <p id="settings-review-personal" class="muted st-personal" hidden>Personal settings are saved to ~/.agentflow/config.yml on this computer. The file's contents are never shown here.</p>
       <ul id="settings-review-diagnostics" class="st-diagnostics" hidden></ul>
+      <p id="settings-review-removes" class="st-confirm" hidden></p>
       <p id="settings-review-confirm" class="st-confirm" role="status" hidden></p>
       <div class="actions">
-        <button id="settings-save" class="button primary" type="button">Save</button>
+        <button id="settings-save" class="button primary" type="button" aria-describedby="settings-review-removes">Save</button>
         <button id="settings-undo-skip" class="button primary" type="button" hidden>Undo the other settings</button>
         <button id="settings-review-close" class="button secondary" type="button">Back to settings</button>
         <span id="settings-save-why" class="muted" hidden></span>

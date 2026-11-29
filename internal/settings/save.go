@@ -237,9 +237,11 @@ type gateSummary struct {
 	Changes   []summaryChange `json:"changes"`
 	// Removes are the settings a provider switch removes.
 	Removes []summaryRemoval `json:"removes,omitempty"`
-	Base    Revisions        `json:"base"`
-	After   Revisions        `json:"after"`
-	Repo    *summaryRepo     `json:"repo,omitempty"`
+	// Keeps are the stored settings a provider switch keeps.
+	Keeps []summaryKept `json:"keeps,omitempty"`
+	Base  Revisions     `json:"base"`
+	After Revisions     `json:"after"`
+	Repo  *summaryRepo  `json:"repo,omitempty"`
 }
 
 type summaryChange struct {
@@ -251,6 +253,11 @@ type summaryChange struct {
 type summaryRemoval struct {
 	ID     string `json:"id"`
 	Before Value  `json:"before"`
+}
+
+type summaryKept struct {
+	ID    string `json:"id"`
+	Value Value  `json:"value"`
 }
 
 type summaryRepo struct {
@@ -272,6 +279,11 @@ func (p *plan) summary(operation string) gateSummary {
 			continue
 		}
 		out.Changes = append(out.Changes, summaryChange{ID: c.ID, Before: c.Before, After: c.After})
+	}
+	for _, s := range pv.Switches {
+		for i, id := range s.Kept {
+			out.Keeps = append(out.Keeps, summaryKept{ID: id, Value: s.kept[i]})
+		}
 	}
 	for _, f := range pv.Files {
 		if f.Layer == config.FieldPersonal {

@@ -1,6 +1,7 @@
 package consolecfg
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -36,6 +37,7 @@ func (s Snapshot) ActiveOnly() Snapshot {
 		selected[role.Role] = id
 	}
 	out := Omitted{Schemas: map[string][]string{}}
+	s.Core = cloneMap(s.Core)
 	schemas := map[string]map[string]config.Field{}
 	for role, providers := range s.Schemas {
 		schemas[role] = map[string]config.Field{}
@@ -70,6 +72,17 @@ func (s Snapshot) ActiveOnly() Snapshot {
 	slices.Sort(out.Core)
 	s.Omitted = &out
 	return s
+}
+
+// cloneMap copies m and the mappings inside it, which remove deletes from.
+func cloneMap(m map[string]any) map[string]any {
+	out := maps.Clone(m)
+	for key, v := range out {
+		if child, ok := v.(map[string]any); ok {
+			out[key] = cloneMap(child)
+		}
+	}
+	return out
 }
 
 // remove deletes keys from m, and any mapping that leaves empty. It reports

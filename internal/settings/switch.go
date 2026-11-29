@@ -105,6 +105,12 @@ func switchLink(c *check) {
 			s := &c.switched[at]
 			if c.accepts(f.ID, s.To, raw) {
 				s.Kept = append(s.Kept, f.ID)
+				s.kept = append(s.kept, value(raw, true, f.Meta.Sensitive))
+				continue
+			}
+			// A value an undo skips is newer than the save: never removed.
+			if c.leftAlone(f.Layer, keys) {
+				c.stuck = append(c.stuck, f.ID)
 				continue
 			}
 		} else if c.cs.undo || !f.InUse(before) || f.InUse(after) {
@@ -120,6 +126,15 @@ func switchLink(c *check) {
 func (c *check) edited(layer config.FieldLayer, keys []string) bool {
 	return slices.ContainsFunc(c.edits, func(e *edit) bool {
 		return e.layer == layer && (isPrefix(e.keys, keys) || isPrefix(keys, e.keys))
+	})
+}
+
+// leftAlone reports whether an undo skipped keys, or a path above or below
+// them.
+func (c *check) leftAlone(layer config.FieldLayer, keys []string) bool {
+	return slices.ContainsFunc(c.cs.skipped, func(id string) bool {
+		l, skipped, err := fieldKeys(id)
+		return err == nil && l == layer && (isPrefix(skipped, keys) || isPrefix(keys, skipped))
 	})
 }
 
@@ -164,7 +179,8 @@ func requiredLink(c *check) {
 	}) {
 		return
 	}
-	after := c.s.values(c.s.evaluate(c.ctx, c.next[0], c.next[1]))
+	ev := c.s.evaluate(c.ctx, c.next[0], c.next[1])
+	after := c.s.values(ev)
 	for _, s := range c.switched {
 		for _, f := range c.s.Catalog.Fields() {
 			if !f.Required || f.Provider != s.To || !strings.HasPrefix(f.Path, s.Role+".settings.") {
@@ -172,10 +188,37 @@ func requiredLink(c *check) {
 			}
 			v := after[valueKey{f.ID, f.Provider}].Effective
 			if v.Set && string(v.JSON) != `""` && string(v.JSON) != "null" {
+				if onlyPersonal(selection(ev.cfg, s.Role), strings.TrimPrefix(f.Path, s.Role+".settings.")) {
+					c.diags = append(c.diags, Diagnostic{Severity: SeverityWarning, ID: f.ID, Edit: s.edit, Code: CodeReference,
+						Message: fmt.Sprintf("Only your own provider definitions set %s, so teammates and CI will not have it. Set it in this change too.", f.Path)})
+				}
 				continue
 			}
 			c.diags = append(c.diags, Diagnostic{Severity: SeverityError, ID: f.ID, Edit: s.edit, Code: CodeRequired,
 				Message: fmt.Sprintf("%s needs a value for %s. Set it in the same change.", s.To, f.Path)})
 		}
 	}
+}
+
+// onlyPersonal reports whether nothing but the person's own provider
+// definitions gives the selection's setting key a value.
+func onlyPersonal(sel config.Selection, key string) bool {
+	if sel.Sources[key].Layer != config.LayerUser {
+		return false
+	}
+	all, err := sel.Explain()
+	if err != nil {
+		return false
+	}
+	for _, setting := range all {
+		if setting.Path != key {
+			continue
+		}
+		for _, from := range setting.History {
+			if from.Source.Layer != config.LayerUser && from.Source.Layer != config.LayerDefault && from.Value != nil && from.Value != "" {
+				return false
+			}
+		}
+	}
+	return true
 }
