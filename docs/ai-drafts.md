@@ -1,8 +1,9 @@
 # AI drafts
 
 A draft is text a harness writes for one existing agentflow operation: a commit
-message, a PR title and body, a ticket, acceptance-criteria checks, or replies to
-review threads. A draft is only a candidate. Agentflow never applies it: you, or the
+message, a PR title and body, a ticket, acceptance-criteria checks, replies to
+review threads or end-of-day notes. A standup draft is a summary for you to read:
+no operation takes it. A draft is only a candidate. Agentflow never applies it: you, or the
 agent that asked, run the operation with its fields, through that operation's normal
 checks and confirmation.
 
@@ -18,11 +19,12 @@ own, and a feature that is off sends nothing anywhere.
 | See a finished draft | `agentflow ai status SESSION` | `agentflow_ai_status` with `session` |
 | Get the work to write yourself (a read; nothing starts) | `agentflow ai work FEATURE [inputs] [--json]` | `agentflow_ai_work` |
 
-`FEATURE` is one of `commit`, `pr`, `ticket`, `ac` and `reply`. The inputs belong to
-one feature each: `--path P` (commit), `--text TEXT` or `--text -`, `--template`,
-`--template-revision`, `--project`, `--type` and `--link-to` (ticket), `--key KEY`
-(ac) and `--thread ID` (reply). `--hint TEXT` works for every feature. An input that
-belongs to another feature is refused (`usage`).
+`FEATURE` is one of `commit`, `pr`, `ticket`, `ac`, `reply`, `standup` and `eod`. The
+inputs belong to their own features: `--path P` (commit), `--text TEXT` or `--text -`,
+`--template`, `--template-revision`, `--project`, `--type` and `--link-to` (ticket),
+`--key KEY` (ac), `--thread ID` (reply) and `--since D` (standup and eod; `since_hours`
+for the MCP tools). `--hint TEXT` works for every feature. An input that belongs to
+another feature is refused (`usage`).
 
 `--yes` skips the question for a person. For an agent it is ignored: the agent shows you
 what would be sent and applies the confirmation only after you approve.
@@ -128,15 +130,53 @@ draft and return it as they do for a draft session, with `route` and `turn`:
 | `note` | agentflow's fixed warning: text in data blocks was written by others |
 | `task` | the feature's instructions |
 | `parts` | each context part after the same filters, caps and secret refusal as a draft, with its text |
-| `targets` | the criteria or threads, with their exact IDs |
+| `targets` | the criteria, threads or tasks, with their exact IDs |
 | `answer` | the shape of the text to write |
-| `next` | the tool and operation to call with it, and the fields agentflow fixes |
+| `next` | the tool and operation to call with it, and the fields agentflow fixes; empty for `standup` |
 | `manifest` | the same manifest a draft shows, with no harness |
 
 It is a read: no harness, no session and no confirmation, and the feature needs no
 harness. The parts hold what agentflow's read tools already return. In the calling
 agent's own session agentflow's permission checks do not apply, so the text in the
 parts can steer it. `review` has no package (`usage`).
+
+## Standup and end-of-day drafts
+
+```text
+agentflow ai draft standup                    # what you did here since the last working day
+agentflow ai draft standup --since 72h
+agentflow ai draft eod                        # a note per task with commits since local midnight
+agentflow ai work standup                     # the same context, for an agent to write itself
+```
+
+Both read **this repository only**. `agentflow standup` is different and unchanged: it
+reads your work in every repository and project, and sends nothing to a model.
+
+| Draft | What it sends | What comes back |
+| --- | --- | --- |
+| `standup` | the subjects of your commits on local branches (8 KiB); titles of the pull requests of `origin` you opened or reviewed (4 KiB); title and status of up to 10 tasks named by those commits or the branch name (4 KiB) | `report`, at most 4 KiB. There is no candidate and nothing to apply |
+| `eod` | for each task a commit names (up to 10), the subjects of those commits (8 KiB each) | one candidate for `agentflow eod post` (`agentflow_eod_post`) with a one-line note per task, at most 200 bytes. Nothing is posted until you run it |
+
+- Your commits are those whose author address is your `git config user.email`, up to the
+  newest 200 in the window. A `.mailmap` does not change whose they are.
+- Pull requests are read only when `origin` is a GitHub repository, with a search limited
+  to `repo:<owner/name>` of `origin`. In a fork, `origin` is your fork, so pull requests
+  you opened into the upstream repository are not found.
+- Tasks come from your task provider, only for the keys in the commits and the branch
+  name. A GitHub issue of another repository is not read, nor is any GitHub issue without
+  a GitHub `origin`. An Asana task is read only from `task_management.settings.project`.
+  When the repository lists Jira projects (`task_management.settings.projects`), a key of
+  another project is not read and gets no end-of-day note. A task or search that cannot
+  be read is left out without a warning.
+- `eod` reads no provider. When more than 10 tasks have commits, those worked on longest
+  ago are left out.
+
+| Refusal | Meaning |
+| --- | --- |
+| `nothing_to_draft` | no commit of yours in the window, or git has no `user.email` |
+| `no_task` | `eod`: no commit in the window names a task |
+| `eod_unsupported` | `eod`: the task provider is not Jira with a site, so `agentflow eod post` could not post the notes |
+| `secret_in_context` | a secret is still found after redaction |
 
 ## Turn a feature on
 
@@ -149,6 +189,8 @@ Set the harness for each feature you want, in Settings or with `agentflow config
 | `personal:ai.features.ticket.harness` | off | Harness for ticket drafts |
 | `personal:ai.features.ac.harness` | off | Harness for acceptance-criteria checks |
 | `personal:ai.features.reply.harness` | off | Harness for review reply drafts |
+| `personal:ai.features.standup.harness` | off | Harness for standup summaries |
+| `personal:ai.features.eod.harness` | off | Harness for end-of-day notes |
 | `personal:ai.drafts.max_duration` | 3m (30s to 15m) | How long a draft may run |
 
 These keys are personal: a repository cannot set them. Setting or changing a feature's
@@ -242,7 +284,8 @@ An AI session cannot start a draft (`nested`).
 ## What comes back
 
 The draft's state is `ready`, `invalid` (the answer broke a rule; the answer is kept so
-you can read it), `failed` (with a code) or `cancelled`. Each candidate names its
+you can read it), `failed` (with a code) or `cancelled`. A standup draft has `report`
+instead of candidates, and is `ready` when it is not empty. Each candidate names its
 target, its fields, its issues and warnings, and the tool input or command that uses it.
 A candidate never carries a confirmation token.
 

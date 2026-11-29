@@ -196,7 +196,7 @@ func TestDraftToolInputs(t *testing.T) {
 		got = append(got, k)
 	}
 	slices.Sort(got)
-	want := []string{"confirm_token", "dry_run", "feature", "hint", "key", "link_to", "paths", "project", "template", "template_revision", "text", "thread", "type"}
+	want := []string{"check", "confirm_token", "dry_run", "feature", "hint", "key", "link_to", "paths", "project", "since_hours", "template", "template_revision", "text", "thread", "type"}
 	if !slices.Equal(got, want) {
 		t.Errorf("properties %v, want %v", got, want)
 	}

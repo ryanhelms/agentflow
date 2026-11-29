@@ -27,8 +27,7 @@ const (
 	FeatureReview FeatureID = "review"
 )
 
-// Phase 10B features, declared before their behaviour: Known, IDs and
-// Features leave them out until it lands, so no request reaches them.
+// Phase 10B features.
 const (
 	FeatureStandup FeatureID = "standup" // a summary of this repository's recent work
 	FeatureEOD     FeatureID = "eod"     // one progress note per task with commits today
@@ -114,7 +113,7 @@ type Exclusion struct {
 // Index.
 type Target struct {
 	Index int    `json:"index"`          // 1-based, as the prompt numbers it
-	Kind  string `json:"kind"`           // criterion, thread, section
+	Kind  string `json:"kind"`           // criterion, thread, section, task
 	ID    string `json:"id"`             // the exact criterion text, thread ID or section heading
 	Label string `json:"label"`          // for display: "src/a.go:12, alice"; sanitized
 	Done  bool   `json:"done,omitempty"` // criterion: already ticked

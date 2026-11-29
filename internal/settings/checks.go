@@ -13,6 +13,7 @@ import (
 
 	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/consolecfg"
+	"github.com/ryanhelms/agentflow/internal/harness/harnessdef"
 	"github.com/ryanhelms/agentflow/internal/plugin/manifest"
 )
 
@@ -552,6 +553,8 @@ type policyState struct {
 	// on); harnessesDisabled the harness IDs agentflow ignores.
 	autoProbe, signInCheck bool
 	harnessesDisabled      []string
+	// overrides are the personal harness definitions (check_harness.go).
+	overrides map[string]harnessdef.Definition
 	// ai is the session policy (check_ai.go).
 	ai aiPolicy
 }
@@ -573,6 +576,7 @@ func policyOf(files [2]string) policyState {
 	p.autoProbe = user.AI.Harnesses.AutoProbeOn()
 	p.signInCheck = user.AI.Harnesses.SignInCheckOn()
 	p.harnessesDisabled = user.AI.Harnesses.Disabled
+	p.overrides = user.AI.Harnesses.Overrides
 	p.ai = aiPolicyOf(user, repo)
 	for _, action := range append([]string{""}, config.AutonomyActions()...) {
 		for _, class := range []string{"local", "remote"} {
@@ -670,6 +674,9 @@ func loosening(before, after [2]string, rules rulePlugins) string {
 		if !slices.Contains(b.harnessesDisabled, id) {
 			return fmt.Sprintf("Stops ignoring the harness %s, so agentflow may list and start it.", id)
 		}
+	}
+	if msg := overrideLoosening(a.overrides, b.overrides); msg != "" {
+		return msg
 	}
 	if msg := aiLoosening(a.ai, b.ai); msg != "" {
 		return msg
