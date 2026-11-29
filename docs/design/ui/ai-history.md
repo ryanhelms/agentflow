@@ -47,8 +47,8 @@ follows `ai.session.**`, which a draft publishes too.
 - A harness's name, a branch and the start of a prompt are set with `textContent`.
   Markup in them shows as text, and no address becomes a link.
 - A harness's name is shown without emoji, so no name can put a mark beside a state.
-- The start of a prompt sits in a box of its own, under "The first 200 bytes, as plain
-  text. … Nothing in it is a link."
+- The start of a prompt sits in a box of its own, under "The start of the prompt, as
+  plain text. … Nothing in it is a link."
 - **No command holds any of it.** The commands hold only Agentflow's words, an ID of a
   fixed form (`ais_` and 32 hex digits) and the placeholders `"PROMPT"` and `"TEXT"`.
   What you type into **Find** filters the list and never reaches a command.
@@ -69,8 +69,15 @@ follows `ai.session.**`, which a draft publishes too.
 - The line under the filters says what Find looks at and that it does not search what a
   session said.
 - **Clear filters** shows once a filter is set. It moves focus to **Kind**.
+- A filter is never dropped by a live update. When no kept entry has the chosen harness
+  or end code any more, the value stays an option while it is chosen, and the list reads
+  that nothing matches.
+- One harness ID that the entries give two names is one option, under the ID.
 - The count reads "9 ended sessions and drafts kept." or "The filters show 2 of 9 kept."
-  A change of filter is announced once you pause, not for every letter.
+  A change of filter is announced once you pause, not for every letter. The count line
+  itself is not a live region, so a kept entry that arrives is not announced. When the
+  state holds more than the 500 entries the page lists, it reads "The 500 newest ended
+  sessions and drafts are listed. 120 older ones are kept and not listed here."
 - Filters that match nothing read "No kept session or draft matches these filters."
 
 ### The list
@@ -99,7 +106,7 @@ never changes the entry you are reading, and the page it is on stays shown.
 | Heading, tag, one sentence | the title, how it ended and what that means |
 | **Read it** | how to read the session (below) |
 | **Continue it** | the resume command, or why there is none (below) |
-| **Start of the prompt** | the first 200 bytes as text; absent for a draft |
+| **Start of the prompt** | what the state carries of it (the projection sends the first 200 bytes), as text; absent for a draft |
 | Facts | the ID, the kind, the harness, who started it, the branch, the times, how long it ran, the end code, the number of changed files, whether the transcript is kept |
 
 **Read it**
@@ -137,12 +144,14 @@ more than one.
 | Feature | Session, Resumed session, Second opinion, Delegated session, Compare run, or a draft feature ("Commit message draft"); a feature this console does not know keeps its ID |
 | Harness | the name and the ID |
 | Sessions | how many ended |
-| Did not end well | `failed` |
+| Did not end well | `failed`: what the usage record counts as failed; a note under the table says so |
 | Time | `duration_ms`, as "5 h 12 min" or "47 min 00 s" |
 | Cost, as reported | one line for each currency: "18.42 USD from 12 of 14 sessions"; "None reported" |
 
-Three notes stand under the table, in the contract's words:
+Four notes stand under the table; cost and context use are in the contract's words:
 
+- **Did not end well**: the sessions the usage record counts as failed; the page does
+  not judge a session itself.
 - **Time**: how long the sessions ran, added up.
 - **Cost**: "as reported, may count resumed sessions twice"; Agentflow does not check it,
   adds no currencies together and never stops a session over cost.
@@ -155,11 +164,14 @@ Three notes stand under the table, in the contract's words:
 An operation whose `usage` is set shows one more line, in the muted tone of the
 harness's own figures:
 
-> AI session ais_… on claude-acp ran for 14 min 00 s (end code end_turn). Context use:
+> AI session ais_… on harness claude-acp ran for 14 min 00 s (end code end_turn). Context use:
 > 86,400 of 200,000 (43%), as the harness last reported it, not tokens spent. Cost: 1.87
 > USD, as the harness reported it.
 
-The session ID is text, not a link. Without a context figure the sentence about it is
+The session ID is text, not a link. The harness is its ID, and only an ID of the fixed
+form (lower-case letters, digits and hyphens) is shown; any other is left out. A cost
+above 1,000,000,000 reads as none, here and in the table, and a time stops at 100,000
+hours. Without a context figure the sentence about it is
 absent; without a reported cost the line ends "Cost: none reported."
 
 ## Page states
@@ -182,7 +194,8 @@ absent; without a reported cost the line ends "Cost: none reported."
 - The filters are a form named "Filter the history", with a label on every control. It
   submits nothing, and it is hidden while nothing is kept.
 - The usage table has a caption, column headers and a row header for each feature. Its
-  box takes focus, so the keyboard can scroll it sideways at narrow widths.
+  box takes focus, so the keyboard can scroll it sideways at narrow widths, and is named
+  "Usage table".
 - Announced through `#live-announcer`: the count after a change of filter. A kept entry
   or a usage figure is never announced: nothing in them waits for you.
 - Focus moves only where you asked: to the entry you chose, to the first new row after

@@ -70,6 +70,10 @@
     await until(() => !byID("console-shell").hidden && !byID("page-overview").hidden,"the overview did not open");
     document.querySelector('.rail nav a[data-page="ai"]').click();
     await until(() => !page.hidden,"the AI sessions page did not open");
+    // Every request the page makes from here on is counted, whatever makes it; the fixture's own are left out.
+    performance.setResourceTimingBufferSize(5000);
+    const requests = () => performance.getEntriesByType("resource").filter(item => !/\/fixture\/|\/result$/.test(item.name)).length;
+    const opened = requests();
     check(box.hidden && used.hidden && byID("ai-history-jump").hidden && byID("ai-history-usage-jump").hidden,"the views show before the first state");
 
     // The readers are defensive: a missing or damaged value never throws.
@@ -86,6 +90,9 @@
       && one({harness_name:"Claude ✅ Passed"}).name === "Claude Passed" && one({}).ran === 200000,"an entry's title, tone or name is wrong: " + one({harness_name:"Claude ✅ Passed"}).name);
     check(H.unresumable(one({kind:"draft"})).includes("A draft cannot be resumed") && H.unresumable(one({kind:"delegate"})).includes("delegated session") && H.unresumable(one({kind:"compare"})).includes("compare run") && H.unresumable(one({resumable:false})).includes("kept no harness session ID"),"why a session cannot be resumed is not said");
     const U = R.usage({usage:{since:"never",sessions:-1,rows:[{feature:"run",harness:"a",sessions:2,failed:1,duration_ms:5,cost:[{currency:"USD",amount:1,sessions:1},{currency:"USD",amount:2},{currency:"usd",amount:1},{currency:"EUR",amount:-1},{currency:"EUR",amount:"1"},{currency:"<b>",amount:1},null]},{feature:"run",harness:"a"},{feature:"<b>",harness:"a"},{feature:"run"},null]}});
+    // A cost or a time too large for a line: the cost reads as none, and the time stops at a cap.
+    const huge = R.row(line("run","a",{duration_ms:9e15,cost:[{currency:"USD",amount:1e300,sessions:1},{currency:"EUR",amount:1e9,sessions:1}]}));
+    check(huge.costs.length === 1 && huge.costs[0].currency === "EUR" && huge.duration === 360000000000 && H.span(huge.duration) === "100000 h 00 min","a huge cost or time is not capped: " + JSON.stringify(huge));
     check(U.since === 0 && U.sessions === 0 && U.rows.length === 1 && U.rows[0].label === "Session" && U.rows[0].costs.length === 1 && U.rows[0].costs[0].amount === 1 && R.row(line("ci","a")).label === "CI triage draft" && R.row(line("new_one","a")).label === "","damaged usage is not read safely: " + JSON.stringify(U));
 
     // A daemon that sends neither says so; the views never guess.
@@ -115,7 +122,8 @@
       && row(3).querySelector(".ai-row-name").textContent === "Commit message draft" && !row(3).querySelector(".ai-history-row-prompt") && row(4).querySelector(".ai-state").textContent === "Failed" && row(5).querySelector(".ai-state").textContent === "Ended"
       && row(2).querySelector(".ai-state").textContent === "Stopped" && !said().includes("kept"),"the list is wrong: " + summary() + " | " + row(1).textContent + " | " + said());
     check(JSON.stringify(options("ai-history-kind")) === JSON.stringify(["All kinds","Sessions","Drafts","Delegated sessions","Compare runs"]) && JSON.stringify(options("ai-history-harness")) === JSON.stringify(["All harnesses","Claude Agent","Codex CLI"])
-      && JSON.stringify(options("ai-history-code")) === JSON.stringify(["Any ending","Ended","Failed (auth_required)","Finished (end_turn)","Stopped (limit_idle)"]) && !visible(byID("ai-history-reset")),"the filters are wrong: " + JSON.stringify(options("ai-history-code")));
+      && JSON.stringify(options("ai-history-code")) === JSON.stringify(["Any ending","Ended","Failed (auth_required)","Finished (end_turn)","Stopped (limit_idle)"]) && !visible(byID("ai-history-reset"))
+      && !byID("ai-history-summary").hasAttribute("role") && !byID("ai-history-summary").hasAttribute("aria-live"),"the filters are wrong: " + JSON.stringify(options("ai-history-code")));
 
     // A resumable session that this page lists: the stream view opens it, and the resume command holds only the ID and a placeholder.
     check(JSON.stringify(commands(body)) === JSON.stringify(["agentflow ai resume " + ais(1) + ' "PROMPT"']) && body.textContent.includes("asks you to confirm first") && body.textContent.includes("This page resumes nothing.")
@@ -139,7 +147,7 @@
     check(name() === "Commit message draft" && commands(body).length === 0 && body.querySelector(".ai-history-open").textContent.includes("Its transcript is not kept") && body.querySelector(".ai-history-why").textContent.includes("A draft cannot be resumed. Request a new draft instead.")
       && !visible(body.querySelector(".ai-history-prompt")) && facts()["Kind"] === "Draft: Commit message" && facts()["Changed files"] === "None recorded" && facts()["Transcript"] === "Not kept","a kept draft is wrong: " + body.textContent.slice(0,400));
     row(4).click();
-    check(name() === "Delegated session" && tag() === "Failed" && body.querySelector(".ai-history-why").textContent.includes("A delegated session cannot be resumed.") && facts()["Started by"] === "An agent" && body.textContent.includes("An agent wrote it."),"a delegated session is wrong");
+    check(name() === "Delegated session" && tag() === "Failed" && body.querySelector(".ai-history-why").textContent.includes("A delegated session cannot be resumed.") && facts()["Started by"] === "An agent" && body.textContent.includes("The start of the prompt, as plain text. An agent wrote it.") && !body.textContent.includes("200 bytes"),"a delegated session is wrong");
     row(5).click();
     check(name() === "Compare run" && tag() === "Ended" && facts()["End code"] === "None recorded" && body.querySelector(".ai-history-why").textContent.includes("A compare run cannot be resumed."),"a compare run is wrong");
 
@@ -174,6 +182,26 @@
     aiPage.history.select(ais(2),true);
     check(byID("ai-history-text").value === "" && rows().length === 6 && aiPage.history.selected === ais(2),"selecting a hidden session did not clear the filters");
     check(byID("ai-history-find-hint").textContent.includes("It does not search what a session said.") && commands(box).includes('agentflow ai history --grep "TEXT"') && box.querySelector(".ai-history-search").textContent.includes("never as a pattern"),"the view does not say what Find searches");
+
+    // A stream update that removes every entry a filter matches keeps the filter: the chosen value stays an option, the view
+    // says that nothing matches, and Clear filters keeps the focus it has. One harness ID with two names is one option, under the ID.
+    choose("ai-history-harness","codex");
+    choose("ai-history-code","limit_idle");
+    byID("ai-history-reset").focus();
+    await post("emit",delta(31,"ai.session.ended",[entry(state([kept(1),kept(3,{harness_name:"Claude Agent (old)"})],usage([]),{sessions:[listed(1)]}))]));
+    await until(() => visible(byID("ai-history-nomatch")),"a filter whose entries went away was dropped: " + summary());
+    check(byID("ai-history-harness").value === "codex" && JSON.stringify(options("ai-history-harness")) === JSON.stringify(["All harnesses","claude-acp","Codex CLI"]) && byID("ai-history-code").value === "limit_idle" && options("ai-history-code").includes("Stopped (limit_idle)")
+      && rows().length === 0 && summary() === "The filters show 0 of 2 kept." && visible(byID("ai-history-reset")) && document.activeElement === byID("ai-history-reset"),"a filter whose entries went away is wrong: " + JSON.stringify(options("ai-history-harness")) + " | " + document.activeElement.id);
+    byID("ai-history-reset").click();
+    check(rows().length === 2 && JSON.stringify(options("ai-history-harness")) === JSON.stringify(["All harnesses","claude-acp"]) && !options("ai-history-code").includes("Stopped (limit_idle)") && document.activeElement === byID("ai-history-kind"),"the option of a cleared filter stayed");
+    // A history that empties while a filter has focus: focus goes to the panel's heading, not to nowhere.
+    byID("ai-history-text").focus();
+    await post("emit",delta(32,"ai.session.ended",[entry(state([],usage([])))]));
+    await until(() => visible(byID("ai-history-empty")),"the emptied history did not show");
+    check(document.activeElement === byID("ai-history-title") && !visible(byID("ai-history-body")),"an emptied history dropped the focus: " + document.activeElement.tagName);
+    await post("emit",delta(33,"ai.session.ended",[entry(state(mixed(),usage([]),{sessions:[listed(1)]}))]));
+    await until(() => rows().length === 6,"the history did not come back");
+    aiPage.history.select(ais(2),true);
 
     // More than a page: the list grows on request, and a live update keeps the selection and announces nothing.
     const many = [...mixed(),...Array.from({length:20},(_, n) => kept(10 + n))];
@@ -227,7 +255,7 @@
       && JSON.stringify(cells()[4]) === JSON.stringify(["All rows","46","5","2 h 08 min","5.00 USD from 39 of 46 sessions0.0042 EUR from 1 of 46 sessions"]),"the usage table is wrong: " + JSON.stringify(cells()));
     const notes = byID("ai-history-usage-notes").textContent;
     check(visible(byID("ai-history-usage-notes")) && notes.includes("as reported, may count resumed sessions twice") && notes.includes("not tokens spent") && notes.includes("never stops a session over cost") && used.querySelector("tbody th").scope === "row"
-      && byID("ai-history-usage-body").tabIndex === 0 && !used.querySelector("button:not(.ai-delegate-jump-link), input, select, form"),"the usage labels are missing");
+      && byID("ai-history-usage-body").tabIndex === 0 && byID("ai-history-usage-body").getAttribute("aria-label") === "Usage table" && notes.includes("usage record counts as failed") && !used.querySelector("button:not(.ai-delegate-jump-link), input, select, form"),"the usage labels are missing");
     // One row has no line of totals.
     await post("emit",delta(8,"ai.session.ended",[entry(state(mixed(),usage([table[0]],{sessions:0})))]));
     await until(() => cells().length === 1,"the single row did not show");
@@ -237,20 +265,21 @@
     const T = AgentflowTimeline.timelineState;
     const op = extra => ({id:"op-run",operation:"ai.run",action:"ai_run",class:"local",client:"cli",worktree:"first",subject:"ai run",state:"applied",started:at(-600000),updated:at(-599000),steps:[],...extra});
     const read = value => T({operations:[op({usage:value})]}).operations[0].usage;
+    check(read({session:ais(1),harness:"Claude\u200b"}).harness === "" && read({session:ais(1),harness:"claude-acp",duration_ms:9e15}).duration === 360000000000 && read({session:ais(1),cost_reported:true,cost_amount:2e9,cost_currency:"USD"}).amount === -1,"a timeline usage keeps a hidden character or a huge figure");
     check(read(undefined) === null && read({session:"ais_x"}) === null && read({session:ais(1),harness:7,code:"<b>",duration_ms:-1,context_used:"x",cost_reported:true,cost_amount:1,cost_currency:"usd"}).amount === -1
       && read({session:ais(1),cost_reported:false,cost_amount:1,cost_currency:"USD"}).amount === -1 && read({session:ais(1),cost_reported:true,cost_amount:1,cost_currency:"USD"}).amount === 1,"a timeline usage is not read safely");
     await post("emit",delta(9,"ai.session.ended",[entry({operations:[
       op({usage:{session:ais(1),harness:"claude-acp",code:"end_turn",duration_ms:192000,context_used:41200,context_size:200000,cost_reported:true,cost_amount:0.42,cost_currency:"USD"}}),
-      op({id:"op-two",usage:{session:ais(2),harness:hostile,code:"exited",duration_ms:0,context_used:0,context_size:0,cost_reported:false}}),
+      op({id:"op-two",usage:{session:ais(2),harness:"codex\u202e-acp",code:"exited",duration_ms:0,context_used:0,context_size:0,cost_reported:true,cost_amount:1e300,cost_currency:"USD"}}),
       op({id:"op-three"})]},"timeline")]));
     document.querySelector('.rail nav a[data-page="overview"]').click();
-    await until(() => byID("timeline-list").children.length === 3,"the timeline did not show");
+    await until(() => !byID("page-overview").hidden && byID("timeline-list").children.length === 3,"the timeline did not show");
     const lines = [...byID("timeline-list").children].map(item => item.querySelector(".timeline-usage"));
-    check(visible(lines[0]) && lines[0].textContent === "AI session " + ais(1) + " on claude-acp ran for 3 min 12 s (end code end_turn). Context use: 41,200 of 200,000 (21%), as the harness last reported it, not tokens spent. Cost: 0.42 USD, as the harness reported it."
-      && lines[1].textContent.startsWith("AI session " + ais(2) + " on <img src=x") && lines[1].textContent.endsWith(" ended (end code exited). Cost: none reported.") && !lines[1].textContent.includes("Context use") && !visible(lines[2]) && !byID("timeline-list").querySelector(".timeline-usage a"),"the timeline's usage is wrong: " + lines[0].textContent + " | " + lines[1].textContent);
+    check(visible(lines[0]) && lines[0].textContent === "AI session " + ais(1) + " on harness claude-acp ran for 3 min 12 s (end code end_turn). Context use: 41,200 of 200,000 (21%), as the harness last reported it, not tokens spent. Cost: 0.42 USD, as the harness reported it."
+      && lines[1].textContent === "AI session " + ais(2) + " ended (end code exited). Cost: none reported." && !visible(lines[2]) && !byID("timeline-list").querySelector(".timeline-usage a"),"the timeline's usage is wrong: " + lines[0].textContent + " | " + lines[1].textContent);
 
     // The views sent nothing, and nothing made untrusted text an element.
-    check((await sent()).length === 0,"a view sent a request");
+    check((await sent()).length === 0 && requests() === opened,"a view sent a request: " + (requests() - opened));
     check(inert(),"untrusted text became part of the page");
   } catch (error) {
     result = error.stack || error.message;
