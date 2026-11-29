@@ -7,14 +7,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/configconsole"
 	"github.com/ryanhelms/agentflow/internal/filelock"
 	"github.com/ryanhelms/agentflow/internal/gitx"
+	"github.com/ryanhelms/agentflow/internal/harness/harnessdef"
 	"github.com/ryanhelms/agentflow/internal/policy"
 )
 
@@ -99,7 +102,8 @@ func pullNumber(url string) int {
 // Save checks cs, gates it once and, on confirmation, writes every layer or
 // none, then records the journal (config.set). A refusal returns the Preview
 // (status invalid, conflict or unchanged); an unconfirmed call returns the
-// gate's Pending; an applied save returns a SaveResult.
+// gate's Pending; an applied save returns a SaveResult. A save only a person
+// may make is an error with the needs_person refusal (personOnly).
 func (s *Service) Save(ctx context.Context, cs ChangeSet, token string, gate Gate) (any, error) {
 	p, err := s.plan(ctx, cs, nil)
 	if err != nil {
@@ -116,6 +120,9 @@ func (s *Service) Save(ctx context.Context, cs ChangeSet, token string, gate Gat
 func (s *Service) commit(ctx context.Context, p *plan, operation, undoOf, token string, gate Gate) (any, error) {
 	if p.preview.Status != StatusOK {
 		return p.preview, nil
+	}
+	if err := personOnly(ctx, p); err != nil {
+		return nil, err
 	}
 	class, action, related := p.gate()
 	id, _ := policy.OperationIDOf(token)
@@ -154,6 +161,41 @@ func (s *Service) commit(ctx context.Context, p *plan, operation, undoOf, token 
 		audit("applied", "")
 	}
 	return out, err
+}
+
+// personOnly refuses, with needs_person, what only a person may save: taking
+// a harness ID off personal:ai.harnesses.disabled, which switches that
+// harness back on (ADR "Phase 10B harness sharing", R32). The calling surface
+// puts the requester in ctx; without one the caller is an agent.
+//
+// commit calls it for Save and for Undo, so an agent cannot undo a save that
+// turned a harness off, and before the gate, so no token or approval gets
+// past it. It compares the file as read with the file to be written, whatever
+// the edits were. When the file as read does not parse, what is off is
+// unknown, so only a person may save at all.
+func personOnly(ctx context.Context, p *plan) error {
+	if r, ok := aisession.RequesterFrom(ctx); ok && r.Kind == aisession.RequesterPerson {
+		return nil
+	}
+	refuse := func(message, fix string) error {
+		return &app.AIRefusal{Refusal: &aisession.Refusal{Code: aisession.AnswerNeedsPerson, Message: message, Fix: fix}}
+	}
+	was, err := parseUser(p.files.personal.Content)
+	if err != nil {
+		return refuse(PersonalFile+" does not parse, so only a person may save settings",
+			"Ask the person to fix the file, then try again")
+	}
+	next, err := parseUser(p.next[0])
+	if err != nil {
+		return err // the check chain refuses a file that would not load
+	}
+	for _, id := range was.AI.Harnesses.Disabled {
+		if !slices.Contains(next.AI.Harnesses.Disabled, id) {
+			return refuse("only a person may switch a harness back on: this save removes "+harnessdef.SafeID(id)+" from ai.harnesses.disabled",
+				"Ask the person to remove it in Settings, or to run agentflow config set or config undo in their own terminal")
+		}
+	}
+	return nil
 }
 
 // PartialResult is a save whose repository part was published while the
