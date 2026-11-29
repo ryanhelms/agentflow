@@ -6740,7 +6740,7 @@ Against the contracts in `AGENTS.md`:
 
 ### Phase 10A amendments from the lanes
 
-*Coordinator, 2026-11-28, from lanes 10A.1 and 10A.3. Where a row differs from the text above or from phase 7, the row wins.*
+*Coordinator, 2026-11-28, from the lanes and the gate. Where a row differs from the text above or from phase 7, the row wins.*
 
 | # | Amends | Change |
 | --- | --- | --- |
@@ -6752,6 +6752,17 @@ Against the contracts in `AGENTS.md`:
 | 6 | Phase 7 "Never sent" | `session/load` is sent, for a resume only. `session/resume` stays never sent. |
 | 7 | "Phase 10A work packages", lane 10A.2's files | `ai` never imports `aiwork`. `internal/ai/package.go` keeps and returns the filtered parts' text of a `Prepared`; `internal/aiwork` builds the `Package` from it. Only text that passed `ai.Filter` and the secret refusal is returned. |
 | 8 | "Phase 10A every AI operation" and the rule's `Second` row | They say `ai review` and `ai compare` are refused in the primary checkout. Neither is today (read in the code: a review is a draft session, which phase 8 allows there, and a compare's runs work in new worktrees). Both stay as released until the owner decides; PR #194 refuses drafts only. |
+| 9 | "Phase 10A commands and tools", `ai send` | The operation describes itself as `ai send <session ID>` in its events and audit line. |
+| 10 | "Phase 10A events" | `ai.draft.finished` carries `turn`, the follow-up turn that wrote a routed draft; it is 0 for a draft session. |
+| 11 | "Phase 10A follow-up turns", routed drafts | A routed turn whose answer is too large fails only that draft (`answer_too_large`); the session goes on. |
+| 12 | "Phase 10A follow-up turns", routed drafts | `Manager.TurnDraft` reads a turn's draft. `ai draft` and `--ai` wait for it: at most the session's time limit for the turns ahead, then the draft's own limit from the turn's start. A turn that ends without a draft returns a failed draft with its code (`dropped` when it never ran). The console does not wait. |
+| 13 | "Phase 10A follow-up turns", turn end | When a turn ends, its waiting asks are denied and its terminals killed, and a request that arrives between turns is refused `between_turns`. |
+| 14 | "Phase 10A follow-up turns" and "Phase 10A resume" | A harness request is judged by the order agentflow read it from the wire, not by when its handler runs. A request read during a turn or a replay counts as that turn's or that replay's, however late it is handled. |
+| 15 | "Phase 10A follow-up turns", queue | Each queued turn is signed with the session's `answer.key`, and the host counts turns itself. A queue file that is unsigned, out of order or past `max_turns` ends the queue. Only regular files are read, and nothing blocks on I/O under the turn lock. |
+| 16 | "Phase 10A who may do what", R28 | `ai review --send` marks its turn untrusted. An untrusted turn into a session under a person's own allow rules asks for confirmation even with autonomy `auto`. |
+| 17 | "Phase 10A events", exact IDs | `ai status` output still carries `agent_session`, a field released before phase 10A. The rule bans the harness's ID from events, logs and audit lines only. |
+| 18 | "Phase 10A every AI operation" | `--ai` from anyone but a person is refused `needs_person` before the primary-checkout refusal. |
+| 19 | "Phase 10A" file ownership, lane 10A.2 | There is no `internal/app/ai_work.go`; `ai work` lives in `internal/command/ops/ai_work.go`. |
 
 ### Phase 10A security
 
@@ -6811,6 +6822,8 @@ The setup is as in the phase 9 demo: the fake agent only, a scratch repository a
 | 6. `cd` to the primary checkout; `ai draft commit --json`; `ai work commit --json` | yes | both refused `primary_checkout`, with the fix `agentflow start <task> --worktree` |
 
 The demo starts two sessions (steps 2 and 4). Each also writes a stub into the account store and counts toward the account's 10 starts an hour, which the demo cannot see. If a step is refused `limit_rate` ("Try again later."), rerun the remaining steps later.
+
+**What the gate found (2026-11-28).** Step 2's `idle` and all of step 3 cannot run in this setup. The account's own config sets no `ai.sessions.stay`, and under a temporary `AGENTFLOW_HOME` agentflow takes the lower of the two values, 0, so the session ends after its first turn and `ai send` answers `not_found`. The account layer works as designed; the table was wrong. A demo must not change the account's config. `TestFollowUpTurns`, `TestFollowUpAccountLayer`, `TestAgentSendAlwaysNeedsConfirmation` and `TestAISendCLI` cover those steps.
 
 **Go tests only:** a person's routed draft (a terminal), the console's routing, and `New` sessions. **Person-only:** a routed `ai draft commit` in a real terminal with `multi` idle, and the console's routed draft.
 
