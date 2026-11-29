@@ -137,8 +137,14 @@ func (h *host) draftAnswer(ctx context.Context, text string) {
 	h.mu.Lock()
 	if h.overflow || h.answer.Len()+len(text) > MaxDraftAnswer {
 		h.overflow = true
+		h.answer.Reset()
+		routed := h.turnDraft != nil
 		h.mu.Unlock()
-		h.stopSoon(ctx, CodeAnswerTooLarge)
+		// A routed draft turn past the cap fails only its draft; the rest
+		// of its answer is discarded and the session goes on (ruling 4).
+		if !routed {
+			h.stopSoon(ctx, CodeAnswerTooLarge)
+		}
 		return
 	}
 	h.answer.WriteString(text)
@@ -239,6 +245,20 @@ func (h *host) finishDraft(ctx context.Context, code string, before, after map[s
 	h.mu.Lock()
 	answer := h.answer.String()
 	h.mu.Unlock()
+	b, c, ok := h.draftDoc(h.sess.Feature, targets, code, answer, changedSince(before, after), 0)
+	if !ok {
+		return
+	}
+	if err := writePrivate(h.st.path(h.id, draftFile), b); err != nil {
+		return
+	}
+	h.draftFinished(ctx, c, 0)
+}
+
+// draftDoc runs Options.FinishDraft and adds the worktree_changed warning:
+// the draft.json of a draft session, or of a routed draft turn (turn > 1,
+// which the document then names).
+func (h *host) draftDoc(feature string, targets []byte, code, answer string, changed []string, turn int) ([]byte, draftCounts, bool) {
 	var out []byte
 	if f := h.m.o.FinishDraft; f != nil {
 		out = f(h.id, targets, code, answer)
@@ -247,29 +267,35 @@ func (h *host) finishDraft(ctx context.Context, code string, before, after map[s
 	if len(out) == 0 || json.Unmarshal(out, &doc) != nil || doc == nil {
 		// No finish step, or one that gave no object: the draft failed.
 		doc = map[string]json.RawMessage{
-			"session": dataOf(h.id), "feature": dataOf(h.sess.Feature), "state": dataOf("failed"),
+			"session": dataOf(h.id), "feature": dataOf(feature), "state": dataOf("failed"),
 			"code": dataOf(code), "candidates": json.RawMessage("[]"), "finished": dataOf(h.now().UTC()),
 		}
 	}
-	if changed := changedSince(before, after); len(changed) > 0 {
+	if len(changed) > 0 {
 		var warnings []draftIssue
 		_ = json.Unmarshal(doc["warnings"], &warnings)
 		warnings = append(warnings, draftIssue{Code: "worktree_changed",
 			Message: "The worktree changed while the draft ran: " + strings.Join(changed, ", ")})
 		doc["warnings"] = dataOf(warnings)
 	}
+	if turn > 1 {
+		doc["turn"] = dataOf(turn)
+	}
 	b, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		return
-	}
-	if err := writePrivate(h.st.path(h.id, draftFile), append(b, '\n')); err != nil {
-		return
+		return nil, draftCounts{}, false
 	}
 	var c draftCounts
 	_ = json.Unmarshal(b, &c)
+	return append(b, '\n'), c, true
+}
+
+// draftFinished publishes ai.draft.finished: counts only; turn is 0 for a
+// draft session.
+func (h *host) draftFinished(ctx context.Context, c draftCounts, turn int) {
 	h.ev.send(ctx, bus.TypeAIDraftFinished, bus.AIDraftFinished{
 		Session: string(h.id), Feature: SanitizeLine(c.Feature, 32), State: SanitizeLine(c.State, 16), Code: SanitizeLine(c.Code, 64),
-		Candidates: len(c.Candidates), Issues: len(c.Issues), Warnings: len(c.Warnings), Findings: len(c.Findings),
+		Candidates: len(c.Candidates), Issues: len(c.Issues), Warnings: len(c.Warnings), Findings: len(c.Findings), Turn: turn,
 	})
 }
 

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // SetMaxUpdateBytesForTest lowers the limit_output bound for one test.
@@ -58,4 +59,20 @@ func HideClaimForTest(id ID) func() {
 func ClaimTokenHeldForTest(id ID) bool {
 	_, ok := claimTokens.Load(id)
 	return ok
+}
+
+// EnqueueForTest queues a turn as enqueue writes it, record, prompt and
+// MAC included, as by: the way a router hand-off would, with the R30 check
+// skipped (phase 10A, R28 tests).
+func EnqueueForTest(tb testing.TB, home string, id ID, prompt string, f FollowUp) FollowUp {
+	tb.Helper()
+	st, err := openStore(home, time.Now)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	out, _, err := st.enqueue(id, prompt, f, func(Session) error { return nil })
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return out
 }

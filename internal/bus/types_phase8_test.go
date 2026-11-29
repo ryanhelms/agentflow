@@ -41,7 +41,7 @@ func TestPhase8TypesRegistered(t *testing.T) {
 
 // The payload carries IDs, codes and counts only.
 func TestAIDraftPayloadFields(t *testing.T) {
-	allowed := map[string]bool{"session": true, "feature": true, "state": true, "code": true, "candidates": true, "issues": true, "warnings": true, "findings": true}
+	allowed := map[string]bool{"session": true, "feature": true, "state": true, "code": true, "candidates": true, "issues": true, "warnings": true, "findings": true, "turn": true}
 	rt := reflect.TypeOf(AIDraftFinished{})
 	for i := range rt.NumField() {
 		f := rt.Field(i)

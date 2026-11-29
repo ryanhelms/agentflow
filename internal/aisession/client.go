@@ -23,6 +23,7 @@ import (
 // -32800. No message echoes a path or the agent's own text.
 
 var verdictMessages = map[string]string{
+	VerdictBetweenTurns:    "no turn is running: the session waits for its next prompt",
 	VerdictOutsideWorktree: "the path is outside the session's worktree",
 	VerdictGitDir:          "git directories are not accessible",
 	VerdictRelative:        "the path must be absolute",
@@ -78,10 +79,11 @@ func (h *host) SessionUpdate(ctx context.Context, n acp.SessionNotification) {
 				text = "[" + SanitizeLine(u.Content.Type, 32) + "]"
 			}
 			h.countBytes(len(text))
-			if h.draft {
-				// A draft's words are kept only in draft.json, where Finish
-				// withholds an answer that looks like it holds a secret; the
-				// transcript says how much came, never what.
+			if h.draft || h.collectingTurn() {
+				// A draft's words, and a routed draft turn's (phase 10A),
+				// are kept only in draft.json, where Finish withholds an
+				// answer that looks like it holds a secret; the transcript
+				// says how much came, never what.
 				add(Item{Kind: kind, Text: fmt.Sprintf("[%d bytes: the draft's own text is in its result]", len(text))})
 				if kind == ItemMessage && u.Content.Type == "text" {
 					h.draftAnswer(ctx, u.Content.Text)
@@ -328,7 +330,7 @@ func (h *host) checkUnasked(ctx context.Context, ts *toolState) {
 	// Would the chain have allowed the equivalent request? (A dry run: no
 	// one is asked.)
 	r := &Request{Session: h.id, Kind: KindPermission, ToolKind: kind, Paths: paths}
-	if v := Run(ctx, h.chain, r); v.Decision == Allow {
+	if v := Run(ctx, h.currentChain(), r); v.Decision == Allow {
 		return
 	}
 	h.mu.Lock()
@@ -426,7 +428,16 @@ func (h *host) RequestPermission(ctx context.Context, p acp.RequestPermissionReq
 	if ctx.Err() != nil || (v.Handler == HandlerCancel) {
 		return cancelled, nil
 	}
-	return pickOption(p.Options, v.Decision), nil
+	if v.Decision != Allow {
+		return pickOption(p.Options, v.Decision), nil
+	}
+	// An allow is sent only while the turn it was asked in runs (F1).
+	out := pickOption(p.Options, Deny)
+	_ = h.inTurnDo(r, func() error {
+		out = pickOption(p.Options, Allow)
+		return nil
+	})
+	return out, nil
 }
 
 // pickOption chooses by kind, never by name: allow is the first
@@ -482,7 +493,12 @@ func (h *host) ReadTextFile(ctx context.Context, p acp.ReadTextFileRequest) (acp
 		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": display(pth), "decision": "deny", "code": v.Code})})
 		return acp.ReadTextFileResponse{}, denied(v.Code)
 	}
+	// Read outside the turn lock (it never blocks: openRegular), and handed
+	// over only while the request's turn still runs (F1).
 	content, size, err := h.files.readChecked(pth.Rel, pth.info, p.Line, p.Limit)
+	if terr := h.inTurnDo(r, func() error { return nil }); isBetweenTurns(terr) {
+		return acp.ReadTextFileResponse{}, denied(VerdictBetweenTurns)
+	}
 	if err != nil {
 		code := fsCode(err)
 		if code == VerdictNotFound {
@@ -536,12 +552,16 @@ func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (a
 	}
 	// Checked again right before the rename: the path must still lead
 	// where the chain looked.
-	sum, err := h.files.writeChecked(pth.Rel, p.Content, pth.dir, func() error {
+	// Only the last check and the rename run under the turn lock (F1).
+	sum, err := h.files.writeGuarded(pth.Rel, p.Content, pth.dir, func() error {
 		if !h.unchanged(p.Path, pth, checked) {
 			return &fsError{VerdictChanged}
 		}
 		return nil
-	})
+	}, func(commit func() error) error { return h.inTurnDo(r, commit) })
+	if isBetweenTurns(err) {
+		return acp.WriteTextFileResponse{}, denied(VerdictBetweenTurns)
+	}
 	if err != nil {
 		if fsCode(err) == VerdictChanged {
 			h.audit(r, deny(HandlerBoundary, VerdictChanged), "")
@@ -554,6 +574,9 @@ func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (a
 	h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "write", "path": pth.Rel, "size": len(p.Content), "sha256": sum, "decision": "allow", "code": v.Code})})
 	return acp.WriteTextFileResponse{}, nil
 }
+
+// isBetweenTurns reports whether err is inTurnDo's refusal.
+func isBetweenTurns(err error) bool { return errors.Is(err, errNotThisTurn) }
 
 // unchanged reports whether asked still resolves as it did when the chain
 // decided: the boundary passes, the resolved file is the same, and its
@@ -634,7 +657,18 @@ func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) 
 	if p.OutputByteLimit != nil {
 		limit = *p.OutputByteLimit
 	}
-	t, err := h.terms.start(cmd, env, limit)
+	// Started only while the turn it was asked in runs; that turn's end
+	// waits for it, then kills it with the turn's other terminals (F1).
+	var t *terminal
+	err := h.inTurnDo(r, func() error {
+		var err error
+		t, err = h.terms.start(cmd, env, limit)
+		return err
+	})
+	if isBetweenTurns(err) {
+		h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"line": Visible(cmd.Line, 4096), "cwd": Visible(cwd.Rel, 1024), "decision": "deny", "code": VerdictBetweenTurns})})
+		return acp.CreateTerminalResponse{}, denied(VerdictBetweenTurns)
+	}
 	if err != nil {
 		if errors.Is(err, errTooManyTerminals) {
 			return acp.CreateTerminalResponse{}, denied(VerdictTooManyTerminals)
@@ -673,6 +707,10 @@ func (h *host) terminalUnchanged(cmd *Command, cwdAbs string) bool {
 func (h *host) terminal(p acp.TerminalRequest) (*terminal, error) {
 	if h.wrongSession(p.SessionID) {
 		return nil, denied(VerdictWrongSession)
+	}
+	if h.betweenTurns() {
+		h.refuseBetweenTurns(&Request{Session: h.id, Kind: KindTerminal})
+		return nil, denied(VerdictBetweenTurns)
 	}
 	t, ok := h.terms.get(p.TerminalID)
 	if !ok {

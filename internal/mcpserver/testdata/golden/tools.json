@@ -415,6 +415,38 @@
   },
   {
     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Queue a follow-up turn on an AI session an agent started, in this repository: the session runs the prompt on the same harness after its current turn. It always returns needs_confirmation first: show the user the summary (session, harness, worktree, how its writes are decided, the prompt as it will run) and call again with confirm_token only after the user approves. A session a person started is refused (needs_person): ask the person to run agentflow ai send. Refusals carry a code and a fix (not_found, limit_turns, limit_queue, nested): report them, do not work around them.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm_token": {
+          "description": "only after the user approved the summary agentflow returned",
+          "type": "string"
+        },
+        "prompt": {
+          "description": "the follow-up prompt, at most 4 KiB",
+          "type": "string"
+        },
+        "session": {
+          "description": "the session ID (ais_...), from agentflow_ai_status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "prompt"
+      ],
+      "type": "object"
+    },
+    "name": "agentflow_ai_send"
+  },
+  {
+    "annotations": {
       "idempotentHint": false,
       "openWorldHint": true,
       "readOnlyHint": true

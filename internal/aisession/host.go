@@ -76,6 +76,24 @@ type host struct {
 	answer     strings.Builder
 	overflow   bool // the answer passed MaxDraftAnswer
 	draftStart map[string]string
+
+	// Phase 10A (ADR "Phase 10A follow-up turns"): the turn running (1 for
+	// the first), the routed draft turn running (its answer is collected
+	// like a draft's), and the chain's settings, kept so that R28 can
+	// raise the ceiling between turns.
+	turn   int
+	inTurn bool // a prompt turn runs (F1: requests outside one are refused)
+	// F1: turnSeq numbers the prompt turns run; turnDone is closed when the
+	// current one ends, which denies its waiting asks; turnMu is held for
+	// reading around what a request does and for writing when a turn ends,
+	// so nothing a request starts begins after its turn ended; asks counts
+	// the asks being held, which turn end waits for.
+	turnSeq   int
+	turnDone  chan struct{}
+	turnMu    sync.RWMutex
+	asks      sync.WaitGroup
+	turnDraft *FollowUp
+	chainCfg  ChainConfig
 }
 
 // toolState is what the host follows of one tool call.
@@ -250,7 +268,20 @@ func (h *host) Run(ctx context.Context) (Session, error) {
 	if err != nil {
 		return h.end(ctx, code), nil
 	}
-	return h.end(ctx, h.prompt(ctx, start)), nil
+	text, code := h.firstPrompt()
+	if code != "" {
+		return h.end(ctx, code), nil
+	}
+	h.mu.Lock()
+	h.turn = 1
+	h.mu.Unlock()
+	h.transition(ctx, "", "", func(s *Session) { s.Turns = 1 })
+	code = h.prompt(ctx, start, text)
+	if h.draft {
+		// A draft's prompt lives only for its one turn.
+		_ = os.Remove(h.st.path(h.id, draftPromptFile))
+	}
+	return h.end(ctx, h.followUps(ctx, code)), nil
 }
 
 func (h *host) heartbeat(ctx context.Context) {
@@ -370,17 +401,15 @@ func (h *host) setup(ctx context.Context) (string, error) {
 	for _, hd := range expand["HOME"] {
 		protect = append(protect, filepath.Join(hd, ".agentflow-ui"))
 	}
-	chain := DefaultChain(ChainConfig{
+	h.chainCfg = ChainConfig{
 		Session: h.id, Worktree: root, Ceiling: sess.Ceiling, User: user, AccountRules: accountRules, Repo: repo, Gate: gate,
 		Protected: repo.Policy.ProtectedBranches, Branch: branch, CoordinatorMerge: repo.Policy.CoordinatorMerge,
 		MergeBase: h.m.o.MergeBase, RepoHome: repoHome, Resolve: boundary.GitResolver(ctx),
 		Protect: protect, Expand: expand, PluginDeny: h.m.o.PluginDeny, InTest: testing.Testing(), Guard: harness.GuardPath,
-	})
-	// The draft link runs first: a draft's chain only ever sees think.
-	if h.draft {
-		chain = append([]PermissionHandler{draftLink{}}, chain...)
 	}
-	h.chain = chain
+	h.mu.Lock()
+	h.chain = h.makeChain(h.chainCfg)
+	h.mu.Unlock()
 	// The harness of a draft starts in <session>/work, an empty folder in
 	// the session directory: not the worktree, so it loads none of the
 	// repository's agent configuration and has no files at hand.
@@ -490,6 +519,23 @@ func (h *host) setup(ctx context.Context) (string, error) {
 	return "", nil
 }
 
+// makeChain is the session's chain for cfg. The draft link runs first: a
+// draft's chain only ever sees think.
+func (h *host) makeChain(cfg ChainConfig) []PermissionHandler {
+	chain := DefaultChain(cfg)
+	if h.draft {
+		chain = append([]PermissionHandler{draftLink{}}, chain...)
+	}
+	return chain
+}
+
+// currentChain is the chain the next request goes through.
+func (h *host) currentChain() []PermissionHandler {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.chain
+}
+
 // setupCode maps a setup call's error to an end code.
 func setupCode(err error, ctx context.Context) string {
 	var rerr *jsonrpc.Error
@@ -504,29 +550,42 @@ func setupCode(err error, ctx context.Context) string {
 	return CodeProtocol
 }
 
-// prompt runs the one prompt turn and returns the end code.
-func (h *host) prompt(ctx context.Context, start time.Time) string {
+// firstPrompt is the first turn's prompt: the transcript's prompt item, or
+// a draft's draft-prompt.txt (the transcript holds its manifest). A code is
+// returned when it cannot be read.
+func (h *host) firstPrompt() (string, string) {
 	items, _ := h.st.Items(h.id, 0, 1)
 	text := ""
 	if len(items) > 0 && items[0].Kind == ItemPrompt {
 		text = items[0].Text
 	}
 	if h.draft {
-		// A draft's prompt is draft-prompt.txt, read for this one turn and
-		// removed when the turn ends; the transcript holds the manifest.
 		b, err := os.ReadFile(h.st.path(h.id, draftPromptFile))
 		if err != nil || len(b) > MaxDraftPrompt {
-			return CodeLaunch
+			return "", CodeLaunch
 		}
 		text = string(b)
-		defer func() { _ = os.Remove(h.st.path(h.id, draftPromptFile)) }()
 	}
+	return text, ""
+}
+
+// prompt runs one prompt turn, started at start, and returns its end code.
+// max_duration and idle_timeout apply to each turn.
+func (h *host) prompt(ctx context.Context, start time.Time, text string) string {
+	h.mu.Lock()
+	h.inTurn = true
+	h.turnSeq++
+	h.turnDone = make(chan struct{})
+	h.mu.Unlock()
 	deadline := start.Add(h.limits.MaxDuration + CancelWait + 5*time.Second)
 	pctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	done := make(chan struct{})
 	go h.watch(ctx, start, done)
 	defer close(done)
+	// The turn ends while watch still runs, so ai cancel and max_duration
+	// keep working while it ends (F1).
+	defer h.endTurn()
 	res, err := acp.Prompt(pctx, h.proc.Conn(), acp.PromptRequest{SessionID: h.agentSession, Prompt: []acp.ContentBlock{{Type: "text", Text: text}}})
 	h.mu.Lock()
 	cancelling, cancelCode := h.cancelling, h.cancelCode
@@ -661,6 +720,11 @@ func (h *host) end(ctx context.Context, code string) Session {
 		}
 	}
 	h.terms.killAll()
+	// Phase 10A: every turn still queued is dropped, its files removed,
+	// and the queue closed before the session shows ended.
+	for _, f := range h.st.dropQueue(h.id) {
+		h.ev.turn(ctx, h.id, f, bus.TurnDropped, code)
+	}
 	if h.files != nil {
 		_ = h.files.Close()
 	}
@@ -741,10 +805,74 @@ func changedFiles(ctx context.Context, root string) []string {
 
 // ---- decisions ----
 
+// errNotThisTurn is inTurnDo's refusal: the request's turn has ended.
+var errNotThisTurn = errors.New("aisession: the request's turn has ended")
+
+// endTurn ends the running turn (F1): once nothing a request of it is
+// doing is still under way, no request of it may do anything more; its
+// waiting asks are denied, as on cancel, and endTurn returns after they
+// are let go, so the state is running again before the session goes idle.
+func (h *host) endTurn() {
+	h.turnMu.Lock()
+	h.mu.Lock()
+	h.inTurn = false
+	if h.turnDone != nil {
+		close(h.turnDone)
+	}
+	h.mu.Unlock()
+	h.turnMu.Unlock()
+	h.asks.Wait()
+}
+
+// turnNow returns the running turn's number, false when none runs although
+// one ran. Before the first turn the phase 7 rules hold.
+func (h *host) turnNow() (int, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.turnSeq, h.inTurn || h.turnSeq == 0
+}
+
+// sameTurnLocked reports whether the turn r arrived in still runs; h.mu is held.
+func (h *host) sameTurnLocked(r *Request) bool {
+	return h.turnSeq == r.turn && (h.inTurn || h.turnSeq == 0)
+}
+
+// inTurnDo runs fn only while the turn r arrived in runs, and holds the
+// turn's end until fn returns: a terminal fn starts is registered before
+// the turn's terminals are killed. Otherwise r is refused between_turns.
+func (h *host) inTurnDo(r *Request, fn func() error) error {
+	h.turnMu.RLock()
+	defer h.turnMu.RUnlock()
+	h.mu.Lock()
+	ok := h.sameTurnLocked(r)
+	h.mu.Unlock()
+	if !ok {
+		h.refuseBetweenTurns(r)
+		return errNotThisTurn
+	}
+	return fn()
+}
+
+// refuseBetweenTurns refuses r because no turn runs (F1), counted and
+// audited like every other denial.
+func (h *host) refuseBetweenTurns(r *Request) Verdict {
+	v := deny(HandlerLimit, VerdictBetweenTurns)
+	h.mu.Lock()
+	h.sess.Counters.Denied++
+	h.mu.Unlock()
+	h.audit(r, v, "")
+	return v
+}
+
 // decide runs the chain and, for an ask, holds the request for a person.
 func (h *host) decide(ctx context.Context, r *Request) Verdict {
+	turn, ok := h.turnNow()
+	if !ok {
+		return h.refuseBetweenTurns(r)
+	}
+	r.turn = turn
 	h.touch()
-	v := Run(ctx, h.chain, r)
+	v := Run(ctx, h.currentChain(), r)
 	if h.draft {
 		// No ask is ever held for a draft, and no ask file is written.
 		v = draftVerdict(v)
@@ -821,6 +949,10 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 	case h.cancelling:
 		h.mu.Unlock()
 		return deny(HandlerCancel, VerdictCancelled)
+	case !h.sameTurnLocked(r):
+		// The turn ended after decide began: nothing is held for it (F1).
+		h.mu.Unlock()
+		return deny(HandlerLimit, VerdictBetweenTurns)
 	case len(h.waiting) >= MaxAsksWaiting:
 		h.mu.Unlock()
 		return deny(HandlerLimit, VerdictTooManyAsks)
@@ -871,8 +1003,11 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 	signal := make(chan struct{})
 	h.waiting[rec.ID] = signal
 	first := len(h.waiting) == 1
+	turnDone := h.turnDone
+	h.asks.Add(1)
 	h.mu.Unlock()
 
+	defer h.asks.Done()
 	defer func() {
 		h.mu.Lock()
 		delete(h.waiting, rec.ID)
@@ -899,7 +1034,7 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 		h.o.OnAsk(rec)
 	}
 
-	v, by := h.awaitAnswer(ctx, rec)
+	v, by := h.awaitAnswer(ctx, rec, turnDone)
 	h.ev.answered(ctx, rec.ID, v, by)
 	h.record(ctx, Item{Kind: ItemAnswer, ToolCall: rec.ToolCallID, Data: dataOf(map[string]string{
 		"ask": rec.ID, "decision": string(v.Decision), "by": by, "handler": v.Handler, "code": v.Code,
@@ -910,7 +1045,8 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 
 // awaitAnswer waits for the answer file. Only a person's allow with a
 // valid HMAC over this ask's fingerprint allows; anything else rejects.
-func (h *host) awaitAnswer(ctx context.Context, rec AskRecord) (Verdict, string) {
+// The end of the turn the ask was held in denies it, as cancel does (F1).
+func (h *host) awaitAnswer(ctx context.Context, rec AskRecord, turnDone <-chan struct{}) (Verdict, string) {
 	t := time.NewTicker(askPoll)
 	defer t.Stop()
 	for {
@@ -932,6 +1068,8 @@ func (h *host) awaitAnswer(ctx context.Context, rec AskRecord) (Verdict, string)
 			return Verdict{Decision: Deny, Handler: HandlerCancel, Code: VerdictCancelled}, ""
 		case <-h.cancelCh:
 			return Verdict{Decision: Deny, Handler: HandlerCancel, Code: VerdictCancelled}, ""
+		case <-turnDone:
+			return Verdict{Decision: Deny, Handler: HandlerCancel, Code: VerdictBetweenTurns}, ""
 		case <-t.C:
 		}
 	}

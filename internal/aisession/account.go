@@ -126,6 +126,12 @@ func strictest(u, acct *config.User) *config.User {
 	}
 	n := min(s.EffectiveMaxRunning(), a.EffectiveMaxRunning())
 	out.AI.Sessions.MaxRunning = &n
+	// Phase 10A: the turns per session and the time between turns take the
+	// lower value too.
+	turns := min(s.EffectiveMaxTurns(), a.EffectiveMaxTurns())
+	out.AI.Sessions.MaxTurns = &turns
+	stay := min(s.EffectiveStay(), a.EffectiveStay())
+	out.AI.Sessions.Stay = &stay
 	for _, d := range []struct {
 		dst      **time.Duration
 		mine, ac time.Duration

@@ -93,6 +93,8 @@ Work
   ai draft FEATURE [--path P]... [--text TEXT | --text -] [--template NAME --template-revision REV] [--project P] [--type T]
            [--link-to REF] [--key KEY] [--thread ID] [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json]
                                  draft text for commit, pr, ticket, ac or reply with your harness; shows what it sends first
+  ai send SESSION [--yes] [--json] PROMPT
+                                 queue a follow-up turn on a running AI session of this repository; asks first
   ai review --with H [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json]
                                  ask a harness you listed for a second opinion on the branch; shows what it sends first, posts nothing
   ai status [SESSION] [--follow] [--since SEQ] [--json]

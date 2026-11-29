@@ -9,21 +9,12 @@ import (
 	"github.com/ryanhelms/agentflow/internal/aisession/aisessiontest"
 )
 
-// The phase 10A declarations are inert until their lanes land: a
-// follow-up and a resume are refused not_implemented, and nothing starts.
-func TestPhase10ADeclarationsStartNothing(t *testing.T) {
+// Resume is declared, not run yet (lane 10A.3): it is refused
+// not_implemented and nothing starts.
+func TestResumeNotImplementedYet(t *testing.T) {
 	r := newRig(t, aisessiontest.Script{}, aisessiontest.Settings{})
 	ctx := person(context.Background())
-	_, err := r.m.FollowUp(ctx, aisession.NewID(), "again", aisession.FollowUp{Turn: 2})
-	if code := refusal(t, err); code != aisession.RefuseNotImplemented {
-		t.Errorf("follow-up = %s", code)
-	}
-	self := aisession.WithRequester(context.Background(), aisession.Requester{Kind: aisession.RequesterSession, Session: aisession.NewID()})
-	_, err = r.m.FollowUp(self, aisession.NewID(), "again", aisession.FollowUp{Turn: 2})
-	if code := refusal(t, err); code != aisession.RefuseNested {
-		t.Errorf("follow-up by a session = %s", code)
-	}
-	_, err = r.m.Start(ctx, aisession.StartRequest{Harness: "demo", Prompt: "go on", Dir: r.wt, Detach: true,
+	_, err := r.m.Start(ctx, aisession.StartRequest{Harness: "demo", Prompt: "go on", Dir: r.wt, Detach: true,
 		Resume: &aisession.ResumeStart{From: aisession.NewID()}})
 	if code := refusal(t, err); code != aisession.RefuseNotImplemented {
 		t.Errorf("resume = %s", code)

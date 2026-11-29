@@ -34,4 +34,7 @@ type AIDraftFinished struct {
 	Warnings   int    `json:"warnings"`
 	// Findings counts a review's findings (phase 9); 0 for other drafts.
 	Findings int `json:"findings"`
+	// Turn is the follow-up turn that wrote a routed draft (phase 10A,
+	// additive); 0 for a draft session.
+	Turn int `json:"turn,omitempty"`
 }
