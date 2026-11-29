@@ -16,8 +16,7 @@ type promoteIn struct {
 	ConfirmToken string `json:"confirm_token,omitempty"`
 }
 
-// promote has no tool: it is for people, and the method refuses to run inside
-// an AI agent.
+// promote stays CLI-only. Agents may preview a release PR with --dry-run.
 func init() {
 	command.Register(command.Spec[promoteIn, any]{
 		Name:    "promote",
@@ -32,7 +31,7 @@ func init() {
 			// The legacy command ignored positional arguments.
 			Args:    func(*promoteIn, []string) error { return nil },
 			Confirm: true,
-			Usage:   "  promote [--from develop] [--to main] [--dry-run] [--yes]\n                                 open the develop -> main release PR (merge commit); people only, not agents",
+			Usage:   "  promote [--from develop] [--to main] [--dry-run] [--yes]\n                                 preview the release PR or open it with a merge-commit request; opening is developer-only",
 			Section: command.SectionWork,
 			Order:   2800,
 		},
