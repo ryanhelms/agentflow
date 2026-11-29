@@ -17,9 +17,10 @@ const FindingsTask = "Below are findings from a second opinion on this branch's 
 	"Fix the ones that are real in this worktree, and say which you rejected and why."
 
 // FindingsPrompt is the prompt of a follow-up turn that delivers d's
-// findings: agentflow's instruction, then the findings fenced as data with
-// a fence the text cannot contain. Every field is sanitized.
-func FindingsPrompt(d ai.Draft) string {
+// findings, at most limit bytes: agentflow's instruction, then the findings
+// fenced as data with a fence the text cannot contain. Every field is
+// sanitized; findings that do not fit are cut, and the prompt says so.
+func FindingsPrompt(d ai.Draft, limit int) string {
 	var data strings.Builder
 	if d.Summary != "" {
 		fmt.Fprintf(&data, "Summary: %s\n", d.Summary)
@@ -37,13 +38,18 @@ func FindingsPrompt(d ai.Draft) string {
 			fmt.Fprintln(&data, f.Detail)
 		}
 	}
-	text := aisession.Sanitize(data.String(), aisession.MaxDraftPrompt/2)
+	frame := "agentflow: %s\n\nThe findings of review %s%s:\n<<<data %s\n%s\n>>>data %s\n\n%s\n"
 	fence := newFence()
+	room := limit - len(fmt.Sprintf(frame, FindingsTask, d.Session, " (cut to fit)", fence, "", fence, FindingsTask)) - 16
+	text := aisession.Sanitize(data.String(), 0)
+	cut := ""
+	if len(text) > room {
+		text, cut = aisession.Sanitize(text, max(room, 1)), " (cut to fit)"
+	}
 	for strings.Contains(text, fence) {
 		fence = newFence()
 	}
-	return fmt.Sprintf("agentflow: %s\n\nThe findings of review %s:\n<<<data %s\n%s\n>>>data %s\n\n%s\n",
-		FindingsTask, d.Session, fence, text, fence, FindingsTask)
+	return fmt.Sprintf(frame, FindingsTask, d.Session, cut, fence, text, fence, FindingsTask)
 }
 
 func newFence() string {

@@ -1039,7 +1039,7 @@ session is active in the worktree, never from the request's text:
 
 | Who asks | An `ai run` session is active in the worktree | None is active |
 | --- | --- | --- |
-| You, at a terminal or in the console | the draft is queued as that session's next turn | a fresh draft session that cannot write, as before |
+| You, at a terminal or in the console | the draft runs as that session's next turn; agentflow waits for it and shows it as usual | a fresh draft session that cannot write, as before |
 | An agent, with `agentflow_ai_draft` | a fresh draft session | a fresh draft session |
 | An agent, with `agentflow_ai_work` | nothing starts: the agent gets the work and writes the text itself | the same |
 
@@ -1123,9 +1123,10 @@ otherwise), and so is one your account's own home does not list when `AGENTFLOW_
 points somewhere else (`feature_off_account`). An agent's review always needs your
 confirmation, and an agent's `--yes` does not give it. `ai draft review` is refused:
 only `ai review` names a harness. The console shows finished reviews but cannot ask
-for one. With `--send` (you, at a terminal), agentflow then asks whether to send the
-findings to the `ai run` session active in the worktree as its next turn; the reviewer
-stays a separate harness, and nothing is sent when no session is active.
+for one. With `--send` (you, at a terminal), agentflow then sends the findings to the
+`ai run` session active in the worktree as its next turn, through `ai send` and its
+confirmation; the reviewer stays a separate harness, and nothing is sent when no session
+is active.
 [AI drafts](docs/ai-drafts.md#second-opinions) has the details.
 
 ## Commit convention

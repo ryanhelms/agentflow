@@ -8,8 +8,6 @@ import (
 	"io"
 	"os"
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/ryanhelms/agentflow/internal/ai"
 	_ "github.com/ryanhelms/agentflow/internal/ai/features" // the features register themselves
@@ -17,6 +15,7 @@ import (
 	"github.com/ryanhelms/agentflow/internal/aiwork"
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/command"
+	"github.com/ryanhelms/agentflow/internal/command/deliver"
 	"github.com/ryanhelms/agentflow/internal/harness/harnessdef"
 	"github.com/ryanhelms/agentflow/internal/policy"
 )
@@ -295,13 +294,17 @@ func printReviewResult(w io.Writer, d ai.Draft) error {
 	return nil
 }
 
-// reviewAsk reads the answer to --send's question (tests replace it).
-var reviewAsk = askLine
+// reviewSendInvoker runs ai.send for --send as the command line runs it:
+// its events, audit line and registered stages (tests replace it).
+var reviewSendInvoker = func() command.Invoker {
+	return command.NewInvoker(command.Options{Emitters: deliver.Source(deliver.Options{}), Auditor: command.AuditLog{}})
+}
 
 // sendFindings is ai review --send (ADR "Phase 10A every AI operation"):
 // the reviewer stays a separate harness, and only its findings are queued
-// on the ai run session active in this worktree, as an untrusted turn,
-// after the person says yes. With no such session nothing is sent.
+// on the ai run session active in this worktree, through the ai.send
+// operation: its summary and confirmation, its autonomy (ai.run), its
+// audit line and op.* events. With no such session nothing is sent.
 func sendFindings(ctx context.Context, call command.CLICall[aiReviewIn], d ai.Draft) error {
 	if len(d.Findings) == 0 {
 		fmt.Println("No findings to send.")
@@ -314,9 +317,7 @@ func sendFindings(ctx context.Context, call command.CLICall[aiReviewIn], d ai.Dr
 			return err
 		}
 	}
-	o := AIOptions(a)
-	m := aiManagerOf(o)
-	sessions, err := m.List(ctx)
+	sessions, err := aiManagerOf(AIOptions(a)).List(ctx)
 	if err != nil {
 		return err
 	}
@@ -332,46 +333,17 @@ func sendFindings(ctx context.Context, call command.CLICall[aiReviewIn], d ai.Dr
 		fmt.Println("No agentflow session is active in this worktree, so the findings were not sent.")
 		return nil
 	}
-	fmt.Printf("Send these %d findings to session %s (harness %s) as its next turn?\n", len(d.Findings), s.ID, printable(s.Harness))
+	fmt.Printf("Sending the %d findings to session %s (harness %s) as its next turn.\n", len(d.Findings), s.ID, printable(s.Harness))
 	if s.Ceiling == "" {
 		fmt.Println("Warning: " + aiwork.PersonRulesWarning)
 	}
-	// The send is an ai.run outflow: the person's autonomy for it holds
-	// (suggest or never stops it), and the question is its confirmation.
-	summary := map[string]any{"send": "review findings", "review": d.Session, "findings": len(d.Findings), "session": s.ID, "harness": s.Harness}
-	pending, err := a.GateOperation(app.OperationGate{Class: policy.Local, Action: aisession.ActionRun, Summary: summary})
-	if err != nil {
-		return err
-	}
-	if pending != nil && pending.Status != "needs_confirmation" {
-		fmt.Println(pending.Reason)
-		fmt.Println("Not sent.")
-		return nil
-	}
-	if !strings.HasPrefix(strings.ToLower(reviewAsk("[y/N]: ")), "y") {
-		if pending != nil {
-			_ = pending.Cancel()
-		}
-		fmt.Println("Not sent.")
-		return nil
-	}
-	if pending != nil {
-		if again, err := a.GateOperation(app.OperationGate{Class: policy.Local, Action: aisession.ActionRun, Summary: summary, Token: pending.ConfirmToken}); err != nil || again != nil {
-			if err == nil {
-				err = fmt.Errorf("the confirmation was not accepted (%s)", again.Status)
-			}
-			return err
-		}
-	}
-	req, _ := aisession.RequesterFrom(ctx)
-	f, err := m.FollowUp(ctx, s.ID, aiwork.FindingsPrompt(d), aisession.FollowUp{
-		By: req, Record: fmt.Sprintf("the findings of review %s (%d findings)", d.Session, len(d.Findings)), Untrusted: true, Queued: time.Now(),
+	inv, origin := reviewSendInvoker(), call.Env.Origin(a)
+	in := aiSendIn{Session: string(s.ID), Prompt: aiwork.FindingsPrompt(d, aisession.MaxPrompt)}
+	return call.Env.Confirm(false, func(token string) (any, error) {
+		next := in
+		next.ConfirmToken = token
+		return command.Invoke(ctx, inv, a, aiSendSpec, next, origin)
 	})
-	if err != nil {
-		return aiRefused(err)
-	}
-	fmt.Printf("Queued as turn %d of session %s. Follow it with: agentflow ai status %s\n", f.Turn, s.ID, s.ID)
-	return nil
 }
 
 func init() {

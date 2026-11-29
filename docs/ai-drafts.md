@@ -98,8 +98,22 @@ and review text never choose where it goes.
 **A draft queued on a session you started runs under your allow rules.** The diff, task
 and review text in it were written by others and can make that session write files or
 run commands your rules allow, without asking. The confirmation says so. A session an
-agent started still asks before writes. A queued draft returns
-`{session, turn, state: queued, route, next}`; its answer becomes that turn's draft.
+agent started still asks before writes.
+
+A draft queued on the session is a follow-up turn, not a start: the draft limits on
+starts and running drafts do not apply. `ai draft` and `--ai` then wait for the turn's
+draft and return it as they do for a draft session, with `route` and `turn`:
+
+- The draft's time limit (`ai.drafts.max_duration`) counts from the turn's start.
+  Before that, agentflow waits at most the session's own time limit for the turns ahead
+  of it.
+- When the wait ends first, or you press Ctrl-C, the turn stays queued. The answer is
+  `{session, turn, state: queued, route, next}`, and the draft appears in
+  `agentflow ai status SESSION` (`turn_drafts`) and in the console's AI panel. `--ai`
+  then exits 1 and uses nothing.
+- A turn that fails, or that the session drops when it ends, returns a `failed` draft
+  with its code (`dropped` for a turn that never ran).
+- The console does not wait: the draft arrives over the event stream.
 
 ## Work packages
 
@@ -257,13 +271,14 @@ It is a draft with findings in place of candidates: it sends context the same wa
 draft does, and what comes back is shown and never posted. No comment, review, check or
 other write follows from it.
 
-With `--send`, after the findings are shown, agentflow asks whether to send them to the
-`ai run` session active in the worktree as its next turn, fenced as data with an
-instruction to check each one. The reviewer stays a separate harness: a review by the
+With `--send`, after the findings are shown, agentflow sends them to the `ai run`
+session active in the worktree as its next turn, through `ai send`: its summary and
+question, your autonomy for `ai.run`, its audit line and events. The findings are fenced
+as data with an instruction to check each one, and cut to fit `ai send`'s 4 KiB. The reviewer stays a separate harness: a review by the
 session that wrote the change would not be a second opinion. Nothing is sent with no
 active session, to a delegated or compare session, or when you answer no. In a session
 you started the findings run under your allow rules, so they can make it write without
-asking; the question says so. `--send` is for you at a terminal (`needs_person`
+asking; agentflow says so first. `--send` is for you at a terminal (`needs_person`
 otherwise) and takes neither `--dry-run` nor `--json`.
 
 | Task | CLI | MCP tool |

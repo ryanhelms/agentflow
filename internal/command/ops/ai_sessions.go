@@ -501,12 +501,32 @@ var aiStatusSpec = command.Spec[aiStatusIn, any]{
 type AISessionDraftItems struct {
 	app.AISessionItems
 	Draft *ai.Draft `json:"draft"`
+	// TurnDrafts are the drafts an ai run session's routed turns wrote
+	// (phase 10A), by turn.
+	TurnDrafts []AITurnDraft `json:"turn_drafts,omitempty"`
+}
+
+// AITurnDraft is one routed turn's draft.
+type AITurnDraft struct {
+	Turn  int      `json:"turn"`
+	Draft ai.Draft `json:"draft"`
 }
 
 // withDraft adds a draft session's draft.json (AIStatus has already
 // checked that the session is in the caller's repository).
 func withDraft(ctx context.Context, o aisession.Options, items app.AISessionItems) AISessionDraftItems {
 	out := AISessionDraftItems{AISessionItems: items}
+	if items.Session.Kind == "" {
+		for n := 2; n <= items.Session.Turns; n++ {
+			if _, raw, err := aiManagerOf(o).TurnDraft(ctx, items.Session.ID, n); err == nil && raw != nil {
+				var d ai.Draft
+				if json.Unmarshal(raw, &d) == nil {
+					out.TurnDrafts = append(out.TurnDrafts, AITurnDraft{Turn: n, Draft: d})
+				}
+			}
+		}
+		return out
+	}
 	if items.Session.Kind != aisession.KindDraft {
 		return out
 	}
@@ -539,6 +559,12 @@ func runAIStatus(ctx context.Context, call command.CLICall[aiStatusIn], in aiSta
 				p.item(it)
 			}
 			if !in.follow || v.Session.State == aisession.StateEnded {
+				if !in.asJSON {
+					for _, td := range v.TurnDrafts {
+						fmt.Fprintf(os.Stdout, "\nTurn %d:\n", td.Turn)
+						_ = printFinishedDraft(os.Stdout, td.Draft)
+					}
+				}
 				if v.Session.State == aisession.StateEnded && !in.asJSON {
 					printEnd(os.Stdout, v.Session.Session)
 					if v.Draft != nil {

@@ -72,3 +72,48 @@ func shownPath(p string) string {
 	}
 	return p
 }
+
+// Check runs the checks of a draft that come before its harness, in their
+// order: nested, the primary checkout, the inputs, the feature and the
+// worktree. The router runs after it, so these refusals do not depend on
+// where the draft would go.
+func Check(ctx context.Context, a *app.App, r Request) error {
+	_, err := precheck(ctx, a, r)
+	return err
+}
+
+// PrepareTurn prepares a draft that runs as a follow-up turn of an active
+// session (ADR "Phase 10A delivery targets and the router", Session): the
+// checks before the harness, the feature's own switch and account rule
+// (R29: a feature that is off sends nothing anywhere), then gather, filter
+// and build as Prepare does. No draft session is checked: a follow-up is
+// not a start, so the draft caps do not apply. The manifest names no
+// harness; the caller names the session's.
+func PrepareTurn(ctx context.Context, a *app.App, o aisession.Options, r Request) (Prepared, error) {
+	f, err := precheck(ctx, a, r)
+	if err != nil {
+		return Prepared{}, err
+	}
+	if r.Feature == FeatureReview {
+		return Prepared{}, refuse(CodeUsage, "A second opinion is not a draft turn.", "Run agentflow ai review --with H.")
+	}
+	h, err := route(a, o, r)
+	if err != nil {
+		return Prepared{}, err
+	}
+	// The account rule (phase 7 amendment 39), with phase 9's stricter
+	// reading: an account home that is absent routes nothing.
+	if _, acct, err := o.Layers(); err != nil {
+		return Prepared{}, err
+	} else if acct != nil && acct.AI.Features.Harness(string(r.Feature)) != h {
+		return Prepared{}, refuse(CodeFeatureOffAccount, "Your own agentflow home does not route this feature to the same harness, so agentflow does not draft with it.",
+			"Set the feature's harness in Settings in your own agentflow home, or carry on without AI.")
+	}
+	limit := DefaultDraftDuration
+	if a.User != nil {
+		limit = a.User.AI.Drafts.EffectiveMaxDuration()
+	}
+	req, _ := aisession.RequesterFrom(ctx)
+	plan := aisession.Plan{Worktree: shownPath(a.Repo.Dir), Branch: a.Repo.Branch(ctx), StartedBy: req, Limits: aisession.Limits{MaxDuration: limit}}
+	return assemble(ctx, a, r, f, plan)
+}
