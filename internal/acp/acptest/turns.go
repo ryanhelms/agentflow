@@ -69,6 +69,14 @@ func (p *player) multiTurn(ctx context.Context) acp.PromptResponse {
 	p.mu.Unlock()
 	if n == 1 {
 		p.playRequests(ctx, p.s.Steps)
+		if len(p.s.AfterFirst) > 0 {
+			go func() {
+				time.Sleep(200 * time.Millisecond) // after the answer is written
+				p.playRequests(context.WithoutCancel(ctx), p.s.AfterFirst)
+			}()
+		}
+	} else {
+		p.playRequests(ctx, p.s.LaterSteps)
 	}
 	for _, c := range DraftChunks(MultiTurnAnswer(n, prompt)) {
 		p.notifyUpdate(ctx, chunk(c).Update)

@@ -71,7 +71,7 @@ func TestReplayDeniesRequestsBeforeTheFirstTurn(t *testing.T) {
 		t.Fatalf("a permission before the first turn: %+v", perm)
 	}
 	h.turnSeq, h.inTurn = 1, true
-	if h.inReplay() {
+	if h.inReplay(context.Background()) {
 		t.Fatal("still replaying in turn 1")
 	}
 	// An update outside session/load is not a replayed one.

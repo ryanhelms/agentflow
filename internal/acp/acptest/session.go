@@ -43,6 +43,11 @@ type SessionScript struct {
 	// draft answer), then end_turn; Steps are not played (phase 10A,
 	// turns.go).
 	MultiTurn bool `json:"multi_turn,omitempty"`
+	// For a MultiTurn script: LaterSteps are played on every turn after the
+	// first, before its message; AfterFirst is played 200 ms after the
+	// first turn's answer, between turns (the read-order tests).
+	LaterSteps []Step `json:"later_steps,omitempty"`
+	AfterFirst []Step `json:"after_first,omitempty"`
 	// After is sent once, shortly after the first session/prompt was
 	// answered: requests a harness makes when no turn runs (phase 10A,
 	// turns.go). Only Ask and Update steps are played.

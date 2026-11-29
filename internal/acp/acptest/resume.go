@@ -3,7 +3,6 @@ package acptest
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	"github.com/ryanhelms/agentflow/internal/acp"
 	"github.com/ryanhelms/agentflow/internal/jsonrpc"
@@ -80,24 +79,10 @@ func (p *player) load(ctx context.Context, r *jsonrpc.Request) {
 		if ctx.Err() != nil {
 			break
 		}
-		switch {
-		case st.Update != nil:
-			p.notifyUpdate(ctx, p.fill(st.Update))
-		case st.Ask != nil:
-			p.ask(ctx, st.Ask)
-		case st.ToolUnasked != nil:
+		if st.ToolUnasked != nil {
 			p.toolUnasked(ctx, p.fill(st.ToolUnasked))
-		case st.Sleep != "":
-			// A slow replay; session/cancel ends the wait.
-			if d, err := time.ParseDuration(st.Sleep); err == nil {
-				t := time.NewTimer(d)
-				select {
-				case <-t.C:
-				case <-p.cancelled:
-				case <-ctx.Done():
-				}
-				t.Stop()
-			}
+			continue
 		}
+		p.playRequests(ctx, []Step{st}) // updates, asks (Async too) and sleeps
 	}
 }

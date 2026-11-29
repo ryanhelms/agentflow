@@ -175,15 +175,23 @@ func (m *manager) resumePlan(old Session) *ResumePlan {
 
 // ---- the run (the host) ----
 
-// inReplay reports whether a request comes before the resumed session's
-// first prompt turn: during the replay, or after it and before the turn.
-// Every request then is denied resume_replay (R20). h.mu is held.
-func (h *host) inReplayLocked() bool { return h.resumed && h.turnSeq == 0 }
-
-func (h *host) inReplay() bool {
+// inReplay reports whether a request of a resumed session was read before
+// its first prompt was sent: during the replay, or after it and before the
+// turn. Every such request is denied resume_replay (R20), decided by the
+// order it was read in (jsonrpc.ReadSeq), however late its handler runs.
+// A request without a read sequence (a direct call) is judged by whether a
+// turn has started.
+func (h *host) inReplay(ctx context.Context) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.inReplayLocked()
+	if !h.resumed {
+		return false
+	}
+	if h.turnSeq == 0 {
+		return true
+	}
+	seq, known := jsonrpc.ReadSeq(ctx)
+	return known && h.firstCall != nil && seq <= h.firstCall.Sent.Load()
 }
 
 // refuseReplay denies r resume_replay, counted and audited like every

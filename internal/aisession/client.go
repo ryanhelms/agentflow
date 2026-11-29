@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"time"
 	"unicode/utf8"
 
 	"github.com/ryanhelms/agentflow/internal/acp"
@@ -52,6 +53,17 @@ func cancelledErr() error {
 }
 
 func (h *host) wrongSession(id string) bool { return h.agentSession == "" || id != h.agentSession }
+
+// requestDelay holds every file, terminal and permission request this long
+// before it is judged: only tests set it, to run a handler after the turn
+// its request was read in (SetRequestDelayForTest).
+var requestDelay time.Duration
+
+func lateForTest() {
+	if requestDelay > 0 {
+		time.Sleep(requestDelay)
+	}
+}
 
 // ---- session/update ----
 
@@ -377,6 +389,7 @@ func (h *host) markAsked(id string) {
 // ---- session/request_permission ----
 
 func (h *host) RequestPermission(ctx context.Context, p acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+	lateForTest()
 	cancelled := acp.RequestPermissionResponse{Outcome: acp.PermissionOutcome{Outcome: acp.OutcomeCancelled}}
 	if h.wrongSession(p.SessionID) {
 		h.audit(&Request{Session: h.id, Kind: KindPermission}, deny(HandlerNever, VerdictWrongSession), "")
@@ -385,7 +398,7 @@ func (h *host) RequestPermission(ctx context.Context, p acp.RequestPermissionReq
 	if h.isCancelling() {
 		return cancelled, nil
 	}
-	if h.inReplay() {
+	if h.inReplay(ctx) {
 		h.refuseReplay(&Request{Session: h.id, Kind: KindPermission})
 		return pickOption(p.Options, Deny), nil
 	}
@@ -476,13 +489,14 @@ func pickOption(opts []acp.PermissionOption, d Decision) acp.RequestPermissionRe
 // ---- fs/* ----
 
 func (h *host) ReadTextFile(ctx context.Context, p acp.ReadTextFileRequest) (acp.ReadTextFileResponse, error) {
+	lateForTest()
 	if h.wrongSession(p.SessionID) {
 		return acp.ReadTextFileResponse{}, denied(VerdictWrongSession)
 	}
 	if h.isCancelling() {
 		return acp.ReadTextFileResponse{}, cancelledErr()
 	}
-	if h.inReplay() {
+	if h.inReplay(ctx) {
 		h.refuseReplay(&Request{Session: h.id, Kind: KindRead})
 		return acp.ReadTextFileResponse{}, denied(CodeResumeReplay)
 	}
@@ -527,13 +541,14 @@ func (h *host) ReadTextFile(ctx context.Context, p acp.ReadTextFileRequest) (acp
 }
 
 func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (acp.WriteTextFileResponse, error) {
+	lateForTest()
 	if h.wrongSession(p.SessionID) {
 		return acp.WriteTextFileResponse{}, denied(VerdictWrongSession)
 	}
 	if h.isCancelling() {
 		return acp.WriteTextFileResponse{}, cancelledErr()
 	}
-	if h.inReplay() {
+	if h.inReplay(ctx) {
 		h.refuseReplay(&Request{Session: h.id, Kind: KindWrite})
 		return acp.WriteTextFileResponse{}, denied(CodeResumeReplay)
 	}
@@ -609,13 +624,14 @@ func (h *host) unchanged(asked string, before Path, checked []string) bool {
 // ---- terminal/* ----
 
 func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) (acp.CreateTerminalResponse, error) {
+	lateForTest()
 	if h.wrongSession(p.SessionID) {
 		return acp.CreateTerminalResponse{}, denied(VerdictWrongSession)
 	}
 	if h.isCancelling() {
 		return acp.CreateTerminalResponse{}, cancelledErr()
 	}
-	if h.inReplay() {
+	if h.inReplay(ctx) {
 		h.refuseReplay(&Request{Session: h.id, Kind: KindTerminal})
 		return acp.CreateTerminalResponse{}, denied(CodeResumeReplay)
 	}
@@ -724,15 +740,15 @@ func (h *host) terminalUnchanged(cmd *Command, cwdAbs string) bool {
 	return ok && resolved == cmd.Resolved
 }
 
-func (h *host) terminal(p acp.TerminalRequest) (*terminal, error) {
+func (h *host) terminal(ctx context.Context, p acp.TerminalRequest) (*terminal, error) {
 	if h.wrongSession(p.SessionID) {
 		return nil, denied(VerdictWrongSession)
 	}
-	if h.inReplay() {
+	if h.inReplay(ctx) {
 		h.refuseReplay(&Request{Session: h.id, Kind: KindTerminal})
 		return nil, denied(CodeResumeReplay)
 	}
-	if h.betweenTurns() {
+	if _, ok := h.turnFor(ctx); !ok {
 		h.refuseBetweenTurns(&Request{Session: h.id, Kind: KindTerminal})
 		return nil, denied(VerdictBetweenTurns)
 	}
@@ -743,8 +759,8 @@ func (h *host) terminal(p acp.TerminalRequest) (*terminal, error) {
 	return t, nil
 }
 
-func (h *host) TerminalOutput(_ context.Context, p acp.TerminalRequest) (acp.TerminalOutputResponse, error) {
-	t, err := h.terminal(p)
+func (h *host) TerminalOutput(ctx context.Context, p acp.TerminalRequest) (acp.TerminalOutputResponse, error) {
+	t, err := h.terminal(ctx, p)
 	if err != nil {
 		return acp.TerminalOutputResponse{}, err
 	}
@@ -753,7 +769,7 @@ func (h *host) TerminalOutput(_ context.Context, p acp.TerminalRequest) (acp.Ter
 }
 
 func (h *host) WaitForTerminalExit(ctx context.Context, p acp.TerminalRequest) (acp.TerminalExitStatus, error) {
-	t, err := h.terminal(p)
+	t, err := h.terminal(ctx, p)
 	if err != nil {
 		return acp.TerminalExitStatus{}, err
 	}
@@ -766,8 +782,8 @@ func (h *host) WaitForTerminalExit(ctx context.Context, p acp.TerminalRequest) (
 	return st, nil
 }
 
-func (h *host) KillTerminal(_ context.Context, p acp.TerminalRequest) error {
-	t, err := h.terminal(p)
+func (h *host) KillTerminal(ctx context.Context, p acp.TerminalRequest) error {
+	t, err := h.terminal(ctx, p)
 	if err != nil {
 		return err
 	}
@@ -776,7 +792,7 @@ func (h *host) KillTerminal(_ context.Context, p acp.TerminalRequest) error {
 }
 
 func (h *host) ReleaseTerminal(ctx context.Context, p acp.TerminalRequest) error {
-	t, err := h.terminal(p)
+	t, err := h.terminal(ctx, p)
 	if err != nil {
 		return err
 	}

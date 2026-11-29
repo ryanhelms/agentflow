@@ -178,12 +178,3 @@ func (h *host) finishTurnDraft(ctx context.Context, f FollowUp, code string) {
 		}
 	}
 }
-
-// betweenTurns reports whether no turn runs although one ran (F1): every
-// file, terminal and permission request is then refused between_turns.
-// Before the first turn the phase 7 rules hold.
-func (h *host) betweenTurns() bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.turn > 0 && !h.inTurn
-}

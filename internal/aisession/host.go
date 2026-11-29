@@ -88,8 +88,14 @@ type host struct {
 	// reading around what a request does and for writing when a turn ends,
 	// so nothing a request starts begins after its turn ended; asks counts
 	// the asks being held, which turn end waits for.
-	turnSeq   int
-	turnDone  chan struct{}
+	turnSeq  int
+	turnDone chan struct{}
+	// turnCall is where the running (or last) turn's session/prompt sits
+	// in the connection's read order, and firstCall the first turn's: a
+	// request belongs to the turn whose prompt was outstanding when it was
+	// read (jsonrpc.ReadSeq), however late its handler runs.
+	turnCall  *jsonrpc.CallSeqs
+	firstCall *jsonrpc.CallSeqs
 	turnMu    sync.RWMutex
 	asks      sync.WaitGroup
 	turnDraft *FollowUp
@@ -596,10 +602,15 @@ func (h *host) firstPrompt() (string, string) {
 // prompt runs one prompt turn, started at start, and returns its end code.
 // max_duration and idle_timeout apply to each turn.
 func (h *host) prompt(ctx context.Context, start time.Time, text string) string {
+	seqs := &jsonrpc.CallSeqs{}
 	h.mu.Lock()
 	h.inTurn = true
 	h.turnSeq++
 	h.turnDone = make(chan struct{})
+	h.turnCall = seqs
+	if h.firstCall == nil {
+		h.firstCall = seqs
+	}
 	h.mu.Unlock()
 	deadline := start.Add(h.limits.MaxDuration + CancelWait + 5*time.Second)
 	pctx, cancel := context.WithDeadline(ctx, deadline)
@@ -610,7 +621,7 @@ func (h *host) prompt(ctx context.Context, start time.Time, text string) string 
 	// The turn ends while watch still runs, so ai cancel and max_duration
 	// keep working while it ends (F1).
 	defer h.endTurn()
-	res, err := acp.Prompt(pctx, h.proc.Conn(), acp.PromptRequest{SessionID: h.agentSession, Prompt: []acp.ContentBlock{{Type: "text", Text: text}}})
+	res, err := acp.Prompt(jsonrpc.WithCallSeqs(pctx, seqs), h.proc.Conn(), acp.PromptRequest{SessionID: h.agentSession, Prompt: []acp.ContentBlock{{Type: "text", Text: text}}})
 	h.mu.Lock()
 	cancelling, cancelCode := h.cancelling, h.cancelCode
 	h.mu.Unlock()
@@ -848,12 +859,34 @@ func (h *host) endTurn() {
 	h.asks.Wait()
 }
 
-// turnNow returns the running turn's number, false when none runs although
-// one ran. Before the first turn the phase 7 rules hold.
-func (h *host) turnNow() (int, bool) {
+// turnFor returns the turn a request belongs to and whether it may act
+// now: false when no turn runs although one ran. The turn is decided by
+// the order the request was read in, not by when its handler runs: a
+// request read while turn N's prompt was outstanding is turn N's, and one
+// read before a prompt was sent or after its answer is between turns.
+// Before the first turn the phase 7 rules hold. A request without a read
+// sequence (a direct call) is judged by the turn running now.
+func (h *host) turnFor(ctx context.Context) (int, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.turnSeq, h.inTurn || h.turnSeq == 0
+	return h.turnForLocked(ctx)
+}
+
+func (h *host) turnForLocked(ctx context.Context) (int, bool) {
+	if h.turnSeq == 0 {
+		return 0, true
+	}
+	seq, known := jsonrpc.ReadSeq(ctx)
+	if !known || h.turnCall == nil {
+		return h.turnSeq, h.inTurn
+	}
+	if seq <= h.turnCall.Sent.Load() {
+		return h.turnSeq - 1, false // read before this turn's prompt was sent
+	}
+	if a := h.turnCall.Answered.Load(); a != 0 && seq > a {
+		return h.turnSeq, false // read after this turn's answer
+	}
+	return h.turnSeq, h.inTurn
 }
 
 // sameTurnLocked reports whether the turn r arrived in still runs; h.mu is held.
@@ -890,10 +923,10 @@ func (h *host) refuseBetweenTurns(r *Request) Verdict {
 
 // decide runs the chain and, for an ask, holds the request for a person.
 func (h *host) decide(ctx context.Context, r *Request) Verdict {
-	if h.inReplay() {
+	if h.inReplay(ctx) {
 		return h.refuseReplay(r)
 	}
-	turn, ok := h.turnNow()
+	turn, ok := h.turnFor(ctx)
 	if !ok {
 		return h.refuseBetweenTurns(r)
 	}

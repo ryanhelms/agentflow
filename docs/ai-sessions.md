@@ -117,7 +117,10 @@ agentflow ai send SESSION "Now add a test for it"
   `between_turns`, counted and audited like other denials. A request asked
   during a turn acts only in that turn: when the turn ends, its asks still
   waiting are denied, as on `ai cancel`, and an allow given later starts
-  nothing and writes nothing. When a turn ends and a follow-up is possible,
+  nothing and writes nothing. A request belongs to the turn whose prompt was
+  outstanding when agentflow read it from the harness, not to the turn running
+  when it is handled: one read during a turn and handled in the next, or read
+  between turns and handled after the next prompt, is refused `between_turns`. When a turn ends and a follow-up is possible,
   agentflow kills the terminals that turn started, with their process group.
   On Windows only the terminal's direct child process is killed; a process it
   started can keep running.
@@ -197,7 +200,8 @@ agentflow ai resume SESSION "Now add a test for it"  # asks you to confirm first
   replayed updates (toward `ai.sessions.max_duration` and the output limit, and
   in `replayed`), never stores them, and never treats them as tool calls. Every
   file, terminal and permission request the harness sends before your prompt's
-  turn starts is refused `resume_replay`. agentflow never pastes an earlier
+  turn starts is refused `resume_replay`, by the order agentflow read it in,
+  however late it is handled. agentflow never pastes an earlier
   transcript into a prompt: a harness that cannot load sessions is refused.
 - **The mode.** After the load, agentflow sets a mode whatever the harness
   restored: your `ai.sessions.modes` one when the harness offers it, else the
