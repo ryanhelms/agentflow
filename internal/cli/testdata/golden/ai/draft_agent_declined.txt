@@ -38,7 +38,11 @@ n
     "approval tokens and IDs",
     "your configuration",
     "author e-mail addresses"
-  ]
+  ],
+  "route": {
+    "target": "draft",
+    "reason": "A draft for an agent runs in a fresh draft session that cannot write."
+  }
 }
 Proceed? [y/N]: 
 --- stderr

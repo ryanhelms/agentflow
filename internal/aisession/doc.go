@@ -33,5 +33,13 @@
 //	func NewID() ID
 //	func ValidID(s string) bool
 //
+// Phase 10A adds follow-up turns (queue.go, turns.go) and resume
+// (resume.go, ADR "Phase 10A resume"): a session started with
+// StartRequest.Resume sends session/load with the exact ACP session ID kept
+// in agent-session.id instead of session/new, counts the replayed updates
+// without storing them, denies every request before its first prompt turn
+// (resume_replay), and sets the mode as row 4 of "Phase 10A amendments from
+// the lanes" says.
+//
 // Package aisessiontest holds the test helpers (Home, InProcessDetach).
 package aisession

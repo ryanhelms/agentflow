@@ -121,6 +121,12 @@ type FieldMeta struct {
 	Placeholder string  `json:"placeholder,omitempty"`
 }
 
+// RoleUse names the providers of one provider role that read a field.
+type RoleUse struct {
+	Role      string   `json:"role"`
+	Providers []string `json:"providers"`
+}
+
 // CatalogField is one settings field: the unit the Settings page draws one
 // control for, a ChangeSet edits and the settings projection reports.
 type CatalogField struct {
@@ -140,6 +146,13 @@ type CatalogField struct {
 	// Columns describes the properties of a list item or of a kv-table
 	// value that is an object, by property name.
 	Columns map[string]FieldMeta `json:"columns,omitempty"`
+	// UsedBy says which provider selections read the field: it applies
+	// when any rule matches. Empty means it always applies. A provider's
+	// own setting has the one rule that its role selects the provider.
+	UsedBy []RoleUse `json:"used_by,omitempty"`
+	// Required is set when the provider cannot work without a value, so a
+	// switch to it must end with one.
+	Required bool `json:"required,omitempty"`
 }
 
 // Group is a section of the Settings page.

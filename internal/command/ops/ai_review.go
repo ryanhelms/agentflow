@@ -12,8 +12,10 @@ import (
 	"github.com/ryanhelms/agentflow/internal/ai"
 	_ "github.com/ryanhelms/agentflow/internal/ai/features" // the features register themselves
 	"github.com/ryanhelms/agentflow/internal/aisession"
+	"github.com/ryanhelms/agentflow/internal/aiwork"
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/command"
+	"github.com/ryanhelms/agentflow/internal/command/deliver"
 	"github.com/ryanhelms/agentflow/internal/harness/harnessdef"
 	"github.com/ryanhelms/agentflow/internal/policy"
 )
@@ -45,6 +47,7 @@ type aiReviewIn struct {
 	showPrompt bool
 	yes        bool
 	asJSON     bool
+	send       bool // phase 10A: queue the findings on the active session
 	// foreground: a person at a terminal hosts the review in this process
 	// (set by the runner only; no tool call can set it).
 	foreground bool
@@ -65,10 +68,14 @@ var aiReviewSpec = command.Spec[aiReviewIn, any]{
 			fs.BoolVar(&in.showPrompt, "show-prompt", false, "with --dry-run, in your own terminal: print the exact prompt")
 			fs.BoolVar(&in.yes, "yes", false, "skip the confirmation question (a person only; ignored for an agent)")
 			fs.BoolVar(&in.asJSON, "json", false, "print JSON")
+			fs.BoolVar(&in.send, "send", false, "then send the findings to the agentflow session active in this worktree (asks first)")
 		},
 		Args: func(in *aiReviewIn, args []string) error {
 			if len(args) != 0 || in.With == "" {
-				return errors.New("usage: agentflow ai review --with H [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json]")
+				return errors.New("usage: agentflow ai review --with H [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json] [--send]")
+			}
+			if in.send && (in.DryRun || in.asJSON) {
+				return errors.New("--send takes neither --dry-run nor --json")
 			}
 			if in.showPrompt && !in.DryRun {
 				return errors.New("--show-prompt needs --dry-run")
@@ -77,7 +84,7 @@ var aiReviewSpec = command.Spec[aiReviewIn, any]{
 		},
 		Interspersed: true,
 		Run:          runAIReview,
-		Usage: "  ai review --with H [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json]\n" +
+		Usage: "  ai review --with H [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json] [--send]\n" +
 			"                                 ask a harness you listed for a second opinion on the branch; shows what it sends first, posts nothing",
 		Section: command.SectionWork,
 		Order:   4076,
@@ -147,6 +154,10 @@ func runAIReview(ctx context.Context, call command.CLICall[aiReviewIn], in aiRev
 	}
 	// A review sends the branch's changes to a harness, so only a person's
 	// --yes confirms it. An agent is asked, whatever it passes.
+	if in.send && !isPerson(ctx) {
+		return aiRefused(&aisession.Refusal{Code: ai.CodeNeedsPerson, Message: "--send is for you at your own terminal.",
+			Fix: "Run agentflow ai review --with H and act on the findings yourself."})
+	}
 	if in.yes && !isPerson(ctx) {
 		fmt.Fprintln(os.Stderr, "--yes is ignored for an agent: show the person what would be sent, and apply the confirmation only after they approve.")
 		in.yes = false
@@ -173,7 +184,10 @@ func runAIReview(ctx context.Context, call command.CLICall[aiReviewIn], in aiRev
 		printManifest(os.Stdout, v)
 		return nil
 	case ai.Draft:
-		return printReviewResult(os.Stdout, v)
+		if err := printReviewResult(os.Stdout, v); err != nil || !in.send {
+			return err
+		}
+		return sendFindings(ctx, call, v)
 	case AIDraftRunning:
 		if !v.foreground {
 			return call.Env.Print(v, nil)
@@ -188,7 +202,10 @@ func runAIReview(ctx context.Context, call command.CLICall[aiReviewIn], in aiRev
 		if err != nil {
 			return err
 		}
-		return printReviewResult(os.Stdout, d)
+		if err := printReviewResult(os.Stdout, d); err != nil || !in.send {
+			return err
+		}
+		return sendFindings(ctx, call, d)
 	default:
 		return call.Env.Print(out, nil)
 	}
@@ -275,6 +292,58 @@ func printReviewResult(w io.Writer, d ai.Draft) error {
 		return errors.New("the review gave no usable finding")
 	}
 	return nil
+}
+
+// reviewSendInvoker runs ai.send for --send as the command line runs it:
+// its events, audit line and registered stages (tests replace it).
+var reviewSendInvoker = func() command.Invoker {
+	return command.NewInvoker(command.Options{Emitters: deliver.Source(deliver.Options{}), Auditor: command.AuditLog{}})
+}
+
+// sendFindings is ai review --send (ADR "Phase 10A every AI operation"):
+// the reviewer stays a separate harness, and only its findings are queued
+// on the ai run session active in this worktree, through the ai.send
+// operation: its summary and confirmation, its autonomy (ai.run), its
+// audit line and op.* events. With no such session nothing is sent.
+func sendFindings(ctx context.Context, call command.CLICall[aiReviewIn], d ai.Draft) error {
+	if len(d.Findings) == 0 {
+		fmt.Println("No findings to send.")
+		return nil
+	}
+	a := call.App
+	var err error
+	if a == nil {
+		if a, err = call.Env.Open(ctx); err != nil {
+			return err
+		}
+	}
+	sessions, err := aiManagerOf(AIOptions(a)).List(ctx)
+	if err != nil {
+		return err
+	}
+	place, err := aiwork.PlaceOf(ctx, a.Repo.Dir, sessions)
+	if err != nil {
+		return aiRefused(err)
+	}
+	if place.Primary {
+		return aiRefused(ai.RefusePrimary())
+	}
+	s := place.Active
+	if s == nil || s.Kind != "" {
+		fmt.Println("No agentflow session is active in this worktree, so the findings were not sent.")
+		return nil
+	}
+	fmt.Printf("Sending the %d findings to session %s (harness %s) as its next turn.\n", len(d.Findings), s.ID, printable(s.Harness))
+	if s.Ceiling == "" {
+		fmt.Println("Warning: " + aiwork.PersonRulesWarning)
+	}
+	inv, origin := reviewSendInvoker(), call.Env.Origin(a)
+	in := aiSendIn{Session: string(s.ID), Prompt: aiwork.FindingsPrompt(d, aisession.MaxPrompt), untrusted: true}
+	return call.Env.Confirm(false, func(token string) (any, error) {
+		next := in
+		next.ConfirmToken = token
+		return command.Invoke(ctx, inv, a, aiSendSpec, next, origin)
+	})
 }
 
 func init() {

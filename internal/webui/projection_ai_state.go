@@ -5,6 +5,7 @@ import (
 
 	"github.com/ryanhelms/agentflow/internal/ai"
 	"github.com/ryanhelms/agentflow/internal/aisession"
+	"github.com/ryanhelms/agentflow/internal/aiwork"
 )
 
 // Phase 7 AI projection state (lane 7.2). The contract is in the ADR,
@@ -110,6 +111,12 @@ type AIDraft struct {
 	Draft       *ai.Draft    `json:"draft,omitempty"`    // set once finished
 	Denied      int          `json:"denied"`             // requests the draft profile denied
 	Warnings    []ai.Issue   `json:"warnings,omitempty"` // worktree_changed and the draft's own
+	// Turn is the follow-up turn that wrote a routed draft; 0 for a draft
+	// session (phase 10A, ADR "Phase 10A AI projection additions").
+	Turn int `json:"turn"`
+	// Route is where the draft ran: draft (a fresh draft session) or
+	// session (a follow-up turn on the session running in the worktree).
+	Route aiwork.Route `json:"route"`
 }
 
 type AISession struct {
@@ -119,7 +126,7 @@ type AISession struct {
 	Worktree     string             `json:"worktree"` // "~/..."
 	WorktreeID   string             `json:"worktree_id"`
 	Branch       string             `json:"branch,omitempty"`
-	State        string             `json:"state"`
+	State        string             `json:"state"` // as aisession.State, idle included (phase 10A)
 	Code         string             `json:"code,omitempty"`
 	StartedBy    string             `json:"started_by"` // person, agent
 	Client       string             `json:"client,omitempty"`
@@ -137,6 +144,10 @@ type AISession struct {
 	Asks         []AIAsk            `json:"asks,omitempty"` // waiting only
 	ChangedFiles []string           `json:"changed_files,omitempty"`
 	Counters     aisession.Counters `json:"counters"`
+	// Phase 10A (ADR "Phase 10A AI projection additions"): the prompt
+	// turns run so far and the follow-ups queued.
+	Turns  int `json:"turns"`
+	Queued int `json:"queued"`
 }
 
 type AIUsage struct {

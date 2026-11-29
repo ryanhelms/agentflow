@@ -45,6 +45,8 @@ var laneWrites = []string{
 	"finish", "sweep", "delegate", "promote", "secops.triage",
 	"ai.run", "ai.respond", "ai.cancel", "ai.draft", "ai.review", "ai.compare", "ai.compare.test",
 	"ai.discard", // phase 9 (lane 9.1): CLI only, a person's
+	"ai.send",    // phase 10A (lane 10A.1)
+	"ai.resume",  // phase 10A (lane 10A.3)
 }
 
 // unregisteredWrites lists the CLI commands of this lane that write and are
@@ -93,6 +95,8 @@ var toolInputs = map[string]map[string]any{
 	// ai_sessions_test.go answers them).
 	"agentflow_ai_respond": {"session": "ais_0123456789abcdef0123456789abcdef", "ask": "ask_0123456789abcdef"},
 	"agentflow_ai_cancel":  {"session": "ais_0123456789abcdef0123456789abcdef"},
+	"agentflow_ai_send":    {"session": "ais_0123456789abcdef0123456789abcdef", "prompt": "Again"},
+	"agentflow_ai_resume":  {"session": "ais_0123456789abcdef0123456789abcdef", "prompt": "Again"},
 	"agentflow_ai_draft":   {"feature": "commit"},
 }
 

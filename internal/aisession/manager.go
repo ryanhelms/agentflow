@@ -80,6 +80,7 @@ type prepared struct {
 	found   harness.Found
 	harness harness.Harness
 	limits  Limits
+	old     *Session // phase 10A: the session a resume continues
 }
 
 // errWorkDirs: Options.WorkDirs failed, so the served repositories cannot
@@ -148,6 +149,19 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 	req := requester(ctx)
 	if selfOrSession(req) {
 		return nil, refuse(RefuseNested, "A session cannot start a session.", "")
+	}
+	// Phase 10A resume: the old record's checks first; the session runs
+	// the old one's harness.
+	var old *Session
+	if r.Resume != nil {
+		if r.Draft != nil || r.Delegate != nil || r.Compare != nil {
+			return nil, refuse(CodeResumeKind, "Only an ai run session can be resumed.", "")
+		}
+		o, err := m.resumeFrom(ctx, r, req)
+		if err != nil {
+			return nil, err
+		}
+		old, r.Harness = &o, o.Harness
 	}
 	// Phase 9: a delegated session or a compare run takes its worktree from
 	// a record agentflow wrote ("Phase 9 session additions", the directory
@@ -261,6 +275,11 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 		}
 		return nil, refuse(RefuseNotReady, fmt.Sprintf("The harness %s is not ready for a session (%s).", harnessText(r.Harness), h.State), fix)
 	}
+	if old != nil {
+		if err := m.resumeChecks(*old, root, branch, found.ID, found.Identity); err != nil {
+			return nil, err
+		}
+	}
 	if req.Kind != RequesterPerson && slices.Contains(h.Notes, harness.NotePluginLaunch) {
 		return nil, refuse(RefusePluginLaunch, "A plugin chose what this harness starts, so only a person may start a session with it.", "Run agentflow ai run in your own terminal.")
 	}
@@ -297,12 +316,20 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 		// R1: every delegated session has the confirm ceiling.
 		ceiling = CeilingConfirm
 	}
+	// R18: a resume keeps the stricter of the old session's ceiling and
+	// the resumer's.
+	if old != nil && (old.Ceiling == CeilingConfirm || old.StartedBy.Kind != RequesterPerson) {
+		ceiling = CeilingConfirm
+	}
 	plan := Plan{
 		Harness: found.ID, HarnessName: h.Name, Version: h.Version, Command: h.Command, Path: tilde(found.Path),
 		Args: append([]string{}, found.Definition.Args...), Identity: found.Identity,
 		Worktree: tilde(root), Branch: branch, StartedBy: req, Ceiling: ceiling, Home: sess.EffectiveHome(),
 		EnvNames: env.Names, CredentialEnv: env.Credential, Limits: limits,
 		Prompt: Sanitize(r.Prompt, MaxPrompt), Detached: detached,
+	}
+	if old != nil {
+		plan.Resumes = m.resumePlan(*old)
 	}
 	if plan.Args == nil {
 		plan.Args = []string{}
@@ -328,7 +355,7 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 			return nil, err
 		}
 	}
-	return &prepared{plan: plan, req: req, user: user, repo: repo, root: root, common: common, branch: branch, dir: sd, found: found, harness: h, limits: limits}, nil
+	return &prepared{plan: plan, req: req, user: user, repo: repo, root: root, common: common, branch: branch, dir: sd, found: found, harness: h, limits: limits, old: old}, nil
 }
 
 func harnessText(id string) string { return SanitizeLine(id, 64) }
@@ -534,6 +561,9 @@ func (m *manager) newSession(ctx context.Context, p *prepared) Session {
 		MCP: p.plan.MCP, Host: HostInfo{Mode: mode}, CreatedAt: m.o.Now().UTC(),
 	}
 	p.mark(&sess)
+	if p.old != nil {
+		sess.Resumes = p.old.ID
+	}
 	return sess
 }
 

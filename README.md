@@ -471,7 +471,7 @@ Deployments and release lookup also support local JSON fixtures.
 | --- | --- | --- |
 | Open the local repository console | `agentflow ui` | `agentflow_ui_open` or `/agentflow:ui` |
 | Inspect, edit and review configuration | `agentflow config OP` | `agentflow_config`, `agentflow_config_apply` |
-| List settings with values and sources | `agentflow config fields [--group G] [--search Q] [--modified]` | `agentflow_config_fields` |
+| List the settings the selected providers use, with values and sources | `agentflow config fields [--group G] [--search Q] [--modified]`, `agentflow config list --active` | `agentflow_config_fields`, `agentflow_config` with `active_only` |
 | Change settings in both layers as one confirmed save | `agentflow config set [--dry-run] [--unset KEY] KEY=VALUE...` | `agentflow_config_preview`, `agentflow_config_set` |
 | Undo (or redo) the last settings save | `agentflow config undo [--skip-conflicts]` | `agentflow_config_undo` |
 | Create a task | `agentflow task create` (`--ai --description TEXT` drafts it first) | `agentflow_ticket_create` |
@@ -504,9 +504,12 @@ Deployments and release lookup also support local JSON fixtures.
 | Run one prompt through a harness in this worktree (always confirmed first) | `agentflow ai run --harness ID [--detach] PROMPT` | `agentflow_ai_run` or `/agentflow:ai` |
 | Follow AI sessions, or one session's transcript | `agentflow ai status [SESSION] [--follow] [--since SEQ]` | `agentflow_ai_status` or `/agentflow:ai` |
 | Answer a request a session waits on (agents can only reject) | `agentflow ai respond SESSION ASK (--allow \| --reject)` | `agentflow_ai_respond` (reject only) |
+| Send a follow-up turn to a running session (an agent: only to its own sessions, always confirmed) | `agentflow ai send SESSION PROMPT` | `agentflow_ai_send` or `/agentflow:ai` |
+| Resume an ended session with a new prompt (always confirmed; an agent: only its own sessions) | `agentflow ai resume SESSION PROMPT` | `agentflow_ai_resume` or `/agentflow:ai` |
 | Stop an AI session, or every run of a compare | `agentflow ai cancel (SESSION \| COMPARE)` | `agentflow_ai_cancel` or `/agentflow:ai` |
 | Remove a delegation's or compare's worktrees after seeing what is lost (you, at a terminal) | `agentflow ai discard ID` | – |
 | Draft a commit message, PR, ticket, criteria check or review reply with a harness (always confirmed first; nothing is applied) | `agentflow ai draft FEATURE [--dry-run [--show-prompt]]` | `agentflow_ai_draft` or `/agentflow:ai` |
+| Get that work to write yourself: the filtered context, the instructions and the tool to call next (a read; nothing starts) | `agentflow ai work FEATURE [--json]` | `agentflow_ai_work` or `/agentflow:ai` |
 | Compare 2 to 4 harnesses on one prompt, each in a new worktree (always confirmed first) | `agentflow ai compare --harness H --harness H [--detach] [--dry-run] PROMPT` | `agentflow_ai_compare` or `/agentflow:ai` |
 | See a compare's runs, diffs and test results | `agentflow ai compare status [ID]` | `agentflow_ai_compare_status` or `/agentflow:ai` |
 | Run your test command in a compare's worktrees (you, at a terminal) | `agentflow ai compare test ID` | – |
@@ -599,6 +602,31 @@ your edit or take the new value. You can search by name, description or ID and
 show only modified settings. **Providers** and **Autonomy** open their groups of
 this page. [Settings page design](docs/design/ui/settings.md)
 
+The page, `agentflow config fields` and `agentflow_config_fields` show only the
+settings the selected providers use. A stored value that nothing uses still shows,
+so you can remove it.
+
+**Switching a provider changes its settings with it**, from the page, `config set`
+or `agentflow_config_set`:
+
+- It **removes** the stored settings the new provider does not use, such as the
+  GitHub Issues repository when tasks move to Jira. Task templates and the Jira,
+  Confluence and flow-map keys go too when no selected provider reads them any
+  more. Personal settings are never removed.
+- It **keeps** the values the new provider also accepts.
+- It **needs** the settings the new provider cannot work without in the same save:
+  the Jira or Confluence site, the Asana project, or a fixture's file.
+
+The preview and the confirmation list every removal, and the page counts them in
+the Save bar and on its button. Undo (`agentflow config undo`) puts them back
+once this worktree has the change. While a pull request carries it, close the
+pull request instead. Undo holds only the last save, so after another save it can
+no longer restore them. Editing `.agentflow/config.yml` by hand removes nothing.
+
+```sh
+agentflow config set --dry-run task_management.provider=jira task_management.settings.site=https://example.atlassian.net
+```
+
 The **Plugins** page lists the plugins installed for your user, live: each one's
 name, version, tier and state (running, degraded, restarting with a countdown,
 failed and why), whether it is enabled and whether this repository turned it
@@ -650,8 +678,10 @@ card shows the time left, and a button answers only after it has stood still
 for a moment. **Cancel session** asks once more before it stops a session.
 Everything an agent wrote is shown as plain text: never as HTML or rendered
 Markdown, and no address in it is a link. The page starts no session: it shows
-`agentflow ai run` to copy into a terminal. Every update arrives over the event
-stream.
+`agentflow ai run` to copy into a terminal. A session that takes follow-up turns
+shows **Between turns** while it waits, a line such as "3 turns so far · 1 queued",
+a heading in its stream where each turn starts, and the turn from which every write
+and command asks you first. Every update arrives over the event stream.
 [AI sessions page design](docs/design/ui/ai-panel.md)
 
 **Draft with AI**, at the top of the same page, requests a draft and shows the
@@ -660,8 +690,15 @@ button and links to the AI settings. **Draft** opens the request, and **Show wha
 would be sent** lists the harness, each part with its size, what is left out, cut
 or replaced, and what is never sent. Nothing is sent to get that list. You then
 choose **Send** or **Discard**; **Send** answers only after it has stood still for
-a moment, and is absent when the page cannot show the whole list. A draft shows
-as it runs and can be cancelled. A finished draft shows each candidate: the
+a moment, and is absent when the page cannot show the whole list. Next to **Send**
+the page shows where the draft would run, which harness gets the data and what
+asks you first; a draft sent into a session you started also shows that session's
+allow-rules warning, and waits for the session's current turn. A draft session
+shows as it runs and can be cancelled. A draft that a turn of a running session
+wrote appears once it is written, with no **Cancel draft**: cancelling it would stop
+the session. Each draft has a **Where this draft ran** box: a fresh draft session or
+that session, the turn, the harness that got the data, and, for a session you
+started, that it ran under your allow rules. A finished draft shows each candidate: the
 model's words as plain text in a box of their own, the warnings, and the command
 to copy into a terminal, quoted for bash, zsh and fish. On Windows it offers the
 text to copy and no command. The console applies nothing.
@@ -735,6 +772,8 @@ agentflow first shows what it would send and asks, unless you set `ai.draft` to 
   `--reviewer`, `--label` and `--run`.
 - Agents are refused (`needs_person`). They call `ai draft` or `agentflow_ai_draft`
   and pass the candidate's fields to the usual command.
+- In the primary checkout, `--ai` is refused (`primary_checkout`), with the feature on
+  or off. Draft in a task worktree (`agentflow start <task> --worktree`).
 - Secret files such as `.env` are left out of these diffs, whatever your git diff
   settings. A change that moves one, or deletes one, also sends no content of the
   file it moved to or the files it adds.
@@ -925,6 +964,8 @@ agentflow ai run --harness gemini "Add a greeting"   # asks you to confirm, then
 agentflow ai status                                  # sessions and waiting requests
 agentflow ai status SESSION --follow                 # a detached session's transcript
 agentflow ai respond SESSION ASK --allow             # only you, in your own terminal
+agentflow ai send SESSION "Now add a test"           # a follow-up turn on the same session
+agentflow ai resume SESSION "Carry on"               # continue an ended session
 agentflow ai cancel SESSION
 ```
 
@@ -945,6 +986,24 @@ one. **Cancel session** in the console's AI panel stops a session at once;
 `ai cancel` and `agentflow_ai_cancel` follow your autonomy policy. A session can
 never start a session. The harness's own tools stay outside
 these checks.
+
+`ai send` queues a follow-up turn: the session runs it on the same harness after
+its current turn. Between turns a session waits `idle` for up to
+`ai.sessions.stay` (0 by default: it ends after its turn, as before), and takes at
+most `ai.sessions.max_turns` turns (10). An agent may send only to a session an
+agent started, always after confirmation. A session you started keeps your allow
+rules for every turn; a turn from anyone else raises it to asking for every write
+and command. Work agentflow routes into a session you started carries text others
+wrote, and that text can make it write without asking where your rules allow it.
+[AI sessions](docs/ai-sessions.md#follow-up-turns)
+
+`ai resume` continues an ended `ai run` session from its own worktree and branch:
+a new session asks the harness to reload the conversation (ACP `session/load`),
+then runs your prompt. It always asks first and keeps the stricter ceiling of the
+old session's and yours. An agent may resume only a session an agent started. A
+harness that cannot load sessions is refused; agentflow never pastes a transcript
+into a prompt. The harness reloads its own record, which agentflow cannot read or
+check. [AI sessions](docs/ai-sessions.md#resuming-a-session)
 
 `delegate --harness ID` starts a session in another repository instead: in a new
 worktree on a new `delegate/<id>` branch at that repository's default branch, and
@@ -988,6 +1047,35 @@ terminal and permission request is denied, and any other tool call ends the draf
 agent's draft always needs your confirmation, and an agent's `--yes` does not give it.
 `--ai` on `commit`, `pr`, `ac`, `task create` and `review reply` is for a person at a
 terminal.
+
+Drafts run only in a task worktree. In the primary checkout, `ai draft`, every `--ai`,
+`agentflow_ai_draft`, `ai work` and the console's Draft are refused (`primary_checkout`),
+with the feature on or off; start a task worktree first
+(`agentflow start <task> --worktree`). `ai status` still works there.
+
+**Where a draft runs.** agentflow decides from who asks and whether an agentflow
+session is active in the worktree, never from the request's text:
+
+| Who asks | An `ai run` session is active in the worktree | None is active |
+| --- | --- | --- |
+| You, at a terminal or in the console | the draft runs as that session's next turn; agentflow waits for it and shows it as usual | a fresh draft session that cannot write, as before |
+| An agent, with `agentflow_ai_draft` | a fresh draft session | a fresh draft session |
+| An agent, with `agentflow_ai_work` | nothing starts: the agent gets the work and writes the text itself | the same |
+
+The confirmation shows where the draft runs and why (`route`). **A session you started
+keeps your allow rules for that turn.** The diff, task and review text in the draft were
+written by others and can make that session write files or run commands your rules
+allow, without asking, so agentflow always asks before it sends a draft or review
+findings to such a session, even under `auto`. A session an agent started still asks. A delegated or compare
+session never takes a draft; a fresh draft session writes it.
+
+`agentflow ai work FEATURE` (and `agentflow_ai_work`) takes the `ai draft` inputs and
+returns a package: the instructions, each context part after the same filters and
+secret refusal as a draft, the targets, the shape of the answer and the tool to call
+with the text. It is a read: no harness, no session, no confirmation. In an agent's own
+session agentflow's permission checks do not apply, and the parts are data written by
+others.
+
 [AI drafts](docs/ai-drafts.md) explains the manifest, the filters, the limits and the
 answer rules.
 
@@ -1055,7 +1143,11 @@ otherwise), and so is one your account's own home does not list when `AGENTFLOW_
 points somewhere else (`feature_off_account`). An agent's review always needs your
 confirmation, and an agent's `--yes` does not give it. `ai draft review` is refused:
 only `ai review` names a harness. The console shows finished reviews but cannot ask
-for one. [AI drafts](docs/ai-drafts.md#second-opinions) has the details.
+for one. With `--send` (you, at a terminal), agentflow then sends the findings to the
+`ai run` session active in the worktree as its next turn, through `ai send` and its
+confirmation; the reviewer stays a separate harness, and nothing is sent when no session
+is active.
+[AI drafts](docs/ai-drafts.md#second-opinions) has the details.
 
 ## Commit convention
 

@@ -53,8 +53,7 @@
   function values() {
     const out = [];
     for (const [key, field] of fields) {
-      const at = field.path.indexOf(".settings");
-      const active = !field.provider || (at > 0 && selected(field.path.slice(0, at)) === field.provider);
+      const active = !field.used_by || field.used_by.some(use => use.providers.includes(selected(use.role)));
       const set = layer.has(key);
       if (!set && !active) continue;
       const fallback = defaults[key] ?? field.schema.default;
@@ -91,7 +90,7 @@
     const changes = [], diagnostics = [], confirm = [], diff = [];
     let repoEdits = 0;
     (set.edits || []).forEach((edit, index) => {
-      const key = keyOf(edit.id);
+      const key = edit.provider ? edit.id + "|" + edit.provider : keyOf(edit.id);
       const field = fields.get(key);
       const before = layer.has(key) ? layer.get(key) : null;
       const after = edit.op === "set" ? edit.value : null;
@@ -119,6 +118,23 @@
       }
       changes.push(change);
     });
+    // A provider switch: what it removes, keeps and still needs.
+    const switches = [];
+    (set.edits || []).forEach((edit, index) => {
+      const role = /^repo:(.+)\.provider$/.exec(edit.id)?.[1];
+      if (!role || edit.value === selected(role)) return;
+      const from = selected(role), to = edit.value, kept = [];
+      for (const [key, value] of layer) {
+        const [id, provider] = key.split("|");
+        if (provider !== from || !id.startsWith("repo:" + role + ".settings.") || set.edits.some(item => item.id === id)) continue;
+        if (fields.has(id + "|" + to)) kept.push(id);
+        else changes.push({id, provider: from, edit: -1, implied: true, applies: "next-run", before: {json: value, set: true}, after: {set: false}});
+      }
+      for (const field of fields.values()) {
+        if (field.required && field.provider === to && field.path.startsWith(role + ".settings.") && !set.edits.some(item => item.id === field.id)) diagnostics.push({severity: "error", id: field.id, edit: index, code: "required", message: to + " needs a value for " + field.path + "."});
+      }
+      switches.push({role, from, to, kept});
+    });
     const mode = set.repo?.mode || "draft";
     const files = [];
     if (repoEdits) files.push({layer: "repo", path: ".agentflow/config.yml", before_revision: "sha256:r" + revision, after_revision: "sha256:r" + (revision + 1), diff: "--- a/.agentflow/config.yml\n+++ b/.agentflow/config.yml\n@@ -1,12 +1,12 @@\n agentflow: 1\n" + diff.join("\n") + "\n"});
@@ -126,27 +142,34 @@
     const errors = diagnostics.filter(item => item.severity === "error");
     return {
       status: !errors.length ? "ok" : errors.every(item => item.code === "conflict") ? "conflict" : "invalid", base: {personal: "sha256:p" + revision, repo: "sha256:r" + revision},
-      changes, effects: [], files, diagnostics, confirm,
+      changes, effects: [], files, diagnostics, confirm, switches,
       repo: repoEdits ? {mode, title: set.repo?.title || "chore: update agentflow settings", destination: mode === "worktree" ? "" : "acme/widgets@main", branch: mode === "worktree" ? "issue-71-settings" : "", ci: mode === "worktree" ? "" : "This change does not start CI."} : undefined,
       restart: changes.some(change => change.applies === "restart")
     };
   }
 
   function apply(set, undoOf) {
+    const removed = preview(set).changes.filter(change => change.implied);
     const edits = [];
     for (const edit of set.edits) {
-      const key = keyOf(edit.id);
-      edits.push({key, id: edit.id, before: layer.has(key) ? layer.get(key) : null, after: edit.op === "set" ? edit.value : null});
+      const key = edit.provider ? edit.id + "|" + edit.provider : keyOf(edit.id);
+      edits.push({key, id: edit.id, provider: key.split("|")[1] || undefined, before: layer.has(key) ? layer.get(key) : null, after: edit.op === "set" ? edit.value : null});
       if (edit.op === "set") layer.set(key, edit.value); else layer.delete(key);
+    }
+    // What the switch takes away is journaled too, so Undo puts it back.
+    for (const change of removed) {
+      const key = change.id + "|" + change.provider;
+      edits.push({key, id: change.id, provider: change.provider, before: layer.get(key), after: null, implied: true});
+      layer.delete(key);
     }
     revision++;
     journal = edits;
     const shared = set.edits.some(edit => edit.id.startsWith("repo:"));
     const mode = set.repo?.mode || "draft";
     const publication = shared ? (mode === "worktree" ? {mode, branch: "issue-71-settings"} : {mode, url: "https://github.com/acme/widgets/pull/128", number: 128, branch: "agentflow/settings-128", state: "open"}) : undefined;
-    lastSave = {operation_id: "op_demo" + revision, time: new Date().toISOString(), client: "daemon", ids: edits.map(edit => edit.id), publication, undo_of: undoOf || undefined, undoable: true};
+    lastSave = {operation_id: "op_demo" + revision, time: new Date().toISOString(), client: "daemon", ids: edits.map(edit => edit.id), removed: removed.length, publication, undo_of: undoOf || undefined, undoable: true};
     setTimeout(() => delta("op.applied"), 150);
-    return {status: "saved", operation_id: lastSave.operation_id, changes: preview({edits: []}).changes.concat(edits.map(edit => ({id: edit.id}))), revisions: state().revisions, publication, restart: false, undo: true};
+    return {status: "saved", operation_id: lastSave.operation_id, changes: edits.map(edit => ({id: edit.id, provider: edit.provider, implied: edit.implied, after: edit.after === null ? {set: false} : {json: edit.after, set: true}})), revisions: state().revisions, publication, restart: false, undo: true};
   }
 
   const tokens = new Map();
@@ -158,7 +181,7 @@
     const body = JSON.parse(init.body);
     await wait(120);
     if (route === "preview") return json(preview(body));
-    const set = route === "save" ? body.change_set : {edits: (journal || []).map(edit => edit.before === null ? {id: edit.id, op: "unset"} : {id: edit.id, op: "set", value: edit.before}), repo: body.undo?.repo};
+    const set = route === "save" ? body.change_set : {edits: (journal || []).map(edit => edit.before === null ? {id: edit.id, op: "unset", provider: edit.provider} : {id: edit.id, op: "set", value: edit.before, provider: edit.provider}), repo: body.undo?.repo};
     const seen = preview(set);
     if (seen.status !== "ok") return json(seen);
     if (!body.approval) {

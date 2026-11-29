@@ -9,6 +9,7 @@ import (
 	"io"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -50,7 +51,7 @@ func NewConn(r io.Reader, w io.WriteCloser, h Handler, l Limits) Conn {
 		l:       l,
 		ctx:     ctx,
 		cancel:  cancel,
-		pending: map[int64]chan *Message{},
+		pending: map[int64]pendingCall{},
 		slots:   make(chan struct{}, l.MaxInFlight),
 		notes:   make(chan queued, notifyQueue),
 		done:    make(chan struct{}),
@@ -90,7 +91,10 @@ type conn struct {
 
 	mu      sync.Mutex
 	lastID  int64
-	pending map[int64]chan *Message
+	pending map[int64]pendingCall
+
+	// readSeq numbers every frame read, in wire order (see ReadSeq).
+	readSeq atomic.Int64
 
 	slots chan struct{} // peer requests in flight
 	notes chan queued   // peer notifications (and ordered responses) waiting
@@ -98,6 +102,13 @@ type conn struct {
 	once sync.Once
 	done chan struct{}
 	err  error // set before done closes
+}
+
+// pendingCall is a Call waiting for its response, and where to record its
+// place in the read order (WithCallSeqs).
+type pendingCall struct {
+	ch   chan *Message
+	seqs *CallSeqs
 }
 
 // queued is one item of the notification queue: a notification, a
@@ -153,6 +164,7 @@ func (c *conn) Call(ctx context.Context, method string, params, result any) erro
 	}
 
 	ch := make(chan *Message, 1)
+	seqs := callSeqsFrom(ctx)
 	c.mu.Lock()
 	select {
 	case <-c.done:
@@ -162,7 +174,7 @@ func (c *conn) Call(ctx context.Context, method string, params, result any) erro
 	}
 	c.lastID++
 	id := c.lastID
-	c.pending[id] = ch
+	c.pending[id] = pendingCall{ch: ch, seqs: seqs}
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
@@ -171,7 +183,13 @@ func (c *conn) Call(ctx context.Context, method string, params, result any) erro
 	}()
 
 	msg := &Message{JSONRPC: Version, ID: ID(strconv.FormatInt(id, 10)), Method: method, Params: raw}
-	if err := c.write(msg); err != nil {
+	var before func()
+	if seqs != nil {
+		// Recorded right before the frame is written: every frame read
+		// after this point has a higher sequence.
+		before = func() { seqs.Sent.Store(c.readSeq.Load()) }
+	}
+	if err := c.writeWith(msg, before); err != nil {
 		return err
 	}
 
@@ -206,6 +224,48 @@ func (c *conn) Notify(_ context.Context, method string, params any) error {
 	return c.write(&Message{JSONRPC: Version, Method: method, Params: raw})
 }
 
+// CallSeqs records where one Call sits in the connection's read order
+// (ReadSeq): Sent is the sequence of the last frame read before the
+// request was written, Answered the sequence of its response, 0 until it
+// is read. Both are set by the connection: Sent before the request is
+// written, Answered when the response is read (before an ordered response
+// is handed over). A frame with Sent < seq < Answered was read while the
+// Call was outstanding.
+type CallSeqs struct {
+	Sent, Answered atomic.Int64
+}
+
+type callSeqsKey struct{}
+
+// WithCallSeqs makes a Call with ctx record its place in the read order in
+// s.
+func WithCallSeqs(ctx context.Context, s *CallSeqs) context.Context {
+	return context.WithValue(ctx, callSeqsKey{}, s)
+}
+
+func callSeqsFrom(ctx context.Context) *CallSeqs {
+	s, _ := ctx.Value(callSeqsKey{}).(*CallSeqs)
+	return s
+}
+
+type readSeqKey struct{}
+
+// ReadSeq returns the read sequence of the request whose Handler ctx is:
+// the 1-based number of its frame among every frame the connection read,
+// requests, notifications and responses alike. It is fixed when the frame
+// is read, so it orders a request against the responses around it however
+// late its Handler runs.
+func ReadSeq(ctx context.Context) (int64, bool) {
+	n, ok := ctx.Value(readSeqKey{}).(int64)
+	return n, ok
+}
+
+// WithReadSeq is ctx stamped as a request read at seq, for tests of code
+// that reads ReadSeq.
+func WithReadSeq(ctx context.Context, seq int64) context.Context {
+	return context.WithValue(ctx, readSeqKey{}, seq)
+}
+
 func marshalParams(params any) (json.RawMessage, error) {
 	if params == nil {
 		return nil, nil
@@ -226,7 +286,11 @@ func marshalParams(params any) (json.RawMessage, error) {
 // write sends one frame atomically. A frame over MaxFrame is refused
 // without closing; a failed or timed-out write closes the connection, since
 // a partly written frame would corrupt the stream.
-func (c *conn) write(m *Message) error {
+func (c *conn) write(m *Message) error { return c.writeWith(m, nil) }
+
+// writeWith is write that runs before, under the write lock, right before
+// the frame is written.
+func (c *conn) writeWith(m *Message, before func()) error {
 	b, err := json.Marshal(m)
 	if err != nil {
 		return fmt.Errorf("jsonrpc: encode: %w", err)
@@ -242,6 +306,9 @@ func (c *conn) write(m *Message) error {
 	case <-c.done:
 		return ErrClosed
 	default:
+	}
+	if before != nil {
+		before()
 	}
 	timer := time.AfterFunc(c.l.WriteTimeout, func() { c.fail(errWriteTimeout) })
 	_, err = c.w.Write(b)
@@ -279,6 +346,7 @@ func (c *conn) readLoop() {
 			}
 			return
 		}
+		seq := c.readSeq.Add(1)
 		m, kind, perr := decodeFrame(line)
 		if perr != nil {
 			var id ID
@@ -291,6 +359,7 @@ func (c *conn) readLoop() {
 		}
 		switch kind {
 		case kindResponse:
+			c.stampAnswer(m, seq)
 			if c.l.OrderedResponses {
 				if _, ok := c.knownID(m); !ok {
 					c.fail(ErrProtocol)
@@ -315,7 +384,7 @@ func (c *conn) readLoop() {
 				return
 			}
 		case kindRequest:
-			c.dispatch(&Request{ID: m.ID, Method: m.Method, Params: m.Params})
+			c.dispatch(&Request{ID: m.ID, Method: m.Method, Params: m.Params}, seq)
 		}
 	}
 }
@@ -329,11 +398,25 @@ func (c *conn) deliver(m *Message) bool {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if ch, ok := c.pending[id]; ok {
+	if p, ok := c.pending[id]; ok {
 		delete(c.pending, id)
-		ch <- m
+		p.ch <- m
 	}
 	return true
+}
+
+// stampAnswer records seq as the Answered sequence of the Call m answers,
+// as m is read.
+func (c *conn) stampAnswer(m *Message, seq int64) {
+	id, err := strconv.ParseInt(string(bytes.TrimSpace(m.ID)), 10, 64)
+	if err != nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if p, ok := c.pending[id]; ok && p.seqs != nil {
+		p.seqs.Answered.Store(seq)
+	}
 }
 
 // knownID parses a response's ID and reports whether this side sent it.
@@ -347,7 +430,7 @@ func (c *conn) knownID(m *Message) (int64, bool) {
 	return id, id > 0 && id <= c.lastID
 }
 
-func (c *conn) dispatch(r *Request) {
+func (c *conn) dispatch(r *Request, seq int64) {
 	select {
 	case c.slots <- struct{}{}:
 	default:
@@ -356,7 +439,7 @@ func (c *conn) dispatch(r *Request) {
 	}
 	go func() {
 		defer func() { <-c.slots }()
-		result, err := c.handle(r)
+		result, err := c.handle(context.WithValue(c.ctx, readSeqKey{}, seq), r)
 		_ = c.respond(r.ID, result, err)
 	}()
 }
@@ -394,7 +477,7 @@ func (c *conn) handleNote(r *Request) {
 //
 // A panic in the Handler is answered as an internal error and never ends
 // the process.
-func (c *conn) handle(r *Request) (result any, rerr *Error) {
+func (c *conn) handle(ctx context.Context, r *Request) (result any, rerr *Error) {
 	if c.h == nil {
 		return nil, newError(CodeMethodNotFound, "method not found", "method_not_found")
 	}
@@ -403,7 +486,7 @@ func (c *conn) handle(r *Request) (result any, rerr *Error) {
 			result, rerr = nil, internalError()
 		}
 	}()
-	result, err := c.h.Handle(c.ctx, r)
+	result, err := c.h.Handle(ctx, r)
 	if err != nil {
 		var e *Error
 		if errors.As(err, &e) && e != nil {

@@ -91,6 +91,7 @@ func TestStepperMinimumsAreAcceptedByTheCode(t *testing.T) {
 	ranged := map[string]func(*testing.T, int) error{
 		"personal:ai.sessions.max_running": sessionKey("max_running"),
 		"personal:ai.sessions.keep_days":   sessionKey("keep_days"),
+		"personal:ai.sessions.max_turns":   sessionKey("max_turns"),
 	}
 	for key, load := range ranged {
 		checks[key] = func(t *testing.T, min int) {
@@ -205,6 +206,7 @@ func TestDurationLimitsAreTheOnesTheCodeChecks(t *testing.T) {
 		"personal:ai.sessions.max_duration":   sessionDuration("max_duration"),
 		"personal:ai.sessions.idle_timeout":   sessionDuration("idle_timeout"),
 		"personal:ai.sessions.ask_timeout":    sessionDuration("ask_timeout"),
+		"personal:ai.sessions.stay":           sessionDuration("stay"),
 	}
 
 	seen := map[string]bool{}

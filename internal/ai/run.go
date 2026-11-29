@@ -44,6 +44,13 @@ type Prepared struct {
 	prompt   string
 	targets  []byte
 	limit    time.Duration
+	// Phase 10A work packages (package.go): what passed Filter and the
+	// secret refusal, with its text.
+	parts   []Part
+	exact   []Target
+	task    string
+	example string
+	fixed   json.RawMessage
 }
 
 // Prompt is the exact prompt. Only the command line shows it, to a person
@@ -122,18 +129,9 @@ func Nested(ctx context.Context) bool {
 // filters it and builds the prompt. Nothing is started and nothing is
 // written. A failed check is a *aisession.Refusal.
 func Prepare(ctx context.Context, a *app.App, o aisession.Options, r Request) (Prepared, error) {
-	if Nested(ctx) {
-		return Prepared{}, refuse(aisession.RefuseNested, "An AI session cannot start a draft.", "Ask the person to run agentflow ai draft in their own terminal.")
-	}
-	if err := ValidateRequest(r); err != nil {
+	f, err := precheck(ctx, a, r)
+	if err != nil {
 		return Prepared{}, err
-	}
-	f, ok := Lookup(r.Feature)
-	if !ok {
-		return Prepared{}, refuse(CodeUnknownFeature, Label(r.Feature)+" drafts are not in this build of agentflow.", "")
-	}
-	if a == nil || a.Repo == nil || a.Repo.Dir == "" {
-		return Prepared{}, refuse(aisession.RefuseNotWorktree, "A draft needs a git worktree.", "Run the command inside the repository.")
 	}
 	harnessID, err := route(a, o, r)
 	if err != nil {
@@ -152,6 +150,37 @@ func Prepare(ctx context.Context, a *app.App, o aisession.Options, r Request) (P
 	if err != nil {
 		return Prepared{}, err
 	}
+	return assemble(ctx, a, r, f, plan)
+}
+
+// precheck is every check that comes before the harness: nested, the
+// primary checkout, the inputs, the feature and the worktree.
+func precheck(ctx context.Context, a *app.App, r Request) (Feature, error) {
+	if Nested(ctx) {
+		return nil, refuse(aisession.RefuseNested, "An AI session cannot start a draft.", "Ask the person to run agentflow ai draft in their own terminal.")
+	}
+	// Owner answer 9: no draft in the primary checkout, with the feature on
+	// or off, so this comes before every check but nested. A second opinion
+	// (ai review) is its own operation and keeps its own checks.
+	if r.Feature != FeatureReview && a != nil && a.Repo != nil && a.Repo.Dir != "" && InPrimaryCheckout(ctx, a.Repo.Dir) {
+		return nil, RefusePrimary()
+	}
+	if err := ValidateRequest(r); err != nil {
+		return nil, err
+	}
+	f, ok := Lookup(r.Feature)
+	if !ok {
+		return nil, refuse(CodeUnknownFeature, Label(r.Feature)+" drafts are not in this build of agentflow.", "")
+	}
+	if a == nil || a.Repo == nil || a.Repo.Dir == "" {
+		return nil, refuse(aisession.RefuseNotWorktree, "A draft needs a git worktree.", "Run the command inside the repository.")
+	}
+	return f, nil
+}
+
+// assemble gathers, filters and builds the prompt of r for plan's harness
+// (none for a work package), and runs the last secret check.
+func assemble(ctx context.Context, a *app.App, r Request, f Feature, plan aisession.Plan) (Prepared, error) {
 	// 1. Gather.
 	c, err := f.Gather(ctx, a, r)
 	if err != nil {
@@ -235,7 +264,8 @@ func Prepare(ctx context.Context, a *app.App, o aisession.Options, r Request) (P
 		return Prepared{}, refuse(CodeSecretInContext, "The draft still holds what looks like a secret, so agentflow does not send it.",
 			"Remove the secret from the change, the task or your hint, then draft again.")
 	}
-	return Prepared{Manifest: man, feature: r.Feature, harness: plan.Harness, prompt: built.Prompt, targets: tf, limit: plan.Limits.MaxDuration}, nil
+	return Prepared{Manifest: man, feature: r.Feature, harness: plan.Harness, prompt: built.Prompt, targets: tf, limit: plan.Limits.MaxDuration,
+		parts: parts, exact: targets, task: f.Task(), example: f.Example(), fixed: c.Fixed}, nil
 }
 
 // route is the feature's harness: the person's ai.features.<id>.harness for

@@ -390,6 +390,13 @@ func (b *tableBuilder) aiSessions() {
 	b.add(l, "ai.sessions.ask_timeout", "", ctl(groupAI, WidgetDuration, "Time to answer a request",
 		"How long a harness's request waits for your answer before agentflow denies it.",
 		withApplies(AppliesNextRun), withDurationLimits(MinAIAskTimeout.String(), MaxAIAskTimeout.String()), withPlaceholder("5m")))
+	b.add(l, "ai.sessions.stay", "", ctl(groupAI, WidgetDuration, "Keep a session open between turns",
+		"How long a session waits, with its harness running, for another prompt after a turn ends. At 0 it ends after each turn.",
+		withApplies(AppliesNextRun), withLoosens(LoosensEnable),
+		withDurationLimits("0s", MaxAIStay.String()), withPlaceholder("0s")))
+	b.add(l, "ai.sessions.max_turns", "", ctl(groupAI, WidgetStepper, "Turns per session",
+		"How many prompt turns one session may run before it takes no more.",
+		withApplies(AppliesNextRun), withLoosens(LoosensEnable), withStepperRange(MinAIMaxTurns, MaxAIMaxTurns, 1)))
 	b.add(l, "ai.sessions.unasked", "", ctl(groupAI, WidgetSelect, "When the harness acts without asking",
 		"What agentflow does when a harness edits, runs or fetches something inside the worktree without asking first: record a warning, or cancel the session. Outside the worktree it always cancels.",
 		withApplies(AppliesNextRun), withLoosens(LoosensEnable)), optEnum(AIUnaskedWarn, AIUnaskedCancel))

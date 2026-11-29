@@ -34,6 +34,24 @@ type SessionScript struct {
 	// Home is the {home} placeholder: the home repository of a delegated
 	// session (cmd/fake-acp --home, phase 9).
 	Home string `json:"home,omitempty"`
+	// Phase 10A (resume.go): Load, when set, answers session/load after
+	// playing these steps; without it session/load gets -32601.
+	// NoLoadSession answers initialize with loadSession false.
+	Load          []Step `json:"load,omitempty"`
+	NoLoadSession bool   `json:"no_load_session,omitempty"`
+	// MultiTurn answers every prompt with a message naming its turn (or a
+	// draft answer), then end_turn; Steps are not played (phase 10A,
+	// turns.go).
+	MultiTurn bool `json:"multi_turn,omitempty"`
+	// For a MultiTurn script: LaterSteps are played on every turn after the
+	// first, before its message; AfterFirst is played 200 ms after the
+	// first turn's answer, between turns (the read-order tests).
+	LaterSteps []Step `json:"later_steps,omitempty"`
+	AfterFirst []Step `json:"after_first,omitempty"`
+	// After is sent once, shortly after the first session/prompt was
+	// answered: requests a harness makes when no turn runs (phase 10A,
+	// turns.go). Only Ask and Update steps are played.
+	After []Step `json:"after,omitempty"`
 }
 
 // DefaultSessionID is the sessionId the fake answers session/new with.
@@ -46,6 +64,10 @@ type Step struct {
 	Update json.RawMessage `json:"update,omitempty"`
 	// Ask sends one client request and logs the answer or the error code.
 	Ask *Ask `json:"ask,omitempty"`
+	// Async, with Ask in a multi-turn script, sends the request without
+	// waiting for its answer, so the turn can end while it is pending; the
+	// answer is logged when it comes (phase 10A).
+	Async bool `json:"async,omitempty"`
 	// ToolUnasked is a tool_call (the ToolCall object, as JSON) sent as
 	// in_progress and then updated to completed, with no request.
 	ToolUnasked json.RawMessage `json:"tool_unasked,omitempty"`
@@ -124,8 +146,11 @@ type player struct {
 
 	mu        sync.Mutex
 	cwd       string
+	loaded    string // the sessionId of session/load (resume.go)
 	terminal  string
 	prompt    string // the first text block of session/prompt
+	turns     int    // the prompts played so far (MultiTurn)
+	afterOnce sync.Once
 	cancelled chan struct{}
 	cancelOne sync.Once
 }
@@ -135,6 +160,12 @@ func newPlayer(s *SessionScript, lg *logger, conn func() jsonrpc.Conn) *player {
 }
 
 func (p *player) sessionID() string {
+	p.mu.Lock()
+	loaded := p.loaded
+	p.mu.Unlock()
+	if loaded != "" {
+		return loaded
+	}
 	if p.s.SessionID != "" {
 		return p.s.SessionID
 	}
@@ -162,6 +193,12 @@ func (p *player) handle(ctx context.Context, r *jsonrpc.Request) (result any, ok
 		p.cwd = req.Cwd
 		p.mu.Unlock()
 		return acp.NewSessionResponse{SessionID: p.sessionID(), Modes: p.s.Modes}, true, nil
+	case acp.MethodSessionLoad:
+		if p.s.Load == nil {
+			return nil, false, nil
+		}
+		p.load(ctx, r)
+		return acp.LoadSessionResponse{Modes: p.s.Modes}, true, nil
 	case acp.MethodSessionSetMode:
 		return struct{}{}, true, nil
 	case acp.MethodSessionCancel:
@@ -181,7 +218,13 @@ func (p *player) handle(ctx context.Context, r *jsonrpc.Request) (result any, ok
 			}
 		}
 		p.mu.Unlock()
-		return p.play(ctx), true, nil
+		resp := p.play(ctx)
+		p.afterOnce.Do(func() {
+			if len(p.s.After) > 0 {
+				go p.playAfter()
+			}
+		})
+		return resp, true, nil
 	}
 	return nil, false, nil
 }
@@ -202,6 +245,9 @@ func (p *player) play(ctx context.Context) acp.PromptResponse {
 			r = acp.StopCancelled
 		}
 		return acp.PromptResponse{StopReason: r}
+	}
+	if p.s.MultiTurn {
+		return p.multiTurn(ctx)
 	}
 	for _, st := range p.s.Steps {
 		if p.isCancelled() || ctx.Err() != nil {

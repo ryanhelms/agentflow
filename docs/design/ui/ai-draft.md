@@ -142,8 +142,8 @@ update never changes the draft you are reading.
 
 | State | Tag | Tone | You can |
 | --- | --- | --- | --- |
-| `starting` | Starting | `--info` | **Cancel draft** |
-| `running` | Writing | `--info` | **Cancel draft** |
+| `starting` | Starting | `--info` | **Cancel draft** (a draft session only) |
+| `running` | Writing | `--info` | **Cancel draft** (a draft session only) |
 | `cancelling` | Cancelling | `--warn` | wait |
 | `ready` | Ready to read | `--ok` | read each candidate, copy its text or its command |
 | `invalid` | Not usable | `--warn` | read the issues and the model's answer, copy the answer |
@@ -155,7 +155,18 @@ A failed draft says why in words, for example "The harness needs a sign-in." Add
 `failures` in `ai-draft.js` when a lane adds a code; an unknown one shows as "Reason code
 `<code>`."
 
-**Cancel draft** sends at once: a draft changes nothing, so there is no second question.
+**Cancel draft** sends at once: a draft session changes nothing, so there is no second
+question.
+
+**A draft a session's turn wrote** (phase 10A, `turn` above 0, route `session`) is
+different. It is listed only once it is written, so it is never starting or running here,
+and it has no **Cancel draft**: the only cancel is the session's, which stops every turn.
+The session that wrote it has the worktree's files and terminals, so "a draft changes
+nothing" does not hold for that turn: the draft text applies nothing, but the session
+could have acted during the turn. Its route box says where it ran and whose allow rules
+applied; see "Turns, the queue and the ceiling" in [ai-panel.md](ai-panel.md). The same
+section describes the box **Where this draft would run** that the confirm step shows above
+**Send** when the console's answer carries a route and a warning.
 
 Every draft shows who requested it, the harness, the worktree, the branch, the times, its
 ID, and a closed **What this draft sent** with the same list as above. It also shows the

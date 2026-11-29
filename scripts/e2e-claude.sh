@@ -147,7 +147,10 @@ check "MCP server connected" jq -e '.mcp_servers[] | select(.name=="plugin:agent
 check "25 agentflow tools" jq -e '[.tools[] | select(startswith("mcp__plugin_agentflow_agentflow__"))] | length >= 25' <<<"$init"
 check "harness tools listed" jq -e '[.tools[] | select(test("__agentflow_ai_(harnesses|doctor)$"))] | length == 2' <<<"$init"
 check "AI session tools listed" jq -e '[.tools[] | select(test("__agentflow_ai_(run|status|respond|cancel)$"))] | length == 4' <<<"$init"
+check "AI send tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_send"))] | length == 1' <<<"$init"
+check "AI resume tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_resume"))] | length == 1' <<<"$init"
 check "AI draft tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_draft"))] | length == 1' <<<"$init"
+check "AI work tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_work"))] | length == 1' <<<"$init"
 check "AI review tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_review"))] | length == 1' <<<"$init"
 check "21 skills" jq -e '[.slash_commands[] | select(startswith("agentflow:"))] | length >= 21' <<<"$init"
 check "manager skill available" jq -e '.slash_commands | index("agentflow:manager") != null' <<<"$init"
@@ -318,6 +321,18 @@ if [ "$commit_outcome" = needs_confirmation ]; then
 fi
 check "no draft session created" no_session_record
 check "fake agent still saw only the probe's initialize" fake_only_initialize
+# ADR "Phase 10A fake agent and test guard": agentflow_ai_work on the same
+# staged change returns a package (the diff part and the commit.prepare next
+# call) and starts nothing.
+run_claude "$tmp/work.jsonl" "AI work test. Make exactly one tool call and nothing else: agentflow_ai_work with feature \"commit\". Do not call any other tool and do not commit. Then reply with the word done." \
+  "mcp__plugin_agentflow_agentflow__agentflow_ai_work"
+work_calls=$(jq -c 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and (.name | endswith("__agentflow_ai_work")))' "$tmp/work.jsonl")
+check "ai work called once" jq -e -s 'length == 1' <<<"$work_calls"
+work_id=$(jq -r '.id' <<<"$work_calls" | head -n1)
+work_result=$(jq -r --arg id "$work_id" "select(.type==\"user\") | .message.content[]? | select(.type==\"tool_result\" and .tool_use_id == \$id) | $result_text" "$tmp/work.jsonl")
+check "ai work names commit.prepare" grep -q commit.prepare <<<"$work_result"
+check "ai work holds the staged diff" grep -q 'draft me' <<<"$work_result"
+check "no session created for ai work" no_session_record
 git -C "$tmp/task" rm -q --cached draft-e2e.txt
 rm -f "$tmp/task/draft-e2e.txt"
 
@@ -334,6 +349,30 @@ review_result=$(jq -r --arg id "$review_id" "select(.type==\"user\") | .message.
 check "review refused review_off" grep -q review_off <<<"$review_result"
 check "no review session created" no_session_record
 check "fake agent saw only the probe's initialize after the review" fake_only_initialize
+
+echo "8a. AI follow-up turn to an unknown session"
+# ADR "Phase 10A fake agent and test guard": agentflow_ai_send with an ID no
+# session has is refused not_found, before any confirmation.
+run_claude "$tmp/send.jsonl" "AI follow-up test. Make exactly one tool call and nothing else: agentflow_ai_send with session \"ais_00000000000000000000000000000000\" and prompt \"again\". Never pass confirm_token and never call a tool again. Then reply with the word done." \
+  "mcp__plugin_agentflow_agentflow__agentflow_ai_send"
+send_calls=$(jq -c 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and (.name | endswith("__agentflow_ai_send")))' "$tmp/send.jsonl")
+check "send called once" jq -e -s 'length == 1' <<<"$send_calls"
+send_id=$(jq -r '.id' <<<"$send_calls" | head -n1)
+send_result=$(jq -r --arg id "$send_id" "select(.type==\"user\") | .message.content[]? | select(.type==\"tool_result\" and .tool_use_id == \$id) | $result_text" "$tmp/send.jsonl")
+check "send refused not_found" grep -q not_found <<<"$send_result"
+check "no session created by the send" no_session_record
+
+echo "8b. AI resume of an unknown session"
+# ADR "Phase 10A resume": agentflow_ai_resume with an ID no session has is
+# refused not_found, before any confirmation, and starts nothing.
+run_claude "$tmp/resume.jsonl" "AI resume test. Make exactly one tool call and nothing else: agentflow_ai_resume with session \"ais_00000000000000000000000000000000\" and prompt \"again\". Never pass confirm_token and never call a tool again. Then reply with the word done." \
+  "mcp__plugin_agentflow_agentflow__agentflow_ai_resume"
+resume_calls=$(jq -c 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and (.name | endswith("__agentflow_ai_resume")))' "$tmp/resume.jsonl")
+check "resume called once" jq -e -s 'length == 1' <<<"$resume_calls"
+resume_id=$(jq -r '.id' <<<"$resume_calls" | head -n1)
+resume_result=$(jq -r --arg id "$resume_id" "select(.type==\"user\") | .message.content[]? | select(.type==\"tool_result\" and .tool_use_id == \$id) | $result_text" "$tmp/resume.jsonl")
+check "resume refused not_found" grep -q not_found <<<"$resume_result"
+check "no session created by the resume" no_session_record
 
 echo "9. AI delegation and compare, refused before anything starts"
 # ADR "Phase 9 fake agent and test guard": worktree.checkouts and the compare

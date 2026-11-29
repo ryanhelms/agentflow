@@ -25,6 +25,19 @@
 // OrderedResponses guarantees that a returned Prompt has seen every update
 // the agent sent before its answer.
 //
+// Phase 10A (lane 10A.3, ADR section "Phase 10A resume") adds session/load
+// to session_types.go, for resuming an ended session. Phase 7 never sent
+// it; from phase 10A agentflow sends it for a resume only, and only to an
+// agent whose initialize answer had agentCapabilities.loadSession true.
+// LoadSession replaces session/new: the agent replays the earlier
+// conversation as session/update notifications, which reach the
+// ClientHandler before LoadSession returns, and then answers, with modes
+// decoded as for session/new so the host can set the mode as it does after
+// session/new. The session
+// host decides what a replayed update or request means (R20); this package
+// only decodes and dispatches. session/resume, which reconnects without a
+// replay, is still never sent.
+//
 // Decoding follows the ACP schema: unknown fields are ignored (ACP is
 // extensible), a capability object that fails to decode becomes its zero
 // value ("default on error") and an invalid list item is dropped ("skip

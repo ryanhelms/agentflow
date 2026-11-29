@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"time"
 	"unicode/utf8"
 
 	"github.com/ryanhelms/agentflow/internal/acp"
@@ -23,12 +24,14 @@ import (
 // -32800. No message echoes a path or the agent's own text.
 
 var verdictMessages = map[string]string{
+	VerdictBetweenTurns:    "no turn is running: the session waits for its next prompt",
 	VerdictOutsideWorktree: "the path is outside the session's worktree",
 	VerdictGitDir:          "git directories are not accessible",
 	VerdictRelative:        "the path must be absolute",
 	VerdictTooLarge:        "the file is too large",
 	VerdictNotText:         "the file is not UTF-8 text",
 	VerdictNotRegular:      "not a regular file",
+	CodeResumeReplay:       "the session is reloading its history: no request is answered until its prompt turn",
 }
 
 func denied(code string) error {
@@ -51,6 +54,17 @@ func cancelledErr() error {
 
 func (h *host) wrongSession(id string) bool { return h.agentSession == "" || id != h.agentSession }
 
+// requestDelay holds every file, terminal and permission request this long
+// before it is judged: only tests set it, to run a handler after the turn
+// its request was read in (SetRequestDelayForTest).
+var requestDelay time.Duration
+
+func lateForTest() {
+	if requestDelay > 0 {
+		time.Sleep(requestDelay)
+	}
+}
+
 // ---- session/update ----
 
 func (h *host) SessionUpdate(ctx context.Context, n acp.SessionNotification) {
@@ -58,6 +72,9 @@ func (h *host) SessionUpdate(ctx context.Context, n acp.SessionNotification) {
 		return
 	}
 	u := n.Update
+	if h.replayUpdate(ctx, u) {
+		return // phase 10A: replayed, counted only (R20)
+	}
 	h.mu.Lock()
 	h.activity = h.now()
 	h.sess.Counters.Updates++
@@ -78,10 +95,11 @@ func (h *host) SessionUpdate(ctx context.Context, n acp.SessionNotification) {
 				text = "[" + SanitizeLine(u.Content.Type, 32) + "]"
 			}
 			h.countBytes(len(text))
-			if h.draft {
-				// A draft's words are kept only in draft.json, where Finish
-				// withholds an answer that looks like it holds a secret; the
-				// transcript says how much came, never what.
+			if h.draft || h.collectingTurn() {
+				// A draft's words, and a routed draft turn's (phase 10A),
+				// are kept only in draft.json, where Finish withholds an
+				// answer that looks like it holds a secret; the transcript
+				// says how much came, never what.
 				add(Item{Kind: kind, Text: fmt.Sprintf("[%d bytes: the draft's own text is in its result]", len(text))})
 				if kind == ItemMessage && u.Content.Type == "text" {
 					h.draftAnswer(ctx, u.Content.Text)
@@ -328,7 +346,7 @@ func (h *host) checkUnasked(ctx context.Context, ts *toolState) {
 	// Would the chain have allowed the equivalent request? (A dry run: no
 	// one is asked.)
 	r := &Request{Session: h.id, Kind: KindPermission, ToolKind: kind, Paths: paths}
-	if v := Run(ctx, h.chain, r); v.Decision == Allow {
+	if v := Run(ctx, h.currentChain(), r); v.Decision == Allow {
 		return
 	}
 	h.mu.Lock()
@@ -371,6 +389,7 @@ func (h *host) markAsked(id string) {
 // ---- session/request_permission ----
 
 func (h *host) RequestPermission(ctx context.Context, p acp.RequestPermissionRequest) (acp.RequestPermissionResponse, error) {
+	lateForTest()
 	cancelled := acp.RequestPermissionResponse{Outcome: acp.PermissionOutcome{Outcome: acp.OutcomeCancelled}}
 	if h.wrongSession(p.SessionID) {
 		h.audit(&Request{Session: h.id, Kind: KindPermission}, deny(HandlerNever, VerdictWrongSession), "")
@@ -378,6 +397,10 @@ func (h *host) RequestPermission(ctx context.Context, p acp.RequestPermissionReq
 	}
 	if h.isCancelling() {
 		return cancelled, nil
+	}
+	if h.inReplay(ctx) {
+		h.refuseReplay(&Request{Session: h.id, Kind: KindPermission})
+		return pickOption(p.Options, Deny), nil
 	}
 	tc := p.ToolCall
 	h.markAsked(tc.ToolCallID)
@@ -426,7 +449,16 @@ func (h *host) RequestPermission(ctx context.Context, p acp.RequestPermissionReq
 	if ctx.Err() != nil || (v.Handler == HandlerCancel) {
 		return cancelled, nil
 	}
-	return pickOption(p.Options, v.Decision), nil
+	if v.Decision != Allow {
+		return pickOption(p.Options, v.Decision), nil
+	}
+	// An allow is sent only while the turn it was asked in runs (F1).
+	out := pickOption(p.Options, Deny)
+	_ = h.inTurnDo(r, func() error {
+		out = pickOption(p.Options, Allow)
+		return nil
+	})
+	return out, nil
 }
 
 // pickOption chooses by kind, never by name: allow is the first
@@ -457,11 +489,16 @@ func pickOption(opts []acp.PermissionOption, d Decision) acp.RequestPermissionRe
 // ---- fs/* ----
 
 func (h *host) ReadTextFile(ctx context.Context, p acp.ReadTextFileRequest) (acp.ReadTextFileResponse, error) {
+	lateForTest()
 	if h.wrongSession(p.SessionID) {
 		return acp.ReadTextFileResponse{}, denied(VerdictWrongSession)
 	}
 	if h.isCancelling() {
 		return acp.ReadTextFileResponse{}, cancelledErr()
+	}
+	if h.inReplay(ctx) {
+		h.refuseReplay(&Request{Session: h.id, Kind: KindRead})
+		return acp.ReadTextFileResponse{}, denied(CodeResumeReplay)
 	}
 	pth, _ := h.w.resolve(p.Path)
 	checked, _ := h.w.forms(pth)
@@ -482,7 +519,12 @@ func (h *host) ReadTextFile(ctx context.Context, p acp.ReadTextFileRequest) (acp
 		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": display(pth), "decision": "deny", "code": v.Code})})
 		return acp.ReadTextFileResponse{}, denied(v.Code)
 	}
+	// Read outside the turn lock (it never blocks: openRegular), and handed
+	// over only while the request's turn still runs (F1).
 	content, size, err := h.files.readChecked(pth.Rel, pth.info, p.Line, p.Limit)
+	if terr := h.inTurnDo(r, func() error { return nil }); isBetweenTurns(terr) {
+		return acp.ReadTextFileResponse{}, denied(VerdictBetweenTurns)
+	}
 	if err != nil {
 		code := fsCode(err)
 		if code == VerdictNotFound {
@@ -499,11 +541,16 @@ func (h *host) ReadTextFile(ctx context.Context, p acp.ReadTextFileRequest) (acp
 }
 
 func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (acp.WriteTextFileResponse, error) {
+	lateForTest()
 	if h.wrongSession(p.SessionID) {
 		return acp.WriteTextFileResponse{}, denied(VerdictWrongSession)
 	}
 	if h.isCancelling() {
 		return acp.WriteTextFileResponse{}, cancelledErr()
+	}
+	if h.inReplay(ctx) {
+		h.refuseReplay(&Request{Session: h.id, Kind: KindWrite})
+		return acp.WriteTextFileResponse{}, denied(CodeResumeReplay)
 	}
 	if len(p.Content) > MaxFileBytes {
 		return acp.WriteTextFileResponse{}, denied(VerdictTooLarge)
@@ -536,12 +583,16 @@ func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (a
 	}
 	// Checked again right before the rename: the path must still lead
 	// where the chain looked.
-	sum, err := h.files.writeChecked(pth.Rel, p.Content, pth.dir, func() error {
+	// Only the last check and the rename run under the turn lock (F1).
+	sum, err := h.files.writeGuarded(pth.Rel, p.Content, pth.dir, func() error {
 		if !h.unchanged(p.Path, pth, checked) {
 			return &fsError{VerdictChanged}
 		}
 		return nil
-	})
+	}, func(commit func() error) error { return h.inTurnDo(r, commit) })
+	if isBetweenTurns(err) {
+		return acp.WriteTextFileResponse{}, denied(VerdictBetweenTurns)
+	}
 	if err != nil {
 		if fsCode(err) == VerdictChanged {
 			h.audit(r, deny(HandlerBoundary, VerdictChanged), "")
@@ -554,6 +605,9 @@ func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (a
 	h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "write", "path": pth.Rel, "size": len(p.Content), "sha256": sum, "decision": "allow", "code": v.Code})})
 	return acp.WriteTextFileResponse{}, nil
 }
+
+// isBetweenTurns reports whether err is inTurnDo's refusal.
+func isBetweenTurns(err error) bool { return errors.Is(err, errNotThisTurn) }
 
 // unchanged reports whether asked still resolves as it did when the chain
 // decided: the boundary passes, the resolved file is the same, and its
@@ -570,11 +624,16 @@ func (h *host) unchanged(asked string, before Path, checked []string) bool {
 // ---- terminal/* ----
 
 func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) (acp.CreateTerminalResponse, error) {
+	lateForTest()
 	if h.wrongSession(p.SessionID) {
 		return acp.CreateTerminalResponse{}, denied(VerdictWrongSession)
 	}
 	if h.isCancelling() {
 		return acp.CreateTerminalResponse{}, cancelledErr()
+	}
+	if h.inReplay(ctx) {
+		h.refuseReplay(&Request{Session: h.id, Kind: KindTerminal})
+		return acp.CreateTerminalResponse{}, denied(CodeResumeReplay)
 	}
 	h.terms.mu.Lock()
 	started := h.terms.started
@@ -634,7 +693,18 @@ func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) 
 	if p.OutputByteLimit != nil {
 		limit = *p.OutputByteLimit
 	}
-	t, err := h.terms.start(cmd, env, limit)
+	// Started only while the turn it was asked in runs; that turn's end
+	// waits for it, then kills it with the turn's other terminals (F1).
+	var t *terminal
+	err := h.inTurnDo(r, func() error {
+		var err error
+		t, err = h.terms.start(cmd, env, limit)
+		return err
+	})
+	if isBetweenTurns(err) {
+		h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"line": Visible(cmd.Line, 4096), "cwd": Visible(cwd.Rel, 1024), "decision": "deny", "code": VerdictBetweenTurns})})
+		return acp.CreateTerminalResponse{}, denied(VerdictBetweenTurns)
+	}
 	if err != nil {
 		if errors.Is(err, errTooManyTerminals) {
 			return acp.CreateTerminalResponse{}, denied(VerdictTooManyTerminals)
@@ -670,9 +740,17 @@ func (h *host) terminalUnchanged(cmd *Command, cwdAbs string) bool {
 	return ok && resolved == cmd.Resolved
 }
 
-func (h *host) terminal(p acp.TerminalRequest) (*terminal, error) {
+func (h *host) terminal(ctx context.Context, p acp.TerminalRequest) (*terminal, error) {
 	if h.wrongSession(p.SessionID) {
 		return nil, denied(VerdictWrongSession)
+	}
+	if h.inReplay(ctx) {
+		h.refuseReplay(&Request{Session: h.id, Kind: KindTerminal})
+		return nil, denied(CodeResumeReplay)
+	}
+	if _, ok := h.turnFor(ctx); !ok {
+		h.refuseBetweenTurns(&Request{Session: h.id, Kind: KindTerminal})
+		return nil, denied(VerdictBetweenTurns)
 	}
 	t, ok := h.terms.get(p.TerminalID)
 	if !ok {
@@ -681,8 +759,8 @@ func (h *host) terminal(p acp.TerminalRequest) (*terminal, error) {
 	return t, nil
 }
 
-func (h *host) TerminalOutput(_ context.Context, p acp.TerminalRequest) (acp.TerminalOutputResponse, error) {
-	t, err := h.terminal(p)
+func (h *host) TerminalOutput(ctx context.Context, p acp.TerminalRequest) (acp.TerminalOutputResponse, error) {
+	t, err := h.terminal(ctx, p)
 	if err != nil {
 		return acp.TerminalOutputResponse{}, err
 	}
@@ -691,7 +769,7 @@ func (h *host) TerminalOutput(_ context.Context, p acp.TerminalRequest) (acp.Ter
 }
 
 func (h *host) WaitForTerminalExit(ctx context.Context, p acp.TerminalRequest) (acp.TerminalExitStatus, error) {
-	t, err := h.terminal(p)
+	t, err := h.terminal(ctx, p)
 	if err != nil {
 		return acp.TerminalExitStatus{}, err
 	}
@@ -704,8 +782,8 @@ func (h *host) WaitForTerminalExit(ctx context.Context, p acp.TerminalRequest) (
 	return st, nil
 }
 
-func (h *host) KillTerminal(_ context.Context, p acp.TerminalRequest) error {
-	t, err := h.terminal(p)
+func (h *host) KillTerminal(ctx context.Context, p acp.TerminalRequest) error {
+	t, err := h.terminal(ctx, p)
 	if err != nil {
 		return err
 	}
@@ -714,7 +792,7 @@ func (h *host) KillTerminal(_ context.Context, p acp.TerminalRequest) error {
 }
 
 func (h *host) ReleaseTerminal(ctx context.Context, p acp.TerminalRequest) error {
-	t, err := h.terminal(p)
+	t, err := h.terminal(ctx, p)
 	if err != nil {
 		return err
 	}

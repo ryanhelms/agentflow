@@ -32,6 +32,24 @@ const (
 // MethodCancelRequest is the protocol notification "$/cancel_request".
 const MethodCancelRequest = "$/cancel_request"
 
+// Phase 10A (lane 10A.3, ADR "Phase 10A resume") adds session/load, sent
+// only when initialize answered agentCapabilities.loadSession true.
+const MethodSessionLoad = "session/load"
+
+// LoadSessionRequest. cwd must be absolute. additionalDirectories and
+// systemPrompt are never sent.
+type LoadSessionRequest struct {
+	SessionID  string      `json:"sessionId"`
+	Cwd        string      `json:"cwd"`
+	MCPServers []MCPServer `json:"mcpServers"` // required: [] when none
+}
+
+// LoadSessionResponse. Modes is decoded as for session/new (ADR "Phase 10A
+// amendments from the lanes", row 4); configOptions is ignored.
+type LoadSessionResponse struct {
+	Modes *SessionModeState `json:"modes,omitempty"` // default on error
+}
+
 // NewSessionRequest. cwd must be absolute. additionalDirectories and
 // systemPrompt are never sent in phase 7.
 type NewSessionRequest struct {
@@ -377,3 +395,10 @@ var SessionLimits = jsonrpc.Limits{
 //
 //	// Cancel sends session/cancel.
 //	func Cancel(ctx context.Context, c jsonrpc.Conn, sessionID string) error
+//
+// Lane 10A.3 adds (session.go):
+//
+//	// LoadSession sends session/load and returns the answer when the agent
+//	// answers. Its replayed updates reach the ClientHandler first, as for a
+//	// prompt turn.
+//	func LoadSession(ctx context.Context, c jsonrpc.Conn, r LoadSessionRequest) (LoadSessionResponse, error)

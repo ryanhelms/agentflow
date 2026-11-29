@@ -339,6 +339,9 @@ func Run(name string, s Script, args []string, in io.Reader, out io.WriteCloser,
 			return s.Initialize, nil
 		}
 		ok := OK()
+		if s.Session != nil && s.Session.NoLoadSession {
+			ok.AgentCapabilities.LoadSession = false
+		}
 		return ok, nil
 	})
 	conn = jsonrpc.NewConn(in, out, h, limits)

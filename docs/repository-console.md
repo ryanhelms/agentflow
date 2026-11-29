@@ -127,6 +127,9 @@ The CLI exposes the same operations through `agentflow config OP`. Pass the
 remaining fields as a JSON object on standard input or with `--input FILE`.
 List the sources and read the repository configuration with these commands.
 
+`agentflow config list --active` (`agentflow_config` with `active_only`) lists only
+what the selected providers use, and says in `omitted` what it left out.
+
 ```sh
 agentflow config list
 printf '%s\n' '{"path":".agentflow/config.yml"}' | agentflow config read
@@ -143,6 +146,9 @@ List them, with each value and where it comes from:
 agentflow config fields --modified
 agentflow config fields --group autonomy --json
 ```
+
+Only the settings the selected providers read are listed. A provider picker
+(`repo:<role>.provider`) always is, and so is a stored value that nothing reads.
 
 Change several fields as one save. A path without its layer works when only one
 layer has it.
@@ -165,6 +171,15 @@ agentflow config undo
   wins.
 - The repository diff is left out while any sensitive field is set in the
   file, before or after the save.
+- Changing a provider removes the stored settings the new one does not use and
+  keeps the ones it accepts. Settings it cannot work without (the Jira or
+  Confluence site, the Asana project, a fixture's file) must be in the same save.
+  The preview lists the removals. The confirmation summary has them under
+  `removes` and what stays under `keeps`. `config undo` restores them.
+- A required setting that only your own `~/.agentflow/providers/` definitions give
+  is accepted with a warning: teammates and CI would not have it.
+- Undo holds one record per worktree. After another save, Undo can no longer bring
+  back what an earlier switch removed; take it from version control instead.
 - All layers are written or none. If a layer file changes between the
   confirmation and the save, the save fails with `operation_changed`; preview
   again.
@@ -177,7 +192,9 @@ agentflow config undo
   refused on a protected branch.
 - `agentflow config undo` reverses the last save in this repository; fields
   changed since conflict unless you pass `--skip-conflicts`. A field whose pull
-  request is still open cannot be undone: close the pull request. A second undo
+  request is still open cannot be undone: close the pull request. With
+  `--skip-conflicts`, a value changed since the save is never removed; when the
+  provider the undo restores cannot use it, nothing is undone. A second undo
   redoes the save. A `--mode worktree` save is undone only from the worktree
   that wrote it. When GitHub cannot be reached to check the pull request, the
   undo reverts the personal part alone and says so.

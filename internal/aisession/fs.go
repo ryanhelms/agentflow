@@ -64,7 +64,11 @@ func rootErr(err error) error {
 // is refused (changed).
 func (f *files) readChecked(rel string, checked fs.FileInfo, line, limit *uint32) (string, int64, error) {
 	name := path.Clean(rel)
-	file, err := f.root.Open(name)
+	file, err := f.openRegular(name)
+	var fe *fsError
+	if errors.As(err, &fe) {
+		return "", 0, err
+	}
 	if err != nil {
 		return "", 0, rootErr(err)
 	}
@@ -134,6 +138,32 @@ func (f *files) write(rel, content string) (string, error) {
 // the rename: a non-nil error from it (the path's classification changed
 // since the chain ran) refuses the write.
 func (f *files) writeChecked(rel, content string, dir fs.FileInfo, recheck func() error) (string, error) {
+	return f.writeGuarded(rel, content, dir, recheck, nil)
+}
+
+// openRegular opens name for reading without ever blocking on it: a name
+// that is not a regular file is refused not_regular before it is opened,
+// and the open itself does not wait (O_NONBLOCK where the platform has
+// it), so a FIFO swapped in meanwhile fails the caller's Stat check
+// instead of waiting for a writer.
+func (f *files) openRegular(name string) (*os.File, error) {
+	if info, err := f.root.Stat(name); err == nil && !info.Mode().IsRegular() {
+		return nil, &fsError{VerdictNotRegular}
+	}
+	file, err := f.root.OpenFile(name, os.O_RDONLY|openNoBlock, 0)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		return nil, rootErr(err)
+	}
+	return file, nil
+}
+
+// writeGuarded is writeChecked whose last check and rename run inside
+// guard, when set (F1: only while the request's turn runs). Everything
+// before them, the write of the temporary file included, runs outside it.
+func (f *files) writeGuarded(rel, content string, dir fs.FileInfo, recheck func() error, guard func(func() error) error) (string, error) {
 	if len(content) > MaxFileBytes {
 		return "", &fsError{VerdictTooLarge}
 	}
@@ -192,16 +222,27 @@ func (f *files) writeChecked(rel, content string, dir fs.FileInfo, recheck func(
 			werr = &fsError{VerdictLink}
 		}
 	}
-	if werr == nil && recheck != nil {
-		werr = recheck()
-	}
 	if werr == nil {
-		werr = d.Rename(tmp, base)
+		commit := func() error {
+			if recheck != nil {
+				if err := recheck(); err != nil {
+					return err
+				}
+			}
+			return d.Rename(tmp, base)
+		}
+		if guard != nil {
+			werr = guard(commit)
+		} else {
+			werr = commit()
+		}
 	}
 	if werr != nil {
 		_ = d.Remove(tmp)
 		var fe *fsError
-		if errors.As(werr, &fe) {
+		// The guard's own refusal (between_turns) is returned unchanged,
+		// never turned into io.
+		if errors.As(werr, &fe) || errors.Is(werr, errNotThisTurn) {
 			return "", werr
 		}
 		return "", rootErr(werr)
@@ -234,9 +275,13 @@ func classifyTarget(r *os.Root, name string) error {
 // that cannot be read as a regular file has ok false.
 func (f *files) state(rel string) (exists bool, sum string, content []byte, ok bool) {
 	name := path.Clean(rel)
-	file, err := f.root.Open(name)
+	file, err := f.openRegular(name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, "", nil, true
+	}
+	var fe *fsError
+	if errors.As(err, &fe) {
+		return true, "", nil, false
 	}
 	if err != nil {
 		return false, "", nil, false

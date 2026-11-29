@@ -1,0 +1,71 @@
+$ agentflow config undo --yes
+--- stdout
+repo:task_management.settings.site: "https://example.atlassian.net" → (unset)
+repo:task_management.provider: "jira" → "github-issues"
+repo:task_management.settings.repository: (unset) → "example/console"
+repo:task_management.settings.labels: (unset) → ["agentflow"]
+Restart running agent sessions to use the provider changes.
+status: saved
+--- stderr
+Agentflow console.settings: confirm (default)
+default sets console.settings (local) to confirm. This operation requires confirmation. cli/<owner> owns this prompt until <time>. Show the summary and wait for approval before applying it
+{
+  "operation": "config.undo",
+  "confirm": [],
+  "changes": [
+    {
+      "id": "repo:task_management.settings.site",
+      "before": {
+        "json": "https://example.atlassian.net",
+        "set": true
+      },
+      "after": {
+        "set": false
+      }
+    },
+    {
+      "id": "repo:task_management.provider",
+      "before": {
+        "json": "jira",
+        "set": true
+      },
+      "after": {
+        "json": "github-issues",
+        "set": true
+      }
+    },
+    {
+      "id": "repo:task_management.settings.repository",
+      "before": {
+        "set": false
+      },
+      "after": {
+        "json": "example/console",
+        "set": true
+      }
+    },
+    {
+      "id": "repo:task_management.settings.labels",
+      "before": {
+        "set": false
+      },
+      "after": {
+        "json": [
+          "agentflow"
+        ],
+        "set": true
+      }
+    }
+  ],
+  "base": {
+    "personal": "sha256:<digest-1>",
+    "repo": "sha256:<digest-3>"
+  },
+  "after": {
+    "repo": "sha256:<digest-4>"
+  },
+  "repo": {
+    "mode": "worktree",
+    "branch": "task-1"
+  }
+}

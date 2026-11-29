@@ -32,6 +32,14 @@ type ChangeSet struct {
 	Base Revisions `json:"base,omitzero"`
 	// Repo says how repository-layer edits are saved. Ignored without any.
 	Repo RepoTarget `json:"repo,omitzero"`
+
+	// undo marks the inverse of a saved ChangeSet: it restores what was
+	// there, so a switch inside it requires and removes nothing more than
+	// the file needs to load.
+	undo bool
+	// skipped are the IDs an undo leaves alone because each changed since
+	// the save. A switch never removes them.
+	skipped []string
 }
 
 // Op is what an Edit does.
@@ -58,6 +66,10 @@ type Edit struct {
 	// check, JSON null means "was not set". When the current layer value
 	// differs, the edit conflicts (optimistic lock per field).
 	Expect json.RawMessage `json:"expect,omitempty"`
+
+	// implied marks an edit that goes with a provider switch, which no
+	// caller named: a removal, or its restoration by undo.
+	implied bool
 }
 
 // Revisions are the digests of the layer files: "sha256:<hex>" of the
@@ -181,6 +193,21 @@ type FieldChange struct {
 	Applies  config.Applies `json:"applies"`
 	Loosens  bool           `json:"loosens,omitempty"`
 	Effect   *Effect        `json:"effective,omitempty"`
+	// Implied is a change that goes with a provider switch (Preview.
+	// Switches): the removal of a setting the new provider does not use, or
+	// its restoration by undo. Edit is -1 for a removal no caller named.
+	Implied bool `json:"implied,omitempty"`
+}
+
+// Switch is one role whose provider a ChangeSet changes.
+type Switch struct {
+	Role string `json:"role"`
+	From string `json:"from"`
+	To   string `json:"to"`
+	// Kept are the stored settings the new provider also accepts.
+	Kept []string `json:"kept,omitempty"`
+	// kept are their values, in the same order, for the confirmation.
+	kept []Value
 }
 
 // Effect is a change of a field's effective value, after defaults, the
@@ -240,6 +267,8 @@ type Preview struct {
 	// Restart is true when a change applies only after MCP sessions
 	// restart.
 	Restart bool `json:"restart,omitempty"`
+	// Switches are the roles whose provider the change changes.
+	Switches []Switch `json:"switches,omitempty"`
 }
 
 // Publication is the pull request or commit a repository save produced.
@@ -270,7 +299,8 @@ type SaveResult struct {
 // UndoRequest is the input of config.undo.
 type UndoRequest struct {
 	// SkipConflicts reverts the fields that did not change since the save
-	// and leaves the others. Without it a conflict refuses the undo.
+	// and leaves the others, or nothing when the restored provider cannot
+	// use one it leaves. Without it a conflict refuses the undo.
 	SkipConflicts bool `json:"skip_conflicts,omitempty"`
 	// Repo says how an inverse repository change is saved.
 	Repo RepoTarget `json:"repo,omitzero"`
@@ -282,6 +312,8 @@ type JournalEdit struct {
 	ID     string          `json:"id"`
 	Before json.RawMessage `json:"before"` // JSON null: was not set
 	After  json.RawMessage `json:"after"`  // JSON null: unset by the save
+	// Implied marks a change that went with a provider switch.
+	Implied bool `json:"implied,omitempty"`
 }
 
 // JournalRecord is the undo journal: the last save of one scope.
@@ -311,6 +343,8 @@ type SaveSummary struct {
 	// Undoable is false while the repository part waits in an open pull
 	// request, or when every field changed since.
 	Undoable bool `json:"undoable"`
+	// Removed counts the IDs a provider switch removed.
+	Removed int `json:"removed,omitempty"`
 }
 
 // FieldValue is one field's current value in a worktree.
@@ -321,8 +355,8 @@ type FieldValue struct {
 	Layer     Value  `json:"layer"`
 	Effective Value  `json:"effective"`
 	Source    Source `json:"source"`
-	// Active is false for a provider setting of a provider the role does
-	// not select.
+	// Active is false when no selected provider reads the field. An
+	// inactive value with Layer.Set is stored and unused.
 	Active bool `json:"active"`
 	// CappedBy is the repository ceiling's ID when it lowers a personal
 	// level.
@@ -348,6 +382,10 @@ type FieldsRequest struct {
 	IDs      []string `json:"ids,omitempty"`
 	Query    string   `json:"query,omitempty"`
 	Modified bool     `json:"modified,omitempty"`
+	// All lists every field, for the console's catalog. Otherwise the
+	// fields no selected provider reads are left out, unless a layer file
+	// holds a value or IDs names them.
+	All bool `json:"-"`
 }
 
 // Catalog resolves fields for one worktree: the compiled catalog of lane

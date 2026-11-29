@@ -4,7 +4,8 @@ description: Inspect and edit Agentflow provider settings, repository configurat
 argument-hint: "[configuration request]"
 ---
 
-Use `agentflow_config` with `operation: "list"` in the requested checkout. Use
+Use `agentflow_config` with `operation: "list"` in the requested checkout (add
+`active_only: true` to see only what the selected providers use). Use
 `read` with a registered path to get the source and digest. Carry the proposed content
 forward between edits. Use `compose` for provider selections and typed
 settings, `stage_autonomy` for repository ceilings, and `preview` for the
@@ -36,6 +37,14 @@ the file for the developer to commit. `agentflow_config_undo` reverses the last
 save under the same confirmation; a second undo redoes it. The CLI equivalents
 are `agentflow config fields`, `agentflow config set [--dry-run] KEY=VALUE...` and
 `agentflow config undo`.
+
+`agentflow_config_fields` lists only the settings the selected providers use,
+and the provider pickers. When you change a provider, send the settings it needs
+in the same change set (a `required` diagnostic names them). The preview adds the
+removal of every stored setting the new provider does not use (`implied: true`,
+and `removes` in the confirmation summary): list those removals to the developer
+before they confirm. `agentflow config list --active` is the CLI form of
+`active_only`.
 
 For a handoff, follow the shared approval flow in the Agentflow skill. Prepare a
 new preview when the inputs change or the request expires. The CLI equivalent
