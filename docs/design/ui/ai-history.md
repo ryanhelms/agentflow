@@ -180,8 +180,7 @@ absent; without a reported cost the line ends "Cost: none reported."
   row has `aria-current="true"`. The selected entry is an `article` named by its `h3`,
   and its parts have `h4`.
 - The filters are a form named "Filter the history", with a label on every control. It
-  submits nothing. The view builds it when the first entry arrives, so a history with
-  nothing kept has no control at all.
+  submits nothing, and it is hidden while nothing is kept.
 - The usage table has a caption, column headers and a row header for each feature. Its
   box takes focus, so the keyboard can scroll it sideways at narrow widths.
 - Announced through `#live-announcer`: the count after a change of filter. A kept entry

@@ -168,36 +168,7 @@
       node.value = entries.some(([id]) => id === value) ? value : "";
       return node.value;
     }
-    // The filters are built when the first entry arrives: an empty history has no control at all.
-    function buildFilters() {
-      if (find("ai-history-filters")) return;
-      const form = element("form", "", "ai-history-filters");
-      form.id = "ai-history-filters";
-      form.setAttribute("aria-label", "Filter the history");
-      form.addEventListener("submit", event => event.preventDefault());
-      for (const [id, key, name] of [["ai-history-kind", "kind", "Kind"], ["ai-history-harness", "harness", "Harness"], ["ai-history-code", "code", "How it ended"]]) {
-        const select = element("select");
-        select.id = id;
-        select.addEventListener("change", () => { filter[key] = select.value; refilter(); });
-        form.appendChild(element("label", name)).append(select);
-      }
-      const input = element("input");
-      Object.assign(input, {id: "ai-history-text", type: "search", maxLength: maxFind, autocomplete: "off", spellcheck: false});
-      input.setAttribute("aria-describedby", "ai-history-find-hint");
-      input.addEventListener("input", () => { filter.text = input.value.slice(0, maxFind).trim().toLowerCase(); refilter(); });
-      form.appendChild(element("label", "Find", "ai-history-find")).append(input);
-      const reset = draw.button("Clear filters", "button secondary small");
-      reset.id = "ai-history-reset";
-      reset.addEventListener("click", () => {
-        clear();
-        refilter();
-        find("ai-history-kind").focus({preventScroll: true});
-      });
-      form.append(reset);
-      find("ai-history-filter-slot").append(form);
-    }
     function renderFilters() {
-      buildFilters();
       const harnesses = new Map(), codes = new Map();
       for (const each of current.items) {
         if (each.harness) harnesses.set(each.harness, each.name);
@@ -255,7 +226,7 @@
     }
     function clear() {
       Object.assign(filter, {kind: "", harness: "", code: "", text: ""});
-      if (find("ai-history-text")) find("ai-history-text").value = "";
+      find("ai-history-text").value = "";
       limit = pageSize;
     }
 
@@ -390,6 +361,17 @@
       saying = setTimeout(() => { if (current) options.announce(summary(matches())); }, 400);
     }
 
+    // The form filters what is listed and submits nothing.
+    find("ai-history-filters").addEventListener("submit", event => event.preventDefault());
+    for (const [id, key] of [["ai-history-kind", "kind"], ["ai-history-harness", "harness"], ["ai-history-code", "code"]]) {
+      find(id).addEventListener("change", event => { filter[key] = event.target.value; refilter(); });
+    }
+    find("ai-history-text").addEventListener("input", event => { filter.text = event.target.value.slice(0, maxFind).trim().toLowerCase(); refilter(); });
+    find("ai-history-reset").addEventListener("click", () => {
+      clear();
+      refilter();
+      find("ai-history-kind").focus({preventScroll: true});
+    });
     find("ai-history-more").addEventListener("click", () => {
       const from = limit;
       limit += pageSize;

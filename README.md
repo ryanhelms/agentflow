@@ -732,6 +732,24 @@ a link.
 [Delegated-session view design](docs/design/ui/ai-delegate.md) ·
 [Compare view design](docs/design/ui/ai-compare.md)
 
+**Reports**, below the compares, shows the standup summaries, end-of-day notes and CI
+failure triages drafted in this repository. You request one under **Draft with AI**, like
+any other draft; the panel is where you read it.
+
+- A standup summary shows its report, with **Copy text**.
+- End-of-day notes show each note and the command that posts them, quoted for bash,
+  zsh and fish. Nothing is posted until you run it; on Windows the page offers no
+  command.
+- A CI failure triage shows its summary and findings, each with its severity, file and
+  line. **Where the work went** says whether a fresh draft session, the session already
+  running in the worktree or a new session received it, warns when that session uses
+  your allow rules, and lists the files that session changed.
+- The page posts nothing and changes no file. A report, a note and a finding are the
+  model's words: plain text in a box that says so, and no address in them is a link.
+
+The draft view shows the same report in the draft's result.
+[Reports view design](docs/design/ui/ai-report.md)
+
 **History** and **Usage**, at the end of the same page, show what Agentflow kept and
 what the sessions used. Both update over the event stream and send nothing.
 

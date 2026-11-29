@@ -168,7 +168,10 @@
     await until(() => !byID("ai-body").hidden,"the empty state did not show");
     check(byID("ai-layout").hidden && !byID("ai-start-lead").hidden && byID("ai-summary").hidden && page.querySelector(".ai-start .ai-command code").textContent === 'agentflow ai run --harness HARNESS "PROMPT"',"the empty state does not show the command to start a session");
     check(!said() && !page.querySelector(".live-changed"),"the first state was highlighted or announced");
-    check(!page.querySelector("form, input, select, textarea") && ![...page.querySelectorAll("button")].some(node => /^(start|run)\b|new session/i.test(node.textContent)),"the page has a control that starts a session");
+    // Nothing on the page starts a session or sends a request: no form has somewhere to send to or a control that submits it,
+    // the only field filters what is listed, no button says that it starts or runs something, and nothing was sent.
+    check(![...page.querySelectorAll("form")].some(form => form.hasAttribute("action") || form.querySelector("button:not([type=button]), input[type=submit], input[type=image]"))
+      && !page.querySelector("textarea, input:not([type=search])") && ![...page.querySelectorAll("button")].some(node => /^(start|run)\b|new session/i.test(node.textContent)) && (await sent()).length === 0,"the page has a control that starts a session or sends a request");
 
     // Sessions that arrive live are announced, the waiting requests first.
     await post("emit",snapshot(3,[entry(state([running(),finished,failed]))]));

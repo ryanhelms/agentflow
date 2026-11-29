@@ -21,21 +21,25 @@
 // The helpers that clean text come from the AI sessions page (options.kit),
 // so both views treat hidden characters the same way.
 (function (scope) {
-  const featureIDs = ["commit", "pr", "ticket", "ac", "reply"];
-  const featureNames = {commit: "Commit message", pr: "PR title and body", ticket: "Ticket", ac: "Acceptance-criteria check", reply: "Review replies"};
+  // standup, eod and ci are the phase 10B report features (docs/design/ui/ai-report.md).
+  const featureIDs = ["commit", "pr", "ticket", "ac", "reply", "standup", "eod", "ci"];
+  const featureNames = {commit: "Commit message", pr: "PR title and body", ticket: "Ticket", ac: "Acceptance-criteria check", reply: "Review replies", standup: "Standup summary", eod: "End-of-day notes", ci: "CI failure triage"};
   const featureWhat = {
     commit: "A commit message for the staged changes.",
     pr: "A title and a body for this branch's pull request.",
     ticket: "A ticket from your description and the task template.",
     ac: "A check of this branch's changes against the task's acceptance criteria.",
-    reply: "Replies to the open review threads on this branch's pull request."
+    reply: "Replies to the open review threads on this branch's pull request.",
+    standup: "A short summary of your recent work in this repository.",
+    eod: "One progress note for each task that today's commits name.",
+    ci: "Why the checks of this branch's last pushed commit failed, and the fix. The session that receives it may change files in this worktree."
   };
   const draftStates = ["starting", "running", "cancelling", "ready", "invalid", "failed", "cancelled"];
-  const partNames = {diff: "Diff", diffstat: "Summary of the changes", files: "Changed files", commits: "Commits", rules: "Rules", task: "Task", criteria: "Acceptance criteria", template: "Template", thread: "Review thread", text: "Your description", hint: "Your hint"};
+  const partNames = {diff: "Diff", diffstat: "Summary of the changes", files: "Changed files", commits: "Commits", rules: "Rules", task: "Task", criteria: "Acceptance criteria", template: "Template", thread: "Review thread", text: "Your description", hint: "Your hint", prs: "Pull requests", checks: "Failed checks", log: "End of a job log"};
   const sourceNames = {git: "git", caller: "you", github: "GitHub"};
   const exclusions = {secret_file: "looks like a secret file", binary: "binary file", generated: "generated file", too_large: "too large", secret_moved: "added while a secret file was removed", unparsed_header: "its diff header could not be read"};
-  const targetNames = {criterion: "acceptance criterion", thread: "review thread", section: "template section"};
-  const operations = {"commit.prepare": "Commit message", "pr.prepare": "Pull request title and body", "task.create": "Ticket", "ac.update": "Acceptance criterion to tick", "review.reply": "Review reply"};
+  const targetNames = {criterion: "acceptance criterion", thread: "review thread", section: "template section", task: "task"};
+  const operations = {"commit.prepare": "Commit message", "pr.prepare": "Pull request title and body", "task.create": "Ticket", "ac.update": "Acceptance criterion to tick", "review.reply": "Review reply", "eod.post": "End-of-day notes"};
 
   const confirmForm = /^cf_[0-9a-f]{32}$/;
   const hashForm = /^[0-9a-f]{64}$/;
@@ -79,7 +83,7 @@
   const usage = {
     "commit.prepare": "agentflow commit --prepare -m MESSAGE", "pr.prepare": "agentflow pr --prepare --title TITLE --body BODY",
     "task.create": "agentflow task create --summary SUMMARY --description DESCRIPTION", "ac.update": "agentflow ac done ITEM --evidence EVIDENCE",
-    "review.reply": "agentflow review reply THREAD_ID BODY"
+    "review.reply": "agentflow review reply THREAD_ID BODY", "eod.post": "agentflow eod post TASK=NOTE"
   };
   const effect = operation => (prepares.includes(operation)
     ? "This command only prepares: it shows what it would do and changes nothing."
@@ -236,7 +240,9 @@
       if (!raw) return null;
       return {
         candidates: list(raw.candidates).map(candidate).filter(Boolean).slice(0, maxCandidates),
-        issues: issues(raw.issues), answer: text(raw.answer).slice(0, 32768)
+        issues: issues(raw.issues), answer: text(raw.answer).slice(0, 32768),
+        // A report feature's result is a text or findings, not candidates (ai-report.js reads and draws both).
+        written: scope.AgentflowAIReport ? scope.AgentflowAIReport.read(k, raw) : null
       };
     }
 
@@ -926,12 +932,14 @@
       // Where it ran comes before what it wrote, so the reader knows whose words these are first.
       out.push(...routeView(item));
       const result = item.result;
+      const written = scope.AgentflowAIReport ? scope.AgentflowAIReport.parts(result?.written, {k, textBox, copyButton}, item.label) : [];
+      out.push(...written);
       if (result?.candidates.length) {
         out.push(element("h4", plural(result.candidates.length, "candidate"), "ai-draft-part-title"));
         const cards = element("ol", "", "ai-draft-candidates");
         result.candidates.forEach((entry, n) => cards.append(buildCandidate(entry, n + 1, result.candidates.length, item.id)));
         out.push(cards);
-      } else if (item.state === "ready" || item.state === "invalid") {
+      } else if (!written.length && (item.state === "ready" || item.state === "invalid")) {
         out.push(element("p", "The draft has no candidate.", "muted"));
       }
       if (result?.issues.length) out.push(element("h4", "What Agentflow did not make a candidate of", "ai-draft-part-title"), notes(result.issues, "ai-draft-issues"));

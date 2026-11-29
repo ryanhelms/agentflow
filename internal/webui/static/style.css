@@ -844,7 +844,7 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-history-filters label { flex: 0 1 12rem; min-width: min(100%, 9rem); color: var(--text-muted); font-size: var(--fs-xs); }
 .ai-history-filters .ai-history-find { flex: 1 1 14rem; max-width: 24rem; }
 .ai-history-filters select, .ai-history-filters input { height: 2.15rem; padding: .34rem .5rem; color: var(--text); font-size: var(--fs-sm); }
-.ai-history-filter-slot + .ai-hint { margin-top: var(--s-2); }
+.ai-history-filters + .ai-hint { margin-top: var(--s-2); }
 .ai-history .ai-summary { margin: var(--s-3) 0; }
 .ai-history-results .ai-sessions > h3 { margin-bottom: var(--s-2); }
 .ai-history-results .ai-sessions { position: static; }
@@ -876,4 +876,42 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 }
 @media (forced-colors: active) {
   .ai-history-usage-table tfoot th, .ai-history-usage-table tfoot td { border-color: CanvasText; }
+}
+
+/* The Reports view of the AI sessions page, and a report in the draft view (docs/design/ui/ai-report.md). Tokens only: light and dark share these rules. */
+.ai-report-lead { max-width: 78ch; }
+.ai-report > .muted, .ai-report > .ai-summary { margin-top: var(--s-3); }
+.ai-report-results .ai-sessions > h3 { margin-bottom: var(--s-2); }
+.ai-report-item { min-width: 0; }
+.ai-report-item h3:focus-visible, #ai-report-title:focus-visible { outline-offset: 2px; }
+.ai-report-item-body > .ai-delegate-step:first-child { margin-top: var(--s-3); }
+.ai-report-part-title { margin-bottom: var(--s-2); font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.ai-report-item-body > .ai-report-part-title { margin-top: var(--s-5); }
+.ai-report-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin-top: var(--s-3); }
+.ai-report-head .ai-draft-copy { margin-inline-start: auto; }
+.ai-report-name { color: var(--text); font-size: var(--fs-sm); font-weight: 650; }
+.ai-report-count { margin-top: var(--s-4); }
+/* A report is prose: it wraps, and reads in the page's own face rather than as code. */
+.ai-report-text, .ai-report-detail { max-height: 26rem; font-family: var(--font); font-size: var(--fs-sm); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-report-note { max-height: 8rem; }
+.ai-report-findings { display: grid; gap: var(--s-3); margin: var(--s-2) 0 0; padding: 0; list-style: none; }
+.ai-report-finding { padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--border); border-inline-start: 3px solid var(--border-strong); }
+.ai-report-finding[data-severity=high] { border-inline-start-color: var(--bad); }
+.ai-report-finding[data-severity=medium] { border-inline-start-color: var(--warn); }
+.ai-report-finding[data-severity=low] { border-inline-start-color: var(--info); }
+.ai-report-finding-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+.ai-report-finding-title { min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
+.ai-report-place { margin-top: .15rem; color: var(--text-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.ai-report-detail { max-height: 12rem; border-style: dashed; }
+.ai-report-command { max-width: none; }
+.ai-report-command .ai-draft-copy { align-self: stretch; }
+.ai-report-route .ai-report-open { margin-top: var(--s-3); }
+.ai-report-files-title { margin: var(--s-4) 0 0; font-size: var(--fs-md); font-weight: 650; }
+.ai-report-item-body > .ai-ask-label { margin-top: var(--s-4); }
+.ai-report-item-body > .ai-said:first-child { margin-top: var(--s-3); }
+.ai-report-files-title + .ai-delegate-step, .ai-report-files-title + .muted { margin-top: var(--s-1); }
+.ai-report-facts { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--border); }
+.ai-report-more { margin-top: var(--s-4); }
+@media (forced-colors: active) {
+  .ai-report-finding { border-color: CanvasText; }
 }

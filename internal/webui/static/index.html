@@ -24,6 +24,7 @@
   <script src="ai-draft.js" defer></script>
   <script src="ai-delegate.js" defer></script>
   <script src="ai-compare.js" defer></script>
+  <script src="ai-report.js" defer></script>
   <script src="ai-history.js" defer></script>
   <script src="timeline.js" defer></script>
   <script src="settings-widgets.js" defer></script>
@@ -300,10 +301,10 @@
             <p id="ai-note" class="live-note" hidden></p>
             <p id="ai-wait" class="muted">Waiting for live updates…</p>
           </div>
-          <p class="ai-delegate-jumps"><span class="ai-delegate-jumps-label">Further down this page:</span> <button id="ai-delegate-jump" class="ai-delegate-jump-link" type="button" hidden>Delegated sessions</button> <button id="ai-compare-jump" class="ai-delegate-jump-link" type="button" hidden>Compares</button> <button id="ai-history-jump" class="ai-delegate-jump-link" type="button" hidden>History</button> <button id="ai-history-usage-jump" class="ai-delegate-jump-link" type="button" hidden>Usage</button></p>
+          <p class="ai-delegate-jumps"><span class="ai-delegate-jumps-label">Further down this page:</span> <button id="ai-delegate-jump" class="ai-delegate-jump-link" type="button" hidden>Delegated sessions</button> <button id="ai-compare-jump" class="ai-delegate-jump-link" type="button" hidden>Compares</button> <button id="ai-report-jump" class="ai-delegate-jump-link" type="button" hidden>Reports</button> <button id="ai-history-jump" class="ai-delegate-jump-link" type="button" hidden>History</button> <button id="ai-history-usage-jump" class="ai-delegate-jump-link" type="button" hidden>Usage</button></p>
           <section id="ai-draft" class="panel ai-draft" aria-labelledby="ai-draft-title" hidden>
             <div class="section-heading"><h2 id="ai-draft-title" tabindex="-1">Draft with AI</h2></div>
-            <p class="ai-draft-lead">A draft is text that a harness writes for one command: a commit message, a pull request, a ticket, a check of the acceptance criteria or review replies. Before anything is sent, you see the list of what would be sent and where it goes. This page applies nothing: a finished draft comes with the command to copy into a terminal.</p>
+            <p class="ai-draft-lead">A draft is text that a harness writes for one command: a commit message, a pull request, a ticket, a check of the acceptance criteria, review replies, a standup summary, end-of-day notes or a CI failure triage. Before anything is sent, you see the list of what would be sent and where it goes. This page applies nothing: a finished draft comes with the command to copy into a terminal.</p>
             <p id="ai-draft-none" class="muted" hidden></p>
             <ul id="ai-draft-features" class="ai-draft-features" aria-label="What you can draft"></ul>
             <section id="ai-draft-compose" class="ai-draft-compose" aria-labelledby="ai-draft-compose-title" hidden>
@@ -473,13 +474,39 @@
               <p class="muted ai-hint">The <a href="#harnesses">Harnesses page</a> lists the harnesses that are ready. This page starts no compare.</p>
             </section>
           </section>
+          <section id="ai-report" class="panel ai-report" aria-labelledby="ai-report-title" hidden>
+            <div class="section-heading"><h2 id="ai-report-title" tabindex="-1">Reports</h2></div>
+            <p class="ai-report-lead">The standup summaries, end-of-day notes and CI failure triages drafted in this repository. Here you read and copy a report, copy the command that posts the notes, and see where a CI triage's work went. This page posts nothing and changes no file: a report is requested and cancelled under <button id="ai-report-request" class="ai-delegate-jump-link" type="button">Draft with AI</button>.</p>
+            <p id="ai-report-empty" class="muted" hidden>No standup summary, end-of-day notes or CI failure triage has been drafted in this repository yet, or none is kept any longer.</p>
+            <p id="ai-report-summary" class="muted ai-summary" hidden></p>
+            <div id="ai-report-results" class="ai-layout ai-report-results" hidden>
+              <section class="ai-sessions" aria-labelledby="ai-report-list-title">
+                <h3 id="ai-report-list-title">Reports of this repository</h3>
+                <ul id="ai-report-list" class="ai-session-list" aria-labelledby="ai-report-list-title"></ul>
+              </section>
+              <article id="ai-report-item" class="ai-report-item" aria-labelledby="ai-report-item-title" hidden>
+                <header class="ai-session-head">
+                  <h3 id="ai-report-item-title" tabindex="-1"><span id="ai-report-item-name"></span></h3>
+                  <span id="ai-report-item-state" class="tag ai-state" data-tone="neutral"><span class="state-mark" aria-hidden="true"></span><span class="ai-state-text"></span></span>
+                </header>
+                <p id="ai-report-item-detail" class="ai-session-detail"></p>
+                <div id="ai-report-item-body" class="ai-report-item-body"></div>
+              </article>
+            </div>
+          </section>
           <section id="ai-history" class="panel ai-history" aria-labelledby="ai-history-title" hidden>
             <div class="section-heading"><h2 id="ai-history-title" tabindex="-1">History</h2></div>
             <p class="ai-history-lead">The sessions and drafts of this repository that have ended and that Agentflow still keeps, newest first. Here you find one, open it, or copy the command that continues it. This page resumes nothing and deletes nothing: only retention removes a kept session.</p>
             <p id="ai-history-none" class="live-note" hidden></p>
             <p id="ai-history-empty" class="muted" hidden>No session or draft of this repository has ended yet, or none is kept any longer.</p>
             <div id="ai-history-body" hidden>
-              <div id="ai-history-filter-slot" class="ai-history-filter-slot"></div>
+              <form id="ai-history-filters" class="ai-history-filters" aria-label="Filter the history">
+                <label>Kind<select id="ai-history-kind"></select></label>
+                <label>Harness<select id="ai-history-harness"></select></label>
+                <label>How it ended<select id="ai-history-code"></select></label>
+                <label class="ai-history-find">Find<input id="ai-history-text" type="search" maxlength="256" autocomplete="off" spellcheck="false" aria-describedby="ai-history-find-hint"></label>
+                <button id="ai-history-reset" class="button secondary small" type="button" hidden>Clear filters</button>
+              </form>
               <p id="ai-history-find-hint" class="muted ai-hint">Find looks at what is listed here: the ID, the harness, the branch and the start of the prompt. It does not search what a session said.</p>
               <p id="ai-history-summary" class="muted ai-summary" role="status"></p>
               <div id="ai-history-results" class="ai-layout ai-history-results">
