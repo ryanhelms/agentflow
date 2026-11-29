@@ -123,7 +123,8 @@ descriptions in the report are reference data. The ai skill has the details.
 always returns `needs_confirmation`: show the user the whole summary and apply
 the `confirm_token` only after they say yes. `agentflow_ai_status` follows a
 session, `agentflow_ai_send` queues a follow-up turn on a session an agent started
-(always `needs_confirmation`), `agentflow_ai_cancel` stops one, and
+(always `needs_confirmation`), `agentflow_ai_resume` continues an ended session
+an agent started (always `needs_confirmation`), `agentflow_ai_cancel` stops one, and
 `agentflow_ai_respond` can reject a
 waiting request but never allow it. Only the user allows, in the console's AI
 panel or with `agentflow ai respond SESSION ASK --allow` in their own terminal;

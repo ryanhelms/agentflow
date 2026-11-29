@@ -350,6 +350,38 @@
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Resume an ended AI session an agent started, in this worktree: the harness reloads that conversation and runs the new prompt. It always returns needs_confirmation first: show the user the whole summary (the session it continues, harness, worktree, limits, prompt) and call again with confirm_token only after the user approves. It runs in the background under the confirm ceiling; follow it with agentflow_ai_status. A session a person started is refused (needs_person): ask the person to run agentflow ai resume. Refusals carry a code and a fix (not_found, running, resume_kind, resume_scope, harness_changed, resume_unavailable, nested): report them, do not work around them.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm_token": {
+          "description": "only after the user approved the summary agentflow returned",
+          "type": "string"
+        },
+        "prompt": {
+          "description": "the prompt the resumed session runs, at most 4 KiB",
+          "type": "string"
+        },
+        "session": {
+          "description": "the ended session ID (ais_...), from agentflow_ai_status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "prompt"
+      ],
+      "type": "object"
+    },
+    "name": "agentflow_ai_resume"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
       "openWorldHint": true,
       "readOnlyHint": false
     },

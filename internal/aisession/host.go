@@ -94,6 +94,15 @@ type host struct {
 	asks      sync.WaitGroup
 	turnDraft *FollowUp
 	chainCfg  ChainConfig
+
+	// Phase 10A resume (resume.go): when the session started, whether it
+	// resumes another (requests before its first turn are denied), whether
+	// session/load runs (updates are counted, not stored), and how many
+	// updates it replayed.
+	started   time.Time
+	resumed   bool
+	replaying bool
+	replayed  int
 }
 
 // toolState is what the host follows of one tool call.
@@ -257,6 +266,7 @@ func (h *host) Run(ctx context.Context) (Session, error) {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	start := h.now()
+	h.started = start
 	h.transition(ctx, "", "", func(s *Session) {
 		s.Host = HostInfo{PID: os.Getpid(), Mode: h.o.Mode, StartedAt: start.UTC(), Heartbeat: start.UTC()}
 	})
@@ -479,6 +489,13 @@ func (h *host) setup(ctx context.Context) (string, error) {
 	if mc := h.m.mcpServer(h.id, root, s.AgentflowMCPOn()); mc.ok && !h.draft {
 		servers = append(servers, *h.m.o.MCPServer(h.id))
 	}
+	// Phase 10A: a resume replaces session/new with session/load.
+	if sess.Resumes != "" {
+		if code := h.resume(ctx, init, servers, cwd, s); code != "" {
+			return fail(code)
+		}
+		return "", nil
+	}
 	callCtx, cancel = context.WithTimeout(ctx, SetupTimeout)
 	ns, err := acp.NewSession(callCtx, proc.Conn(), acp.NewSessionRequest{Cwd: cwd, MCPServers: servers})
 	cancel()
@@ -508,6 +525,13 @@ func (h *host) setup(ctx context.Context) (string, error) {
 			}
 		}
 	}
+	// The exact ID and the mode it starts in, for a later resume: the one
+	// set, else the one the answer says is current.
+	started := mode
+	if started == "" && ns.Modes != nil {
+		started = ns.Modes.CurrentModeID
+	}
+	h.st.writeAgentSession(h.id, ns.SessionID, started)
 	// Activity is recorded before the session shows running: the idle
 	// limit counts from a time no reader of "running" can come before.
 	h.touch()
@@ -866,6 +890,9 @@ func (h *host) refuseBetweenTurns(r *Request) Verdict {
 
 // decide runs the chain and, for an ask, holds the request for a person.
 func (h *host) decide(ctx context.Context, r *Request) Verdict {
+	if h.inReplay() {
+		return h.refuseReplay(r)
+	}
 	turn, ok := h.turnNow()
 	if !ok {
 		return h.refuseBetweenTurns(r)

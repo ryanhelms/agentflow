@@ -3,6 +3,7 @@ package acptest
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/ryanhelms/agentflow/internal/acp"
 	"github.com/ryanhelms/agentflow/internal/jsonrpc"
@@ -63,8 +64,8 @@ func ResumeNoLoad() *SessionScript {
 }
 
 // load answers session/load: it takes the requested sessionId and cwd,
-// plays the Load steps (updates, asks and unasked tool calls; other steps
-// are skipped). handle then answers with the script's Modes, as
+// plays the Load steps (updates, asks, unasked tool calls and sleeps;
+// other steps are skipped). handle then answers with the script's Modes, as
 // session/new does.
 func (p *player) load(ctx context.Context, r *jsonrpc.Request) {
 	var req struct {
@@ -86,6 +87,17 @@ func (p *player) load(ctx context.Context, r *jsonrpc.Request) {
 			p.ask(ctx, st.Ask)
 		case st.ToolUnasked != nil:
 			p.toolUnasked(ctx, p.fill(st.ToolUnasked))
+		case st.Sleep != "":
+			// A slow replay; session/cancel ends the wait.
+			if d, err := time.ParseDuration(st.Sleep); err == nil {
+				t := time.NewTimer(d)
+				select {
+				case <-t.C:
+				case <-p.cancelled:
+				case <-ctx.Done():
+				}
+				t.Stop()
+			}
 		}
 	}
 }

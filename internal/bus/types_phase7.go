@@ -50,6 +50,8 @@ type AISessionStarted struct {
 	// Kind is "draft" for a draft session (phase 8), "delegate" or
 	// "compare" for a phase 9 session, empty for ai run.
 	Kind string `json:"kind,omitempty"`
+	// Resumes is the session a resumed session continues (phase 10A).
+	Resumes string `json:"resumes,omitempty"`
 }
 
 // AISessionChanged is the payload of ai.session.changed.

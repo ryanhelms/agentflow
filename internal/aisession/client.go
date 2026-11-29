@@ -30,6 +30,7 @@ var verdictMessages = map[string]string{
 	VerdictTooLarge:        "the file is too large",
 	VerdictNotText:         "the file is not UTF-8 text",
 	VerdictNotRegular:      "not a regular file",
+	CodeResumeReplay:       "the session is reloading its history: no request is answered until its prompt turn",
 }
 
 func denied(code string) error {
@@ -59,6 +60,9 @@ func (h *host) SessionUpdate(ctx context.Context, n acp.SessionNotification) {
 		return
 	}
 	u := n.Update
+	if h.replayUpdate(ctx, u) {
+		return // phase 10A: replayed, counted only (R20)
+	}
 	h.mu.Lock()
 	h.activity = h.now()
 	h.sess.Counters.Updates++
@@ -381,6 +385,10 @@ func (h *host) RequestPermission(ctx context.Context, p acp.RequestPermissionReq
 	if h.isCancelling() {
 		return cancelled, nil
 	}
+	if h.inReplay() {
+		h.refuseReplay(&Request{Session: h.id, Kind: KindPermission})
+		return pickOption(p.Options, Deny), nil
+	}
 	tc := p.ToolCall
 	h.markAsked(tc.ToolCallID)
 	kind := acp.ToolOther
@@ -474,6 +482,10 @@ func (h *host) ReadTextFile(ctx context.Context, p acp.ReadTextFileRequest) (acp
 	if h.isCancelling() {
 		return acp.ReadTextFileResponse{}, cancelledErr()
 	}
+	if h.inReplay() {
+		h.refuseReplay(&Request{Session: h.id, Kind: KindRead})
+		return acp.ReadTextFileResponse{}, denied(CodeResumeReplay)
+	}
 	pth, _ := h.w.resolve(p.Path)
 	checked, _ := h.w.forms(pth)
 	r := &Request{Session: h.id, Kind: KindRead, Paths: []Path{pth}}
@@ -520,6 +532,10 @@ func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (a
 	}
 	if h.isCancelling() {
 		return acp.WriteTextFileResponse{}, cancelledErr()
+	}
+	if h.inReplay() {
+		h.refuseReplay(&Request{Session: h.id, Kind: KindWrite})
+		return acp.WriteTextFileResponse{}, denied(CodeResumeReplay)
 	}
 	if len(p.Content) > MaxFileBytes {
 		return acp.WriteTextFileResponse{}, denied(VerdictTooLarge)
@@ -598,6 +614,10 @@ func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) 
 	}
 	if h.isCancelling() {
 		return acp.CreateTerminalResponse{}, cancelledErr()
+	}
+	if h.inReplay() {
+		h.refuseReplay(&Request{Session: h.id, Kind: KindTerminal})
+		return acp.CreateTerminalResponse{}, denied(CodeResumeReplay)
 	}
 	h.terms.mu.Lock()
 	started := h.terms.started
@@ -707,6 +727,10 @@ func (h *host) terminalUnchanged(cmd *Command, cwdAbs string) bool {
 func (h *host) terminal(p acp.TerminalRequest) (*terminal, error) {
 	if h.wrongSession(p.SessionID) {
 		return nil, denied(VerdictWrongSession)
+	}
+	if h.inReplay() {
+		h.refuseReplay(&Request{Session: h.id, Kind: KindTerminal})
+		return nil, denied(CodeResumeReplay)
 	}
 	if h.betweenTurns() {
 		h.refuseBetweenTurns(&Request{Session: h.id, Kind: KindTerminal})
