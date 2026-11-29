@@ -505,6 +505,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Follow AI sessions, or one session's transcript | `agentflow ai status [SESSION] [--follow] [--since SEQ]` | `agentflow_ai_status` or `/agentflow:ai` |
 | Answer a request a session waits on (agents can only reject) | `agentflow ai respond SESSION ASK (--allow \| --reject)` | `agentflow_ai_respond` (reject only) |
 | Send a follow-up turn to a running session (an agent: only to its own sessions, always confirmed) | `agentflow ai send SESSION PROMPT` | `agentflow_ai_send` or `/agentflow:ai` |
+| Resume an ended session with a new prompt (always confirmed; an agent: only its own sessions) | `agentflow ai resume SESSION PROMPT` | `agentflow_ai_resume` or `/agentflow:ai` |
 | Stop an AI session, or every run of a compare | `agentflow ai cancel (SESSION \| COMPARE)` | `agentflow_ai_cancel` or `/agentflow:ai` |
 | Remove a delegation's or compare's worktrees after seeing what is lost (you, at a terminal) | `agentflow ai discard ID` | – |
 | Draft a commit message, PR, ticket, criteria check or review reply with a harness (always confirmed first; nothing is applied) | `agentflow ai draft FEATURE [--dry-run [--show-prompt]]` | `agentflow_ai_draft` or `/agentflow:ai` |
@@ -964,6 +965,7 @@ agentflow ai status                                  # sessions and waiting requ
 agentflow ai status SESSION --follow                 # a detached session's transcript
 agentflow ai respond SESSION ASK --allow             # only you, in your own terminal
 agentflow ai send SESSION "Now add a test"           # a follow-up turn on the same session
+agentflow ai resume SESSION "Carry on"               # continue an ended session
 agentflow ai cancel SESSION
 ```
 
@@ -994,6 +996,14 @@ rules for every turn; a turn from anyone else raises it to asking for every writ
 and command. Work agentflow routes into a session you started carries text others
 wrote, and that text can make it write without asking where your rules allow it.
 [AI sessions](docs/ai-sessions.md#follow-up-turns)
+
+`ai resume` continues an ended `ai run` session from its own worktree and branch:
+a new session asks the harness to reload the conversation (ACP `session/load`),
+then runs your prompt. It always asks first and keeps the stricter ceiling of the
+old session's and yours. An agent may resume only a session an agent started. A
+harness that cannot load sessions is refused; agentflow never pastes a transcript
+into a prompt. The harness reloads its own record, which agentflow cannot read or
+check. [AI sessions](docs/ai-sessions.md#resuming-a-session)
 
 `delegate --harness ID` starts a session in another repository instead: in a new
 worktree on a new `delegate/<id>` branch at that repository's default branch, and

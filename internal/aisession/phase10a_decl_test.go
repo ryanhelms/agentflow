@@ -9,14 +9,14 @@ import (
 	"github.com/ryanhelms/agentflow/internal/aisession/aisessiontest"
 )
 
-// Resume is declared, not run yet (lane 10A.3): it is refused
-// not_implemented and nothing starts.
-func TestResumeNotImplementedYet(t *testing.T) {
+// Resume runs now (lane 10A.3): an unknown session is refused not_found
+// and nothing starts.
+func TestResumeUnknownStartsNothing(t *testing.T) {
 	r := newRig(t, aisessiontest.Script{}, aisessiontest.Settings{})
 	ctx := person(context.Background())
 	_, err := r.m.Start(ctx, aisession.StartRequest{Harness: "demo", Prompt: "go on", Dir: r.wt, Detach: true,
 		Resume: &aisession.ResumeStart{From: aisession.NewID()}})
-	if code := refusal(t, err); code != aisession.RefuseNotImplemented {
+	if code := refusal(t, err); code != aisession.AnswerNotFound {
 		t.Errorf("resume = %s", code)
 	}
 	ss, err := r.m.List(ctx)

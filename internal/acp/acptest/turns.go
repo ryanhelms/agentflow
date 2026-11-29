@@ -27,7 +27,25 @@ const (
 // prompt that holds a draft line ("agentflow-draft v1 feature=<id>") it
 // plays the phase 8 valid draft answer for that feature instead. Each
 // prompt is logged, as every request is.
-func MultiTurn() *SessionScript { return &SessionScript{MultiTurn: true} }
+//
+// Its session/load part (lane 10A.3): initialize says loadSession true, and
+// session/load replays MultiTurnReplayed updates (a user message and an
+// agent message) and an fs/read_text_file request, which agentflow denies
+// (-32001, resume_replay), then answers. Each load is logged.
+func MultiTurn() *SessionScript {
+	return &SessionScript{MultiTurn: true, Load: []Step{
+		update(map[string]any{
+			"sessionUpdate": acp.UpdateUserMessageChunk,
+			"content":       map[string]any{"type": "text", "text": "Say hello"},
+		}),
+		askRead("{cwd}/README.md"),
+		chunk(MultiTurnPrefix + "1 done."),
+	}}
+}
+
+// MultiTurnReplayed is how many updates the multi-turn mode replays on
+// session/load.
+const MultiTurnReplayed = 2
 
 // MultiTurnAnswer is the message the multi-turn mode sends for turn n and
 // prompt.
@@ -51,6 +69,14 @@ func (p *player) multiTurn(ctx context.Context) acp.PromptResponse {
 	p.mu.Unlock()
 	if n == 1 {
 		p.playRequests(ctx, p.s.Steps)
+		if len(p.s.AfterFirst) > 0 {
+			go func() {
+				time.Sleep(200 * time.Millisecond) // after the answer is written
+				p.playRequests(context.WithoutCancel(ctx), p.s.AfterFirst)
+			}()
+		}
+	} else {
+		p.playRequests(ctx, p.s.LaterSteps)
 	}
 	for _, c := range DraftChunks(MultiTurnAnswer(n, prompt)) {
 		p.notifyUpdate(ctx, chunk(c).Update)

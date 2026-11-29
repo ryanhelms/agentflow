@@ -868,6 +868,8 @@ type Plan struct {
 	ControlFiles []string `json:"control_files,omitempty"`
 	Prompt       string   `json:"prompt"` // the first 4 KiB
 	Detached     bool     `json:"detached"`
+	// Resumes, for a resume (phase 10A), is the session it continues.
+	Resumes *ResumePlan `json:"resumes,omitempty"`
 }
 
 // Limits are one session's effective limits ("Phase 7 limits").

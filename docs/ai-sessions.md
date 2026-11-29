@@ -17,6 +17,7 @@ agentflow ai run --harness ID [--detach] [--yes] [--json] PROMPT
 agentflow ai status [SESSION] [--follow] [--since SEQ] [--json]
 agentflow ai respond SESSION ASK (--allow | --reject) [--json]
 agentflow ai send SESSION [--yes] [--json] PROMPT
+agentflow ai resume SESSION [--detach] [--yes] [--json] PROMPT
 agentflow ai cancel SESSION [--yes] [--json]
 ```
 
@@ -26,12 +27,13 @@ agentflow ai cancel SESSION [--yes] [--json]
 | `ai status` | `agentflow_ai_status` (`session`, `since`) | lists sessions, or shows one session's transcript from a sequence number |
 | `ai respond` | `agentflow_ai_respond` (`session`, `ask`, `decision`) | answers a request the session is waiting on |
 | `ai send` | `agentflow_ai_send` (`session`, `prompt`, `confirm_token`) | queues a follow-up turn on a running session ([Follow-up turns](#follow-up-turns)) |
+| `ai resume` | `agentflow_ai_resume` (`session`, `prompt`, `confirm_token`) | continues an ended session with a new prompt; always asks you to confirm first ([Resuming a session](#resuming-a-session)) |
 | `ai cancel` | `agentflow_ai_cancel` (`session`, `confirm_token`) | stops a session |
 
 `PROMPT` may be `-` to read it from standard input. In Claude Code, use
 `/agentflow:ai`.
 
-`ai status`, `ai respond`, `ai send` and `ai cancel` see only the sessions of the
+`ai status`, `ai respond`, `ai send`, `ai resume` and `ai cancel` see only the sessions of the
 repository you run them in (any of its worktrees). A session of another
 repository answers like an unknown ID. Outside a repository they refuse
 (`not_worktree`). The console's AI panel answers and cancels only the sessions
@@ -115,7 +117,10 @@ agentflow ai send SESSION "Now add a test for it"
   `between_turns`, counted and audited like other denials. A request asked
   during a turn acts only in that turn: when the turn ends, its asks still
   waiting are denied, as on `ai cancel`, and an allow given later starts
-  nothing and writes nothing. When a turn ends and a follow-up is possible,
+  nothing and writes nothing. A request belongs to the turn whose prompt was
+  outstanding when agentflow read it from the harness, not to the turn running
+  when it is handled: one read during a turn and handled in the next, or read
+  between turns and handled after the next prompt, is refused `between_turns`. When a turn ends and a follow-up is possible,
   agentflow kills the terminals that turn started, with their process group.
   On Windows only the terminal's direct child process is killed; a process it
   started can keep running.
@@ -167,6 +172,68 @@ A draft that agentflow routes into a session as a turn (see
 [ai-drafts.md](ai-drafts.md)) and whose answer passes the draft answer limit
 fails with `answer_too_large`; the rest of the answer is discarded, and the
 session stays.
+
+## Resuming a session
+
+`ai resume` continues an ended session: a new session asks the harness to
+reload the earlier conversation (ACP `session/load`), then runs your prompt as
+its first turn. It is a new session with its own ID, linked to the one it
+continues (`resumes`), and it takes follow-up turns like any other.
+
+```text
+agentflow ai status                                  # find the ended session
+agentflow ai resume SESSION "Now add a test for it"  # asks you to confirm first
+```
+
+- **Who may resume.** You may resume any session of this repository. An agent
+  may resume only a session an agent started, always gets `needs_confirmation`
+  first, and runs detached; its `--yes` is ignored. A session never resumes one
+  (`nested`).
+- **Which sessions.** Only an ended `ai run` session, from its own worktree on
+  the branch it ran on, with the same harness program. Never a draft, a
+  delegated session or a compare run.
+- **What it may do.** A resumed session gets the stricter ceiling of the old
+  session's and yours: a session an agent started stays at asking for every
+  write and command when you resume it. An agent's resume is always at that
+  ceiling.
+- **The replay.** While the harness replays its history, agentflow counts the
+  replayed updates (toward `ai.sessions.max_duration` and the output limit, and
+  in `replayed`), never stores them, and never treats them as tool calls. Every
+  file, terminal and permission request the harness sends before your prompt's
+  turn starts is refused `resume_replay`, by the order agentflow read it in,
+  however late it is handled. agentflow never pastes an earlier
+  transcript into a prompt: a harness that cannot load sessions is refused.
+- **The mode.** After the load, agentflow sets a mode whatever the harness
+  restored: your `ai.sessions.modes` one when the harness offers it, else the
+  mode the original session started in. When neither can be set (the harness
+  offers no modes, or not that one, or none was recorded), the mode the harness
+  restored stands; agentflow does not judge it, because mode IDs are the
+  harness's own.
+- **The harness's own record.** The harness reloads its own record of the
+  conversation, which agentflow cannot read or check. With
+  `ai.sessions.home: isolated`, that record is usually in the earlier
+  session's private home, so the harness cannot find it and the session ends
+  `resume_unavailable`.
+
+| Refusal or end code | Why |
+| --- | --- |
+| `not_found` | no session with that ID in this repository |
+| `needs_person` | an agent asked to resume a session a person started |
+| `running` | the session has not ended |
+| `resume_kind` | not an `ai run` session |
+| `resume_scope` | another worktree or another branch |
+| `harness_changed` | the harness program is not the one the session ran with |
+| `resume_unavailable` | agentflow did not keep the harness's ID (a session from before resume existed), or the harness answered `session/load` with an error |
+| `resume_unsupported` | the harness does not offer `session/load` |
+
+A resume is an `ai run` start: it counts toward the caps, the 10 starts an hour
+and the worktree's one session. Its confirmation shows the ai run summary, the
+session it continues, when that ended and the first line of its first prompt.
+
+agentflow keeps the harness's exact session ID and the mode the session started
+in beside `session.json`, in `agent-session.id` and `agent-session.mode` (0600).
+Neither is put in an event, a log or an audit line. Sessions recorded before
+resume existed have no `agent-session.id` and cannot be resumed.
 
 ## Requests and answers
 

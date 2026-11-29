@@ -76,3 +76,12 @@ func EnqueueForTest(tb testing.TB, home string, id ID, prompt string, f FollowUp
 	}
 	return out
 }
+
+// SetRequestDelayForTest holds every file, terminal and permission request
+// d before it is judged, for one test: its handler then runs after the
+// turn it was read in.
+func SetRequestDelayForTest(tb testing.TB, d time.Duration) {
+	old := requestDelay
+	requestDelay = d
+	tb.Cleanup(func() { requestDelay = old })
+}

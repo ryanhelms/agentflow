@@ -240,7 +240,9 @@ func (f *files) writeGuarded(rel, content string, dir fs.FileInfo, recheck func(
 	if werr != nil {
 		_ = d.Remove(tmp)
 		var fe *fsError
-		if errors.As(werr, &fe) {
+		// The guard's own refusal (between_turns) is returned unchanged,
+		// never turned into io.
+		if errors.As(werr, &fe) || errors.Is(werr, errNotThisTurn) {
 			return "", werr
 		}
 		return "", rootErr(werr)

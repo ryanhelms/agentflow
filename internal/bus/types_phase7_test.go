@@ -67,6 +67,7 @@ func TestAISessionPayloadFields(t *testing.T) {
 		"ask": true, "kind": true, "tool_kind": true, "reason": true, "decision": true, "by": true,
 		"handler": true, "duration_ms": true, "tool_calls": true, "asks": true, "allowed": true,
 		"denied": true, "unasked": true,
+		"resumes": true, // phase 10A: the session ID a resumed session continues
 	}
 	for _, v := range []any{AISessionStarted{}, AISessionChanged{}, AISessionOutput{}, AISessionAsked{}, AISessionAnswered{}, AISessionEnded{}} {
 		rt := reflect.TypeOf(v)

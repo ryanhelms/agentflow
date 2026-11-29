@@ -63,8 +63,8 @@ func ResumeNoLoad() *SessionScript {
 }
 
 // load answers session/load: it takes the requested sessionId and cwd,
-// plays the Load steps (updates, asks and unasked tool calls; other steps
-// are skipped). handle then answers with the script's Modes, as
+// plays the Load steps (updates, asks, unasked tool calls and sleeps;
+// other steps are skipped). handle then answers with the script's Modes, as
 // session/new does.
 func (p *player) load(ctx context.Context, r *jsonrpc.Request) {
 	var req struct {
@@ -79,13 +79,10 @@ func (p *player) load(ctx context.Context, r *jsonrpc.Request) {
 		if ctx.Err() != nil {
 			break
 		}
-		switch {
-		case st.Update != nil:
-			p.notifyUpdate(ctx, p.fill(st.Update))
-		case st.Ask != nil:
-			p.ask(ctx, st.Ask)
-		case st.ToolUnasked != nil:
+		if st.ToolUnasked != nil {
 			p.toolUnasked(ctx, p.fill(st.ToolUnasked))
+			continue
 		}
+		p.playRequests(ctx, []Step{st}) // updates, asks (Async too) and sleeps
 	}
 }
