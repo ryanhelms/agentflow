@@ -121,7 +121,7 @@ func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 				p.Cut = p.Cut || len(cut) > 0
 			}
 			if total > 0 && len(t) > total {
-				t, p.Cut = cutText(t, total), true
+				t, p.Cut = cutPart(p.Kind, t, total), true
 			}
 		}
 		// The left-out names as the manifest shows them: hidden characters
@@ -143,23 +143,30 @@ func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 		p.Bytes = len(t)
 		out = append(out, p)
 	}
-	// 6. MaxData over all parts: the largest are cut first.
+	// 6. MaxData over all parts: the largest are cut first, the diffs
+	// before any other part, so CI checks and logs keep their room.
 	for {
 		total := 0
-		largest := -1
+		largest, largestDiff := -1, -1
 		for i, p := range out {
 			total += len(p.Text)
 			if largest < 0 || len(p.Text) > len(out[largest].Text) {
 				largest = i
 			}
+			if p.Kind == PartDiff && len(p.Text) > 0 && (largestDiff < 0 || len(p.Text) > len(out[largestDiff].Text)) {
+				largestDiff = i
+			}
 		}
 		if total <= MaxData || largest < 0 {
 			break
 		}
+		if largestDiff >= 0 {
+			largest = largestDiff
+		}
 		over := total - MaxData
 		p := &out[largest]
 		keep := max(0, len(p.Text)-over-64)
-		p.Text, p.Cut = cutText(p.Text, keep), true
+		p.Text, p.Cut = cutPart(p.Kind, p.Text, keep), true
 		p.Bytes = len(p.Text)
 		if keep == 0 {
 			break
@@ -598,6 +605,33 @@ func capFiles(diff string, perFile int) (string, []Exclusion) {
 		b.WriteString(f.text)
 	}
 	return b.String(), cut
+}
+
+// cutPart is cutText, except that a log keeps its end, where a failure
+// is reported (cutTail).
+func cutPart(kind PartKind, t string, keep int) string {
+	if kind == PartLog {
+		return cutTail(t, keep)
+	}
+	return cutText(t, keep)
+}
+
+// cutTail keeps at most keep bytes of t's end, from the start of a line,
+// after a line saying how much was left out.
+func cutTail(t string, keep int) string {
+	if len(t) <= keep {
+		return t
+	}
+	note := func(n int) string { return fmt.Sprintf("[cut: %d bytes left out]\n", n) }
+	room := max(0, keep-len(note(len(t))))
+	tail := t[len(t)-room:]
+	for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+		tail = tail[1:]
+	}
+	if i := strings.IndexByte(tail, '\n'); i >= 0 && (len(tail) == len(t) || t[len(t)-len(tail)-1] != '\n') {
+		tail = tail[i+1:]
+	}
+	return note(len(t)-len(tail)) + tail
 }
 
 // cutText keeps at most keep bytes of t, cut at a line boundary, and adds

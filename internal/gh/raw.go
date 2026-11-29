@@ -17,6 +17,7 @@ import (
 	"net/textproto"
 	"net/url"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -42,10 +43,6 @@ var (
 	// job was not found, the log did not answer as documented, or it is
 	// longer than agentflow reads without a range.
 	ErrLogUnavailable = errors.New("github job log unavailable")
-	// ErrLogUnsupported means the backend cannot read job logs: the GitHub
-	// CLI follows the log redirect itself, and what it sends there is not
-	// documented.
-	ErrLogUnsupported = errors.New("github job logs are not read through the github cli")
 )
 
 // capReader reads at most left bytes from r and records whether r held
@@ -166,6 +163,56 @@ func (c *cliBackend) getStream(ctx context.Context, path string, read func(*capR
 		return parseErr
 	}
 	return readErr
+}
+
+// repoArg is owner/name as gh's --repo takes it: plain names only, so it
+// can never be read as a flag.
+var repoArg = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_.-]*/[A-Za-z0-9_.][A-Za-z0-9_.-]*$`)
+
+// jobLog runs `gh run view --job ID --log-failed --repo HOST/OWNER/NAME`,
+// gh's documented command for a job's failed steps, and keeps the last
+// keep bytes of what it prints, reading at most MaxLog. gh fetches the log
+// with its own login; agentflow passes it no token. A log longer than
+// MaxLog, or a gh that fails, is ErrLogUnavailable.
+func (c *cliBackend) jobLog(ctx context.Context, repo string, job int64, keep int) (LogTail, error) {
+	if len(c.host) > 253 || !hostnamePattern.MatchString(c.host) || c.host == "github.localhost" || !repoArg.MatchString(repo) || job <= 0 {
+		return LogTail{}, ErrLogUnavailable
+	}
+	args := []string{"run", "view", "--job", strconv.FormatInt(job, 10), "--log-failed", "--repo", c.host + "/" + repo}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, c.command, args...)
+	cmd.Dir = c.dir
+	cmd.Env = cliEnv(cmd.Environ())
+	cmd.WaitDelay = time.Second
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return LogTail{}, err
+	}
+	// Discard stderr, which can contain URLs or other sensitive diagnostics.
+	if err := cmd.Start(); err != nil {
+		if cliCommandMissing(cmd, err) {
+			return LogTail{}, fmt.Errorf("%w: %w", ErrCLIUnavailable, err)
+		}
+		return LogTail{}, fmt.Errorf("start github cli: %w", err)
+	}
+	body := &capReader{r: stdout, left: MaxLog}
+	tail := newTailBuffer(keep)
+	_, copyErr := io.Copy(tail, body)
+	if body.hit || copyErr != nil {
+		// Whatever gh still has to print is not read: end it.
+		cancel()
+	}
+	runErr := cmd.Wait()
+	switch {
+	case body.hit:
+		return LogTail{}, fmt.Errorf("%w: the log is longer than %d bytes", ErrLogUnavailable, MaxLog)
+	case copyErr != nil:
+		return LogTail{}, fmt.Errorf("%w: %w", ErrLogUnavailable, copyErr)
+	case runErr != nil:
+		return LogTail{}, fmt.Errorf("%w: gh run view failed", ErrLogUnavailable)
+	}
+	return tail.result(false), nil
 }
 
 // readCLIHead reads the status line and headers gh --include prints and
