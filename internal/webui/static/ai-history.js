@@ -45,7 +45,9 @@
     const places = amount > 0 && amount < 0.01 ? 4 : 2;
     return amount.toLocaleString("en-US", {minimumFractionDigits: places, maximumFractionDigits: places}) + " " + currency;
   }
-  const amountOf = value => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : -1;
+  // A cost or a time beyond these is not a figure the page can show in a line: the cost reads as none, the time stops at the cap.
+  const maxAmount = 1e9, maxDuration = 100000 * 3600000;
+  const amountOf = value => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= maxAmount ? value : -1;
 
   // The readers. They are defensive: unknown fields are ignored and missing
   // ones read as empty, so the shapes can grow. k is the kit of ai-panel.js.
@@ -108,7 +110,7 @@
       }
       return {
         feature, label: usageNames[feature] || (draftNames[feature] ? draftNames[feature] + " draft" : ""), harness, name: shared.named(k, raw.harness_name, 64) || harness,
-        sessions: count(raw.sessions), failed: count(raw.failed), duration: count(raw.duration_ms), costs
+        sessions: count(raw.sessions), failed: count(raw.failed), duration: Math.min(count(raw.duration_ms), maxDuration), costs
       };
     }
     // AIState.Usage. offers says whether the daemon sends it at all.
@@ -159,7 +161,12 @@
     // ---- The filters ----
 
     // A select keeps its options while they stay the same, so an open list and the keyboard's place survive an update.
+    // A value the reader chose stays an option while it is chosen, even when no kept entry has it any more: the
+    // filter then matches nothing and says so, and is never dropped behind the reader's back.
+    const chosen = new Map(); // select -> the name of its chosen option
     function fill(node, entries, value) {
+      if (value && !entries.some(([id]) => id === value)) entries = [...entries, [value, chosen.get(node) || value]];
+      chosen.set(node, (entries.find(([id]) => id === value) || ["", ""])[1]);
       const signature = JSON.stringify(entries);
       if (node.dataset.options !== signature) {
         node.dataset.options = signature;
@@ -168,46 +175,22 @@
       node.value = entries.some(([id]) => id === value) ? value : "";
       return node.value;
     }
-    // The filters are built when the first entry arrives: an empty history has no control at all.
-    function buildFilters() {
-      if (find("ai-history-filters")) return;
-      const form = element("form", "", "ai-history-filters");
-      form.id = "ai-history-filters";
-      form.setAttribute("aria-label", "Filter the history");
-      form.addEventListener("submit", event => event.preventDefault());
-      for (const [id, key, name] of [["ai-history-kind", "kind", "Kind"], ["ai-history-harness", "harness", "Harness"], ["ai-history-code", "code", "How it ended"]]) {
-        const select = element("select");
-        select.id = id;
-        select.addEventListener("change", () => { filter[key] = select.value; refilter(); });
-        form.appendChild(element("label", name)).append(select);
-      }
-      const input = element("input");
-      Object.assign(input, {id: "ai-history-text", type: "search", maxLength: maxFind, autocomplete: "off", spellcheck: false});
-      input.setAttribute("aria-describedby", "ai-history-find-hint");
-      input.addEventListener("input", () => { filter.text = input.value.slice(0, maxFind).trim().toLowerCase(); refilter(); });
-      form.appendChild(element("label", "Find", "ai-history-find")).append(input);
-      const reset = draw.button("Clear filters", "button secondary small");
-      reset.id = "ai-history-reset";
-      reset.addEventListener("click", () => {
-        clear();
-        refilter();
-        find("ai-history-kind").focus({preventScroll: true});
-      });
-      form.append(reset);
-      find("ai-history-filter-slot").append(form);
-    }
     function renderFilters() {
-      buildFilters();
-      const harnesses = new Map(), codes = new Map();
+      const harnesses = new Map(), codes = new Map(), names = new Map();
       for (const each of current.items) {
-        if (each.harness) harnesses.set(each.harness, each.name);
+        // One harness ID with two names is one option, under the ID.
+        if (each.harness) names.set(each.harness, (names.get(each.harness) || new Set()).add(each.name));
         codes.set(each.code || "-", each.view.label + (each.code ? " (" + each.code + ")" : ""));
       }
+      for (const [id, seen] of names) harnesses.set(id, seen.size === 1 ? [...seen][0] : id);
       const byName = (a, b) => a[1].localeCompare(b[1], "en");
       filter.kind = fill(find("ai-history-kind"), kindFilters, filter.kind);
       filter.harness = fill(find("ai-history-harness"), [["", "All harnesses"], ...[...harnesses].sort(byName)], filter.harness);
       filter.code = fill(find("ai-history-code"), [["", "Any ending"], ...[...codes].sort(byName)], filter.code);
-      find("ai-history-reset").hidden = !filtering();
+      const reset = find("ai-history-reset");
+      // A control that goes away must not take keyboard focus with it.
+      if (!filtering() && document.activeElement === reset) find("ai-history-kind").focus({preventScroll: true});
+      reset.hidden = !filtering();
     }
 
     // ---- The list ----
@@ -255,7 +238,7 @@
     }
     function clear() {
       Object.assign(filter, {kind: "", harness: "", code: "", text: ""});
-      if (find("ai-history-text")) find("ai-history-text").value = "";
+      find("ai-history-text").value = "";
       limit = pageSize;
     }
 
@@ -305,7 +288,7 @@
     }
     function buildPrompt(each) {
       return [heading("Start of the prompt", "ai-history-prompt-title"),
-        element("p", "The first 200 bytes, as plain text. " + (each.startedBy === "agent" ? "An agent wrote it." : "It is what the session was asked.") + " Nothing in it is a link.", "muted ai-hint"),
+        element("p", "The start of the prompt, as plain text. " + (each.startedBy === "agent" ? "An agent wrote it." : "It is what the session was asked.") + " Nothing in it is a link.", "muted ai-hint"),
         draw.textBox(each.prompt, "Start of the prompt", "ai-history-prompt-text", 800)];
     }
     function buildFacts(each) {
@@ -342,8 +325,8 @@
 
     function summary(found) {
       const all = current.items.length;
-      return (filtering() ? "The filters show " + found.length + " of " + all + " kept." : plural(all, "ended session or draft", "ended sessions and drafts") + " kept.")
-        + (current.left ? " " + number(current.left) + " older ones are not listed here." : "");
+      if (current.left) return (filtering() ? "The filters show " + found.length + " of the " + all + " newest." : "The " + all + " newest ended sessions and drafts are listed.") + " " + number(current.left) + " older ones are kept and not listed here.";
+      return filtering() ? "The filters show " + found.length + " of " + all + " kept." : plural(all, "ended session or draft", "ended sessions and drafts") + " kept.";
     }
     function render() {
       if (!current) return;
@@ -353,6 +336,8 @@
       put(none, current.offers ? "" : "This console's daemon does not show the history. Update Agentflow, then stop the console and open it again with agentflow ui.");
       none.hidden = current.offers;
       find("ai-history-empty").hidden = any || !current.offers;
+      // A part that goes away must not take keyboard focus with it.
+      if (!any && find("ai-history-body").contains(document.activeElement)) find("ai-history-title").focus({preventScroll: true});
       find("ai-history-body").hidden = !any;
       const jump = find("ai-history-jump");
       put(jump, "History" + (any ? " (" + current.items.length + ")" : ""));
@@ -390,6 +375,17 @@
       saying = setTimeout(() => { if (current) options.announce(summary(matches())); }, 400);
     }
 
+    // The form filters what is listed and submits nothing.
+    find("ai-history-filters").addEventListener("submit", event => event.preventDefault());
+    for (const [id, key] of [["ai-history-kind", "kind"], ["ai-history-harness", "harness"], ["ai-history-code", "code"]]) {
+      find(id).addEventListener("change", event => { filter[key] = event.target.value; refilter(); });
+    }
+    find("ai-history-text").addEventListener("input", event => { filter.text = event.target.value.slice(0, maxFind).trim().toLowerCase(); refilter(); });
+    find("ai-history-reset").addEventListener("click", () => {
+      clear();
+      refilter();
+      find("ai-history-kind").focus({preventScroll: true});
+    });
     find("ai-history-more").addEventListener("click", () => {
       const from = limit;
       limit += pageSize;

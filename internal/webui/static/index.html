@@ -479,9 +479,15 @@
             <p id="ai-history-none" class="live-note" hidden></p>
             <p id="ai-history-empty" class="muted" hidden>No session or draft of this repository has ended yet, or none is kept any longer.</p>
             <div id="ai-history-body" hidden>
-              <div id="ai-history-filter-slot" class="ai-history-filter-slot"></div>
+              <form id="ai-history-filters" class="ai-history-filters" aria-label="Filter the history">
+                <label>Kind<select id="ai-history-kind"></select></label>
+                <label>Harness<select id="ai-history-harness"></select></label>
+                <label>How it ended<select id="ai-history-code"></select></label>
+                <label class="ai-history-find">Find<input id="ai-history-text" type="search" maxlength="256" autocomplete="off" spellcheck="false" aria-describedby="ai-history-find-hint"></label>
+                <button id="ai-history-reset" class="button secondary small" type="button" hidden>Clear filters</button>
+              </form>
               <p id="ai-history-find-hint" class="muted ai-hint">Find looks at what is listed here: the ID, the harness, the branch and the start of the prompt. It does not search what a session said.</p>
-              <p id="ai-history-summary" class="muted ai-summary" role="status"></p>
+              <p id="ai-history-summary" class="muted ai-summary"></p>
               <div id="ai-history-results" class="ai-layout ai-history-results">
                 <section class="ai-sessions" aria-labelledby="ai-history-list-title">
                   <h3 id="ai-history-list-title">Ended sessions and drafts</h3>
@@ -511,8 +517,9 @@
             <p class="ai-history-lead">What the ended sessions of this repository used, for each feature and harness. Agentflow keeps these numbers on this computer only, and enforces no limit on cost.</p>
             <p id="ai-history-usage-none" class="live-note" hidden></p>
             <p id="ai-history-usage-summary" class="muted ai-summary" hidden></p>
-            <div id="ai-history-usage-body" class="ai-history-usage-body" tabindex="0" role="group" aria-labelledby="ai-history-usage-title" hidden></div>
+            <div id="ai-history-usage-body" class="ai-history-usage-body" tabindex="0" role="group" aria-label="Usage table" hidden></div>
             <dl id="ai-history-usage-notes" class="ai-facts ai-history-usage-notes" hidden>
+              <div><dt>Did not end well</dt><dd>The sessions that Agentflow's usage record counts as failed. This page shows that count and does not judge a session itself.</dd></div>
               <div><dt>Time</dt><dd>How long the sessions ran, from start to end, added up.</dd></div>
               <div><dt>Cost</dt><dd>What each harness reported, if anything: as reported, may count resumed sessions twice. Agentflow does not check the figure, adds no currencies together and never stops a session over cost.</dd></div>
               <div><dt>Context use</dt><dd>How much of its context window a harness last reported for one session, not tokens spent. It is a figure of one session, so it is not added up here: the <a href="#overview">Timeline</a> shows it on the operation that started the session.</dd></div>

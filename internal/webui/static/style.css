@@ -844,7 +844,7 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-history-filters label { flex: 0 1 12rem; min-width: min(100%, 9rem); color: var(--text-muted); font-size: var(--fs-xs); }
 .ai-history-filters .ai-history-find { flex: 1 1 14rem; max-width: 24rem; }
 .ai-history-filters select, .ai-history-filters input { height: 2.15rem; padding: .34rem .5rem; color: var(--text); font-size: var(--fs-sm); }
-.ai-history-filter-slot + .ai-hint { margin-top: var(--s-2); }
+.ai-history-filters + .ai-hint { margin-top: var(--s-2); }
 .ai-history .ai-summary { margin: var(--s-3) 0; }
 .ai-history-results .ai-sessions > h3 { margin-bottom: var(--s-2); }
 .ai-history-results .ai-sessions { position: static; }

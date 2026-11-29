@@ -164,11 +164,35 @@
     check(byID("ai-note").textContent.includes("no AI session state") && byID("ai-wait").hidden && byID("ai-body").hidden,"the missing state is not explained");
 
     // No session yet: the command to copy, and nothing that starts one.
-    await post("emit",snapshot(2,[entry(state([],{running:0}))]));
+    // The state has kept history entries, so the History filters, the only fields of the page, are there to be checked.
+    const keptEntry = n => ({session:id(n),kind:"",harness:"claude-acp",harness_name:"Claude Agent",branch:"issue-" + n,code:"end_turn",started_by:"person",created_at:at(-7200000),ended_at:at(-3600000),prompt:"Prompt " + n,changed_files:1,transcript:true,resumable:true});
+    await post("emit",snapshot(2,[entry(state([],{running:0,history:[keptEntry(7),keptEntry(8)]}))]));
     await until(() => !byID("ai-body").hidden,"the empty state did not show");
     check(byID("ai-layout").hidden && !byID("ai-start-lead").hidden && byID("ai-summary").hidden && page.querySelector(".ai-start .ai-command code").textContent === 'agentflow ai run --harness HARNESS "PROMPT"',"the empty state does not show the command to start a session");
     check(!said() && !page.querySelector(".live-changed"),"the first state was highlighted or announced");
-    check(!page.querySelector("form, input, select, textarea") && ![...page.querySelectorAll("button")].some(node => /^(start|run)\b|new session/i.test(node.textContent)),"the page has a control that starts a session");
+    // Nothing on the page starts a session or sends a request. Its only form, inputs and selects are the History filters:
+    // the form has nowhere to send to, no field has a name, no control submits, and no button says that it starts, runs,
+    // resumes or deletes something. Operating every control changes no address and makes no request of any kind.
+    await until(() => !byID("ai-history-filters").closest("[hidden]"),"the History filters did not show");
+    const filters = byID("ai-history-filters"), fields = [...page.querySelectorAll("input, select, textarea")];
+    check(page.querySelectorAll("form").length === 1 && page.querySelector("form") === filters && fields.every(node => filters.contains(node)) && !page.querySelector("textarea")
+      && JSON.stringify(fields.map(node => node.id).sort()) === JSON.stringify(["ai-history-code","ai-history-harness","ai-history-kind","ai-history-text"]),"the page has a form or a field that is not a History filter: " + fields.map(node => node.id));
+    check(!filters.hasAttribute("action") && !filters.hasAttribute("method") && !filters.hasAttribute("target") && fields.every(node => !node.name && !node.hasAttribute("form"))
+      && !page.querySelector("button:not([type=button]), input[type=submit], input[type=image], [formaction], button[form]"),"a form or a control of the page can submit");
+    check(![...page.querySelectorAll("button")].some(node => /^(start|run|resume|delete|remove)\b|new session/i.test(node.textContent)),"the page has a control that starts, runs, resumes or deletes");
+    const address = location.href, requests = performance.getEntriesByType("resource").length;
+    for (const node of fields.filter(node => node.tagName === "SELECT")) {
+      node.selectedIndex = node.options.length - 1;
+      node.dispatchEvent(new Event("change",{bubbles:true}));
+    }
+    byID("ai-history-text").value = "prompt";
+    byID("ai-history-text").dispatchEvent(new Event("input",{bubbles:true}));
+    byID("ai-history-text").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));
+    filters.requestSubmit();
+    byID("ai-history-reset").click();
+    await new Promise(resolve => setTimeout(resolve,700));
+    byID("live-announcer").textContent = "";
+    check(location.href === address && performance.getEntriesByType("resource").length === requests && (await sent()).length === 0,"operating the filters changed the address or made a request");
 
     // Sessions that arrive live are announced, the waiting requests first.
     await post("emit",snapshot(3,[entry(state([running(),finished,failed]))]));
