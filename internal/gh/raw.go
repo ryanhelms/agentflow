@@ -265,7 +265,7 @@ func decodeList(r *capReader, field string, maxItems int, each func(json.RawMess
 	return false, nil
 }
 
-// logRequest asks the documented log endpoint for its redirect and returns
+// logLocation asks the documented log endpoint for its redirect and returns
 // the download address. It sends the token to the API only, follows no
 // redirect itself, and accepts only an https address with no user part.
 func (c *Client) logLocation(ctx context.Context, path string) (*url.URL, error) {
@@ -328,9 +328,37 @@ func (c *Client) downloadTail(ctx context.Context, loc *url.URL, rangeBytes int6
 		// The log goes on past what agentflow reads, so its end is unknown.
 		return LogTail{}, fmt.Errorf("%w: the log is longer than %d bytes", ErrLogUnavailable, MaxLog)
 	}
-	// A range that starts after the first byte left the log's start out.
-	partial := resp.StatusCode == http.StatusPartialContent && !strings.HasPrefix(resp.Header.Get("Content-Range"), "bytes 0-")
+	partial := false
+	if resp.StatusCode == http.StatusPartialContent {
+		start, ok := tailRange(resp.Header.Get("Content-Range"))
+		if !ok {
+			return LogTail{}, fmt.Errorf("%w: the log download's range is not the log's end", ErrLogUnavailable)
+		}
+		// A range that starts after the first byte left the log's start out.
+		partial = start > 0
+	}
 	return tail.result(partial), nil
+}
+
+// tailRange reads "bytes FIRST-LAST/TOTAL" and returns FIRST when LAST is
+// the log's last byte: only then is a 206 the log's end.
+func tailRange(v string) (int64, bool) {
+	rest, ok := strings.CutPrefix(v, "bytes ")
+	if !ok {
+		return 0, false
+	}
+	span, total, ok := strings.Cut(rest, "/")
+	first, last, ok2 := strings.Cut(span, "-")
+	if !ok || !ok2 {
+		return 0, false
+	}
+	f, err1 := strconv.ParseInt(first, 10, 64)
+	l, err2 := strconv.ParseInt(last, 10, 64)
+	t, err3 := strconv.ParseInt(total, 10, 64)
+	if err1 != nil || err2 != nil || err3 != nil || f < 0 || f > l || l != t-1 {
+		return 0, false
+	}
+	return f, true
 }
 
 // tailBuffer keeps the last n bytes written to it.

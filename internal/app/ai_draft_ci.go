@@ -110,6 +110,10 @@ func (a *App) CIDraftContext(ctx context.Context, git DraftGit, o CIOptions) (*C
 		}
 		failed = picked
 	}
+	if len(failed) == 0 && truncated {
+		// The list was cut, so a failed check may be in the part not read.
+		return nil, fmt.Errorf("read the commit's checks: %w", gh.ErrTooLarge)
+	}
 	if len(failed) == 0 {
 		msg := "None of HEAD's checks failed."
 		if o.Check != "" {

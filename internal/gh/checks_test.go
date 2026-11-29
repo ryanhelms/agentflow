@@ -102,20 +102,7 @@ func TestCIBoundedReads(t *testing.T) {
 			t.Fatalf("server wrote %d bytes", got)
 		}
 	})
-	t.Run("cli json", func(t *testing.T) {
-		c := endlessCLI(t, `HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n\r\n{"check_runs":[`,
-			fmt.Sprintf(`{"id":1,"name":"lint","head_sha":"%s","conclusion":"failure","output":{"text":"%s"}},`, ciSHA, strings.Repeat("x", 512)))
-		checks, truncated, err := c.FailedChecks(t.Context(), "o/r", ciSHA)
-		if err != nil || !truncated || len(checks) == 0 {
-			t.Fatalf("checks %d, truncated %v, err %v", len(checks), truncated, err)
-		}
-	})
-	t.Run("cli log", func(t *testing.T) {
-		c := endlessCLI(t, `HTTP/2.0 200 OK\r\n\r\n`, "x")
-		if _, err := c.JobLogTail(t.Context(), "o/r", ciSHA, ciCheck(), 32<<10); !errors.Is(err, ErrLogUnsupported) {
-			t.Fatalf("err = %v", err)
-		}
-	})
+	t.Run("cli", ciBoundedCLI)
 }
 
 func ciCheck() FailedCheck {
@@ -230,5 +217,18 @@ func TestDecodeListRejectsMalformedJSON(t *testing.T) {
 	r := &capReader{r: strings.NewReader(`{"check_runs":[{"id":1},`), left: MaxJSON}
 	if _, err := decodeList(r, "check_runs", 0, func(json.RawMessage) error { return nil }); err == nil {
 		t.Fatal("a body that ends early under the cap must be an error")
+	}
+}
+
+func TestTailRange(t *testing.T) {
+	for v, want := range map[string]int64{"bytes 10-99/100": 10, "bytes 0-9/10": 0} {
+		if got, ok := tailRange(v); !ok || got != want {
+			t.Errorf("%q: %d %v", v, got, ok)
+		}
+	}
+	for _, v := range []string{"", "bytes 10-50/100", "bytes */100", "items 0-1/2", "bytes 5-4/5"} {
+		if _, ok := tailRange(v); ok {
+			t.Errorf("%q accepted", v)
+		}
 	}
 }
