@@ -19,18 +19,26 @@ var nextCalls = map[ai.FeatureID]NextCall{
 	featureEOD:       {Operation: "eod.post", Tool: "agentflow_eod_post"},
 }
 
+// textOnly are the features whose text is the result: no operation takes it,
+// so their package has no next call.
+var textOnly = map[ai.FeatureID]bool{ai.FeatureStandup: true}
+
 // Build is the Package of a work request prepared by ai.PrepareWork: only
 // what passed ai.Filter and the secret refusal, and agentflow's own words.
 func Build(p ai.Prepared) (Package, error) {
 	f := p.Manifest.Feature
 	next, ok := nextCalls[f]
-	if !ok {
+	if !ok && !textOnly[f] {
 		return Package{}, refuse(ai.CodeUsage, fmt.Sprintf("%s has no work package.", ai.Label(f)), "")
 	}
-	next.Fixed = p.Fixed()
+	calls := []NextCall{}
+	if ok {
+		next.Fixed = p.Fixed()
+		calls = append(calls, next)
+	}
 	parts := p.Parts()
 	out := Package{Feature: f, Note: PackageNote, Task: p.Task(), Parts: make([]PartText, len(parts)),
-		Targets: p.WorkTargets(), Answer: p.Example(), Next: []NextCall{next}, Manifest: p.Manifest}
+		Targets: p.WorkTargets(), Answer: p.Example(), Next: calls, Manifest: p.Manifest}
 	for i, part := range parts {
 		out.Parts[i] = PartText{Part: part, Text: part.Text}
 	}

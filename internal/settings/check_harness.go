@@ -2,6 +2,8 @@ package settings
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"slices"
 	"sort"
 
@@ -75,4 +77,23 @@ func harnessLink(c *check) {
 			}
 		}
 	}
+}
+
+// overrideLoosening says how going from the harness overrides a to b loosens
+// policy, or "" (ADR "Phase 10B restrictive readings", R26): an override can
+// change the program a routed feature starts, so adding an entry, or changing
+// its command, args, kind or base_commands, loosens. Removing one does not.
+func overrideLoosening(a, b map[string]harnessdef.Definition) string {
+	for _, id := range slices.Sorted(maps.Keys(b)) {
+		old, ok := a[id]
+		d, name := b[id], harnessdef.SafeID(id)
+		switch {
+		case !ok:
+			return fmt.Sprintf("Adds the harness override %s, which can choose the program agentflow starts.", name)
+		case d.Command != old.Command || d.Kind != old.Kind ||
+			!slices.Equal(d.Args, old.Args) || !slices.Equal(d.BaseCommands, old.BaseCommands):
+			return fmt.Sprintf("Changes what the harness override %s starts: its command, arguments, kind or base commands.", name)
+		}
+	}
+	return ""
 }

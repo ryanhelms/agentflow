@@ -75,7 +75,7 @@ func manager(o aisession.Options) aisession.Manager {
 func ValidateRequest(r Request) error {
 	if !Known(r.Feature) {
 		return refuse(CodeUnknownFeature, fmt.Sprintf("There is no draft feature %q.", aisession.SanitizeLine(string(r.Feature), 32)),
-			"Use one of: commit, pr, ticket, ac, reply.")
+			"Use one of: commit, pr, ticket, ac, reply, standup, eod.")
 	}
 	usage := func(msg string) error {
 		return refuse(CodeUsage, msg, "Run agentflow help ai to see which inputs each feature takes.")
@@ -101,6 +101,14 @@ func ValidateRequest(r Request) error {
 		return usage("A task key is only for acceptance-criteria drafts.")
 	case r.Thread != "" && r.Feature != FeatureReply:
 		return usage("A thread is only for reply drafts.")
+	case r.Since != 0 && r.Feature != FeatureStandup && r.Feature != FeatureEOD:
+		return usage("A start time (since) is only for standup and end-of-day drafts.")
+	case r.Since < 0:
+		return usage("The start time (since) is how far to look back: give a positive duration.")
+	case r.Check != "" && r.Feature != FeatureCI:
+		return usage("A check name is only for CI failure triage.")
+	case len(r.Check) > maxCheckName:
+		return usage(fmt.Sprintf("The check name is longer than %d bytes.", maxCheckName))
 	case len(r.Text) > MaxText:
 		return usage(fmt.Sprintf("The description is longer than %d bytes.", MaxText))
 	case len(r.Hint) > MaxHint:
@@ -117,6 +125,9 @@ func ValidateRequest(r Request) error {
 	}
 	return nil
 }
+
+// maxCheckName bounds a request's check run name.
+const maxCheckName = 256
 
 // Nested reports whether ctx's requester or this process is an AI session:
 // a session cannot start a draft.

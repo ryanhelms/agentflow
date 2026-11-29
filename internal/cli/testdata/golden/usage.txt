@@ -91,8 +91,9 @@ Work
   ai run --harness ID [--detach] [--yes] [--json] PROMPT
                                  run one prompt through a harness in this worktree; always asks first
   ai draft FEATURE [--path P]... [--text TEXT | --text -] [--template NAME --template-revision REV] [--project P] [--type T]
-           [--link-to REF] [--key KEY] [--thread ID] [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json]
-                                 draft text for commit, pr, ticket, ac or reply with your harness; shows what it sends first
+           [--link-to REF] [--key KEY] [--thread ID] [--since D] [--check NAME] [--hint TEXT] [--dry-run [--show-prompt]]
+           [--yes] [--json]
+                                 draft text for commit, pr, ticket, ac, reply, standup or eod with your harness; shows what it sends first
   ai send SESSION [--yes] [--json] PROMPT
                                  queue a follow-up turn on a running AI session of this repository; asks first
   ai resume SESSION [--detach] [--yes] [--json] PROMPT
@@ -100,8 +101,8 @@ Work
   ai review --with H [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json] [--send]
                                  ask a harness you listed for a second opinion on the branch; shows what it sends first, posts nothing
   ai work FEATURE [--path P]... [--text TEXT | --text -] [--template NAME --template-revision REV] [--project P] [--type T]
-           [--link-to REF] [--key KEY] [--thread ID] [--hint TEXT] [--json]
-                                 the context and instructions for commit, pr, ticket, ac or reply, for you to write the text yourself
+           [--link-to REF] [--key KEY] [--thread ID] [--since D] [--check NAME] [--hint TEXT] [--json]
+                                 the context and instructions for commit, pr, ticket, ac, reply, standup or eod, for you to write the text yourself
   ai status [SESSION] [--follow] [--since SEQ] [--json]
                                  AI sessions and their waiting requests, or one session's transcript
   ai respond SESSION ASK (--allow | --reject) [--json]

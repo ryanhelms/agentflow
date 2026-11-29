@@ -1,6 +1,6 @@
 ---
 name: ai
-description: List the AI coding agents (ACP harnesses) installed on this machine and check why one is missing, run one prompt through a harness in this worktree and follow, answer or cancel the session, or draft a commit message, PR, ticket, criteria check or review reply, or compare two to four harnesses on one prompt
+description: List the AI coding agents (ACP harnesses) installed on this machine and check why one is missing, run one prompt through a harness in this worktree and follow, answer or cancel the session, or draft a commit message, PR, ticket, criteria check, review reply, standup summary or end-of-day notes, or compare two to four harnesses on one prompt
 argument-hint: "[harnesses | doctor | run | status | respond | cancel | draft | compare] ..."
 ---
 Use `agentflow_ai_harnesses` to list the installed ACP harnesses, and
@@ -120,9 +120,15 @@ and what agentflow cannot control.
 
 `agentflow_ai_draft` (`feature`, and that feature's inputs: `paths` for commit;
 `text`, `template`, `template_revision`, `project`, `type`, `link_to` for ticket;
-`key` for ac; `thread` for reply; `hint` for any) asks the harness the user set in
-`ai.features.<feature>.harness` for a draft. No input chooses a harness or a
-directory.
+`key` for ac; `thread` for reply; `since_hours` for standup and eod; `hint` for any)
+asks the harness the user set in `ai.features.<feature>.harness` for a draft. No input
+chooses a harness or a directory.
+
+`standup` summarizes this repository's recent work (your commits, its pull requests and
+the tasks they name) since the last working day. Its result is the text in `report`;
+there is nothing to apply. `eod` writes one note for each task a commit since local
+midnight names; its one candidate is the input of `agentflow_eod_post`, and posts
+nothing until you or the user run it.
 
 - `dry_run: true` returns the manifest: the harness, each part of the context with
   its size and what was left out, cut or redacted, the prompt's size and hash, and
@@ -151,11 +157,13 @@ When `ai draft` refuses, report the code and its fix and stop: `feature_off` (th
 user has not set a harness for it; do not set one yourself), `feature_off_account`,
 `unknown_feature`, `usage`, `nested`, `primary_checkout` (drafts run only in a task
 worktree: `agentflow start <task> --worktree`), `secret_in_context`, `too_large`,
-`limit_draft_worktree`, `limit_draft_rate`, or a session code from above.
+`limit_draft_worktree`, `limit_draft_rate`, or a session code from above. Standup and
+eod also refuse `nothing_to_draft` (no commit of the user's in the window), and eod
+`no_task` and `eod_unsupported` (the task provider is not Jira).
 
 ```text
-agentflow ai draft FEATURE [--path P]... [--text TEXT | --text -] [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json]
-agentflow ai work FEATURE [--path P]... [--text TEXT | --text -] [--hint TEXT] [--json]
+agentflow ai draft FEATURE [--path P]... [--text TEXT | --text -] [--since D] [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json]
+agentflow ai work FEATURE [--path P]... [--text TEXT | --text -] [--since D] [--hint TEXT] [--json]
 ```
 
 `--yes` is ignored for you on `ai draft`: show the user what would be sent and apply the

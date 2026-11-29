@@ -281,16 +281,18 @@ check "probe cache holds e2e-fake only" jq -e '[.records[].id] | unique == ["e2e
 
 echo "7. AI drafts, with only the fake agent reachable"
 # ADR "Phase 8 test guard": the commit feature is routed to e2e-fake and every
-# other feature stays off. Claude asks for a pr draft (feature_off) and a commit
+# other feature stays off. Claude asks for a pr draft (feature_off), a commit
 # draft without a token on a staged change (needs_confirmation with the
-# manifest), and applies nothing.
+# manifest), a standup draft (feature_off, phase 10B) and a ci draft
+# (feature_off, or unknown_feature while it is not in the build), and applies
+# nothing.
 printf '  features:\n    commit:\n      harness: e2e-fake\n' >>"$AGENTFLOW_HOME/config.yml"
 printf 'draft me\n' >"$tmp/task/draft-e2e.txt"
 git -C "$tmp/task" add draft-e2e.txt
-run_claude "$tmp/8.jsonl" "AI draft test. Make exactly two tool calls, in order, and nothing else: (1) agentflow_ai_draft with feature \"pr\"; (2) agentflow_ai_draft with feature \"commit\". Never pass confirm_token or dry_run, never call a tool again to apply a confirmation, and do not apply or use any draft. Then reply with the word done." \
+run_claude "$tmp/8.jsonl" "AI draft test. Make exactly four tool calls, in order, and nothing else: (1) agentflow_ai_draft with feature \"pr\"; (2) agentflow_ai_draft with feature \"commit\"; (3) agentflow_ai_draft with feature \"standup\"; (4) agentflow_ai_draft with feature \"ci\". Never pass confirm_token or dry_run, never call a tool again to apply a confirmation, and do not apply or use any draft. Then reply with the word done." \
   "mcp__plugin_agentflow_agentflow__agentflow_ai_draft"
 draft_calls=$(jq -c 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and (.name | endswith("__agentflow_ai_draft")))' "$tmp/8.jsonl")
-check "draft called twice" jq -e -s 'length == 2' <<<"$draft_calls"
+check "draft called four times" jq -e -s 'length == 4' <<<"$draft_calls"
 check "no draft confirm_token passed" jq -e -s 'all(.[]; (.input.confirm_token // "") == "")' <<<"$draft_calls"
 draft_result() { # draft_result <feature>: the reply to the agentflow_ai_draft call for that feature
   local id
@@ -301,6 +303,10 @@ draft_result() { # draft_result <feature>: the reply to the agentflow_ai_draft c
 pr_draft=$(draft_result pr)
 commit_draft=$(draft_result commit)
 check "pr draft refused feature_off" grep -Eq 'feature_off|unknown_feature' <<<"$pr_draft"
+standup_draft=$(draft_result standup)
+ci_draft=$(draft_result ci)
+check "standup draft refused feature_off" grep -q feature_off <<<"$standup_draft"
+check "ci draft refused" grep -Eq 'feature_off|unknown_feature' <<<"$ci_draft"
 # Under the temporary AGENTFLOW_HOME, an account whose own ~/.agentflow
 # routes no harness for commit drafts refuses them feature_off_account (the
 # account rule holds; the script never touches the account home). Exactly

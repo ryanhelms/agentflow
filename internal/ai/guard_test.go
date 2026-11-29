@@ -85,7 +85,7 @@ func TestAIImports(t *testing.T) {
 
 // The read allowlist of "Phase 8 nothing is applied automatically".
 var (
-	appReads  = []string{"CommitDraftContext", "PRDraftContext", "ACDraftContext", "TicketDraftContext", "ReplyDraftContext", "ReviewDraftContext", "ReviewThreads", "Checklist", "Context", "CurrentKey", "UsesTaskRefs"}
+	appReads  = []string{"CommitDraftContext", "PRDraftContext", "ACDraftContext", "TicketDraftContext", "ReplyDraftContext", "ReviewDraftContext", "ReportDraftContext", "EODDraftContext", "CIDraftContext", "ReviewThreads", "Checklist", "Context", "CurrentKey", "UsesTaskRefs"}
 	repoReads = []string{"PreviewCommit", "Git", "Branch", "StagedFiles", "DiffStat"}
 	gitReads  = []string{"diff", "log", "merge-base", "rev-parse", "symbolic-ref", "show", "status"}
 	// Package functions and variables of internal/app a draft may use: the
