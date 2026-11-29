@@ -61,6 +61,26 @@ func TestInPrimaryCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A folder inside the primary checkout whose .git file names the real
+	// linked worktree's admin folder: commondir checks out, gitdir does not
+	// point back.
+	stolen := mkdir(filepath.Join(primary, "stolen"))
+	if err := os.WriteFile(filepath.Join(stolen, ".git"), []byte("gitdir: "+admin+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A folder whose .git is a link to the worktree's .git file.
+	linkedGit := mkdir(filepath.Join(t.TempDir(), "linkedgit"))
+	if err := os.Symlink(filepath.Join(wt, ".git"), filepath.Join(linkedGit, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	// A worktree moved with plain mv: its admin folder still names the old
+	// place until git worktree repair.
+	moved, _ := aisessiontest.Worktree(t)
+	movedTo := filepath.Join(t.TempDir(), "moved")
+	if err := os.Rename(moved, movedTo); err != nil {
+		t.Fatal(err)
+	}
+
 	cases := []struct {
 		name    string
 		dir     string
@@ -79,6 +99,9 @@ func TestInPrimaryCheckout(t *testing.T) {
 		{"GIT_COMMON_DIR names another folder", primary, map[string]string{"GIT_COMMON_DIR": t.TempDir()}, true},
 		{"a separate git directory", separate, nil, true},
 		{"a forged .git file", forged, nil, true},
+		{"a .git file naming the real worktree's admin folder", stolen, nil, true},
+		{"a .git that is a link", linkedGit, nil, true},
+		{"a worktree moved without git worktree repair", movedTo, nil, true},
 		{"not a repository", t.TempDir(), nil, true},
 	}
 	for _, c := range cases {

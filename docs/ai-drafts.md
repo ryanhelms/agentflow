@@ -49,10 +49,27 @@ agentflow start <task> --worktree
 ```
 
 A subdirectory or a symlink of the primary checkout is the primary checkout. Agentflow
-asks git and reads the `.git` entry on disk, and both must name a linked worktree, so
-`GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` in the environment cannot make the
-primary checkout look like one. `ai status` still works there. For `--ai`, an agent or a
-command without a terminal is refused `needs_person` first, as before.
+asks git and reads the `.git` entry on disk, and both must name the same linked
+worktree:
+
+- the nearest `.git` must be a file, not a link, naming `<common>/worktrees/<name>`;
+- that folder's `commondir` must name `<common>`, and its `gitdir` must name the same
+  `.git` file back.
+
+So `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` in the environment, or a `.git` file
+copied from a real worktree, cannot make the primary checkout look like one. `ai status`
+still works there. For `--ai`, an agent or a command without a terminal is refused
+`needs_person` first, as before.
+
+**A worktree moved with plain `mv` is refused** (`primary_checkout`) until you run
+`git worktree repair` in it: its `gitdir` record still names the old place.
+
+**What this check cannot stop.** It reads files that anyone running as your user can
+write. An agent running as you can forge both sides on disk, a `.git` file and a
+matching admin folder with `commondir` and `gitdir`, and so make a folder of the primary
+checkout look like a linked worktree. The refusal keeps drafts out of the primary
+checkout by mistake or by an ordinary tool call. It is not a boundary against a program
+that already writes to your repository's git folder.
 
 ## Turn a feature on
 

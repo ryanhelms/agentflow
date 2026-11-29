@@ -41,6 +41,15 @@ func TestPrimaryCheckoutRefusesAI(t *testing.T) {
 			if err := os.Mkdir(sub, 0o755); err != nil {
 				t.Fatal(err)
 			}
+			// A folder of the primary checkout with a .git file naming the
+			// real worktree's admin folder (review of PR #194).
+			stolen := filepath.Join(primary, "stolen")
+			if err := os.Mkdir(stolen, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(stolen, ".git"), []byte("gitdir: "+admin+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
 			link := filepath.Join(t.TempDir(), "link")
 			if err := os.Symlink(primary, link); err != nil {
 				t.Fatal(err)
@@ -53,6 +62,7 @@ func TestPrimaryCheckoutRefusesAI(t *testing.T) {
 				{"the primary checkout", primary, nil},
 				{"a subdirectory", sub, nil},
 				{"a symlink to it", link, nil},
+				{"a .git file naming the worktree's admin folder", stolen, nil},
 				{"GIT_DIR names the worktree", primary, map[string]string{"GIT_DIR": admin, "GIT_WORK_TREE": primary}},
 				{"GIT_WORK_TREE names the worktree", r.wt, map[string]string{"GIT_DIR": filepath.Join(primary, ".git"), "GIT_WORK_TREE": r.wt}},
 			}
