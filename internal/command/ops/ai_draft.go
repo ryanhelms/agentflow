@@ -180,8 +180,13 @@ func aiDraft(ctx context.Context, a *app.App, in aiDraftIn) (any, error) {
 		return nil, aiRefused(err)
 	}
 	summary := AIDraftSummary{Manifest: p.Manifest, Route: rt}
-	if rt.Target == aiwork.Session && rt.Ceiling == "" {
-		summary.Warning = aiwork.PersonRulesWarning
+	if rt.Target == aiwork.Session {
+		// The data goes to the active session's harness, not the
+		// feature's: the confirmation and the record name that one.
+		summary.Manifest = sessionManifest(p.Manifest, rt)
+		if rt.Ceiling == "" {
+			summary.Warning = aiwork.PersonRulesWarning
+		}
 	}
 	// An agent is always asked (Force turns its auto into confirm); a
 	// person's own auto holds for their own drafts.
@@ -192,7 +197,7 @@ func aiDraft(ctx context.Context, a *app.App, in aiDraftIn) (any, error) {
 	switch rt.Target {
 	case aiwork.Draft:
 	case aiwork.Session:
-		return queueDraft(ctx, o, p, rt)
+		return queueDraft(ctx, o, p, summary.Manifest, rt)
 	default:
 		return nil, fmt.Errorf("ai draft: route %s is not a draft", rt.Target)
 	}
@@ -240,6 +245,13 @@ type AIDraftQueued struct {
 	Next    string       `json:"next"`
 }
 
+// sessionManifest is m for a draft routed to the session rt names: the
+// harness is that session's. The prompt and its hash are unchanged.
+func sessionManifest(m ai.Manifest, rt aiwork.Route) ai.Manifest {
+	m.Harness, m.HarnessName, m.Version, m.Path = rt.Harness, rt.Harness, "", ""
+	return m
+}
+
 // draftRoute is where a draft for this worktree goes: the router on who
 // asks, the feature and the place, never on the request's text.
 func draftRoute(ctx context.Context, a *app.App, o aisession.Options, f ai.FeatureID) (aiwork.Route, error) {
@@ -258,10 +270,10 @@ func draftRoute(ctx context.Context, a *app.App, o aisession.Options, f ai.Featu
 // queueDraft queues the prepared draft as the next turn of the active
 // session rt names. Its answer becomes that turn's draft; nothing is
 // applied.
-func queueDraft(ctx context.Context, o aisession.Options, p ai.Prepared, rt aiwork.Route) (any, error) {
+func queueDraft(ctx context.Context, o aisession.Options, p ai.Prepared, man ai.Manifest, rt aiwork.Route) (any, error) {
 	req, _ := aisession.RequesterFrom(ctx)
 	f, err := aiManagerOf(o).FollowUp(ctx, rt.Session, p.Prompt(), aisession.FollowUp{
-		By: req, Feature: string(p.Manifest.Feature), Record: ai.Record(p.Manifest), Untrusted: true, Targets: p.Targets(), Queued: time.Now(),
+		By: req, Feature: string(man.Feature), Record: ai.Record(man), Untrusted: true, Targets: p.Targets(), Queued: time.Now(),
 	})
 	if err != nil {
 		return nil, aiRefused(err)
@@ -521,6 +533,13 @@ func printRoute(w io.Writer, s AIDraftSummary) {
 	if s.Warning != "" {
 		fmt.Fprintf(w, "Warning:   %s\n", s.Warning)
 	}
+}
+
+// errDraftQueued ends --ai when its draft was queued on the active session:
+// this build cannot wait for a turn's draft, so nothing is used and the
+// command exits 1.
+func errDraftQueued(q AIDraftQueued) error {
+	return fmt.Errorf("the draft runs as turn %d of session %s, and this build cannot wait for it: read it with agentflow ai status %s, then run the command with its text", q.Turn, q.Session, q.Session)
 }
 
 // printQueued shows a draft queued on the active session.

@@ -147,6 +147,18 @@ func TestPersonDraftRoutesToSession(t *testing.T) {
 		len(m.turns[0].Targets) == 0 || !strings.Contains(m.prompt[0], "+hello") || strings.Contains(m.turns[0].Record, "+hello") {
 		t.Fatalf("turns %+v", m.turns)
 	}
+	// The record names the session's harness, not the feature's.
+	var rec ai.Manifest
+	if json.Unmarshal([]byte(m.turns[0].Record), &rec) != nil || rec.Harness != "busy" || rec.HarnessName != "busy" || rec.Path != "" {
+		t.Errorf("record %s", m.turns[0].Record)
+	}
+	// commit --ai cannot use a queued draft yet: it says where it went and
+	// fails, and commits nothing.
+	var aiErr error
+	captureStdout(t, func() { aiErr = taskRun(t, env, inv, "commit", "--ai") })
+	if aiErr == nil || !strings.Contains(aiErr.Error(), "agentflow ai status "+string(m.active.ID)) {
+		t.Errorf("commit --ai: %v", aiErr)
+	}
 	if n := r.sessions(t); n != 0 {
 		t.Errorf("%d sessions started", n)
 	}
@@ -237,6 +249,16 @@ func TestReviewSendQueuesFindings(t *testing.T) {
 	if !strings.Contains(out, aiwork.PersonRulesWarning) || !strings.Contains(m.prompt[0], "<<<data ") || !strings.Contains(m.prompt[0], "Off by one") ||
 		!strings.Contains(m.prompt[0], aiwork.FindingsTask) || strings.Contains(m.turns[0].Record, "Off by one") {
 		t.Errorf("prompt %q, record %q, output %s", m.prompt[0], m.turns[0].Record, out)
+	}
+	// The person's autonomy for ai.run holds: suggest sends nothing.
+	aisessiontest.Write(t, r.home, aisessiontest.Settings{AgentStart: true, Autonomy: config.Autonomy{Actions: map[string]config.Level{aisession.ActionRun: config.Suggest}}})
+	suggest, err := app.Open(t.Context(), r.wt, "cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = captureStdout(t, func() { err = ops.SendFindingsForTest(t.Context(), suggest, env, d, "y") })
+	if err != nil || len(m.turns) != 1 || !strings.Contains(out, "Not sent.") {
+		t.Errorf("suggest: %v %+v\n%s", err, m.turns, out)
 	}
 	m.active.State = aisession.StateEnded
 	captureStdout(t, func() { err = ops.SendFindingsForTest(t.Context(), r.a, env, d, "y") })

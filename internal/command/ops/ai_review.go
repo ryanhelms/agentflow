@@ -336,9 +336,32 @@ func sendFindings(ctx context.Context, call command.CLICall[aiReviewIn], d ai.Dr
 	if s.Ceiling == "" {
 		fmt.Println("Warning: " + aiwork.PersonRulesWarning)
 	}
-	if !strings.HasPrefix(strings.ToLower(reviewAsk("[y/N]: ")), "y") {
+	// The send is an ai.run outflow: the person's autonomy for it holds
+	// (suggest or never stops it), and the question is its confirmation.
+	summary := map[string]any{"send": "review findings", "review": d.Session, "findings": len(d.Findings), "session": s.ID, "harness": s.Harness}
+	pending, err := a.GateOperation(app.OperationGate{Class: policy.Local, Action: aisession.ActionRun, Summary: summary})
+	if err != nil {
+		return err
+	}
+	if pending != nil && pending.Status != "needs_confirmation" {
+		fmt.Println(pending.Reason)
 		fmt.Println("Not sent.")
 		return nil
+	}
+	if !strings.HasPrefix(strings.ToLower(reviewAsk("[y/N]: ")), "y") {
+		if pending != nil {
+			_ = pending.Cancel()
+		}
+		fmt.Println("Not sent.")
+		return nil
+	}
+	if pending != nil {
+		if again, err := a.GateOperation(app.OperationGate{Class: policy.Local, Action: aisession.ActionRun, Summary: summary, Token: pending.ConfirmToken}); err != nil || again != nil {
+			if err == nil {
+				err = fmt.Errorf("the confirmation was not accepted (%s)", again.Status)
+			}
+			return err
+		}
 	}
 	req, _ := aisession.RequesterFrom(ctx)
 	f, err := m.FollowUp(ctx, s.ID, aiwork.FindingsPrompt(d), aisession.FollowUp{
