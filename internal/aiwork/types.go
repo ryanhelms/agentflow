@@ -2,7 +2,6 @@ package aiwork
 
 import (
 	"encoding/json"
-	"errors"
 
 	"github.com/ryanhelms/agentflow/internal/ai"
 	"github.com/ryanhelms/agentflow/internal/aisession"
@@ -45,19 +44,6 @@ const (
 	Edit   Kind = "edit"   // work that changes the worktree: ci
 	Second Kind = "second" // a second opinion in its own sessions: review, compare, delegate
 )
-
-// errNotBuilt is what KindOf and Decide return until the router lands
-// (lane 10A.2's next PR). The contract declares their signatures only.
-var errNotBuilt = errors.New("aiwork: the router is not built yet")
-
-// KindOf is a fixed table; an unknown feature is an error.
-func KindOf(f ai.FeatureID) (Kind, error) { return "", errNotBuilt }
-
-// Decide routes one request on its kind, its requester and its place only.
-// It takes no request text and never starts or queues anything.
-func Decide(r aisession.Requester, p Place, f ai.FeatureID) (Route, error) {
-	return Route{}, errNotBuilt
-}
 
 // Package is what agentflow ai work and agentflow_ai_work return: the
 // work for the calling agent session to do itself (ADR "Phase 10A work
