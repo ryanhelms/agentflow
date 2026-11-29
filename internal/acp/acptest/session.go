@@ -43,6 +43,10 @@ type SessionScript struct {
 	// draft answer), then end_turn; Steps are not played (phase 10A,
 	// turns.go).
 	MultiTurn bool `json:"multi_turn,omitempty"`
+	// After is sent once, shortly after the first session/prompt was
+	// answered: requests a harness makes when no turn runs (phase 10A,
+	// turns.go). Only Ask and Update steps are played.
+	After []Step `json:"after,omitempty"`
 }
 
 // DefaultSessionID is the sessionId the fake answers session/new with.
@@ -137,6 +141,7 @@ type player struct {
 	terminal  string
 	prompt    string // the first text block of session/prompt
 	turns     int    // the prompts played so far (MultiTurn)
+	afterOnce sync.Once
 	cancelled chan struct{}
 	cancelOne sync.Once
 }
@@ -204,7 +209,13 @@ func (p *player) handle(ctx context.Context, r *jsonrpc.Request) (result any, ok
 			}
 		}
 		p.mu.Unlock()
-		return p.play(ctx), true, nil
+		resp := p.play(ctx)
+		p.afterOnce.Do(func() {
+			if len(p.s.After) > 0 {
+				go p.playAfter()
+			}
+		})
+		return resp, true, nil
 	}
 	return nil, false, nil
 }

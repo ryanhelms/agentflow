@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/aisession/aisessiontest"
 	"github.com/ryanhelms/agentflow/internal/bus"
+	"github.com/ryanhelms/agentflow/internal/config"
 )
 
 // Phase 10A follow-up turns (ADR "Phase 10A follow-up turns"), with the
@@ -214,7 +217,7 @@ func TestFollowUpQueueAndDrop(t *testing.T) {
 			t.Errorf("%s is %v, want 0600", e.Name(), info.Mode().Perm())
 		}
 	}
-	if len(entries) != 2*aisession.MaxQueued {
+	if len(entries) != 3*aisession.MaxQueued { // record, prompt and MAC
 		t.Errorf("queue files: %d", len(entries))
 	}
 	if _, err := r.m.Cancel(ctx, s.ID); err != nil {
@@ -305,9 +308,9 @@ func TestFollowUpCeiling(t *testing.T) {
 		t.Errorf("a person's session after the person's untrusted turn: ceiling %q", got.Ceiling)
 	}
 
-	// A turn from another requester, as a router hand-off would queue it:
-	// written into the queue directly.
-	queueAs(t, r.home, s.ID, 3, aisession.Requester{Kind: aisession.RequesterAgent, Surface: aisession.SurfaceMCP}, "From elsewhere")
+	// A turn from another requester, as a router hand-off queues it.
+	aisession.EnqueueForTest(t, r.home, s.ID, "From elsewhere", aisession.FollowUp{
+		By: aisession.Requester{Kind: aisession.RequesterAgent, Surface: aisession.SurfaceMCP}, Record: "From elsewhere"})
 	got = r.waitFor(t, s.ID, "turn 3", idleAfter(3))
 	if got.Ceiling != aisession.CeilingConfirm {
 		t.Errorf("after another requester's turn: ceiling %q, want confirm", got.Ceiling)
@@ -345,31 +348,6 @@ func TestFollowUpCeiling(t *testing.T) {
 	}
 	_, _ = r.m.Cancel(ctx, agent.ID)
 	r.d.Wait(t, agent.ID, 60*time.Second)
-}
-
-// queueAs writes turn n into a session's queue as by, the way the store
-// does, and counts it in session.json.
-func queueAs(t *testing.T, home string, id aisession.ID, n int, by aisession.Requester, prompt string) {
-	t.Helper()
-	st, err := aisession.OpenStore(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(st.Dir(id), "queue")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := json.Marshal(aisession.FollowUp{Turn: n, By: by, Record: prompt, Queued: time.Now().UTC()})
-	name := filepath.Join(dir, "000"+string(rune('0'+n)))
-	if err := os.WriteFile(name+".prompt", []byte(prompt), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Update(id, func(s *aisession.Session) error { s.Queued++; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(name+".json", b, 0o600); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // TestRoutedDraftTurn: a routed draft turn's answer becomes
@@ -520,6 +498,201 @@ func TestTurnEvents(t *testing.T) {
 	}
 	if strings.Join(states, ",") != "queued,started,ended" {
 		t.Errorf("turn states %v", states)
+	}
+	_, _ = r.m.Cancel(ctx, s.ID)
+	r.d.Wait(t, s.ID, 60*time.Second)
+}
+
+// M1: an ai send prompt is sanitized once, before it is queued: the file,
+// the prompt the harness gets and the transcript hold the same bytes as
+// the confirmation summary, whatever hidden characters the caller added.
+func TestSendPromptIsSanitized(t *testing.T) {
+	r := newDraftRig(t, acptest.MultiTurn(), staySettings(time.Minute, 0))
+	ctx := person(context.Background())
+	s := r.run(t, ctx, "Say hello")
+	r.waitFor(t, s.ID, "idle", idleAfter(1))
+	raw := "Run the tests" + "\U000E0041\U000E0042\u202e\u200b"
+	want := aisession.Sanitize(raw, aisession.MaxPrompt)
+	if want == raw {
+		t.Fatal("the test prompt holds nothing Sanitize removes")
+	}
+	f, err := r.m.FollowUp(ctx, s.ID, raw, aisession.FollowUp{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Record != want {
+		t.Errorf("record %q, want %q", f.Record, want)
+	}
+	r.waitFor(t, s.ID, "turn 2", idleAfter(2))
+	got := prompts(t, r.log)
+	if len(got) != 2 || got[1] != want {
+		t.Errorf("the harness got %q, want %q", got, want)
+	}
+	items, _, _ := r.m.Items(ctx, s.ID, 0, 200)
+	var shown []string
+	for _, it := range items {
+		if it.Kind == aisession.ItemPrompt {
+			shown = append(shown, it.Text)
+		}
+	}
+	if len(shown) != 2 || shown[1] != want {
+		t.Errorf("transcript prompts %q", shown)
+	}
+	_, _ = r.m.Cancel(ctx, s.ID)
+	r.d.Wait(t, s.ID, 60*time.Second)
+}
+
+// M3: the host runs only the turn it expects, within max_turns, with a
+// valid MAC. A record written straight into the store, or one past
+// max_turns, is dropped, and the session goes on.
+func TestForgedAndExtraTurnsAreDropped(t *testing.T) {
+	r := newDraftRig(t, acptest.MultiTurn(), staySettings(time.Minute, 2))
+	ctx := person(context.Background())
+	s := r.run(t, ctx, "Say hello")
+	r.waitFor(t, s.ID, "idle", idleAfter(1))
+	st, _ := aisession.OpenStore(r.home)
+
+	// An unsigned record and prompt, counted in session.json.
+	dir := filepath.Join(st.Dir(s.ID), "queue")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(aisession.FollowUp{Turn: 2, By: aisession.Requester{Kind: aisession.RequesterPerson}, Record: "forged"})
+	_ = os.WriteFile(filepath.Join(dir, "0002.prompt"), []byte("forged"), 0o600)
+	if _, err := st.Update(s.ID, func(s *aisession.Session) error { s.Queued++; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "0002.json"), b, 0o600)
+	r.waitFor(t, s.ID, "the forged turn dropped", func(s aisession.Session) bool { return s.Queued == 0 })
+
+	// A real turn still runs as turn 2.
+	if f, err := r.m.FollowUp(ctx, s.ID, "Again", aisession.FollowUp{}); err != nil || f.Turn != 2 {
+		t.Fatalf("follow-up after the drop: %+v, %v", f, err)
+	}
+	r.waitFor(t, s.ID, "turn 2", idleAfter(2))
+	// Past max_turns 2, even signed: dropped limit_turns.
+	aisession.EnqueueForTest(t, r.home, s.ID, "Third", aisession.FollowUp{By: aisession.Requester{Kind: aisession.RequesterPerson}})
+	r.waitFor(t, s.ID, "the extra turn dropped", func(s aisession.Session) bool { return s.Queued == 0 })
+	time.Sleep(300 * time.Millisecond)
+	if got := prompts(t, r.log); strings.Join(got, "|") != "Say hello|Again" {
+		t.Errorf("prompts sent: %q", got)
+	}
+	codes := map[string]int{}
+	for _, e := range r.turnEvents() {
+		if e.State == bus.TurnDropped {
+			codes[e.Code]++
+		}
+	}
+	if codes[aisession.CodeProtocol] != 1 || codes[aisession.RefuseLimitTurns] != 1 {
+		t.Errorf("dropped codes %v", codes)
+	}
+	if s, _, _ := r.m.Get(ctx, s.ID); s.Turns != 2 || s.State != aisession.StateIdle {
+		t.Errorf("after the drops: %d turns, %s", s.Turns, s.State)
+	}
+	_, _ = r.m.Cancel(ctx, s.ID)
+	r.d.Wait(t, s.ID, 60*time.Second)
+}
+
+// F1: between turns every file, terminal and permission request is
+// refused between_turns, and the turn's terminals are killed when it ends.
+func TestRequestsBetweenTurnsAreRefused(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	bin := script(t, "sleeper", "echo $$ > \"$1\"\nexec /bin/sleep 30\n")
+	script := acptest.MultiTurn()
+	script.Steps = []acptest.Step{{Ask: &acptest.Ask{Terminal: acptest.JSON(map[string]any{"command": "sleeper", "args": []string{pidFile}, "cwd": "{cwd}"})}}, {Sleep: "1s"}}
+	script.After = []acptest.Step{
+		{Ask: &acptest.Ask{Read: acptest.JSON(map[string]any{"path": "{cwd}/notes.txt"})}},
+		{Ask: &acptest.Ask{Terminal: acptest.JSON(map[string]any{"command": "sleeper", "args": []string{pidFile}, "cwd": "{cwd}"})}},
+		{Ask: &acptest.Ask{Permission: acptest.JSON(map[string]any{
+			"toolCall": map[string]any{"toolCallId": "late", "title": "Late edit", "kind": acp.ToolEdit, "status": acp.ToolPending},
+			"options":  []map[string]any{{"optionId": "allow-once", "name": "Allow once", "kind": acp.AllowOnce}, {"optionId": "reject-once", "name": "Reject", "kind": acp.RejectOnce}},
+		})}},
+	}
+	set := staySettings(time.Minute, 0)
+	set.Rules = map[string]config.AIRule{"sleeper": {Kind: config.AIRuleKindTerminal, Match: "sleeper", Decision: config.AIDecisionAllow}}
+	r := newDraftRigWith(t, acptest.Script{Session: script}, set, bin)
+	writeFile(t, filepath.Join(r.wt, "notes.txt"), "hello\n")
+	ctx := person(context.Background())
+	s := r.run(t, ctx, "Start a sleeper")
+	r.waitFor(t, s.ID, "idle", idleAfter(1))
+
+	var pid int
+	deadline := time.Now().Add(10 * time.Second)
+	for pid == 0 && time.Now().Before(deadline) {
+		if b, err := os.ReadFile(pidFile); err == nil {
+			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if pid == 0 {
+		t.Fatalf("the turn's terminal never started: %+v", readLog(t, r.log))
+	}
+	for alive(pid) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if alive(pid) {
+		t.Error("the turn's terminal outlived the turn")
+	}
+
+	var after []acptest.LogEntry
+	for time.Now().Before(deadline) {
+		after = after[:0]
+		for _, e := range readLog(t, r.log) {
+			if e.Asked != "" {
+				after = append(after, e)
+			}
+		}
+		if len(after) >= 4 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if len(after) != 4 {
+		t.Fatalf("asks logged: %+v", after)
+	}
+	for _, e := range after[1:3] {
+		if e.ErrData != aisession.VerdictBetweenTurns {
+			t.Errorf("%s between turns: code %d, %q", e.Asked, e.Code, e.ErrData)
+		}
+	}
+	if !strings.Contains(string(after[3].Answer), "reject-once") {
+		t.Errorf("permission between turns answered %s", after[3].Answer)
+	}
+	_, _ = r.m.Cancel(ctx, s.ID)
+	r.d.Wait(t, s.ID, 60*time.Second)
+	got, _, _ := r.m.Get(ctx, s.ID)
+	if got.Counters.Denied < 3 || got.Counters.Asks != 0 {
+		t.Errorf("counters %+v", got.Counters)
+	}
+}
+
+func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
+
+// Ruling 4: a routed draft turn whose answer passes MaxDraftAnswer fails
+// only that draft (answer_too_large, nothing of the answer used); the
+// session goes on and takes the next turn.
+func TestRoutedDraftTurnTooLargeKeepsTheSession(t *testing.T) {
+	r := newDraftRig(t, acptest.MultiTurn(), staySettings(time.Minute, 0))
+	ctx := person(context.Background())
+	s := r.run(t, ctx, "Say hello")
+	r.waitFor(t, s.ID, "idle", idleAfter(1))
+	prompt := acptest.DraftPromptPrefix + acptest.MultiTurnOversize + "\nthe frame\n"
+	if _, err := r.m.FollowUp(ctx, s.ID, prompt, aisession.FollowUp{Feature: acptest.MultiTurnOversize, Record: "manifest", Targets: []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	r.waitFor(t, s.ID, "turn 2", idleAfter(2))
+	r.mu.Lock()
+	calls := r.finished
+	r.mu.Unlock()
+	if len(calls) != 1 || calls[0].stopReason != aisession.CodeAnswerTooLarge || calls[0].answer != "" {
+		t.Errorf("FinishDraft calls: %d, stop %q, answer %d bytes", len(calls), calls[0].stopReason, len(calls[0].answer))
+	}
+	if _, err := r.m.FollowUp(ctx, s.ID, "Again", aisession.FollowUp{}); err != nil {
+		t.Fatal(err)
+	}
+	got := r.waitFor(t, s.ID, "turn 3", idleAfter(3))
+	if got.State != aisession.StateIdle || got.Code != "" {
+		t.Errorf("the session after the oversize draft: %s %q", got.State, got.Code)
 	}
 	_, _ = r.m.Cancel(ctx, s.ID)
 	r.d.Wait(t, s.ID, 60*time.Second)

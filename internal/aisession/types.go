@@ -358,6 +358,7 @@ const (
 	VerdictRate             = "rate"
 	VerdictTooManyTerminals = "too_many_terminals"
 	VerdictUnknownTerminal  = "unknown_terminal"
+	VerdictBetweenTurns     = "between_turns" // phase 10A: no turn runs (F1)
 	// gate and default
 	VerdictGateAuto    = "gate_auto"
 	VerdictGateConfirm = "gate_confirm"
@@ -970,4 +971,8 @@ type Manager interface {
 	// "Phase 10A follow-up turns"): the prompt and its record f. It
 	// returns the queued record with its turn number.
 	FollowUp(ctx context.Context, id ID, prompt string, f FollowUp) (FollowUp, error)
+	// TurnDraft returns an ai run session and the draft.json its routed
+	// draft turn wrote (nil until it is written), with the scope rule of
+	// Draft (phase 10A).
+	TurnDraft(ctx context.Context, id ID, turn int) (Session, []byte, error)
 }

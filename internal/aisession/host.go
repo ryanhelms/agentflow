@@ -82,6 +82,7 @@ type host struct {
 	// like a draft's), and the chain's settings, kept so that R28 can
 	// raise the ceiling between turns.
 	turn      int
+	inTurn    bool // a prompt turn runs (F1: requests outside one are refused)
 	turnDraft *FollowUp
 	chainCfg  ChainConfig
 }
@@ -562,6 +563,14 @@ func (h *host) firstPrompt() (string, string) {
 // prompt runs one prompt turn, started at start, and returns its end code.
 // max_duration and idle_timeout apply to each turn.
 func (h *host) prompt(ctx context.Context, start time.Time, text string) string {
+	h.mu.Lock()
+	h.inTurn = true
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		h.inTurn = false
+		h.mu.Unlock()
+	}()
 	deadline := start.Add(h.limits.MaxDuration + CancelWait + 5*time.Second)
 	pctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
@@ -787,8 +796,22 @@ func changedFiles(ctx context.Context, root string) []string {
 
 // ---- decisions ----
 
+// refuseBetweenTurns refuses r because no turn runs (F1), counted and
+// audited like every other denial.
+func (h *host) refuseBetweenTurns(r *Request) Verdict {
+	v := deny(HandlerLimit, VerdictBetweenTurns)
+	h.mu.Lock()
+	h.sess.Counters.Denied++
+	h.mu.Unlock()
+	h.audit(r, v, "")
+	return v
+}
+
 // decide runs the chain and, for an ask, holds the request for a person.
 func (h *host) decide(ctx context.Context, r *Request) Verdict {
+	if h.betweenTurns() {
+		return h.refuseBetweenTurns(r)
+	}
 	h.touch()
 	v := Run(ctx, h.currentChain(), r)
 	if h.draft {

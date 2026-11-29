@@ -26,6 +26,8 @@ func (h *host) followUps(ctx context.Context, code string) string {
 		return code
 	}
 	for code == CodeEndTurn {
+		// F1: no terminal of a turn outlives it while the session waits.
+		h.terms.killAll()
 		f, text, stop := h.nextTurn(ctx)
 		if stop != "" {
 			return stop
@@ -41,24 +43,34 @@ func (h *host) followUps(ctx context.Context, code string) string {
 // queue is then closed under the store lock), cancelled on ai cancel,
 // exited when the harness went away.
 func (h *host) nextTurn(ctx context.Context) (FollowUp, string, string) {
-	stay := time.Duration(0)
+	stay, maxTurns := time.Duration(0), DefaultMaxTurns
 	if h.user != nil {
-		stay = h.user.AI.Sessions.EffectiveStay()
+		stay, maxTurns = h.user.AI.Sessions.EffectiveStay(), h.user.AI.Sessions.EffectiveMaxTurns()
 	}
 	until := h.now().Add(stay)
 	t := time.NewTicker(turnPoll)
 	defer t.Stop()
 	for {
 		over := !h.now().Before(until)
-		f, text, ok, err := h.st.dequeue(h.id, over)
+		h.mu.Lock()
+		expect := h.turn + 1
+		h.mu.Unlock()
+		// M3: the host keeps its own count; only turn expect, within
+		// max_turns, with a valid MAC, runs.
+		tk, err := h.st.dequeue(h.id, over, expect, maxTurns)
 		switch {
 		case errors.Is(err, errBadTurn):
-			h.ev.turn(ctx, h.id, f, bus.TurnDropped, CodeProtocol)
+			for _, f := range tk.dropped {
+				h.ev.turn(ctx, h.id, f, bus.TurnDropped, tk.code)
+			}
+			h.record(ctx, Item{Kind: ItemInfo, Text: "A queued turn did not check out, so every queued turn was dropped.",
+				Data: dataOf(map[string]any{"code": tk.code, "dropped": len(tk.dropped)})})
 			continue
 		case err != nil:
 			return FollowUp{}, "", CodeHostLost
-		case ok:
-			return f, text, ""
+		case tk.found:
+			h.took(ctx, tk)
+			return tk.f, tk.prompt, ""
 		case over:
 			return FollowUp{}, "", CodeEndTurn
 		}
@@ -102,16 +114,26 @@ func (h *host) runTurn(ctx context.Context, f FollowUp, text string) string {
 		h.mu.Unlock()
 	}
 	h.touch()
-	if h.state() == StateIdle {
-		h.transition(ctx, StateRunning, "", nil)
-	}
 	h.ev.turn(ctx, h.id, f, bus.TurnStarted, "")
 	code := h.prompt(ctx, h.now(), text)
 	if f.Feature != "" {
-		code = h.finishTurnDraft(ctx, f, code)
+		h.finishTurnDraft(ctx, f, code)
 	}
 	h.ev.turn(ctx, h.id, f, bus.TurnEnded, code)
 	return code
+}
+
+// took records what dequeue wrote: the session record (counters kept as
+// transition keeps them) and, when it moved idle to running, the change.
+func (h *host) took(ctx context.Context, t taken) {
+	h.mu.Lock()
+	c, u := h.sess.Counters, h.sess.Usage
+	h.sess = t.sess
+	h.sess.Counters, h.sess.Usage = c, u
+	h.mu.Unlock()
+	if t.prev != t.sess.State {
+		h.ev.changed(ctx, t.sess, t.prev)
+	}
 }
 
 // raiseCeiling sets the confirm ceiling for the rest of the session: the
@@ -138,20 +160,30 @@ func (h *host) collectingTurn() bool {
 // finishTurnDraft writes turns/<n>/draft.json from the turn's answer with
 // the pure Options.FinishDraft, and publishes ai.draft.finished with the
 // turn, before the next turn. It applies nothing. An answer past
-// MaxDraftAnswer ends the session answer_too_large.
-func (h *host) finishTurnDraft(ctx context.Context, f FollowUp, code string) string {
+// MaxDraftAnswer fails only this draft (answer_too_large, nothing of the
+// answer used); the session goes on (ruling 4).
+func (h *host) finishTurnDraft(ctx context.Context, f FollowUp, code string) {
 	h.mu.Lock()
 	answer, overflow := h.answer.String(), h.overflow
 	h.turnDraft = nil
 	h.answer.Reset()
+	h.overflow = false
 	h.mu.Unlock()
 	if overflow {
-		code = CodeAnswerTooLarge
+		code, answer = CodeAnswerTooLarge, ""
 	}
 	if b, c, ok := h.draftDoc(f.Feature, f.Targets, code, answer, nil, f.Turn); ok {
 		if err := h.st.writeTurnDraft(h.id, f.Turn, b); err == nil {
 			h.draftFinished(ctx, c, f.Turn)
 		}
 	}
-	return code
+}
+
+// betweenTurns reports whether no turn runs although one ran (F1): every
+// file, terminal and permission request is then refused between_turns.
+// Before the first turn the phase 7 rules hold.
+func (h *host) betweenTurns() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.turn > 0 && !h.inTurn
 }

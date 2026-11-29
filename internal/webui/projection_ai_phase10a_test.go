@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ryanhelms/agentflow/internal/aisession"
+	"github.com/ryanhelms/agentflow/internal/aiwork"
 )
 
 // Phase 10A (ADR "Phase 10A AI projection additions"): a session shows its
@@ -42,7 +43,8 @@ func TestAIStateTurnsAndRoutedDrafts(t *testing.T) {
 		t.Fatalf("drafts %+v", state.Drafts)
 	}
 	d := state.Drafts[0]
-	if d.Session != string(s.ID) || d.Turn != 2 || d.Feature != "commit" || d.State != "ready" || d.Draft == nil {
+	if d.Session != string(s.ID) || d.Turn != 2 || d.Feature != "commit" || d.State != "ready" || d.Draft == nil ||
+		d.Route.Target != aiwork.Session || d.Route.Session != s.ID {
 		t.Errorf("routed draft %+v", d)
 	}
 	b, _ := json.Marshal(state.Sessions[0])

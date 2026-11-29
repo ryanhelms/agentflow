@@ -45,7 +45,7 @@ func newDraftRig(t *testing.T, script *acptest.SessionScript, sessions aisession
 
 // newDraftRigWith is newDraftRig for a whole script; its Log is set to the
 // rig's log unless the script logs to standard error.
-func newDraftRigWith(t *testing.T, s acptest.Script, sessions aisessiontest.Settings) *draftRig {
+func newDraftRigWith(t *testing.T, s acptest.Script, sessions aisessiontest.Settings, path ...string) *draftRig {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake agent is a /bin/sh wrapper")
@@ -63,7 +63,7 @@ func newDraftRigWith(t *testing.T, s acptest.Script, sessions aisessiontest.Sett
 		sessions.Overrides = map[string]harnessdef.Definition{}
 	}
 	sessions.Overrides["drafter"] = harnessdef.Definition{Name: "Drafter", Command: "fake-draft", Args: args}
-	home := aisessiontest.Home(t, sessions, bin)
+	home := aisessiontest.Home(t, sessions, append([]string{bin}, path...)...)
 	aisessiontest.Ready(t, home, "drafter")
 	wt, _ := aisessiontest.Worktree(t)
 	detach, d := aisessiontest.InProcessDetach(t)

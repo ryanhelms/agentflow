@@ -14,6 +14,7 @@ import (
 
 	"github.com/ryanhelms/agentflow/internal/ai"
 	"github.com/ryanhelms/agentflow/internal/aisession"
+	"github.com/ryanhelms/agentflow/internal/aiwork"
 	"github.com/ryanhelms/agentflow/internal/bus"
 	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/harness"
@@ -360,6 +361,7 @@ func aiDraftOf(store aisession.Store, s aisession.Session, home string) AIDraft 
 		Worktree: tildePath(s.Worktree, home), WorktreeID: s.WorktreeID, Branch: s.Branch,
 		State: aiDraftState(s.State), Code: s.Code, StartedBy: s.StartedBy.Kind,
 		CreatedAt: s.CreatedAt, EndedAt: s.EndedAt, Denied: s.Counters.Denied,
+		Route: aiwork.Route{Target: aiwork.Draft, Harness: s.Harness, Reason: aiRouteDraft},
 	}
 	if first, err := store.Items(s.ID, 0, 1); err == nil && len(first) == 1 && first[0].Kind == aisession.ItemPrompt {
 		var m ai.Manifest
@@ -380,6 +382,13 @@ func aiDraftOf(store aisession.Store, s aisession.Session, home string) AIDraft 
 	return out
 }
 
+// The reasons a draft's route shows: agentflow's words, from the kind of
+// draft only.
+const (
+	aiRouteDraft   = "A fresh draft session in an empty folder: it cannot change files."
+	aiRouteSession = "A follow-up turn on the session already running in this worktree."
+)
+
 // aiTurnDraftOf is the draft a routed draft turn n of s wrote (phase 10A).
 // It has no manifest: the turn's record is in the session's transcript.
 func aiTurnDraftOf(store aisession.Store, s aisession.Session, n int, home string) AIDraft {
@@ -387,6 +396,7 @@ func aiTurnDraftOf(store aisession.Store, s aisession.Session, n int, home strin
 		Session: string(s.ID), Harness: s.Harness, HarnessName: s.HarnessName,
 		Worktree: tildePath(s.Worktree, home), WorktreeID: s.WorktreeID, Branch: s.Branch,
 		State: string(ai.DraftFailed), StartedBy: s.StartedBy.Kind, CreatedAt: s.CreatedAt, Turn: n,
+		Route: aiwork.Route{Target: aiwork.Session, Session: s.ID, Harness: s.Harness, Ceiling: s.Ceiling, Reason: aiRouteSession},
 	}
 	if raw, err := aisession.ReadTurnDraft(store, s.ID, n); err == nil {
 		var d ai.Draft

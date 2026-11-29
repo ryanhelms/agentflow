@@ -110,6 +110,10 @@ agentflow ai send SESSION "Now add a test for it"
   `ai.sessions.stay`, waiting for a follow-up. With the default of 0 the session
   ends after its turn, as it always did. `ai cancel` stops an idle session at
   once.
+- **Nothing runs between turns.** While a session is `idle`, every file,
+  terminal and permission request the harness sends is refused with
+  `between_turns`, counted and audited like other denials. When a turn ends and
+  a follow-up is possible, agentflow kills the terminals that turn started.
 - **Who may send.** You may send to any session of this repository. An agent may
   send only to a session an agent started, and always gets `needs_confirmation`
   first; its `--yes` is ignored. A session never sends (`nested`), and the
@@ -134,10 +138,26 @@ agentflow ai send SESSION "Now add a test for it"
 | `limit_turns` | `ai.sessions.max_turns` turns are run or queued |
 | `limit_queue` | 3 turns are already queued |
 
+The prompt that runs is the sanitized text: hidden and control characters are
+removed and secrets redacted before the turn is queued, so the harness, the
+transcript and the confirmation all hold the same bytes. The confirmation binds
+the session, its harness and worktree, the ceiling and that prompt. It does not
+bind the session's state or turn count, so an approval still applies after the
+session moves between turns; a raised ceiling makes it stale.
+
 Queued turns are files in the session directory (0600), removed when the turn
-starts or is dropped. Events name the session, the turn number, its state
-(`queued`, `started`, `ended`, `dropped`), who sent it and a code, never the
-prompt.
+starts or is dropped. Each record and its prompt carry an HMAC under the
+session's answer key. The host runs a queued turn only when its MAC is valid,
+its number is the next turn and it is within `ai.sessions.max_turns`; it
+refuses a prompt file that is a link. Any other file drops the whole queue
+(`protocol`, or `limit_turns` past the limit) and the session goes on. Events
+name the session, the turn number, its state (`queued`, `started`, `ended`,
+`dropped`), who sent it and a code, never the prompt.
+
+A draft that agentflow routes into a session as a turn (see
+[ai-drafts.md](ai-drafts.md)) and whose answer passes the draft answer limit
+fails with `answer_too_large`; the rest of the answer is discarded, and the
+session stays.
 
 ## Requests and answers
 

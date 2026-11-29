@@ -41,6 +41,11 @@ type fakeManager struct {
 	// the follow-ups queued.
 	startedBy string
 	follows   []aisession.FollowUp
+	// turns, state and ceiling change the fake session between calls
+	// (F4); zero values keep the defaults.
+	turns   int
+	state   aisession.State
+	ceiling string
 }
 
 var fake = &fakeManager{}
@@ -60,6 +65,7 @@ func resetFake(t *testing.T) *fakeManager {
 	defer fake.mu.Unlock()
 	fake.requesters, fake.starts, fake.answers, fake.cancels, fake.refuse = nil, nil, nil, 0, nil
 	fake.startedBy, fake.follows = aisession.RequesterAgent, nil
+	fake.turns, fake.state, fake.ceiling = 0, "", ""
 	// A test binary has no terminal and may run inside an agent: name the
 	// requester explicitly where a test needs a person.
 	for _, name := range []string{"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "AGENTFLOW_CODEX_HOST_ACTIVE", app.SessionEnv} {
@@ -132,12 +138,18 @@ func (f *fakeManager) Get(ctx context.Context, id aisession.ID) (aisession.Sessi
 		return aisession.Session{}, nil, &aisession.Refusal{Code: aisession.AnswerNotFound, Message: "no such session"}
 	}
 	f.mu.Lock()
-	by := f.startedBy
+	by, turns, state, ceiling := f.startedBy, f.turns, f.state, f.ceiling
 	f.mu.Unlock()
 	if by == "" {
 		by = aisession.RequesterAgent
 	}
-	return aisession.Session{ID: id, Harness: "fake", State: aisession.StateWaiting, Turns: 1,
+	if turns == 0 {
+		turns = 1
+	}
+	if state == "" {
+		state = aisession.StateWaiting
+	}
+	return aisession.Session{ID: id, Harness: "fake", State: state, Turns: turns, Ceiling: ceiling,
 			StartedBy: aisession.Requester{Kind: by}},
 		[]aisession.AskRecord{{ID: testAsk, Session: id, Kind: aisession.KindWrite, Paths: []string{"src/hello.txt"}, Reason: aisession.ReasonCeiling, CanAllow: true, Fingerprint: "f00d"}}, nil
 }
@@ -172,6 +184,12 @@ func (f *fakeManager) Prune(context.Context) error { return nil }
 // StartGroup is phase 9's group start; no ops test reaches it yet.
 func (f *fakeManager) StartGroup(context.Context, []aisession.StartRequest) ([]aisession.Session, error) {
 	return nil, errors.New("fakeManager: StartGroup is not used")
+}
+
+// TurnDraft is the fake Manager's routed draft lookup: it has none.
+func (f *fakeManager) TurnDraft(ctx context.Context, id aisession.ID, turn int) (aisession.Session, []byte, error) {
+	f.record(ctx)
+	return aisession.Session{}, nil, aisession.ErrNoSession
 }
 
 func (f *fakeManager) FollowUp(ctx context.Context, id aisession.ID, _ string, fu aisession.FollowUp) (aisession.FollowUp, error) {

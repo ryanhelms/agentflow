@@ -5,6 +5,7 @@ import (
 
 	"github.com/ryanhelms/agentflow/internal/ai"
 	"github.com/ryanhelms/agentflow/internal/aisession"
+	"github.com/ryanhelms/agentflow/internal/aiwork"
 )
 
 // Phase 7 AI projection state (lane 7.2). The contract is in the ADR,
@@ -113,6 +114,9 @@ type AIDraft struct {
 	// Turn is the follow-up turn that wrote a routed draft; 0 for a draft
 	// session (phase 10A, ADR "Phase 10A AI projection additions").
 	Turn int `json:"turn"`
+	// Route is where the draft ran: draft (a fresh draft session) or
+	// session (a follow-up turn on the session running in the worktree).
+	Route aiwork.Route `json:"route"`
 }
 
 type AISession struct {

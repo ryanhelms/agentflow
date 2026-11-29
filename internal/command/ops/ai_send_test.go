@@ -10,6 +10,7 @@ import (
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/command/commandtest"
+	"github.com/ryanhelms/agentflow/internal/command/ops"
 )
 
 // TestAgentSendAlwaysNeedsConfirmation: R30. An agent's agentflow_ai_send
@@ -42,7 +43,7 @@ func TestAgentSendAlwaysNeedsConfirmation(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &pending); err != nil {
 		t.Fatal(err)
 	}
-	if pending.Summary.Session != testSession || pending.Summary.Turn != 2 || pending.Summary.Ceiling != aisession.CeilingConfirm || pending.Summary.Prompt != "Again" {
+	if pending.Summary.Session != testSession || pending.Summary.Ceiling != aisession.CeilingConfirm || pending.Summary.Prompt != "Again" {
 		t.Errorf("summary %+v", pending.Summary)
 	}
 	in["confirm_token"] = pending.Token
@@ -89,5 +90,63 @@ func TestAISendCLI(t *testing.T) {
 		if err := dispatch(t, env, inv, bad...); err == nil {
 			t.Errorf("%v accepted", bad[:3])
 		}
+	}
+}
+
+// F4: an approval survives the session moving between turns; the session,
+// prompt, harness and ceiling stay bound, and a raised ceiling changes the
+// summary the approval was given for.
+func TestAISendApprovalBinding(t *testing.T) {
+	f := newFixture(t)
+	m := resetFake(t)
+	if err := os.WriteFile(filepath.Join(f.app.Home, "config.yml"), []byte("autonomy: {local: auto, remote: auto}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := app.Open(t.Context(), f.dir, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, _ := aiTool(t, a, "agentflow_ai_send")
+	in := map[string]any{"session": string(testSession), "prompt": "Again"}
+	text, _ := callText(t, cs, "agentflow_ai_send", in)
+	var pending struct {
+		Token string `json:"confirm_token"`
+	}
+	if err := json.Unmarshal([]byte(text), &pending); err != nil || pending.Token == "" {
+		t.Fatalf("first call: %s", text)
+	}
+	m.mu.Lock()
+	m.turns, m.state = 2, aisession.StateIdle
+	m.mu.Unlock()
+	in["confirm_token"] = pending.Token
+	if text, isErr := callText(t, cs, "agentflow_ai_send", in); isErr || len(m.follows) != 1 {
+		t.Fatalf("the approval failed after the session went idle: %s", text)
+	}
+
+	m.mu.Lock()
+	m.startedBy, m.turns, m.state = aisession.RequesterPerson, 0, ""
+	m.mu.Unlock()
+	person := aisession.WithRequester(t.Context(), aisession.Requester{Kind: aisession.RequesterPerson, Surface: aisession.SurfaceTerminal, Client: "cli"})
+	o := ops.AIOptions(f.app)
+	before, err := f.app.AISendPrepare(person, o, testSession, "Again")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	m.turns, m.state = 3, aisession.StateRunning
+	m.mu.Unlock()
+	same, err := f.app.AISendPrepare(person, o, testSession, "Again")
+	if err != nil || same != before {
+		t.Errorf("turn and state changed the summary: %+v, %+v, %v", before, same, err)
+	}
+	m.mu.Lock()
+	m.ceiling = aisession.CeilingConfirm
+	m.mu.Unlock()
+	raised, err := f.app.AISendPrepare(person, o, testSession, "Again")
+	if err != nil || raised == before || raised.Ceiling != aisession.CeilingConfirm {
+		t.Errorf("a raised ceiling kept the summary: %+v, %+v, %v", before, raised, err)
+	}
+	if other, _ := f.app.AISendPrepare(person, o, testSession, "Something else"); other == before {
+		t.Error("another prompt kept the summary")
 	}
 }

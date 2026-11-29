@@ -20,21 +20,22 @@ type AISendResult struct {
 	Next string `json:"next"`
 }
 
-// AISendPlan is the confirmation summary of ai send: which session gets
-// the prompt, its harness and worktree, the turn it would be, and the
-// ceiling it keeps.
+// AISendPlan is the confirmation summary of ai send, bound into the
+// approval: which session gets the prompt, its harness and worktree, the
+// ceiling the turn runs under, and the exact prompt that runs. The
+// session's state and turn count are not in it (F4): they change between
+// turns, and an approval must not fail for that. A raised ceiling changes
+// it, so an approval given before the raise no longer applies.
 type AISendPlan struct {
 	Session  aisession.ID `json:"session"`
 	Harness  string       `json:"harness"`
 	Worktree string       `json:"worktree"`
-	State    string       `json:"state"`
-	Turn     int          `json:"turn"`
 	Ceiling  string       `json:"ceiling,omitempty"`
 	// Asks says how the session's writes and commands are decided: "your
 	// allow rules" for a session a person started, "every write asks" for
 	// one at the confirm ceiling.
 	Asks   string `json:"asks"`
-	Prompt string `json:"prompt"` // the first 4 KiB
+	Prompt string `json:"prompt"` // sanitized: the bytes the session gets (M1)
 }
 
 func sendRefusal(code, msg, fix string) error {
@@ -67,6 +68,8 @@ func (a *App) AISendPrepare(ctx context.Context, o aisession.Options, id aisessi
 	if req.Kind == "" {
 		req.Kind = aisession.RequesterAgent
 	}
+	// The Manager queues exactly this sanitized text (M1).
+	prompt = aisession.Sanitize(prompt, aisession.MaxPrompt)
 	if err := aisession.CheckFollowUp(s, req, aisession.FollowUp{}, len(prompt), maxTurns(o)); err != nil {
 		return AISendPlan{}, refused(err)
 	}
@@ -76,8 +79,7 @@ func (a *App) AISendPrepare(ctx context.Context, o aisession.Options, id aisessi
 	if ceiling == aisession.CeilingConfirm || s.StartedBy.Kind != aisession.RequesterPerson || req.Kind != s.StartedBy.Kind {
 		ceiling, asks = aisession.CeilingConfirm, "every write and command asks you"
 	}
-	return AISendPlan{Session: s.ID, Harness: s.Harness, Worktree: tildePath(s.Worktree), State: string(s.State),
-		Turn: max(s.Turns, 1) + s.Queued + 1, Ceiling: ceiling, Asks: asks, Prompt: aisession.Sanitize(prompt, aisession.MaxPrompt)}, nil
+	return AISendPlan{Session: s.ID, Harness: s.Harness, Worktree: tildePath(s.Worktree), Ceiling: ceiling, Asks: asks, Prompt: prompt}, nil
 }
 
 // AISend queues the turn.

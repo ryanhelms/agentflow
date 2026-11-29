@@ -23,6 +23,7 @@ import (
 // -32800. No message echoes a path or the agent's own text.
 
 var verdictMessages = map[string]string{
+	VerdictBetweenTurns:    "no turn is running: the session waits for its next prompt",
 	VerdictOutsideWorktree: "the path is outside the session's worktree",
 	VerdictGitDir:          "git directories are not accessible",
 	VerdictRelative:        "the path must be absolute",
@@ -674,6 +675,10 @@ func (h *host) terminalUnchanged(cmd *Command, cwdAbs string) bool {
 func (h *host) terminal(p acp.TerminalRequest) (*terminal, error) {
 	if h.wrongSession(p.SessionID) {
 		return nil, denied(VerdictWrongSession)
+	}
+	if h.betweenTurns() {
+		h.refuseBetweenTurns(&Request{Session: h.id, Kind: KindTerminal})
+		return nil, denied(VerdictBetweenTurns)
 	}
 	t, ok := h.terms.get(p.TerminalID)
 	if !ok {

@@ -137,8 +137,14 @@ func (h *host) draftAnswer(ctx context.Context, text string) {
 	h.mu.Lock()
 	if h.overflow || h.answer.Len()+len(text) > MaxDraftAnswer {
 		h.overflow = true
+		h.answer.Reset()
+		routed := h.turnDraft != nil
 		h.mu.Unlock()
-		h.stopSoon(ctx, CodeAnswerTooLarge)
+		// A routed draft turn past the cap fails only its draft; the rest
+		// of its answer is discarded and the session goes on (ruling 4).
+		if !routed {
+			h.stopSoon(ctx, CodeAnswerTooLarge)
+		}
 		return
 	}
 	h.answer.WriteString(text)

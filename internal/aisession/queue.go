@@ -2,9 +2,13 @@ package aisession
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -120,7 +124,60 @@ func writeExclusive(path string, b []byte) error {
 	return werr
 }
 
-// enqueue checks s with check and writes the turn under the store lock.
+// turnMAC authenticates one queued turn: its record and its prompt, under
+// the session's answer.key, as answers are. A record written into the
+// store by anything but enqueue does not carry it and is dropped.
+func turnMAC(key, record, prompt []byte) string {
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("agentflow-turn v1\x00"))
+	mac.Write(record)
+	mac.Write([]byte{0})
+	mac.Write(prompt)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// turnFiles are the three files of queued turn n.
+func (s *fileStore) turnFiles(id ID, n int) (record, prompt, mac string) {
+	dir := s.path(id, queueDir)
+	return filepath.Join(dir, queueName(n, ".json")), filepath.Join(dir, queueName(n, ".prompt")), filepath.Join(dir, queueName(n, ".mac"))
+}
+
+// removeTurn removes turn n's files; a link is removed, never followed.
+func (s *fileStore) removeTurn(id ID, n int) {
+	record, prompt, mac := s.turnFiles(id, n)
+	_ = os.Remove(record)
+	_ = os.Remove(prompt)
+	_ = os.Remove(mac)
+}
+
+// readRegular reads path only when it is a regular file (not a link),
+// at most limit bytes. The opened file must be the one Lstat saw, so a
+// link swapped in between is refused too.
+func readRegular(path string, limit int) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > int64(limit) {
+		return nil, errBadTurn
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if got, err := f.Stat(); err != nil || !os.SameFile(info, got) {
+		return nil, errBadTurn
+	}
+	b, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err != nil || len(b) > limit {
+		return nil, errBadTurn
+	}
+	return b, nil
+}
+
+// enqueue checks s with check and writes the turn under the store lock:
+// its record, its prompt and their MAC, each 0600 with O_EXCL.
 func (s *fileStore) enqueue(id ID, prompt string, f FollowUp, check func(Session) error) (FollowUp, Session, error) {
 	var out Session
 	err := s.locked(func() error {
@@ -135,8 +192,12 @@ func (s *fileStore) enqueue(id ID, prompt string, f FollowUp, check func(Session
 			return err
 		}
 		dir := s.path(id, queueDir)
-		if _, err := os.Stat(filepath.Join(dir, queueClosedFile)); err == nil {
+		if _, err := os.Lstat(filepath.Join(dir, queueClosedFile)); err == nil {
 			return refuse(AnswerNotFound, "The session takes no more turns.", "Start a new one with agentflow ai run.")
+		}
+		key, err := s.AnswerKey(id)
+		if err != nil {
+			return err
 		}
 		if err := mkdirPrivate(dir); err != nil {
 			return err
@@ -146,18 +207,24 @@ func (s *fileStore) enqueue(id ID, prompt string, f FollowUp, check func(Session
 		if err != nil {
 			return err
 		}
-		promptPath := filepath.Join(dir, queueName(f.Turn, ".prompt"))
+		// F5: files a dropped record left under this number are not a
+		// queued turn (Queued does not count them): remove them first.
+		s.removeTurn(id, f.Turn)
+		record, promptPath, macPath := s.turnFiles(id, f.Turn)
 		if err := writeExclusive(promptPath, []byte(prompt)); err != nil {
 			return err
 		}
-		if err := writeExclusive(filepath.Join(dir, queueName(f.Turn, ".json")), b); err != nil {
-			_ = os.Remove(promptPath)
+		if err := writeExclusive(macPath, []byte(turnMAC(key, b, []byte(prompt)))); err != nil {
+			s.removeTurn(id, f.Turn)
+			return err
+		}
+		if err := writeExclusive(record, b); err != nil {
+			s.removeTurn(id, f.Turn)
 			return err
 		}
 		sess.Queued++
 		if err := s.write(sess); err != nil {
-			_ = os.Remove(promptPath)
-			_ = os.Remove(filepath.Join(dir, queueName(f.Turn, ".json")))
+			s.removeTurn(id, f.Turn)
 			return err
 		}
 		out = sess
@@ -166,7 +233,8 @@ func (s *fileStore) enqueue(id ID, prompt string, f FollowUp, check func(Session
 	return f, out, err
 }
 
-// queued lists the queued turn numbers, lowest first; the lock is held.
+// queuedLocked lists the queued turn numbers, lowest first; the lock is
+// held.
 func (s *fileStore) queuedLocked(id ID) []int {
 	entries, err := os.ReadDir(s.path(id, queueDir))
 	if err != nil {
@@ -186,15 +254,30 @@ func (s *fileStore) queuedLocked(id ID) []int {
 	return ns
 }
 
-// dequeue takes the lowest queued turn: its record and prompt, both files
-// removed before it returns, Queued lowered and Turns set to its number.
-// With none queued and closeEmpty, the queue is closed in the same lock.
-func (s *fileStore) dequeue(id ID, closeEmpty bool) (FollowUp, string, bool, error) {
-	var (
-		f      FollowUp
-		prompt string
-		found  bool
-	)
+// taken is what dequeue found.
+type taken struct {
+	f      FollowUp
+	prompt string
+	found  bool
+	// sess is session.json as written, prev its state before: dequeue
+	// moves an idle session to running in the same update that sets Turns.
+	sess Session
+	prev State
+	// dropped are the turns a bad record made dropQueue remove, with the
+	// code to publish them with.
+	dropped []FollowUp
+	code    string
+}
+
+// dequeue takes the lowest queued turn when it is turn expect, at most
+// maxTurns, and its record and prompt carry a valid MAC; both files are
+// removed before it returns, Queued is lowered, and Turns set to its number
+// in the update that moves an idle session to running. A record that fails
+// any of these drops the whole queue (its numbering no longer holds), the
+// session going on. With none queued and closeEmpty, the queue is closed in
+// the same lock.
+func (s *fileStore) dequeue(id ID, closeEmpty bool, expect, maxTurns int) (taken, error) {
+	var t taken
 	err := s.locked(func() error {
 		sess, err := s.read(id)
 		if err != nil {
@@ -212,25 +295,69 @@ func (s *fileStore) dequeue(id ID, closeEmpty bool) (FollowUp, string, bool, err
 			return nil
 		}
 		n := ns[0]
-		jsonPath, promptPath := filepath.Join(dir, queueName(n, ".json")), filepath.Join(dir, queueName(n, ".prompt"))
-		b, rerr := os.ReadFile(jsonPath)
-		p, perr := os.ReadFile(promptPath)
-		_ = os.Remove(promptPath)
-		_ = os.Remove(jsonPath)
-		sess.Queued = max(sess.Queued-1, 0)
-		if rerr != nil || perr != nil || json.Unmarshal(b, &f) != nil || f.Turn != n || len(p) > PromptLimit(f) {
-			// A record that does not load is dropped, never run.
-			f = FollowUp{Turn: n}
-			if werr := s.write(sess); werr != nil {
-				return werr
-			}
-			return errBadTurn
+		record, promptPath, macPath := s.turnFiles(id, n)
+		b, rerr := readRegular(record, 64<<10)
+		p, perr := readRegular(promptPath, MaxDraftPrompt)
+		mac, merr := readRegular(macPath, 128)
+		key, kerr := s.AnswerKey(id)
+		s.removeTurn(id, n)
+		var f FollowUp
+		bad := ""
+		switch {
+		case rerr != nil || perr != nil || merr != nil || kerr != nil || json.Unmarshal(b, &f) != nil || f.Turn != n:
+			bad = CodeProtocol
+		case !hmac.Equal(mac, []byte(turnMAC(key, b, p))):
+			bad = CodeProtocol
+		case n != expect || len(p) > PromptLimit(f):
+			bad = CodeProtocol
+		case n > maxTurns:
+			bad = RefuseLimitTurns
 		}
+		if bad != "" {
+			t.dropped = append([]FollowUp{{Turn: n}}, s.dropQueueLocked(id, false)...)
+			t.code = bad
+			sess.Queued = 0
+			return s.write(sess)
+		}
+		sess.Queued = max(sess.Queued-1, 0)
 		sess.Turns = n
-		prompt, found = string(p), true
-		return s.write(sess)
+		t.prev = sess.State
+		if sess.State == StateIdle {
+			sess.State = StateRunning
+		}
+		if err := s.write(sess); err != nil {
+			return err
+		}
+		t.f, t.prompt, t.found, t.sess = f, string(p), true, sess
+		return nil
 	})
-	return f, prompt, found, err
+	if err == nil && len(t.dropped) > 0 {
+		return t, errBadTurn
+	}
+	return t, err
+}
+
+// dropQueueLocked removes every queued turn, closing the queue when close
+// is set, and returns the dropped records; the lock is held.
+func (s *fileStore) dropQueueLocked(id ID, close bool) []FollowUp {
+	var dropped []FollowUp
+	dir := s.path(id, queueDir)
+	for _, n := range s.queuedLocked(id) {
+		var f FollowUp
+		record, _, _ := s.turnFiles(id, n)
+		if b, err := readRegular(record, 64<<10); err == nil && json.Unmarshal(b, &f) == nil && f.Turn == n {
+			dropped = append(dropped, f)
+		} else {
+			dropped = append(dropped, FollowUp{Turn: n})
+		}
+	}
+	_ = os.RemoveAll(dir)
+	if close {
+		if err := mkdirPrivate(dir); err == nil {
+			_ = writePrivate(filepath.Join(dir, queueClosedFile), nil)
+		}
+	}
+	return dropped
 }
 
 // dropQueue removes every queued turn and closes the queue, under the
@@ -238,19 +365,7 @@ func (s *fileStore) dequeue(id ID, closeEmpty bool) (FollowUp, string, bool, err
 func (s *fileStore) dropQueue(id ID) []FollowUp {
 	var dropped []FollowUp
 	_ = s.locked(func() error {
-		dir := s.path(id, queueDir)
-		for _, n := range s.queuedLocked(id) {
-			var f FollowUp
-			if b, err := os.ReadFile(filepath.Join(dir, queueName(n, ".json"))); err == nil && json.Unmarshal(b, &f) == nil {
-				dropped = append(dropped, f)
-			} else {
-				dropped = append(dropped, FollowUp{Turn: n})
-			}
-		}
-		_ = os.RemoveAll(dir)
-		if err := mkdirPrivate(dir); err == nil {
-			_ = writePrivate(filepath.Join(dir, queueClosedFile), nil)
-		}
+		dropped = s.dropQueueLocked(id, true)
 		if sess, err := s.read(id); err == nil && sess.Queued != 0 {
 			sess.Queued = 0
 			_ = s.write(sess)
@@ -329,6 +444,13 @@ func (m *manager) FollowUp(ctx context.Context, id ID, prompt string, f FollowUp
 		return FollowUp{}, err
 	}
 	maxTurns := maxTurnsOf(user)
+	// M1: an ai send prompt is sanitized once, here: the queued file, the
+	// prompt the harness gets, the transcript and the confirmation summary
+	// all hold these exact bytes. A routed draft prompt is phase 8's.
+	if f.Feature == "" {
+		prompt = Sanitize(prompt, MaxPrompt)
+		f.Record = prompt
+	}
 	f.By = req
 	f.Turn = 0
 	f.Queued = m.o.Now().UTC()
@@ -344,6 +466,26 @@ func (m *manager) FollowUp(ctx context.Context, id ID, prompt string, f FollowUp
 	}
 	newEvents(m.o, sess).turn(ctx, sess.ID, out, bus.TurnQueued, "")
 	return out, nil
+}
+
+// TurnDraft returns the session and turn's draft.json, nil until written.
+func (m *manager) TurnDraft(ctx context.Context, id ID, turn int) (Session, []byte, error) {
+	st, err := m.store()
+	if err != nil {
+		return Session{}, nil, err
+	}
+	s, err := m.scoped(ctx, st, id)
+	if err != nil {
+		return Session{}, nil, err
+	}
+	if s.Kind != "" || turn < 2 {
+		return Session{}, nil, ErrNoSession
+	}
+	b, err := ReadTurnDraft(st, id, turn)
+	if errors.Is(err, ErrNoSession) {
+		return s, nil, nil
+	}
+	return s, b, err
 }
 
 // turn publishes ai.session.turn: IDs, codes and counts only.
