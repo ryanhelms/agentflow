@@ -197,7 +197,12 @@ Agentflow filters the context before it builds the prompt:
   before the draft's diffs begin is not recognised: a commit draft sees only the
   staged change, so a staged rename of such a file is sent;
 - it shows hidden and control characters as visible codes;
-- it redacts token shapes it knows;
+- it redacts token shapes it knows, and the value of every assignment (`=`, `:=` or `:`)
+  to a name holding password, passwd, secret, token, api key, access key, private key
+  or credential, quoted or not (`AWS_SECRET_ACCESS_KEY=...` becomes
+  `AWS_SECRET_ACCESS_KEY=[redacted]`). Placeholders such as `$VAR`, `${{ ... }}`,
+  `<...>` and `***` are kept. Code in a diff can be redacted too (`token := [redacted]`);
+  transcripts are redacted the same way;
 - it cuts each part to its size limit, and refuses a prompt larger than the limit
   (`too_large`);
 - it refuses the draft (`secret_in_context`) when a secret is still found after
