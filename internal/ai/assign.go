@@ -27,11 +27,12 @@ var assignNameRe = regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]*(?:password|passwd|s
 
 // hiddenRe is what never joins or breaks a word for the match: a
 // <U+XXXX> code (as visible and aisession.Visible write a hidden
-// character), with the rest of a terminal sequence an escape code starts,
-// and a raw terminal sequence. The two-byte escapes (ESC and one letter)
+// character, and 'U+XXXX' as labelText leaves it in a part's name), with
+// the rest of a terminal sequence an escape code starts, and a raw
+// terminal sequence. The two-byte escapes (ESC and one letter)
 // leave their letter, which can only lengthen a name.
-var hiddenRe = regexp.MustCompile(`<U\+001B>(?:\[[0-?]*[ -/]*[@-~]|\][^\n]*?(?:<U\+0007>|<U\+001B>\\)|[ -/]+[0-~])?` +
-	`|<U\+[0-9A-Fa-f]{4,6}>` +
+var hiddenRe = regexp.MustCompile(`[<']U\+001B[>'](?:\[[0-?]*[ -/]*[@-~]|\][^\n]*?(?:[<']U\+0007[>']|[<']U\+001B[>']\\)|[ -/]+[0-~])?` +
+	`|[<']U\+[0-9A-Fa-f]{4,6}[>']` +
 	`|\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|[ -/]+[0-~])?`)
 
 // redactAssignments replaces the value of every assignment (=, :=, :, or
@@ -143,15 +144,16 @@ func assignValue(s string, i int, url bool) (start, end int, quoted bool) {
 
 var (
 	callRe  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*\(`)
-	countRe = regexp.MustCompile(`(?i)(?:tokens|length|len|ttl|limit|count|size|timeout|expiry|expires|seconds|age|bits|bytes|max|min)$`)
+	countRe = regexp.MustCompile(`(?i)(?:tokens|[_.\-](?:length|len|ttl|limit|count|size|timeout|expiry|expires|seconds|age|bits|bytes|max|min))$`)
 	numRe   = regexp.MustCompile(`^-?[0-9][0-9_.]*(?:ms|s|m|h|d)?$`)
 )
 
 // keepValue reports whether a value holds no secret: a placeholder (empty,
 // $VAR, ${...}, ${{ ... }}, only asterisks, already [redacted]); and, when
 // bare, a call (getToken(), os.Getenv(...)), nil, null, none, true, false
-// or undefined, or a number given to a count-like name (max_tokens: 1024,
-// TOKEN_TTL=3600).
+// or undefined, or a number given to a count-like name: one that ends in
+// "tokens", or in _ - or . and a word such as length, ttl, limit or max
+// (max_tokens: 1024, TOKEN_TTL=3600, but not PASSWORD_ADMIN=1234).
 func keepValue(name, v string, quoted bool) bool {
 	t := strings.TrimSpace(v)
 	switch {

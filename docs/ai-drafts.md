@@ -238,18 +238,20 @@ It keeps these values:
 - placeholders: `$VAR`, `${{ ... }}`, `<...>`, `***` and an empty value;
 - calls such as `getToken()` and `os.Getenv(...)`;
 - `nil`, `null`, `none`, `true`, `false` and `undefined`;
-- numbers given to count-like names, such as `max_tokens: 1024` and `TOKEN_TTL=3600`.
+- numbers given to count-like names: names that end in `tokens`, or in `_`, `-` or `.`
+  and a word such as `length`, `ttl`, `limit` or `max` (`max_tokens: 1024`,
+  `TOKEN_TTL=3600`).
 
 It does not treat `==` as an assignment.
 
 Agentflow applies it to every part of the context, to part and target names, to a
 ticket's text in the manifest, and to the harness's answer. Text in a name is
-redacted, never refused. The last check on the built prompt uses it too, so an assignment that reaches the
-prompt unredacted refuses the draft (`secret_in_context`).
+redacted, never refused. The last check on the built prompt uses it too, so an
+assignment that reaches the prompt unredacted refuses the draft (`secret_in_context`).
 
 Session transcripts, permission questions, `ai compare` diffs and the prompts you type
-for `ai run`, `ai send` and `ai resume` redact token shapes only. So does the
-`agentflow commit` secret check.
+for `ai run`, `ai send` and `ai resume` redact token shapes only. The `agentflow commit`
+secret check does not use this rule and has not changed.
 
 Shapes it does not catch:
 
@@ -262,6 +264,8 @@ Shapes it does not catch:
   (`password=p&ss` sends `&ss`);
 - a value written as a call (`password=Hunter2(x)`), or one of the kept words;
 - a quoted value after `==` (`password == 'hunter2'`);
+- a name right after a broken terminal code (`ESC[TOKEN=...`): the code takes the
+  name's first letter;
 - a secret a harness writes in pieces across separate transcript chunks.
 
 ## How a draft runs

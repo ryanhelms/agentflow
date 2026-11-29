@@ -67,3 +67,19 @@ func TestManifestTextRedactsAssignments(t *testing.T) {
 		t.Error("the hint's value is sent")
 	}
 }
+
+// taskFeature is a feature whose own task holds an assignment, which no
+// filter step touches: the last check on the built prompt refuses it.
+type taskFeature struct{ *aitest.Feature }
+
+func (taskFeature) Task() string { return "Write it. TOKEN=abc123xyz" }
+
+func TestLastCheckRefusesUnredactedPrompt(t *testing.T) {
+	r := newRig(t, acptest.Draft(), commitOn())
+	restore := ai.Replace(taskFeature{&aitest.Feature{}})
+	t.Cleanup(restore)
+	_, err := ai.Prepare(person(), r.a, r.o, ai.Request{Feature: ai.FeatureCommit})
+	if code(t, err) != ai.CodeSecretInContext {
+		t.Fatalf("prepared: %v", err)
+	}
+}

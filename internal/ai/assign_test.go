@@ -2,6 +2,7 @@ package ai
 
 import (
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -33,7 +34,14 @@ var mustRedact = map[string]string{
 	`password = "nil"`:                                               `password = "` + red + `"`,
 	"TOKEN=nilly":                                                    "TOKEN=" + red,
 	"token_limit=abc123":                                             "token_limit=" + red,
-	"password=getpass":                                               "password=" + red,
+	"PASSWORD_ADMIN=12345678":                                        "PASSWORD_ADMIN=" + red,
+	"secret_message: 1234":                                           "secret_message: " + red,
+	"API_KEY_STAGE=20261129":                                         "API_KEY_STAGE=" + red,
+	"passwordmax=1234":                                               "passwordmax=" + red,
+	// labelText's form of a code in a part's name.
+	"API_TOKEN='U+200B'value": "API_TOKEN='U+200B'" + red,
+	"pass'U+200B'word=value":  "pass'U+200B'word=" + red,
+	"password=getpass":        "password=" + red,
 	// A quoted value after => is redacted; == and => are no assignment.
 	"password => 'x'":   "password => '" + red + "'",
 	`token => "abc123"`: `token => "` + red + `"`,
@@ -73,6 +81,9 @@ var mustKeep = []string{
 	"max_tokens: 1024",
 	"TOKEN_TTL=3600",
 	"password_min_length: 12",
+	"maxTokens: 4096",
+	"TOKEN_MAX_AGE=86400",
+	"secret.size=32",
 	"token=nil",
 	"password: null",
 	"secret = None",
@@ -250,4 +261,83 @@ func TestAnswerCleaningRedactsAssignments(t *testing.T) {
 	if !found {
 		t.Errorf("no redacted issue: %+v", issues)
 	}
+}
+
+// A hidden character in a part's label or source neither hides an
+// assignment from the redaction nor trips the last check after it.
+func TestHiddenLabelsRedacted(t *testing.T) {
+	for _, label := range []string{"pass\u200bword=v4lueZZ", "API_TOKEN=\u200bv4lueZZ", "\x1b[31mAWS_SECRET_ACCESS_KEY\x1b[0m=v4lueZZ"} {
+		parts, err := Filter([]Part{{Kind: PartTask, Label: label, Source: label, Text: "x"}}, FilterOptions{Root: "/nowhere"})
+		if err != nil {
+			t.Fatalf("%q: %v", label, err)
+		}
+		built := PromptBuilder{Feature: FeatureCommit, Task: "Task.", Example: "{}", Parts: parts}.Build()
+		if strings.Contains(built.Prompt, "v4lueZZ") || PromptSecret(built.Prompt) {
+			t.Errorf("%q: label %q, source %q sent", label, parts[0].Label, parts[0].Source)
+		}
+	}
+}
+
+// headAssignmentRe and headRedact are the rule of head 4768855, kept as
+// an oracle: wherever it removed a value, the new rule removes it too,
+// unless the case is one docs/ai-drafts.md lists as kept.
+var headAssignmentRe = regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]*(?:password|passwd|secret|token|api[ _.\-]?key|access[ _.\-]?key|private[ _.\-]?key|credential)[A-Za-z0-9_.\-]*)` +
+	`(\\?["']?[ \t]*(?::=|[:=])[ \t]*)` +
+	`(\\"[^"\n]*?\\"|"[^"\n]*"|'[^'\n]*'|<[^<>\n]*>|[^\s"'\x60,;]+)`)
+
+func headRedact(s string) string {
+	return headAssignmentRe.ReplaceAllStringFunc(s, func(m string) string {
+		sub := headAssignmentRe.FindStringSubmatch(m)
+		v := strings.Trim(sub[3], `\"'`)
+		if v == "" || v == red || strings.HasPrefix(v, "$") || strings.HasPrefix(sub[3], "<") && strings.HasSuffix(sub[3], ">") || strings.Trim(v, "*") == "" {
+			return m
+		}
+		return sub[1] + sub[2] + red
+	})
+}
+
+func TestNeverLessThanHead(t *testing.T) {
+	names := []string{"password", "DB_PASSWORD_PROD", "AWS_SECRET_ACCESS_KEY", "api-key", "API key", "x-token", "PASSWORD_ADMIN",
+		"secret_message", "API_KEY_STAGE", "max_tokens", "TOKEN_TTL", "client.secret", `"api_key"`, "--private-key", "GOOGLE_CREDENTIALS"}
+	ops := []string{"=", ": ", " = ", ":=", " := ", "=>", " => ", "==", "::"}
+	values := []string{"hunter2", "12345678", "20261129", `"quoted12"`, "'single12'", `\"esc12\"`, "p@ss/w0rd", "abc&def", "abc|def", "abc;def",
+		"abc$(def)", "nil", "true", "getToken()", "Hunter2(x)", "eyJ.a.b", "Zq9", "wJalrXUtnFEMI/K7MDENG"}
+	for _, n := range names {
+		for _, op := range ops {
+			for _, v := range values {
+				s := "a " + n + op + v + " b"
+				if headRedact(s) == s {
+					continue
+				}
+				got := redactAssignments(s)
+				core := strings.Trim(v, `\"'`)
+				if !strings.Contains(got, core) {
+					continue
+				}
+				if reason := documentedKeep(n, op, core); reason == "" {
+					t.Errorf("head redacts %q, the new rule sends %q", s, got)
+				}
+			}
+		}
+	}
+}
+
+// documentedKeep names the docs/ai-drafts.md gap a case falls in, or "".
+func documentedKeep(name, op, v string) string {
+	op = strings.TrimSpace(op)
+	switch {
+	case op == "==" || op == "::":
+		return "== is no assignment"
+	case op == "=>" && !strings.ContainsAny(v, `"'`):
+		return "a bare value after =>"
+	case callRe.MatchString(v):
+		return "a call"
+	case strings.ToLower(v) == "nil" || strings.ToLower(v) == "true":
+		return "a kept word"
+	case countRe.MatchString(name) && numRe.MatchString(v):
+		return "a count"
+	case strings.ContainsAny(v, "&|;") || strings.Contains(v, "$("):
+		return "the tail after a shell operator"
+	}
+	return ""
 }
