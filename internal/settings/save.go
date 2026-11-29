@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -242,11 +241,12 @@ func (s *Service) overrideNeedingPerson(p *plan, was, next *config.User) string 
 }
 
 // changedOverrides are the sorted IDs whose entry is added, removed, or
-// differs in anything but its display names.
+// differs in anything but its display names. behaviour is what the loosening
+// rule compares (check_harness.go), so the two rules agree on what changes.
 func changedOverrides(was, next map[string]harnessdef.Definition) []string {
 	var ids []string
 	for id, d := range was {
-		if n, ok := next[id]; !ok || !reflect.DeepEqual(withoutNames(d), withoutNames(n)) {
+		if n, ok := next[id]; !ok || behaviour(d) != behaviour(n) {
 			ids = append(ids, id)
 		}
 	}
@@ -257,13 +257,6 @@ func changedOverrides(was, next map[string]harnessdef.Definition) []string {
 	}
 	slices.Sort(ids)
 	return ids
-}
-
-// withoutNames is d without its display names, the only fields anyone may
-// change. Every other field, a new one included, is compared.
-func withoutNames(d harnessdef.Definition) harnessdef.Definition {
-	d.Name, d.BaseName = "", ""
-	return d
 }
 
 // offered reports whether the change to id only offers a new harness: the

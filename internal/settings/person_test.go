@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/configconsole"
 	"github.com/ryanhelms/agentflow/internal/gitx"
+	"github.com/ryanhelms/agentflow/internal/harness/harnessdef"
 	"github.com/ryanhelms/agentflow/internal/plugin/manifest"
 	"github.com/ryanhelms/agentflow/internal/policy"
 	"github.com/ryanhelms/agentflow/internal/settings"
@@ -334,30 +336,53 @@ func TestOverridePersonOnly(t *testing.T) {
 	}
 }
 
-// Each field of an entry counts on its own, the sign-in check fields and
-// no_version among them.
+// The person-only rule and the loosening rule agree: on every field of a
+// definition, so a new field needs a case, and on an empty list, which is the
+// same as an absent one. What loosens, only a person saves.
 func TestOverridePersonOnlyEachField(t *testing.T) {
 	const checked = "ai:\n  harnesses:\n    overrides:\n      mine:\n        name: Mine\n        command: my-agent\n" +
 		"        kind: adapter\n        status_from: self\n        status_args: [status]\n        status_signed_in: [0]\n" +
 		"        status_signed_out: [1]\n        status_signed_out_line: Signed out\n        status_source: here\n"
-	for field, v := range map[string]any{
-		"status_from":            "base",
-		"status_args":            []string{"whoami"},
-		"status_signed_in":       []int{2},
-		"status_signed_out":      []int{3},
-		"status_signed_out_line": "Not signed in",
-		"status_source":          "there",
-		"no_version":             true,
-	} {
-		t.Run(field, func(t *testing.T) {
-			f := accountFixture(t, checked)
-			cs := change(set(mineID+"."+field, v))
-			for who, ctx := range notPersons(t) {
-				f.refusedNeedsPerson(t, who, func() (any, error) { return f.svc.Save(ctx, cs, "", noGate(t)) })
-			}
-			saves(t, f.saving(asPerson(t), cs))
+	agrees := func(t *testing.T, cs settings.ChangeSet, covered bool) {
+		t.Helper()
+		f := accountFixture(t, checked)
+		pv, err := f.svc.Preview(t.Context(), cs)
+		if err != nil || pv.Status != settings.StatusOK {
+			t.Fatalf("preview %+v, %v", pv, err)
+		}
+		if got := has(codes(pv), "info:loosens"); got != covered {
+			t.Fatalf("loosens = %v, want %v", got, covered)
+		}
+		if !covered {
+			saves(t, f.saving(t.Context(), cs))
+			return
+		}
+		for who, ctx := range notPersons(t) {
+			f.refusedNeedsPerson(t, who, func() (any, error) { return f.svc.Save(ctx, cs, "", noGate(t)) })
+		}
+		saves(t, f.saving(asPerson(t), cs))
+	}
+	values := map[string]any{
+		"name": "Renamed", "base_name": "Other CLI",
+		"kind": "native", "command": "their-agent", "args": []string{"serve"},
+		"version_args": []string{"version"}, "no_version": true, "base_commands": []string{"mine-cli"}, "min_version": "1.2.3",
+		"status_from": "base", "status_args": []string{"whoami"}, "status_signed_in": []int{2}, "status_signed_out": []int{3},
+		"status_signed_out_line": "Not signed in", "credential_env": []string{"MY_TOKEN"}, "config_env": []string{"MY_CONFIG_DIR"},
+		"status_source": "there",
+	}
+	for _, field := range reflect.VisibleFields(reflect.TypeFor[harnessdef.Definition]()) {
+		key, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+		v, ok := values[key]
+		if !ok {
+			t.Fatalf("no case for the field %q", key)
+		}
+		t.Run(key, func(t *testing.T) {
+			agrees(t, change(set(mineID+"."+key, v)), key != "name" && key != "base_name")
 		})
 	}
+	t.Run("empty lists", func(t *testing.T) {
+		agrees(t, change(set(mineID+".version_args", []string{}), set(mineID+".base_commands", []string{})), false)
+	})
 }
 
 // An offered harness is new, defined nowhere else and switched off.

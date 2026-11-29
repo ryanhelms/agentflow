@@ -221,8 +221,13 @@ session. Anyone else is refused (`needs_person`), and a `confirm_token` or an ap
 does not change this.
 
 The rule compares the file before and after the save, so it also covers
-`config set --unset` and `config undo`. Two changes stay open to anyone who may save
-settings:
+`config set --unset` and `config undo`.
+
+Every change this rule covers is also a loosening change, for you too: the Save review
+marks it, and your `console.autonomy` rule applies to it. So is an offer (below), because
+it adds an entry.
+
+Two changes stay open to anyone who may save settings:
 
 - changing an entry's `name` or `base_name`, which are display names only;
 - offering a new harness: an ID that the registry, agentflow, an installed plugin and
