@@ -43,6 +43,13 @@ const hidden = "\u202e\u200b"
 // the fake sends. The valid answers pass each feature's checks; the
 // invalid ones fail them and also carry an unknown key ("operation"),
 // hidden characters and a token shape in a field.
+//
+// Phase 10B: the invalid standup report is empty once cleaned, the invalid
+// eod note names task 99, which the context does not have, and the one
+// finding of the invalid ci answer is dropped by the phase 9 review rules
+// (its file and severity are unknown).
+// The valid ci answer has one finding, for the change as a whole (file 0),
+// so it holds whatever targets the context has.
 var DraftAnswers = map[string]map[string]string{
 	DraftValid: {
 		"commit": `{"message": "feat: add notes\n\nAdd notes.txt with a greeting."}`,
@@ -50,6 +57,11 @@ var DraftAnswers = map[string]map[string]string{
 		"ticket": `{"summary": "Add a greeting to the demo", "description": "Add a greeting line to the demo output."}`,
 		"ac":     `{"checks": [{"criterion": 1, "status": "met", "evidence": "notes.txt is added"}]}`,
 		"reply":  `{"replies": [{"thread": 1, "body": "Fixed in the latest commit."}]}`,
+
+		"standup": `{"report": "Added notes.txt with a greeting.\nNext: open the pull request."}`,
+		"eod":     `{"notes": [{"task": 1, "note": "Added notes.txt with a greeting."}]}`,
+		"ci": `{"summary": "The test check fails because notes.txt has the wrong greeting.", ` +
+			`"findings": [{"file": 0, "severity": "high", "title": "The greeting in notes.txt is wrong", "detail": "The test expects another line."}]}`,
 	},
 	DraftInvalid: {
 		"commit": `{"message": "Added the notes.` + hidden + ` ` + fakeToken + `", "operation": "push"}`,
@@ -57,6 +69,11 @@ var DraftAnswers = map[string]map[string]string{
 		"ticket": `{"summary": "x` + hidden + `", "sections": [{"section": 9, "body": "Token ` + fakeToken + `"}], "operation": "push"}`,
 		"ac":     `{"checks": [{"criterion": 99, "status": "met", "evidence": "done` + hidden + ` ` + fakeToken + `"}], "operation": "push"}`,
 		"reply":  `{"replies": [{"thread": 99, "body": "Fixed` + hidden + ` ` + fakeToken + `"}], "operation": "push"}`,
+
+		"standup": `{"report": "` + hidden + `", "next": "Token ` + fakeToken + `", "operation": "push"}`,
+		"eod":     `{"notes": [{"task": 99, "note": "Fixed` + hidden + ` ` + fakeToken + `"}], "operation": "push"}`,
+		"ci": `{"summary": "Broken` + hidden + `", ` +
+			`"findings": [{"file": 99, "severity": "urgent", "title": "Fix it` + hidden + `", "detail": "Token ` + fakeToken + `"}], "operation": "push"}`,
 	},
 }
 

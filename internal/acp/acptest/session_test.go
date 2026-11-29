@@ -485,12 +485,12 @@ func TestSessionScriptStepsAndPlaceholders(t *testing.T) {
 func TestEveryModeScriptIsCovered(t *testing.T) {
 	for _, mode := range []string{"session-demo", "session-nested", "session-hang", "session-auth",
 		"draft", "draft-invalid", "draft-hostile", "draft-garbage", "draft-hang",
-		"review", "review-invalid", "compare-edit", "delegate-demo", "resume", "resume-noload", "multi-turn"} {
+		"review", "review-invalid", "compare-edit", "delegate-demo", "resume", "resume-noload", "multi-turn", "ci-fix"} {
 		if f, ok := acptest.SessionModeScripts[mode]; !ok || f() == nil {
 			t.Errorf("no script for %s", mode)
 		}
 	}
-	if len(acptest.SessionModeScripts) != 16 {
+	if len(acptest.SessionModeScripts) != 17 {
 		t.Errorf("%d mode scripts", len(acptest.SessionModeScripts))
 	}
 }

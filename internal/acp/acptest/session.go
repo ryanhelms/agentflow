@@ -48,6 +48,11 @@ type SessionScript struct {
 	// first turn's answer, between turns (the read-order tests).
 	LaterSteps []Step `json:"later_steps,omitempty"`
 	AfterFirst []Step `json:"after_first,omitempty"`
+	// For a MultiTurn script: FeatureSteps[f] are played on any turn whose
+	// prompt holds the draft line of feature f, after that turn's other
+	// steps and before its message (phase 10B, phase10b.go). Only Ask,
+	// Update and Sleep steps are played.
+	FeatureSteps map[string][]Step `json:"feature_steps,omitempty"`
 	// After is sent once, shortly after the first session/prompt was
 	// answered: requests a harness makes when no turn runs (phase 10A,
 	// turns.go). Only Ask and Update steps are played.

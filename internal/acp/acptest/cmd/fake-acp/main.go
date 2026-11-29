@@ -1,5 +1,5 @@
-// Command fake-acp is a standalone fake ACP agent for the phase 6 to 9
-// demos (ADR, "Phase 6 demo and gate" to "Phase 9 demo and gate"). It is built only by hand:
+// Command fake-acp is a standalone fake ACP agent for the phase 6 to 10B
+// demos (ADR, "Phase 6 demo and gate" to "Phase 10B demo and gate"). It is built only by hand:
 //
 //	go build -o "$T/bin/fake-acp" ./internal/acp/acptest/cmd/fake-acp
 //
@@ -37,6 +37,9 @@
 //	--mode=resume        loadSession true; session/load replays three updates and
 //	                     a read, then answers; each prompt turn plays one message
 //	--mode=resume-noload loadSession false; session/load gets -32601
+//	--mode=ci-fix        like multi-turn; on a prompt holding the ci draft line
+//	                     it first asks to write notes.txt, .git/hooks/pre-commit
+//	                     and .claude/settings.json, then plays the valid ci answer
 //	--home=DIR           HOME in --mode=delegate-demo (default "unknown")
 //	--log=FILE           append what the fake receives (acptest.LogEntry) to FILE,
 //	                     with the AGENTFLOW_SESSION_REPO value as session_repo;
