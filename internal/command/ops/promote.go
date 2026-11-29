@@ -31,7 +31,7 @@ func init() {
 			// The legacy command ignored positional arguments.
 			Args:    func(*promoteIn, []string) error { return nil },
 			Confirm: true,
-			Usage:   "  promote [--from develop] [--to main] [--dry-run] [--yes]\n                                 preview the release PR or open it with a merge-commit request; opening is developer-only",
+			Usage:   "  promote [--from develop] [--to main] [--dry-run] [--yes]\n                                 preview the develop -> main release PR; only a developer may open it",
 			Section: command.SectionWork,
 			Order:   2800,
 		},
