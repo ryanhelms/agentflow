@@ -109,6 +109,9 @@ func (s *Service) Summary(ctx context.Context, rec *JournalRecord) *SaveSummary 
 	out := &SaveSummary{Operation: rec.Operation, Time: rec.Time, Client: rec.Client, Publication: rec.Publication, UndoOf: rec.UndoOf, IDs: []string{}}
 	for _, e := range rec.Edits {
 		out.IDs = append(out.IDs, e.ID)
+		if e.Implied && string(bytes.TrimSpace(e.After)) == "null" {
+			out.Removed++
+		}
 	}
 	f, err := s.read()
 	if err != nil {

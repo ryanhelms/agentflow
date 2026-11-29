@@ -1,0 +1,10 @@
+$ agentflow config fields --group providers.task_management
+--- stdout
+repo:task_management.settings.labels [github-issues] = ["agentflow"] (repo)
+repo:task_management.settings.repository [github-issues] = "example/console" (repo)
+repo:task_management.settings.search.limit [github-issues] = 30 (default)
+repo:task_management.settings.search.open_only [github-issues] = true (default)
+repo:task_management.settings.transitions [github-issues] = {"#done":"closed","pr.merged":"closed"} (default)
+repo:task_management.templates.catalog = (unset) (default)
+repo:task_management.templates.default.name = (unset) (default)
+repo:task_management.templates.default.revision = (unset) (default)

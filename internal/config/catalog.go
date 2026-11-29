@@ -106,6 +106,7 @@ func buildCatalog(table []metaEntry) []CatalogField {
 	for i := range fields {
 		f := &fields[i]
 		keys, _ := ParseFieldPath(f.Path)
+		f.UsedBy, f.Required = usedBy(f.Layer, f.Path, f.Provider), requiredSettings[[2]string{f.Path, f.Provider}]
 		if e := bestEntry(table, f.Layer, keys, f.Provider); e != nil {
 			e.apply(f)
 		}
@@ -123,6 +124,52 @@ func buildCatalog(table []metaEntry) []CatalogField {
 		)
 	})
 	return fields
+}
+
+// InUse reports whether the selected providers read the field. selected
+// returns the provider a role selects.
+func (f CatalogField) InUse(selected func(role string) string) bool {
+	return len(f.UsedBy) == 0 || slices.ContainsFunc(f.UsedBy, func(u RoleUse) bool {
+		return slices.Contains(u.Providers, selected(u.Role))
+	})
+}
+
+// usedBy is the rule of one compiled field. A provider's own setting is read
+// when its role selects the provider. A few settings outside the provider
+// sections are read by some providers only; every other field applies
+// whatever is selected.
+func usedBy(layer FieldLayer, path, provider string) []RoleUse {
+	if provider != "" {
+		role, _, _ := strings.Cut(path, ".settings.")
+		return []RoleUse{{Role: role, Providers: []string{provider}}}
+	}
+	jira := RoleUse{Role: "task_management", Providers: []string{"jira"}}
+	confluence := RoleUse{Role: "knowledge_base", Providers: []string{"confluence"}}
+	switch {
+	// The Confluence site defaults to the Jira site, and both products use
+	// one Atlassian account.
+	case layer == FieldRepo && path == "jira.site", layer == FieldPersonal && path == "atlassian.email":
+		return []RoleUse{jira, confluence}
+	case layer == FieldRepo && (path == "jira.projects" || path == "flow_map"):
+		return []RoleUse{jira}
+	case layer == FieldRepo && path == "confluence.site":
+		return []RoleUse{confluence}
+	case layer == FieldRepo && strings.HasPrefix(path, "task_management.templates."):
+		// Jira creates its tasks without agentflow's templates.
+		return []RoleUse{{Role: "task_management", Providers: []string{"asana", "filesystem", "github-issues", "repository"}}}
+	}
+	return nil
+}
+
+// requiredSettings are the settings, by path and provider, a provider cannot
+// work without. No schema marks one required: a file without it loads, and
+// the provider's commands fail.
+var requiredSettings = map[[2]string]bool{
+	{"task_management.settings.project", "asana"}:   true,
+	{"task_management.settings.site", "jira"}:       true,
+	{"knowledge_base.settings.site", "confluence"}:  true,
+	{"devops.deployments.settings.path", "fixture"}: true,
+	{"devops.releases.settings.path", "fixture"}:    true,
 }
 
 // compiledFields walks the compiled types and returns every field with its

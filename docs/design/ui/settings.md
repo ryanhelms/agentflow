@@ -67,7 +67,8 @@ with the provider), when a change applies, and the field ID in mono. Right: the 
 then:
 
 1. **Source**: "Set in the repository file.", "Not set here. Uses the default: confirm.",
-   or "Not in use" for a value of a provider the role does not select.
+   or "Set in the repository file, but no selected provider uses it." for a stored value
+   nothing reads. Such a row offers **Remove** in place of **Inherit**.
 2. **Ceiling**: when `capped_by` is set, the ceiling's label and the effective value, with
    an amber keyline.
 3. **State**: the tag "Edited · Saves as a draft pull request" (where the change will go),
@@ -80,23 +81,54 @@ then:
 The row's left keyline shows its state: blue for edited, amber for a conflict, red for an
 error. A table control takes the full row width.
 
-Only the selected provider's settings show. Choosing another provider in the draft shows
-that provider's settings at once. Advanced fields are hidden until **Show advanced** is
-ticked, a search finds them, or they are set.
+Only the settings the selected providers read show; there is no "show all". The Atlassian
+e-mail, the Jira and Confluence keys, the flow map and the task templates follow the same
+rule. A stored value nothing reads still shows, so it is never invisible. A provider
+picker always shows, so a switch is always possible, and a group nothing applies in is not
+listed. Advanced fields are hidden until **Show advanced** is ticked, a search finds
+them, or they are set.
+
+## Switching a provider
+
+Choosing another provider in the draft shows that provider's settings at once, and a
+panel under the picker says what the switch does:
+
+- **NEW needs**: the required settings still empty, each a link to its control. The
+  control is tagged **Required** and its message names it by its label;
+- **Saving removes**: the stored settings the new provider does not use, with their values,
+  under a warning mark, then "From the repository file, .agentflow/config.yml. Personal
+  settings stay.";
+- **Kept**: the stored settings it also accepts, with their values.
+
+The panel is part of the picker's description, and the switch is announced with the check
+result in one message: what is removed and what is needed. The panel makes no Undo
+promise, because that depends on the save mode.
+
+The old provider's settings leave the page. Changing the selection by any control
+(**Revert**, **Inherit** or another choice) drops the unsaved values that only the
+abandoned provider read, and says which under the picker. A drafted **Remove** stays.
+If the selection changes outside the page, an unsaved value nothing reads keeps a warning
+on its row. While a required setting is empty the Save bar says so and **Review and save**
+is disabled. The review lists the removals apart, under "Removed with this save". They
+need no tick: confirming the save is the consent.
+
+A search that only hidden settings match says how many matches belong to providers that
+are not selected, and links the pickers.
 
 ## The Save bar
 
 The bar sticks to the bottom of the window. It appears with the first edit and stays
 until the draft is saved or discarded.
 
-- "3 unsaved changes", then the check result ("Checking…", "1 conflict · 1 error ·
+- "3 unsaved changes", "removes 4 stored settings" when a switch removes some, then the check result ("Checking…", "1 conflict · 1 error ·
   2 warnings", "No problems found"), then where the changes go ("2 to your personal file ·
   1 to a draft pull request").
 - **Discard** asks once, clears the draft and moves focus to the page title.
 - **Review and save** opens the review.
 - The second row is the last save, from `last_save` on the stream: who saved how many
-  settings and when, the publication link, and **Undo**, or **Redo** when the record is
-  itself an undo. When the save cannot be undone the row says why.
+  settings and when (removals counted apart), the publication link, and **Undo**, or
+  **Redo** when the record is itself an undo. When the save cannot be undone the row says
+  why.
 
 ## The review
 
@@ -106,6 +138,11 @@ A modal dialog. It shows, from the last preview:
   and when it applies;
 - a tick for every entry of `confirm`. A loosening change has an amber ground and the tag
   "Loosens policy". **Save** stays disabled until every tick is set;
+- the removals in their own list, and above the buttons how many there are, that they
+  leave the repository file while personal settings stay, and what Undo can do in the
+  chosen mode: in a worktree it restores them until the next save; with a pull request it
+  cannot until the change is merged and in this worktree. The button counts them too
+  ("Save 2 changes, remove 4");
 - other settings whose effective value changes (`effects`);
 - for repository changes: the mode (draft pull request by default, this worktree, or the
   default branch), the title and task reference, the destination, and the diff of
@@ -119,7 +156,9 @@ sends the same change set with the token. Any change to the draft, the mode or t
 drops the token. A refusal comes back as a preview and its diagnostics show in the dialog.
 Undo uses the same dialog: it shows what the undo puts back and asks for **Confirm and
 undo**. When some settings changed since the save, **Undo the other settings** retries
-with `skip_conflicts`.
+with `skip_conflicts`. When the restored provider cannot use a value that would be left
+behind, nothing is undone, the dialog says why and that button goes. Closing the Undo
+dialog returns the focus to **Undo**.
 
 ## Outside edits
 

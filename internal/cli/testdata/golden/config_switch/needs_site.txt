@@ -1,0 +1,11 @@
+$ agentflow config set --yes --mode worktree task_management.provider=jira
+--- stdout
+repo:task_management.provider: "github-issues" → "jira"
+Removed, because the new provider does not use them:
+repo:task_management.settings.labels: ["agentflow"] → (removed)
+repo:task_management.settings.repository: "example/console" → (removed)
+error required repo:task_management.settings.site: jira needs a value for task_management.settings.site. Set it in the same change.
+info applies repo:task_management.provider: Running agent sessions keep the old value until they restart.
+status: invalid
+--- error
+not saved: invalid

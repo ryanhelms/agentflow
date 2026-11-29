@@ -159,6 +159,46 @@ func selectedProvider(content, role string) string {
 	return ""
 }
 
+// selectedBy is selectedProvider over content, read once per role.
+func selectedBy(content string) func(string) string {
+	cache := map[string]string{}
+	return func(role string) string {
+		id, ok := cache[role]
+		if !ok {
+			id = selectedProvider(content, role)
+			cache[role] = id
+		}
+		return id
+	}
+}
+
+// holders says, for each field ID of a provider setting, which provider's
+// field holds the file's value. Providers share paths: the value counts for
+// the selected one, and, when none of them is selected, for the first.
+func holders(fields []config.CatalogField, selected func(string) string) map[string]string {
+	out := map[string]string{}
+	for _, f := range fields {
+		if f.Provider == "" {
+			continue
+		}
+		if _, ok := out[f.ID]; !ok || f.InUse(selected) {
+			out[f.ID] = f.Provider
+		}
+	}
+	return out
+}
+
+// byID picks one value per field ID: the one in use, else the stored one.
+func byID(values map[valueKey]FieldValue) map[string]FieldValue {
+	out := map[string]FieldValue{}
+	for _, v := range values {
+		if cur, ok := out[v.ID]; !ok || v.Active || !cur.Active && v.Layer.Set {
+			out[v.ID] = v
+		}
+	}
+	return out
+}
+
 // value builds a Value from JSON, redacting a sensitive one.
 func value(raw json.RawMessage, set, sensitive bool) Value {
 	if !set {
@@ -200,7 +240,9 @@ type valueKey struct{ id, provider string }
 // value and where it comes from.
 func (s *Service) values(ev evaluated) map[valueKey]FieldValue {
 	out := map[valueKey]FieldValue{}
-	for _, f := range s.Catalog.Fields() {
+	fields, selected := s.Catalog.Fields(), selectedBy(ev.repo)
+	holder := holders(fields, selected)
+	for _, f := range fields {
 		keys, err := config.ParseFieldPath(f.Path)
 		if err != nil || containsWildcard(keys) {
 			continue
@@ -210,7 +252,10 @@ func (s *Service) values(ev evaluated) map[valueKey]FieldValue {
 			content = ev.repo
 		}
 		raw, set, _ := consolecfg.LayerValue(content, keys)
-		fv := FieldValue{ID: f.ID, Provider: f.Provider, Layer: value(raw, set, f.Meta.Sensitive), Active: true, Source: SourceDefault}
+		if f.Provider != "" && holder[f.ID] != f.Provider {
+			raw, set = nil, false
+		}
+		fv := FieldValue{ID: f.ID, Provider: f.Provider, Layer: value(raw, set, f.Meta.Sensitive), Active: f.InUse(selected), Source: SourceDefault}
 		if set {
 			fv.Source = Source(f.Layer)
 		}
@@ -232,7 +277,6 @@ func (s *Service) values(ev evaluated) map[valueKey]FieldValue {
 				}
 			case len(keys) > n && keys[n] == "settings" && f.Provider != "":
 				sel := selection(ev.cfg, role)
-				fv.Active = sel.Provider == f.Provider
 				if fv.Active {
 					if plain, err := consolecfg.Plain(sel.Settings); err == nil {
 						eff, effSet = consolecfg.PlainValue(plain, keys[n+1:])

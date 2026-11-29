@@ -471,7 +471,7 @@ Deployments and release lookup also support local JSON fixtures.
 | --- | --- | --- |
 | Open the local repository console | `agentflow ui` | `agentflow_ui_open` or `/agentflow:ui` |
 | Inspect, edit and review configuration | `agentflow config OP` | `agentflow_config`, `agentflow_config_apply` |
-| List settings with values and sources | `agentflow config fields [--group G] [--search Q] [--modified]` | `agentflow_config_fields` |
+| List the settings the selected providers use, with values and sources | `agentflow config fields [--group G] [--search Q] [--modified]`, `agentflow config list --active` | `agentflow_config_fields`, `agentflow_config` with `active_only` |
 | Change settings in both layers as one confirmed save | `agentflow config set [--dry-run] [--unset KEY] KEY=VALUE...` | `agentflow_config_preview`, `agentflow_config_set` |
 | Undo (or redo) the last settings save | `agentflow config undo [--skip-conflicts]` | `agentflow_config_undo` |
 | Create a task | `agentflow task create` (`--ai --description TEXT` drafts it first) | `agentflow_ticket_create` |
@@ -598,6 +598,31 @@ the last save. A change made outside the page shows at once, with a choice to ke
 your edit or take the new value. You can search by name, description or ID and
 show only modified settings. **Providers** and **Autonomy** open their groups of
 this page. [Settings page design](docs/design/ui/settings.md)
+
+The page, `agentflow config fields` and `agentflow_config_fields` show only the
+settings the selected providers use. A stored value that nothing uses still shows,
+so you can remove it.
+
+**Switching a provider changes its settings with it**, from the page, `config set`
+or `agentflow_config_set`:
+
+- It **removes** the stored settings the new provider does not use, such as the
+  GitHub Issues repository when tasks move to Jira. Task templates and the Jira,
+  Confluence and flow-map keys go too when no selected provider reads them any
+  more. Personal settings are never removed.
+- It **keeps** the values the new provider also accepts.
+- It **needs** the settings the new provider cannot work without in the same save:
+  the Jira or Confluence site, the Asana project, or a fixture's file.
+
+The preview and the confirmation list every removal, and the page counts them in
+the Save bar and on its button. Undo (`agentflow config undo`) puts them back
+once this worktree has the change. While a pull request carries it, close the
+pull request instead. Undo holds only the last save, so after another save it can
+no longer restore them. Editing `.agentflow/config.yml` by hand removes nothing.
+
+```sh
+agentflow config set --dry-run task_management.provider=jira task_management.settings.site=https://example.atlassian.net
+```
 
 The **Plugins** page lists the plugins installed for your user, live: each one's
 name, version, tier and state (running, degraded, restarting with a countdown,
@@ -735,6 +760,8 @@ agentflow first shows what it would send and asks, unless you set `ai.draft` to 
   `--reviewer`, `--label` and `--run`.
 - Agents are refused (`needs_person`). They call `ai draft` or `agentflow_ai_draft`
   and pass the candidate's fields to the usual command.
+- In the primary checkout, `--ai` is refused (`primary_checkout`), with the feature on
+  or off. Draft in a task worktree (`agentflow start <task> --worktree`).
 - Secret files such as `.env` are left out of these diffs, whatever your git diff
   settings. A change that moves one, or deletes one, also sends no content of the
   file it moved to or the files it adds.
@@ -988,6 +1015,12 @@ terminal and permission request is denied, and any other tool call ends the draf
 agent's draft always needs your confirmation, and an agent's `--yes` does not give it.
 `--ai` on `commit`, `pr`, `ac`, `task create` and `review reply` is for a person at a
 terminal.
+
+Drafts run only in a task worktree. In the primary checkout, `ai draft`, every `--ai`,
+`agentflow_ai_draft` and the console's Draft are refused (`primary_checkout`), with the
+feature on or off; start a task worktree first (`agentflow start <task> --worktree`).
+`ai status` still works there.
+
 [AI drafts](docs/ai-drafts.md) explains the manifest, the filters, the limits and the
 answer rules.
 

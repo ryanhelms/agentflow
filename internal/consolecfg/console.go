@@ -27,6 +27,8 @@ type Snapshot struct {
 	Providers *setup.ProviderList                `json:"providers"`
 	Core      map[string]any                     `json:"core,omitempty"`
 	Problems  []string                           `json:"problems"`
+	// Omitted is set by ActiveOnly.
+	Omitted *Omitted `json:"omitted,omitempty"`
 }
 
 // Repository returns the resolved repository, or nil if its sources could not be read safely.

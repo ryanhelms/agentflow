@@ -268,6 +268,17 @@ func (r repoPin) env() []string {
 // back; when ctx binds a common directory (WithSafeCommon), <common> is
 // it. Anything else refuses git_config. A dir in no working tree is a
 // plain error.
+// PinnedDirs is the git directory and common git directory of the working
+// tree that holds dir, as the files on disk say and verified as every safe
+// command verifies them (pinRepo): equal for a primary checkout; for a
+// linked worktree, an admin folder <common>/worktrees/<name> whose
+// commondir and gitdir point back. A .git that is a link, a forged .git
+// file or a moved worktree is an error. It runs no git.
+func PinnedDirs(dir string) (gitDir, common string, err error) {
+	pin, err := pinRepo(context.Background(), dir)
+	return pin.gitDir, pin.common, err
+}
+
 func pinRepo(ctx context.Context, dir string) (repoPin, error) {
 	refuse := func(msg string) (repoPin, error) {
 		return repoPin{}, &SafeRefusal{Code: CodeGitConfig, Message: msg}

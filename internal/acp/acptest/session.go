@@ -34,6 +34,11 @@ type SessionScript struct {
 	// Home is the {home} placeholder: the home repository of a delegated
 	// session (cmd/fake-acp --home, phase 9).
 	Home string `json:"home,omitempty"`
+	// Phase 10A (resume.go): Load, when set, answers session/load after
+	// playing these steps; without it session/load gets -32601.
+	// NoLoadSession answers initialize with loadSession false.
+	Load          []Step `json:"load,omitempty"`
+	NoLoadSession bool   `json:"no_load_session,omitempty"`
 }
 
 // DefaultSessionID is the sessionId the fake answers session/new with.
@@ -124,6 +129,7 @@ type player struct {
 
 	mu        sync.Mutex
 	cwd       string
+	loaded    string // the sessionId of session/load (resume.go)
 	terminal  string
 	prompt    string // the first text block of session/prompt
 	cancelled chan struct{}
@@ -135,6 +141,12 @@ func newPlayer(s *SessionScript, lg *logger, conn func() jsonrpc.Conn) *player {
 }
 
 func (p *player) sessionID() string {
+	p.mu.Lock()
+	loaded := p.loaded
+	p.mu.Unlock()
+	if loaded != "" {
+		return loaded
+	}
 	if p.s.SessionID != "" {
 		return p.s.SessionID
 	}
@@ -162,6 +174,12 @@ func (p *player) handle(ctx context.Context, r *jsonrpc.Request) (result any, ok
 		p.cwd = req.Cwd
 		p.mu.Unlock()
 		return acp.NewSessionResponse{SessionID: p.sessionID(), Modes: p.s.Modes}, true, nil
+	case acp.MethodSessionLoad:
+		if p.s.Load == nil {
+			return nil, false, nil
+		}
+		p.load(ctx, r)
+		return acp.LoadSessionResponse{Modes: p.s.Modes}, true, nil
 	case acp.MethodSessionSetMode:
 		return struct{}{}, true, nil
 	case acp.MethodSessionCancel:

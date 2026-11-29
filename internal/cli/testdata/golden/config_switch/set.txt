@@ -1,0 +1,68 @@
+$ agentflow config set --yes --mode worktree task_management.provider=jira task_management.settings.site=https://example.atlassian.net
+--- stdout
+repo:task_management.provider: "github-issues" → "jira"
+repo:task_management.settings.site: (unset) → "https://example.atlassian.net"
+Removed, because the new provider does not use them:
+repo:task_management.settings.labels: ["agentflow"] → (removed)
+repo:task_management.settings.repository: "example/console" → (removed)
+Restart running agent sessions to use the provider changes.
+status: saved
+--- stderr
+Agentflow console.settings: confirm (default)
+default sets console.settings (local) to confirm. This operation requires confirmation. cli/<owner> owns this prompt until <time>. Show the summary and wait for approval before applying it
+{
+  "operation": "config.set",
+  "confirm": [],
+  "changes": [
+    {
+      "id": "repo:task_management.provider",
+      "before": {
+        "json": "github-issues",
+        "set": true
+      },
+      "after": {
+        "json": "jira",
+        "set": true
+      }
+    },
+    {
+      "id": "repo:task_management.settings.site",
+      "before": {
+        "set": false
+      },
+      "after": {
+        "json": "https://example.atlassian.net",
+        "set": true
+      }
+    }
+  ],
+  "removes": [
+    {
+      "id": "repo:task_management.settings.labels",
+      "before": {
+        "json": [
+          "agentflow"
+        ],
+        "set": true
+      }
+    },
+    {
+      "id": "repo:task_management.settings.repository",
+      "before": {
+        "json": "example/console",
+        "set": true
+      }
+    }
+  ],
+  "base": {
+    "personal": "sha256:<digest-1>",
+    "repo": "sha256:<digest-2>"
+  },
+  "after": {
+    "repo": "sha256:<digest-3>"
+  },
+  "repo": {
+    "mode": "worktree",
+    "branch": "task-1"
+  }
+}

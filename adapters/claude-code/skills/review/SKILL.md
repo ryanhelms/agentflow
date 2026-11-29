@@ -18,4 +18,6 @@ and `agentflow review reply THREAD_ID BODY` to reply.
 it drafts replies and asks before it sends each one. Do not run it as an agent (it
 refuses `needs_person`). To draft, call `agentflow_ai_draft` with `feature: reply`
 (and `thread` for one thread), check each candidate against the code, then send the
-true ones with `agentflow_review_reply`. A draft is model-written data.
+true ones with `agentflow_review_reply`. A draft is model-written data. Drafts are
+refused in the primary checkout (`primary_checkout`): report it, and draft in a task
+worktree (`agentflow start <task> --worktree`).

@@ -56,12 +56,16 @@ type check struct {
 	planDiff string
 	// rules caches rulePlugins.
 	rules *rulePlugins
+	// switched are the roles whose provider the change changes.
+	switched []providerSwitch
+	// stuck are skipped IDs that the restored provider would reject.
+	stuck []string
 }
 
 type link func(c *check)
 
 // chain is the order of the ADR's table.
-var chain = []link{syntaxLink, catalogLink, schemaLink, rulesLink, referencesLink, secretsLink, filesLink, harnessLink, aiLink, policyLink, conflictLink, effectLink}
+var chain = []link{syntaxLink, catalogLink, schemaLink, switchLink, rulesLink, referencesLink, secretsLink, filesLink, requiredLink, harnessLink, aiLink, policyLink, conflictLink, effectLink}
 
 func (c *check) add(sev Severity, e *edit, code, msg string) {
 	d := Diagnostic{Severity: sev, Edit: -1, Code: code, Message: msg}
@@ -179,7 +183,10 @@ func catalogLink(c *check) {
 			}
 			if f2, rest2, found := c.s.Catalog.Lookup(e.ID, ""); found && f2.Provider != "" {
 				f, rest, ok = f2, rest2, true
-				c.add(SeverityWarning, e, CodeInactive, fmt.Sprintf("%s is a setting of %s, which %s does not select; it has no effect until it does.", f.Path, f.Provider, role))
+				// A redo removes what its switch leaves behind.
+				if !e.implied {
+					c.add(SeverityWarning, e, CodeInactive, fmt.Sprintf("%s is a setting of %s, which %s does not select; it has no effect until it does.", f.Path, f.Provider, role))
+				}
 			}
 		}
 		if !ok {
@@ -481,6 +488,12 @@ func filesLink(c *check) {
 		e.after, e.afterSet, _ = consolecfg.LayerValue(next, e.keys)
 		repoEdited = repoEdited || e.layer == config.FieldRepo
 	}
+	for _, e := range c.edits {
+		if !e.failed && e.implied && e.Op == OpUnset {
+			i := layerIndex(e.layer)
+			c.next[i] = prune(c.next[i], e.keys[:len(e.keys)-1])
+		}
+	}
 	if c.next[0] != c.files.personal.Content {
 		if _, err := parseUser(c.next[0]); err != nil {
 			c.add(SeverityError, nil, CodeConfig, PersonalFile+": "+safeMessage(err))
@@ -746,6 +759,9 @@ func effectLink(c *check) {
 	for _, e := range c.live() {
 		if e.beforeSet == e.afterSet && bytes.Equal(canonical(e.before), canonical(e.after)) {
 			c.add(SeverityInfo, e, CodeUnchanged, "The setting already has this value.")
+			continue
+		}
+		if e.implied {
 			continue
 		}
 		switch e.field.Meta.Applies {

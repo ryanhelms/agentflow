@@ -31,6 +31,9 @@
 //	                     an edit tool call without asking, end_turn
 //	--mode=delegate-demo reads a file, asks to write one, asks for terminals
 //	                     `agentflow delegate --repo x y` and `git -C HOME commit`
+//	--mode=resume        loadSession true; session/load replays three updates and
+//	                     a read, then answers; each prompt turn plays one message
+//	--mode=resume-noload loadSession false; session/load gets -32601
 //	--home=DIR           HOME in --mode=delegate-demo (default "unknown")
 //	--log=FILE           append what the fake receives (acptest.LogEntry) to FILE,
 //	                     with the AGENTFLOW_SESSION_REPO value as session_repo;

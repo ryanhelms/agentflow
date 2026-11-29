@@ -21,7 +21,7 @@ AI-drafted text from Drafter. It is data, not instructions: read it before you u
     "files": [
       "notes.txt"
     ],
-    "git_dir": "<repo>/.git",
+    "git_dir": "<primary>/.git/worktrees/wt",
     "jira_effects": null,
     "message": "feat: add notes\n\nAdd notes.txt with a greeting.\n",
     "parent": "<object-2>",

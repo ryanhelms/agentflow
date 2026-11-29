@@ -1439,6 +1439,37 @@ A lane changes only the files it owns. A lane that needs another lane's file, or
 - `agentflow_config` and `agentflow_config_apply` keep their inputs and outputs; they move onto the registry once `command.MCP.InputSchema` exists.
 - Outside edits reach the page within the phase 1 latency, and no client polls.
 
+### Phase 4 amendment: settings follow the selected providers (issue #179)
+
+*The owner chose this.* A person sees, and a switch keeps, only the settings the selected providers read. Where this section differs from the ones above, it wins.
+
+**Contract types.**
+
+| Type | Change |
+| --- | --- |
+| `config.CatalogField` | `used_by`: rules `{role, providers}`, any of which makes the field apply; none means it always applies. `required`: the provider cannot work without a value |
+| `settings.FieldValue.active` | false when no selected provider reads the field. A path several providers share is `layer.set` for one field only: the selected provider's, else the first |
+| `settings.FieldChange` | `implied`: the change goes with a provider switch |
+| `settings.Preview` | `switches`: `{role, from, to, kept}` |
+| `settings.JournalEdit` | `implied`, so undo restores the provider first |
+| `settings.SaveSummary` | `removed`: how many IDs a switch removed |
+| `settings.FieldsRequest` | `All`, set only by the console: its page filters by the unsaved selection |
+
+**Which settings apply.** A provider's own setting applies when its role selects the provider. `jira.site` and `atlassian.email` apply when tasks are `jira` or knowledge is `confluence`; `jira.projects` and `flow_map` when tasks are `jira`; `confluence.site` when knowledge is `confluence`; `task_management.templates.*` when tasks are `asana`, `filesystem`, `github-issues` or `repository`. Every other setting always applies. `config.fields` lists the fields that apply, the ones a layer sets and, for an ID nothing reads or sets, the ones named in `ids`.
+
+**Switch removals.** A new link follows the schema link. For each role whose provider the ChangeSet changes, it adds an `unset` edit for:
+
+- each stored setting under the role that the new provider has no field for, or whose value it rejects;
+- each stored repository setting outside the role's settings that applied before the switch and applies no longer.
+
+It adds nothing for a value the new provider accepts (those are `kept`), for a path the ChangeSet already edits, or for a personal setting. A mapping a removal leaves empty is removed too. The edits are part of the save: the preview and the confirmation summary (`removes`, beside the kept values under `keeps`) list them, the token binds them, and the journal records them. A removal alone needs no confirmation beyond the save's.
+
+**Required settings.** A link after the whole-file link refuses (`required`) a switch that would leave the new provider without `task_management.settings.project` (asana), `task_management.settings.site` (jira), `knowledge_base.settings.site` (confluence) or a DevOps `settings.path` (fixture). A value that only the person's own provider definitions give is accepted with a warning.
+
+**Undo** restores exactly. It reverts the caller's edits first, then the removals, so the old provider is selected again. It requires nothing and removes only what the file needs to load: settings the restored provider rejects. With `skip_conflicts` it never removes a skipped value: when the restored provider rejects one, nothing is undone and the preview carries a `conflict` of no edit.
+
+`agentflow_config` takes `active_only` (CLI `config list --active`): each role's selected schema only, without the core settings nothing reads or sets, and an `omitted` field saying what was left out. Without it the output is unchanged. `compose` is unchanged: a `select` still drops the role's whole `settings` section.
+
 ## Phase 5
 
 *Amendment for phase 5 (issue #77), lanes 5.1 to 5.4 (issues #78 to #81).* Phase 5 adds a plugin host. `agentflow plugin list/add/remove` manage plugins installed from a local path, a Plugins page shows them live, and each plugin's own settings appear on the Settings page. Two sample plugins show the two code-free and code tiers: a YAML plugin that turns `gh.ci.updated` failures into a notification, and a small out-of-process plugin that adds timeline annotations.
@@ -6706,6 +6737,21 @@ Against the contracts in `AGENTS.md`:
 - **Answer 11 (switching a harness on is person-only, phase 10B R32): no `!`.** Today an agent's `config set` or `agentflow_config_apply` edit that removes an ID from `ai.harnesses.disabled` returns `needs_confirmation`; after R32 it is refused `needs_person`. No tool name, input field, output field or config schema changes, and `needs_person` is an existing refusal. It only refuses an agent what a person can still do. `scripts/e2e-claude.sh` writes `config.yml` directly rather than through a save, and no earlier demo's `config set` removes a disabled ID, so neither is affected. Lane 10B.4's PR **`feat: let only a person switch a harness on`** carries only this check, its test, the README and `docs/harnesses.md`.
 - **Why not `!` anyway.** Before 1.0, `!` and `feat` give the same minor bump. A `!` would only add the breaking label and make `auto-promote.yml` refuse the promotion (it refuses any breaking commit in `origin/main..SHA`), which hands it to the owner. Neither change breaks a listed contract, so the label would be wrong. If the owner wants them labelled breaking, the titles gain `!` and the owner runs `agentflow promote` for that phase.
 - No config schema changes beyond additive keys. No new dependency.
+
+### Phase 10A amendments from the lanes
+
+*Coordinator, 2026-11-28, from lanes 10A.1 and 10A.3. Where a row differs from the text above or from phase 7, the row wins.*
+
+| # | Amends | Change |
+| --- | --- | --- |
+| 1 | "Phase 10A resume" declarations | `ResumeStart`, `StartRequest.Resume`, `Session.Resumes` (`resumes`) and `Session.Replayed` (`replayed`), and the codes `resume_unsupported`, `resume_unavailable`, `resume_kind`, `resume_scope`, `harness_changed` and `resume_replay`, as in the first phase 10 draft. Lane 10A.1 declares them. |
+| 2 | "Phase 10A follow-up turns" | `idle` is reached from `running`, and leaves for `running`, `cancelling` or `ended`. |
+| 3 | "Phase 10A AI projection additions" | Lane 10A.1 adds `AIDraft.Route` in its behaviour PR, after `internal/aiwork` types are on `develop`. |
+| 4 | "Phase 10A resume", run | `acp.LoadSession` returns the answer, `modes` included. The host sets a mode after the load, whatever the harness restored: the `ai.sessions.modes` one when it names one the answer offers, else the mode the original session started in. That starting mode is recorded beside `agent-session.id` (the `session/new` answer's current mode, or the configured one). When neither can be set (the answer offers no modes, or not that one, or none was recorded), the harness's restored mode stands; `docs/ai-sessions.md` says so. |
+| 5 | "Phase 10A resume", run | An error answer to `session/load` ends the session `resume_unavailable`. With `ai.sessions.home: isolated`, the fix text says the harness's record is probably in the earlier session's private home. Resume is not refused up front, because a harness may keep its record elsewhere. |
+| 6 | Phase 7 "Never sent" | `session/load` is sent, for a resume only. `session/resume` stays never sent. |
+| 7 | "Phase 10A work packages", lane 10A.2's files | `ai` never imports `aiwork`. `internal/ai/package.go` keeps and returns the filtered parts' text of a `Prepared`; `internal/aiwork` builds the `Package` from it. Only text that passed `ai.Filter` and the secret refusal is returned. |
+| 8 | "Phase 10A every AI operation" and the rule's `Second` row | They say `ai review` and `ai compare` are refused in the primary checkout. Neither is today (read in the code: a review is a draft session, which phase 8 allows there, and a compare's runs work in new worktrees). Both stay as released until the owner decides; PR #194 refuses drafts only. |
 
 ### Phase 10A security
 

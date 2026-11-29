@@ -1,0 +1,10 @@
+$ agentflow config set --dry-run --mode worktree task_management.provider=jira task_management.settings.site=https://example.atlassian.net
+--- stdout
+repo:task_management.provider: "github-issues" → "jira"
+repo:task_management.settings.site: (unset) → "https://example.atlassian.net"
+Removed, because the new provider does not use them:
+repo:task_management.settings.labels: ["agentflow"] → (removed)
+repo:task_management.settings.repository: "example/console" → (removed)
+info applies repo:task_management.provider: Running agent sessions keep the old value until they restart.
+repository: worktree task-1
+status: ok
