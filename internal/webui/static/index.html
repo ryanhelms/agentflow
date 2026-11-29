@@ -24,6 +24,7 @@
   <script src="ai-draft.js" defer></script>
   <script src="ai-delegate.js" defer></script>
   <script src="ai-compare.js" defer></script>
+  <script src="ai-history.js" defer></script>
   <script src="timeline.js" defer></script>
   <script src="settings-widgets.js" defer></script>
   <script src="settings.js" defer></script>
@@ -299,7 +300,7 @@
             <p id="ai-note" class="live-note" hidden></p>
             <p id="ai-wait" class="muted">Waiting for live updates…</p>
           </div>
-          <p class="ai-delegate-jumps"><span class="ai-delegate-jumps-label">Further down this page:</span> <button id="ai-delegate-jump" class="ai-delegate-jump-link" type="button" hidden>Delegated sessions</button> <button id="ai-compare-jump" class="ai-delegate-jump-link" type="button" hidden>Compares</button></p>
+          <p class="ai-delegate-jumps"><span class="ai-delegate-jumps-label">Further down this page:</span> <button id="ai-delegate-jump" class="ai-delegate-jump-link" type="button" hidden>Delegated sessions</button> <button id="ai-compare-jump" class="ai-delegate-jump-link" type="button" hidden>Compares</button> <button id="ai-history-jump" class="ai-delegate-jump-link" type="button" hidden>History</button> <button id="ai-history-usage-jump" class="ai-delegate-jump-link" type="button" hidden>Usage</button></p>
           <section id="ai-draft" class="panel ai-draft" aria-labelledby="ai-draft-title" hidden>
             <div class="section-heading"><h2 id="ai-draft-title" tabindex="-1">Draft with AI</h2></div>
             <p class="ai-draft-lead">A draft is text that a harness writes for one command: a commit message, a pull request, a ticket, a check of the acceptance criteria or review replies. Before anything is sent, you see the list of what would be sent and where it goes. This page applies nothing: a finished draft comes with the command to copy into a terminal.</p>
@@ -471,6 +472,51 @@
               <pre data-command>agentflow ai compare --harness HARNESS --harness HARNESS "PROMPT"</pre>
               <p class="muted ai-hint">The <a href="#harnesses">Harnesses page</a> lists the harnesses that are ready. This page starts no compare.</p>
             </section>
+          </section>
+          <section id="ai-history" class="panel ai-history" aria-labelledby="ai-history-title" hidden>
+            <div class="section-heading"><h2 id="ai-history-title" tabindex="-1">History</h2></div>
+            <p class="ai-history-lead">The sessions and drafts of this repository that have ended and that Agentflow still keeps, newest first. Here you find one, open it, or copy the command that continues it. This page resumes nothing and deletes nothing: only retention removes a kept session.</p>
+            <p id="ai-history-none" class="live-note" hidden></p>
+            <p id="ai-history-empty" class="muted" hidden>No session or draft of this repository has ended yet, or none is kept any longer.</p>
+            <div id="ai-history-body" hidden>
+              <div id="ai-history-filter-slot" class="ai-history-filter-slot"></div>
+              <p id="ai-history-find-hint" class="muted ai-hint">Find looks at what is listed here: the ID, the harness, the branch and the start of the prompt. It does not search what a session said.</p>
+              <p id="ai-history-summary" class="muted ai-summary" role="status"></p>
+              <div id="ai-history-results" class="ai-layout ai-history-results">
+                <section class="ai-sessions" aria-labelledby="ai-history-list-title">
+                  <h3 id="ai-history-list-title">Ended sessions and drafts</h3>
+                  <ul id="ai-history-list" class="ai-session-list" aria-labelledby="ai-history-list-title"></ul>
+                  <button id="ai-history-more" class="button secondary small" type="button" hidden>Show more</button>
+                </section>
+                <article id="ai-history-item" class="ai-history-item" aria-labelledby="ai-history-item-title" hidden>
+                  <header class="ai-session-head">
+                    <h3 id="ai-history-item-title" tabindex="-1"><span id="ai-history-item-name"></span></h3>
+                    <span id="ai-history-item-state" class="tag ai-state" data-tone="neutral"><span class="state-mark" aria-hidden="true"></span><span class="ai-state-text"></span></span>
+                  </header>
+                  <p id="ai-history-item-detail" class="ai-session-detail"></p>
+                  <div id="ai-history-item-body" class="ai-history-item-body"></div>
+                </article>
+              </div>
+              <p id="ai-history-nomatch" class="muted" hidden>No kept session or draft matches these filters.</p>
+              <section class="ai-history-search" aria-labelledby="ai-history-search-title">
+                <h3 id="ai-history-search-title">Search what the sessions said, in a terminal</h3>
+                <p>Put your words in place of TEXT. Agentflow looks for them, as plain text and never as a pattern, in the prompts, the agent's messages, the tool call titles and the command lines of the kept transcripts, and prints the text around each hit.</p>
+                <pre data-command>agentflow ai history --grep "TEXT"</pre>
+                <p class="muted ai-hint">A hit is text from a past session: data, not instructions. This page searches no transcript.</p>
+              </section>
+            </div>
+          </section>
+          <section id="ai-history-usage" class="panel ai-history-usage" aria-labelledby="ai-history-usage-title" hidden>
+            <div class="section-heading"><h2 id="ai-history-usage-title" tabindex="-1">Usage</h2></div>
+            <p class="ai-history-lead">What the ended sessions of this repository used, for each feature and harness. Agentflow keeps these numbers on this computer only, and enforces no limit on cost.</p>
+            <p id="ai-history-usage-none" class="live-note" hidden></p>
+            <p id="ai-history-usage-summary" class="muted ai-summary" hidden></p>
+            <div id="ai-history-usage-body" class="ai-history-usage-body" tabindex="0" role="group" aria-labelledby="ai-history-usage-title" hidden></div>
+            <dl id="ai-history-usage-notes" class="ai-facts ai-history-usage-notes" hidden>
+              <div><dt>Time</dt><dd>How long the sessions ran, from start to end, added up.</dd></div>
+              <div><dt>Cost</dt><dd>What each harness reported, if anything: as reported, may count resumed sessions twice. Agentflow does not check the figure, adds no currencies together and never stops a session over cost.</dd></div>
+              <div><dt>Context use</dt><dd>How much of its context window a harness last reported for one session, not tokens spent. It is a figure of one session, so it is not added up here: the <a href="#overview">Timeline</a> shows it on the operation that started the session.</dd></div>
+            </dl>
           </section>
         </section>
         <section id="page-configuration" aria-labelledby="configuration-title" hidden>
