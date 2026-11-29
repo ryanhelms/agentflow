@@ -121,6 +121,9 @@ func finish(id aisession.ID, targets []byte, stopReason, answer string) Draft {
 	if rv, ok := f.(Reviewer); ok {
 		return finishReview(d, rv, c, ans, shown, withheld, aisession.SanitizeLine(tf.HarnessName, 64))
 	}
+	if rp, ok := f.(Reporter); ok {
+		return finishReport(d, rp, c, ans, shown, withheld)
+	}
 	cands, issues := f.Candidates(c, ans)
 	d.Issues = append(d.Issues, issues...)
 	for i := range cands {
@@ -196,8 +199,8 @@ func secretInAnswer(answer, shown string) bool {
 }
 
 // notifyingFields are the drafted fields that are posted where people
-// read them: PR bodies, ticket text and replies.
-var notifyingFields = []string{"body", "description", "summary", "reply"}
+// read them: PR bodies, ticket text, replies and end-of-day notes.
+var notifyingFields = []string{"body", "description", "summary", "reply", "note"}
 
 var (
 	mentionRe = regexp.MustCompile(`(^|[^A-Za-z0-9_/.\-])@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,38})`)
@@ -378,6 +381,30 @@ func cleanString(fv reflect.Value, name string, r fieldRule) []Issue {
 		out = append(out, Issue{Code: IssueCut, Field: name, Message: "The drafted text was longer than agentflow keeps and was cut."})
 	}
 	return out
+}
+
+// finishReport is steps 5, 6 and 8 for a feature whose result is one text
+// (ADR "Phase 10B report features"): no candidate is ever made, so nothing
+// can be applied. A report that looks like it holds a secret is dropped, and
+// the answer is then not shown. The draft is ready when the report is not
+// empty after cleaning.
+func finishReport(d Draft, rp Reporter, c Context, ans any, shown string, withheld bool) Draft {
+	report, issues := rp.Report(c, ans)
+	d.Issues = append(d.Issues, issues...)
+	secret := withheld
+	if app.ContainsSecret(report) {
+		report, secret = "", true
+		d.Issues = append(d.Issues, Issue{Code: IssueSecretInDraft, Field: "report", Message: "The report looks like it holds a secret, so it is not shown."})
+	}
+	d.Report = strings.TrimSpace(aisession.Clamp(report, MaxReport))
+	d.State = DraftReady
+	if d.Report == "" {
+		d.State = DraftInvalid
+		if !secret {
+			d.Answer = shown
+		}
+	}
+	return d
 }
 
 // finishReview is steps 5, 6 and 8 for a feature whose result is findings

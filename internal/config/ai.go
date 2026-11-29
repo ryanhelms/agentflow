@@ -38,6 +38,9 @@ type UserAIFeatures struct {
 	AC     UserAIFeature `yaml:"ac,omitempty"`
 	Reply  UserAIFeature `yaml:"reply,omitempty"`
 	Review UserAIReview  `yaml:"review,omitempty"` // phase 9; not a draft feature: IDs() and Harness() leave it out
+	// Phase 10B ("Phase 10B configuration keys").
+	Standup UserAIFeature `yaml:"standup,omitempty"`
+	EOD     UserAIFeature `yaml:"eod,omitempty"`
 }
 
 // UserAIReview lists the harnesses `agentflow ai review --with` may ask
@@ -108,6 +111,9 @@ const (
 	AIFeatureTicket = "ticket"
 	AIFeatureAC     = "ac"
 	AIFeatureReply  = "reply"
+	// Phase 10B.
+	AIFeatureStandup = "standup"
+	AIFeatureEOD     = "eod"
 )
 
 // Draft limits ("Phase 8 configuration keys").
@@ -119,7 +125,7 @@ const (
 
 // IDs lists the draft feature IDs in their fixed order.
 func (f UserAIFeatures) IDs() []string {
-	return []string{AIFeatureCommit, AIFeaturePR, AIFeatureTicket, AIFeatureAC, AIFeatureReply}
+	return []string{AIFeatureCommit, AIFeaturePR, AIFeatureTicket, AIFeatureAC, AIFeatureReply, AIFeatureStandup, AIFeatureEOD}
 }
 
 // field returns the setting of feature id, or nil for an unknown ID.
@@ -135,6 +141,10 @@ func (f *UserAIFeatures) field(id string) *UserAIFeature {
 		return &f.AC
 	case AIFeatureReply:
 		return &f.Reply
+	case AIFeatureStandup:
+		return &f.Standup
+	case AIFeatureEOD:
+		return &f.EOD
 	}
 	return nil
 }

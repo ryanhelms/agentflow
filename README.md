@@ -510,7 +510,7 @@ Deployments and release lookup also support local JSON fixtures.
 | List and search this repository's ended AI sessions and drafts (a read) | `agentflow ai history [SESSION] [--grep TEXT]` | `agentflow_ai_history` or `/agentflow:ai` |
 | Stop an AI session, or every run of a compare | `agentflow ai cancel (SESSION \| COMPARE)` | `agentflow_ai_cancel` or `/agentflow:ai` |
 | Remove a delegation's or compare's worktrees after seeing what is lost (you, at a terminal) | `agentflow ai discard ID` | – |
-| Draft a commit message, PR, ticket, criteria check or review reply with a harness (always confirmed first; nothing is applied) | `agentflow ai draft FEATURE [--dry-run [--show-prompt]]` | `agentflow_ai_draft` or `/agentflow:ai` |
+| Draft a commit message, PR, ticket, criteria check, review reply, standup summary or end-of-day notes with a harness (always confirmed first; nothing is applied) | `agentflow ai draft FEATURE [--dry-run [--show-prompt]]` | `agentflow_ai_draft` or `/agentflow:ai` |
 | Get that work to write yourself: the filtered context, the instructions and the tool to call next (a read; nothing starts) | `agentflow ai work FEATURE [--json]` | `agentflow_ai_work` or `/agentflow:ai` |
 | Compare 2 to 4 harnesses on one prompt, each in a new worktree (always confirmed first) | `agentflow ai compare --harness H --harness H [--detach] [--dry-run] PROMPT` | `agentflow_ai_compare` or `/agentflow:ai` |
 | See a compare's runs, diffs and test results | `agentflow ai compare status [ID]` | `agentflow_ai_compare_status` or `/agentflow:ai` |
@@ -518,9 +518,9 @@ Deployments and release lookup also support local JSON fixtures.
 | Ask a harness you listed for a second opinion on the branch (always confirmed first; nothing is posted) | `agentflow ai review --with H [--hint TEXT] [--dry-run [--show-prompt]]` | `agentflow_ai_review` or `/agentflow:ai` |
 | Address review comments | `agentflow review`, `agentflow review reply THREAD_ID BODY` (`reply --ai [THREAD_ID]` drafts replies) | `/agentflow:review` |
 | Check CI, deploys, ticket | `agentflow status` | `/agentflow:status` |
-| Standup | `agentflow standup` | `/agentflow:standup` |
+| Standup | `agentflow standup` (every repository); `agentflow ai draft standup` (this repository, written by your harness) | `/agentflow:standup` |
 | See or follow git and configuration events | `agentflow events [--follow] [--all-repos]` | `agentflow_events` or `/agentflow:events` |
-| End-of-day task comments | `agentflow eod post KEY=NOTE` | `/agentflow:eod` |
+| End-of-day task comments | `agentflow eod post KEY=NOTE` (`agentflow ai draft eod` drafts the notes) | `/agentflow:eod` |
 | Next release version | `agentflow release plan` | "what version will this ship as?" |
 
 Ask Agent Commander “Open the task management provider editor for this repo.”
@@ -976,7 +976,9 @@ interpreters and shells are never run, also with a version in the name (`python3
 `ai.harnesses.disabled` lists the harnesses agentflow ignores, and only you can take
 one off it: in Settings, or with `config set` or `config undo` in your own terminal.
 [AI harnesses](docs/harnesses.md) explains the states, the checks and the
-overrides.
+overrides. Adding or removing an override, or changing anything in it but `name` and
+`base_name`, is a loosening change, because it can change what agentflow runs: the Save
+review marks it, and your `console.autonomy` rule applies to it.
 
 ### Run an AI session
 
@@ -1055,8 +1057,8 @@ what agentflow cannot control.
 
 ### Draft with AI
 
-`ai draft FEATURE` asks a harness to write text for one operation: `commit`, `pr`,
-`ticket`, `ac` or `reply`. A draft is a candidate only: agentflow never applies it, and
+`ai draft FEATURE` asks a harness to write text: `commit`, `pr`, `ticket`, `ac`,
+`reply`, `standup` or `eod`. A draft is a candidate only: agentflow never applies it, and
 you run the operation with its fields through that operation's own checks. Every
 feature is off until you set its harness in your personal settings:
 
@@ -1064,7 +1066,7 @@ feature is off until you set its harness in your personal settings:
 ai:
   features:
     commit:
-      harness: claude-acp   # off when empty; pr, ticket, ac and reply have their own
+      harness: claude-acp   # off when empty; pr, ticket, ac, reply, standup and eod have their own
   drafts:
     max_duration: 3m        # 30s to 15m
 ```
@@ -1082,6 +1084,19 @@ terminal and permission request is denied, and any other tool call ends the draf
 agent's draft always needs your confirmation, and an agent's `--yes` does not give it.
 `--ai` on `commit`, `pr`, `ac`, `task create` and `review reply` is for a person at a
 terminal.
+
+**Standup and end-of-day drafts read this repository only.**
+
+- `ai draft standup` summarizes your work here since the last working day: your commits
+  on local branches, the pull requests of `origin` you opened or reviewed (when it is on
+  GitHub), and the tasks named by those commits and the branch name. The result is text;
+  nothing is posted.
+- `ai draft eod` writes one note for each task with commits since local midnight. Its
+  candidate is the input of `eod post`, so it needs the Jira task provider
+  (`eod_unsupported` otherwise).
+- `--since 48h` (`since_hours` for the MCP tools) changes the window of both.
+- `agentflow standup` is unchanged: it reads every repository and sends nothing to a
+  model. [What each draft sends](docs/ai-drafts.md#standup-and-end-of-day-drafts)
 
 Drafts run only in a task worktree. In the primary checkout, `ai draft`, every `--ai`,
 `agentflow_ai_draft`, `ai work` and the console's Draft are refused (`primary_checkout`),
