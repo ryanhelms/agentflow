@@ -565,6 +565,19 @@ func TestSaveMayNotBreakThePersonalFile(t *testing.T) {
 		}
 	})
 
+	// A file that already does not load is saved only by a change that also
+	// repairs it.
+	t.Run("another edit of a broken file", func(t *testing.T) {
+		f := newFixture(t, "task-1")
+		if err := os.WriteFile(filepath.Join(f.home, "config.yml"), []byte("ai:\n  harnesses:\n    poll_interval: 1s\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		other := set("personal:approval_window", "10m")
+		out, err := f.svc.Save(asPerson(t), change(other), "", noGate(t))
+		invalid(t, f, "another edit", out, err)
+		saves(t, f.saving(asPerson(t), change(other, set("personal:ai.harnesses.poll_interval", "30s"))))
+	})
+
 	// A save that leaves the personal file alone is not held up by it.
 	t.Run("a repository edit", func(t *testing.T) {
 		f := newFixture(t, "task-1")
