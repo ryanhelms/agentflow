@@ -116,7 +116,7 @@ the session's items and `AIDraft.turn` and `AIDraft.route` carry.
 | --- | --- |
 | `idle` | the tag **Between turns** and "The last turn ended. The harness stays open for another turn, then the session ends." With turns queued: "The queued turn starts next." It does not say how long the session stays open: `ai.sessions.stay` is not in the state |
 | `running`, `turns` over 1 | "The agent is working on turn 3." |
-| `turns` over 1, or `queued` | **Turns** among the facts and a line on the row: "3 turns run · 1 queued" |
+| `turns` over 1, or `queued` | **Turns** among the facts and a line on the row: "3 turns so far · 1 queued" ("3 turns" once the session ended) |
 | A queued turn and **Cancel session** | the question adds "The queued turn is dropped and never runs." |
 | The summary | sessions between turns are counted apart: "2 sessions · 1 running · 1 between turns." |
 
@@ -155,16 +155,25 @@ candidates, from `AIDraft.route`:
 
 | Fact | Shows |
 | --- | --- |
-| Where it ran | `draft`: "A fresh draft session"; `session`: "The session running in this worktree"; `new`: "A new session in this worktree"; anything else: "A place this console does not know" |
-| What that means | the route's `reason` (Agentflow's words), or the page's own sentence when there is none |
+| Where it ran | `draft`: "A fresh draft session"; `session`: "A turn of this worktree's session"; `new`: "A new session in this worktree"; anything else: "A place this console does not know" |
+| What that means | the route's `reason` (Agentflow's words), or the page's own sentence when there is none. For `session` always the page's own sentence: the route's reason says "running", which stops being true when the session ends |
 | Turn | "Turn 3 of the session", for a turn's draft |
-| Data went to, Asks you first | for `session` and `new`: the harness, and "Every write and command." (`confirm`) or "Anything your allow rules do not allow." |
+| Data went to, Asks you first now | for `session` and `new`: the harness, and "Every write and command." (`confirm`, and always for `new`) or "Anything your allow rules do not allow." |
 | **Show the session** | a button that selects the session and moves focus to its name, when the session is listed |
 
-For `session` with a person's session and no `confirm` ceiling, the box says: "This session
-uses your allow rules. The data in this request was written by others and can make it
-write without asking." `route.ceiling` is the session's ceiling now, not the one the turn
-ran under. A draft from a daemon before phase 10A has no route and reads as a fresh draft
+For `session` with a session a person started, the box warns about their allow rules.
+`route.ceiling` is the session's ceiling now, not the one the turn ran under, so the page
+compares the draft's turn with the turn whose note raised the ceiling:
+
+| Ceiling now | The box says |
+| --- | --- |
+| not `confirm` | "This session uses your allow rules. The data in this request was written by others and can make it write without asking." |
+| `confirm`, raised after this turn | "This turn ran under your allow rules, before the session began to ask first. …" |
+| `confirm`, raise note not kept | "This turn may have run under your allow rules. …" |
+| `confirm`, raised at or before this turn | no warning |
+
+Under R30 a person-started session's ceiling is never raised today (only a person may queue
+on it), so the last three rows cover a rule change. A draft from a daemon before phase 10A has no route and reads as a fresh draft
 session.
 
 A turn's draft carries its session's starter and start time, not its own. So its row reads

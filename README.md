@@ -676,8 +676,10 @@ card shows the time left, and a button answers only after it has stood still
 for a moment. **Cancel session** asks once more before it stops a session.
 Everything an agent wrote is shown as plain text: never as HTML or rendered
 Markdown, and no address in it is a link. The page starts no session: it shows
-`agentflow ai run` to copy into a terminal. Every update arrives over the event
-stream.
+`agentflow ai run` to copy into a terminal. A session that takes follow-up turns
+shows **Between turns** while it waits, a line such as "3 turns so far · 1 queued",
+a heading in its stream where each turn starts, and the turn from which every write
+and command asks you first. Every update arrives over the event stream.
 [AI sessions page design](docs/design/ui/ai-panel.md)
 
 **Draft with AI**, at the top of the same page, requests a draft and shows the
@@ -686,8 +688,12 @@ button and links to the AI settings. **Draft** opens the request, and **Show wha
 would be sent** lists the harness, each part with its size, what is left out, cut
 or replaced, and what is never sent. Nothing is sent to get that list. You then
 choose **Send** or **Discard**; **Send** answers only after it has stood still for
-a moment, and is absent when the page cannot show the whole list. A draft shows
-as it runs and can be cancelled. A finished draft shows each candidate: the
+a moment, and is absent when the page cannot show the whole list. A draft session
+shows as it runs and can be cancelled. A draft that a turn of a running session
+wrote appears once it is written, with no **Cancel draft**: cancelling it would stop
+the session. Each draft has a **Where this draft ran** box: a fresh draft session or
+that session, the turn, the harness that got the data, and, for a session you
+started, that it ran under your allow rules. A finished draft shows each candidate: the
 model's words as plain text in a box of their own, the warnings, and the command
 to copy into a terminal, quoted for bash, zsh and fish. On Windows it offers the
 text to copy and no command. The console applies nothing.

@@ -93,8 +93,8 @@
 
     // A turn is queued: the count in the facts and the row, said once, and the cancel question names it.
     await post("emit",delta(3,"ai.session.turn",[entry(state([session(1,"idle",{queued:1})]))]));
-    await until(() => facts().includes("Turns1 turn run · 1 queued"),"the queue did not show: " + facts());
-    check(row(1).querySelector(".ai-row-turns").textContent === "1 turn run · 1 queued" && !row(1).querySelector(".ai-row-turns").hidden && detail() === "The last turn ended. The queued turn starts next.","the row or the detail does not show the queue");
+    await until(() => facts().includes("Turns1 turn so far · 1 queued"),"the queue did not show: " + facts());
+    check(row(1).querySelector(".ai-row-turns").textContent === "1 turn so far · 1 queued" && !row(1).querySelector(".ai-row-turns").hidden && detail() === "The last turn ended. The queued turn starts next.","the row or the detail does not show the queue");
     const queuedSaid = await heard("Session Claude Agent: 1 turn queued","the queued turn was not announced");
     check(!queuedSaid.includes("between turns"),"an unchanged state was said again: " + queuedSaid);
     byID("ai-cancel-open").click();
@@ -116,7 +116,7 @@
     check(prompt2.querySelector("pre").textContent.startsWith("Again, and run the tests <img") && prompt2.querySelector("pre").getAttribute("aria-label") === "Prompt of turn 2" && inert(),"turn 2's prompt is not shown as text");
     const turnSaid = await heard("Session Claude Agent: turn 2 started","the turn's start was not announced");
     check(!turnSaid.includes("running"),"the turn's start was said twice: " + turnSaid);
-    check(row(1).querySelector(".ai-row-turns").textContent === "2 turns run" && facts().includes("Turns2 turns run"),"the turn count is wrong after turn 2");
+    check(row(1).querySelector(".ai-row-turns").textContent === "2 turns so far" && facts().includes("Turns2 turns so far"),"the turn count is wrong after turn 2");
 
     // Turn 3 is routed draft work: the stream marks it, says the allow rules, and the draft shows where it ran.
     const manifestRecord = JSON.stringify({feature:"commit",parts:[{kind:"diff",label:"staged changes"}]});
@@ -130,9 +130,9 @@
     check(both.includes("Session Claude Agent: turn 3 started, between turns") && !both.includes("draft started"),"the routed turn's announcements are wrong: " + both);
     check(draftRows().length === 1 && draftRows()[0].dataset.draft === ais(1) + ":3" && draftRows()[0].textContent.includes("Written by turn 3 of a session"),"the turn's draft row is wrong");
     const route = () => draftBody().querySelector(".ai-draft-route");
-    check(route() && route().dataset.target === "session" && route().getAttribute("aria-label") === "Where this draft ran" && route().textContent.includes("Where it ranThe session running in this worktree")
-      && route().textContent.includes("What that meansA follow-up turn on the session already running in this worktree.") && route().textContent.includes("TurnTurn 3 of the session")
-      && route().textContent.includes("Data went toClaude Agent (claude-acp)") && route().textContent.includes("Asks you firstAnything your allow rules do not allow."),"the route is wrong: " + (route() && route().textContent));
+    check(route() && route().dataset.target === "session" && route().getAttribute("aria-label") === "Where this draft ran" && route().textContent.includes("Where it ranA turn of this worktree's session")
+      && route().textContent.includes("What that meansIt ran as a follow-up turn of the agentflow session in this worktree") && !route().textContent.includes("running") && route().textContent.includes("TurnTurn 3 of the session")
+      && route().textContent.includes("Data went toClaude Agent (claude-acp)") && route().textContent.includes("Asks you first nowAnything your allow rules do not allow."),"the route is wrong: " + (route() && route().textContent));
     check(route().querySelector(".ai-warn").textContent === "This session uses your allow rules. The data in this request was written by others and can make it write without asking.","the draft does not say it ran under the person's allow rules");
     check(draftBody().textContent.includes("Session started byYou") && !draftBody().textContent.includes("Requested by") && !draftBody().querySelector('[data-action="cancel"]')
       && draftBody().querySelector(".ai-draft-sent").textContent.includes("Turn 3 of the session wrote this draft."),"a turn's draft reads as a draft session: " + draftBody().textContent.slice(0,400));
@@ -160,7 +160,9 @@
     // Turn 3 ran before the raise, so it still says it ran under the person's rules.
     check(turnBlocks()[2].querySelector(".ai-warn") !== null,"a turn before the raise lost its allow-rules note");
     await heard("Session Claude Agent: turn 4 started, everything except reading now asks you first","the raised ceiling was not announced");
-    await until(() => route().textContent.includes("Asks you firstEvery write and command.") && !route().querySelector(".ai-warn"),"the draft's route keeps the allow rules after the ceiling was raised");
+    // Turn 3 ran before the raise at turn 4, so its draft still says it ran under the person's rules.
+    await until(() => route().textContent.includes("Asks you first nowEvery write and command.") && route().querySelector(".ai-warn")?.textContent.startsWith("This turn ran under your allow rules, before the session began to ask first."),"the draft of a turn before the raise lost its allow-rules note");
+
 
     // An agent's session keeps its words, and a person's ended single-turn session says nothing about routed work.
     const agent = session(2,"running",{started_by:"agent",client:"claude-code",ceiling:"confirm",created_at:at(-1000)});
@@ -179,17 +181,21 @@
     await until(() => row(4),"the cut session did not show");
     row(4).click();
     await until(() => titles().length === 1,"a turn in a cut stream did not show");
-    check(titles()[0] === "A new turn started" && turnBlocks()[0].querySelector("summary").textContent === "What this turn was asked" && facts().includes("Turns7 turns run"),"a turn in a cut stream is numbered: " + titles());
+    check(titles()[0] === "A new turn started" && turnBlocks()[0].querySelector("summary").textContent === "What this turn was asked" && facts().includes("Turns7 turns so far"),"a turn in a cut stream is numbered: " + titles());
 
     // A fresh draft says where it ran, and one from a daemon before phase 10A too.
-    await post("emit",delta(10,"ai.draft.finished",[entry(state([cut],[draft(5,0),{...draft(6,0),route:undefined}]))]));
-    await until(() => draftRows().length === 2,"the fresh drafts did not show");
+    await post("emit",delta(10,"ai.draft.finished",[entry(state([cut],[draft(5,0),{...draft(6,0),route:undefined},{...draft(7,0),route:{target:"new",harness:"claude-acp",reason:""}}]))]));
+    await until(() => draftRows().length === 3,"the fresh drafts did not show");
     draftRows()[0].click();
     await until(() => route() && route().dataset.target === "draft","the fresh draft's route did not show");
     check(route().textContent.includes("Where it ranA fresh draft session") && route().textContent.includes("What that meansA fresh draft session in an empty folder: it cannot change files.") && !route().textContent.includes("Data went to") && !route().querySelector(".ai-warn")
       && draftBody().textContent.includes("Requested byYou") && !route().querySelector(".ai-draft-route-open"),"the fresh draft's route is wrong: " + route().textContent);
     draftRows()[1].click();
     await until(() => route().textContent.includes("It ran in an empty folder with no tools, so it could not change files."),"a draft without a route is not read as a fresh draft");
+    // A new session always asks first, even when its route carries no ceiling.
+    draftRows()[2].click();
+    await until(() => route().dataset.target === "new","the new-session draft did not open");
+    check(route().textContent.includes("Asks you first nowEvery write and command.") && !route().querySelector(".ai-warn"),"a new session does not say it asks first: " + route().textContent);
 
     // The page sent only the requests the reader made: none here.
     const all = await sent();

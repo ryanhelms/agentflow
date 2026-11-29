@@ -622,7 +622,7 @@
       return "Everything except reading inside the worktree asks you first.";
     }
     function turnsText(item) {
-      const ran = item.turns ? plural(item.turns, "turn") + " run" : "";
+      const ran = item.turns ? plural(item.turns, "turn") + (item.state === "ended" ? "" : " so far") : "";
       return [ran, item.queued ? item.queued + " queued" : ""].filter(Boolean).join(" · ");
     }
     // The row's line: shown once a session has more than one turn.
@@ -1547,7 +1547,10 @@
     const kit = {text, list, record, count, time, pick, plural, number, shown, block, exact, whole, wholeBlock, bytes, parts, markName, codeName, clock, remaining, element, stateTag, setTag, put, term, plainCode, sessionForm, now, open,
       sessionState, stateView, askHeading, reasonText, lineDiff, command, exactly, scroller, lazy,
       // Phase 10A: the draft view opens the session a routed draft ran in.
-      hasSession: id => Boolean(current?.sessions.some(item => item.id === id)), showSession(id) {
+      hasSession: id => Boolean(current?.sessions.some(item => item.id === id)),
+      // The turn whose note raised a listed session's ceiling, or 0 when unknown.
+      raisedAt: id => { const item = current?.sessions.find(entry => entry.id === id); return item ? raisedTurn(item) : 0; },
+      showSession(id) {
         if (selected !== id) return select(id, true);
         find("ai-session-title").focus({preventScroll: true});
         find("ai-session").scrollIntoView({block: "nearest"});

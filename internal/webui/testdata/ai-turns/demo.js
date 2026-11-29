@@ -9,6 +9,11 @@
 //   /w/first/?view=play    the same session moving through its turns: idle, queued, running, a raised ceiling
 //   /w/first/?view=raised  a later turn came from someone else, so every write and command asks
 //
+// ?view=raised and the last step of ?view=play cannot happen today: under R30 only a
+// person may queue on a session a person started, so R28 never raises its ceiling (it
+// raises only an agent's session, which already asks). They show how the page would
+// read if that rule changed.
+//
 // Cancel works: the fake endpoint accepts it, and this script ends the session.
 (async () => {
   const byID = id => document.getElementById(id);

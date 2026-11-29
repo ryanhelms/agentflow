@@ -135,7 +135,7 @@
   // The name, and what it means when the route gives no reason.
   const routeNames = {
     draft: ["A fresh draft session", "It ran in an empty folder with no tools, so it could not change files."],
-    session: ["The session running in this worktree", "It ran as a follow-up turn of that session, which has the worktree's files and terminals."],
+    session: ["A turn of this worktree's session", "It ran as a follow-up turn of the agentflow session in this worktree, which has the worktree's files and terminals."],
     new: ["A new session in this worktree", "It asks you before every write and command."],
     unknown: ["A place this console does not know", "Update Agentflow to see what it means."]
   };
@@ -927,17 +927,23 @@
       box.dataset.target = r.target;
       box.setAttribute("aria-label", "Where this draft ran");
       const facts = element("dl", "", "ai-facts");
-      facts.append(term("Where it ran", routeNames[r.target][0]), term("What that means", r.reason || routeNames[r.target][1]));
+      // For a turn, the page's own words: the route's reason says "running", which stops being true when the session ends.
+      facts.append(term("Where it ran", routeNames[r.target][0]), term("What that means", (r.target !== "session" && r.reason) || routeNames[r.target][1]));
       if (item.turn) facts.append(term("Turn", "Turn " + item.turn + " of the session"));
       if (r.target === "session" || r.target === "new") {
         const harness = r.harness && r.harness !== item.harness ? r.harness : item.name + (item.harness && item.harness !== item.name ? " (" + item.harness + ")" : "");
         facts.append(term("Data went to", harness || "Not reported"));
-        facts.append(term("Asks you first", r.ceiling === "confirm" ? "Every write and command." : item.startedBy === "person" ? "Anything your allow rules do not allow." : "Not reported."));
+        // A new session always asks first. A session's ceiling is the one it has now, not the one the turn ran under.
+        facts.append(term("Asks you first now", r.ceiling === "confirm" || r.target === "new" ? "Every write and command." : item.startedBy === "person" ? "Anything your allow rules do not allow." : "Not reported."));
       }
       box.append(facts);
       // A session a person started keeps their allow rules for routed work (owner answer 10).
-      if (r.target === "session" && item.startedBy === "person" && r.ceiling !== "confirm") {
-        box.append(element("p", "This session uses your allow rules. The data in this request was written by others and can make it write without asking.", "ai-warn"));
+      if (r.target === "session" && item.startedBy === "person") {
+        // Compare the turn with the one that raised the ceiling, when the session's note is still kept.
+        const raised = r.ceiling === "confirm" ? k.raisedAt?.(item.id) || 0 : 0;
+        if (r.ceiling !== "confirm") box.append(element("p", "This session uses your allow rules. The data in this request was written by others and can make it write without asking.", "ai-warn"));
+        else if (raised && item.turn < raised) box.append(element("p", "This turn ran under your allow rules, before the session began to ask first. Its data was written by others and could make it write without asking.", "ai-warn"));
+        else if (!raised) box.append(element("p", "This turn may have run under your allow rules. Its data was written by others and could make it write without asking.", "ai-warn"));
       }
       if (r.session && k.hasSession?.(r.session)) {
         const button = element("button", "Show the session", "button secondary small ai-draft-route-open");
@@ -956,7 +962,7 @@
       put(find("ai-draft-item-name"), item.label);
       setTag(find("ai-draft-item-state"), view.label, view.tone);
       put(find("ai-draft-item-detail"), view.detail);
-      const signature = JSON.stringify([item, Boolean(k.hasSession?.(item.route.session)), cancel.session === item.id ? cancel : null, view.live && offline(), Boolean(offered(item.feature)), windows]);
+      const signature = JSON.stringify([item, Boolean(k.hasSession?.(item.route.session)), k.raisedAt?.(item.id) || 0, cancel.session === item.id ? cancel : null, view.live && offline(), Boolean(offered(item.feature)), windows]);
       if (refill(find("ai-draft-item-body"), signature, () => buildItem(item, view))) find("ai-draft-item-title").focus({preventScroll: true});
     }
 
