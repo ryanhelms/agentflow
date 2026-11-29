@@ -15,6 +15,7 @@ import (
 
 	"github.com/ryanhelms/agentflow/internal/ai"
 	"github.com/ryanhelms/agentflow/internal/aisession"
+	"github.com/ryanhelms/agentflow/internal/aiwork"
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/command"
 	"github.com/ryanhelms/agentflow/internal/policy"
@@ -229,13 +230,21 @@ func (s *server) aiDraftInvoke(w http.ResponseWriter, r *http.Request, input jso
 			return
 		}
 		var m ai.Manifest
+		var routed struct {
+			Route   *aiwork.Route `json:"route"`
+			Warning string        `json:"warning"`
+		}
 		b, _ := json.Marshal(p.Summary)
 		_ = json.Unmarshal(b, &m)
+		_ = json.Unmarshal(b, &routed)
 		id := keepConfirm(keptConfirm{server: s, input: input, token: p.ConfirmToken, expires: aiNow().Add(aiDraftConfirmTTL)})
+		// The route (phase 10A) is additive: where the draft runs and why.
 		reply(w, http.StatusOK, struct {
-			Confirm  string      `json:"confirm"`
-			Manifest ai.Manifest `json:"manifest"`
-		}{id, m})
+			Confirm  string        `json:"confirm"`
+			Manifest ai.Manifest   `json:"manifest"`
+			Route    *aiwork.Route `json:"route,omitempty"`
+			Warning  string        `json:"warning,omitempty"`
+		}{id, m, routed.Route, routed.Warning})
 		return
 	}
 	reply(w, http.StatusAccepted, struct{}{})

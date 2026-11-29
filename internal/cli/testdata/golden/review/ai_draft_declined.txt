@@ -14,5 +14,7 @@ Sends (as data, to the harness and its model provider):
 Prompt:    1747 bytes, sha256 <digest-2>
 Time limit: 3m0s
 Never sent: environment values; credentials and tokens agentflow holds; the agentflow home, the console registry and the session store; .git contents other than what the diff shows; remote URLs; whole files (only diff hunks); files outside the worktree; other worktrees and repositories; approval tokens and IDs; your configuration; author e-mail addresses
+Runs in:   draft
+           No agentflow session is active in this worktree, so a fresh draft session that cannot write writes the text.
 --- error
 cancelled: nothing was sent

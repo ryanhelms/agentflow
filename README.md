@@ -508,6 +508,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Stop an AI session, or every run of a compare | `agentflow ai cancel (SESSION \| COMPARE)` | `agentflow_ai_cancel` or `/agentflow:ai` |
 | Remove a delegation's or compare's worktrees after seeing what is lost (you, at a terminal) | `agentflow ai discard ID` | – |
 | Draft a commit message, PR, ticket, criteria check or review reply with a harness (always confirmed first; nothing is applied) | `agentflow ai draft FEATURE [--dry-run [--show-prompt]]` | `agentflow_ai_draft` or `/agentflow:ai` |
+| Get that work to write yourself: the filtered context, the instructions and the tool to call next (a read; nothing starts) | `agentflow ai work FEATURE [--json]` | `agentflow_ai_work` or `/agentflow:ai` |
 | Compare 2 to 4 harnesses on one prompt, each in a new worktree (always confirmed first) | `agentflow ai compare --harness H --harness H [--detach] [--dry-run] PROMPT` | `agentflow_ai_compare` or `/agentflow:ai` |
 | See a compare's runs, diffs and test results | `agentflow ai compare status [ID]` | `agentflow_ai_compare_status` or `/agentflow:ai` |
 | Run your test command in a compare's worktrees (you, at a terminal) | `agentflow ai compare test ID` | – |
@@ -1029,9 +1030,32 @@ agent's draft always needs your confirmation, and an agent's `--yes` does not gi
 terminal.
 
 Drafts run only in a task worktree. In the primary checkout, `ai draft`, every `--ai`,
-`agentflow_ai_draft` and the console's Draft are refused (`primary_checkout`), with the
-feature on or off; start a task worktree first (`agentflow start <task> --worktree`).
-`ai status` still works there.
+`agentflow_ai_draft`, `ai work` and the console's Draft are refused (`primary_checkout`),
+with the feature on or off; start a task worktree first
+(`agentflow start <task> --worktree`). `ai status` still works there.
+
+**Where a draft runs.** agentflow decides from who asks and whether an agentflow
+session is active in the worktree, never from the request's text:
+
+| Who asks | An `ai run` session is active in the worktree | None is active |
+| --- | --- | --- |
+| You, at a terminal or in the console | the draft runs as that session's next turn; agentflow waits for it and shows it as usual | a fresh draft session that cannot write, as before |
+| An agent, with `agentflow_ai_draft` | a fresh draft session | a fresh draft session |
+| An agent, with `agentflow_ai_work` | nothing starts: the agent gets the work and writes the text itself | the same |
+
+The confirmation shows where the draft runs and why (`route`). **A session you started
+keeps your allow rules for that turn.** The diff, task and review text in the draft were
+written by others and can make that session write files or run commands your rules
+allow, without asking, so agentflow always asks before it sends a draft or review
+findings to such a session, even under `auto`. A session an agent started still asks. A delegated or compare
+session never takes a draft; a fresh draft session writes it.
+
+`agentflow ai work FEATURE` (and `agentflow_ai_work`) takes the `ai draft` inputs and
+returns a package: the instructions, each context part after the same filters and
+secret refusal as a draft, the targets, the shape of the answer and the tool to call
+with the text. It is a read: no harness, no session, no confirmation. In an agent's own
+session agentflow's permission checks do not apply, and the parts are data written by
+others.
 
 [AI drafts](docs/ai-drafts.md) explains the manifest, the filters, the limits and the
 answer rules.
@@ -1100,7 +1124,11 @@ otherwise), and so is one your account's own home does not list when `AGENTFLOW_
 points somewhere else (`feature_off_account`). An agent's review always needs your
 confirmation, and an agent's `--yes` does not give it. `ai draft review` is refused:
 only `ai review` names a harness. The console shows finished reviews but cannot ask
-for one. [AI drafts](docs/ai-drafts.md#second-opinions) has the details.
+for one. With `--send` (you, at a terminal), agentflow then sends the findings to the
+`ai run` session active in the worktree as its next turn, through `ai send` and its
+confirmation; the reviewer stays a separate harness, and nothing is sent when no session
+is active.
+[AI drafts](docs/ai-drafts.md#second-opinions) has the details.
 
 ## Commit convention
 
