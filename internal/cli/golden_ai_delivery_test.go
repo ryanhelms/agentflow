@@ -101,12 +101,31 @@ func (d goldenDrafting) publication(t *testing.T) *goldenCLI {
 func (d goldenDrafting) publicationWith(t *testing.T, policy string) *goldenCLI {
 	t.Helper()
 	publicationRepository(t, policy, policy, "")
+	primary := intoWorktree(t, "feature/pr")
 	writePublicationFile(t, "widget.txt", "widget\n")
 	publicationGit(t, "add", "widget.txt")
 	publicationGit(t, "commit", "-q", "-m", "feat: add widget")
 	writePublicationFile(t, "notes.txt", "hello\n")
 	publicationGit(t, "add", "notes.txt")
-	return d.ready(t)
+	g := d.ready(t)
+	g.norm.Path("<primary>", primary)
+	return g
+}
+
+// intoWorktree moves branch out of the primary checkout in the working
+// directory into a linked worktree and changes to it, since drafts are
+// refused in the primary checkout. It returns the primary checkout.
+func intoWorktree(t *testing.T, branch string) string {
+	t.Helper()
+	primary, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicationGit(t, "switch", "--quiet", "main")
+	wt := filepath.Join(t.TempDir(), "wt")
+	publicationGit(t, "worktree", "add", "--quiet", wt, branch)
+	t.Chdir(wt)
+	return primary
 }
 
 func headSubject(t *testing.T) string {
@@ -129,6 +148,17 @@ func TestGoldenCommitAI(t *testing.T) {
 		g.check("commit/ai_with_yes.txt", g.run("", "commit", "--ai", "--yes"))
 		t.Setenv("CLAUDECODE", "1")
 		g.check("commit/ai_needs_person.txt", g.run("", "commit", "--ai"))
+		if entries, _ := os.ReadDir(filepath.Join(os.Getenv("AGENTFLOW_HOME"), "ai", "sessions")); len(entries) != 0 {
+			t.Fatalf("%d sessions started", len(entries))
+		}
+	})
+	t.Run("refused in the primary checkout", func(t *testing.T) {
+		d := newGoldenDrafting(t)
+		publicationRepository(t, draftingPolicy, draftingPolicy, "")
+		writePublicationFile(t, "notes.txt", "hello\n")
+		publicationGit(t, "add", "notes.txt")
+		g := d.ready(t)
+		g.check("commit/ai_primary_checkout.txt", g.run("y\n", "commit", "--ai"))
 		if entries, _ := os.ReadDir(filepath.Join(os.Getenv("AGENTFLOW_HOME"), "ai", "sessions")); len(entries) != 0 {
 			t.Fatalf("%d sessions started", len(entries))
 		}
@@ -225,7 +255,9 @@ func (d goldenDrafting) draftTaskRepo(t *testing.T) (*goldenCLI, string) {
 	writePublicationFile(t, "notes.txt", "hello\n")
 	publicationGit(t, "add", "notes.txt")
 	publicationGit(t, "commit", "--quiet", "-m", "feat: add notes")
+	primary := intoWorktree(t, "task")
 	g := d.ready(t)
+	g.norm.Path("<primary>", primary)
 	a, err := app.Open(t.Context(), ".", "cli")
 	if err != nil {
 		t.Fatal(err)

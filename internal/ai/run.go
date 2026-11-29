@@ -125,6 +125,12 @@ func Prepare(ctx context.Context, a *app.App, o aisession.Options, r Request) (P
 	if Nested(ctx) {
 		return Prepared{}, refuse(aisession.RefuseNested, "An AI session cannot start a draft.", "Ask the person to run agentflow ai draft in their own terminal.")
 	}
+	// Owner answer 9: no draft in the primary checkout, with the feature on
+	// or off, so this comes before every check but nested. A second opinion
+	// (ai review) is its own operation and keeps its own checks.
+	if r.Feature != FeatureReview && a != nil && a.Repo != nil && a.Repo.Dir != "" && InPrimaryCheckout(ctx, a.Repo.Dir) {
+		return Prepared{}, RefusePrimary()
+	}
 	if err := ValidateRequest(r); err != nil {
 		return Prepared{}, err
 	}

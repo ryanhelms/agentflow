@@ -21,4 +21,6 @@ same message and paths with `agentflow commit --confirm-token TOKEN`.
 `agentflow commit --ai [--path PATH] [--prepare]` is for a person at a terminal: it
 drafts the message with their harness, asks before using it, then runs the usual
 commit. As an agent, call agentflow_ai_draft with feature `commit` (and `paths`),
-read the candidate and pass its message to agentflow_commit_prepare.
+read the candidate and pass its message to agentflow_commit_prepare. Drafts are refused
+in the primary checkout (`primary_checkout`): report it, and draft in a task worktree
+(`agentflow start <task> --worktree`).

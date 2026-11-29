@@ -1,0 +1,6 @@
+$ agentflow commit --ai
+--- stdin
+y
+--- stdout
+--- error
+Drafts run only in a task worktree, never in the primary checkout. (primary_checkout). Run agentflow start <task> --worktree and draft in the worktree it prints.

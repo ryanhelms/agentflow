@@ -20,7 +20,7 @@ Use this draft? [y/N]: {
   "files": [
     "notes.txt"
   ],
-  "git_dir": "<repo>/.git",
+  "git_dir": "<primary>/.git/worktrees/wt",
   "jira_effects": null,
   "message": "feat: add notes\n\nAdd notes.txt with a greeting.\n",
   "parent": "<object-2>",
