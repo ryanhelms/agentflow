@@ -128,7 +128,7 @@
   const plainCode = /^[a-z0-9][a-z0-9_.:-]{0,63}$/;
   const currencyForm = /^[A-Z]{3}$/;
 
-  const sessionStates = ["starting", "initializing", "creating", "running", "waiting", "cancelling", "ended"];
+  const sessionStates = ["starting", "initializing", "creating", "running", "waiting", "idle", "cancelling", "ended"];
   const itemKinds = ["prompt", "message", "thought", "tool", "plan", "usage", "mode", "ask", "answer", "terminal", "file", "unasked", "limit", "info"];
   const askKinds = ["permission", "fs_read", "fs_write", "terminal"];
   const toolKinds = ["read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other"];
@@ -298,7 +298,9 @@
       // A session that ended waits for nobody.
       asks: state === "ended" ? [] : asks,
       changed: list(item.changed_files).filter(path => typeof path === "string").slice(0, maxFiles).map(path => shown(path, 1024)).filter(Boolean),
-      counters: countersState(item.counters)
+      counters: countersState(item.counters),
+      // Phase 10A: the prompt turns run so far and the follow-ups queued.
+      turns: count(item.turns), queued: count(item.queued), routed: new Map()
     };
   }
 
@@ -311,6 +313,14 @@
       if (!session || seen.has(session.id) || sessions.length >= maxSessions) continue;
       seen.add(session.id);
       sessions.push(session);
+    }
+    // A routed draft turn (phase 10A) is listed under drafts with its
+    // session's ID and turn once its draft is written. Its turn carried
+    // text others wrote, so the session's stream marks that turn.
+    const byID = new Map(sessions.map(session => [session.id, session]));
+    for (const entry of list(raw.drafts).map(record)) {
+      const turn = count(entry?.turn), owner = byID.get(text(entry?.session));
+      if (turn > 1 && owner && record(entry.route)?.target === "session") owner.routed.set(turn, true);
     }
     return {sessions, running: count(raw.running), maxRunning: count(raw.max_running)};
   }
@@ -342,14 +352,17 @@
       const [label, tone, detail] = endings[session.code] || ["Ended", "neutral", "The session ended." + code];
       return {label, tone, detail, live: false};
     }
-    if (session.state === "running") return {label: "Running", tone: "info", detail: "The agent is working.", live: true};
+    if (session.state === "running") return {label: "Running", tone: "info", detail: session.turns > 1 ? "The agent is working on turn " + session.turns + "." : "The agent is working.", live: true};
     if (session.state === "waiting") return {label: "Waiting for you", tone: "warn", detail: "The agent asked for permission and waits for an answer.", live: true};
+    if (session.state === "idle") return {label: "Between turns", tone: "idle", live: true, detail: session.queued
+      ? "The last turn ended. " + (session.queued === 1 ? "The queued turn starts next." : session.queued + " queued turns start next, one at a time.")
+      : "The last turn ended. The harness stays open for another turn, then the session ends."};
     if (session.state === "cancelling") return {label: "Cancelling", tone: "warn", detail: (endings[session.code]?.[2] || "The session is being cancelled.") + " It stops within a few seconds.", live: true};
     if (starting[session.state]) return {label: "Starting", tone: "info", detail: starting[session.state], live: true};
     return {label: "Unknown state", tone: "neutral", detail: "This console does not know this session state. Update Agentflow." + code, live: false};
   }
   // Cancel is offered while the turn can still be cancelled.
-  const cancellable = session => ["starting", "initializing", "creating", "running", "waiting"].includes(session.state);
+  const cancellable = session => ["starting", "initializing", "creating", "running", "waiting", "idle"].includes(session.state);
 
   // What is asked, in Agentflow's words. For fs_read, fs_write and
   // terminal Agentflow resolved the request itself. A "permission" is the
@@ -409,6 +422,9 @@
   const toolNames = {read: "Read", edit: "Edit", delete: "Delete", move: "Move", search: "Search", execute: "Run", think: "Think", fetch: "Fetch", switch_mode: "Switch mode", other: "Tool"};
   const toolStatus = {pending: ["Waiting", "neutral"], in_progress: ["Running", "info"], completed: ["Done", "ok"], failed: ["Failed", "bad"]};
   const planStatus = {pending: "Not started", in_progress: "In progress", completed: "Done"};
+  // The first words of the session host's note when a turn raises the
+  // ceiling (aisession raiseCeiling). Only the tone and label depend on it.
+  const raisedNote = /^Turn ([1-9][0-9]{0,2}) came from someone other than the person or agent who started the session/;
   const itemLabels = {prompt: "Prompt", mode: "Mode", ask: "Asked", answer: "Answered", terminal: "Command", file: "File", unasked: "Ran without asking", limit: "Limit", info: "Note", plan: "Plan", unknown: "Update"};
 
   function sameDay(at, now) {
@@ -589,6 +605,29 @@
       return details;
     }
 
+    // ---- Turns, the queue and the ceiling (phase 10A) ----
+
+    // The turn whose note says it raised the ceiling, or 0 when that note
+    // is not in the items the stream still keeps.
+    function raisedTurn(item) {
+      for (const entry of item.items) {
+        const found = entry.kind === "info" && raisedNote.exec(entry.text);
+        if (found) return Number(found[1]);
+      }
+      return 0;
+    }
+    function limitsText(item, raised) {
+      if (item.startedBy !== "person") return "An agent started this session. Everything except reading inside the worktree asks you first.";
+      if (raised) return "From turn " + raised + " on, everything except reading inside the worktree asks you first. That turn came from someone other than you.";
+      return "Everything except reading inside the worktree asks you first.";
+    }
+    function turnsText(item) {
+      const ran = item.turns ? plural(item.turns, "turn") + " run" : "";
+      return [ran, item.queued ? item.queued + " queued" : ""].filter(Boolean).join(" · ");
+    }
+    // The row's line: shown once a session has more than one turn.
+    const rowTurns = item => item.turns > 1 || item.queued ? turnsText(item) : "";
+
     // ---- The session list ----
 
     function startedText(item) {
@@ -603,7 +642,7 @@
       const head = element("span", "", "ai-row-head");
       head.append(element("strong", "", "ai-row-name"), stateTag("", "neutral"));
       const asks = element("span", "", "ai-row-asks");
-      button.append(head, asks, element("span", "", "ai-row-start"), element("code", "", "ai-row-branch"), element("span", "", "ai-row-path"));
+      button.append(head, asks, element("span", "", "ai-row-start"), element("span", "", "ai-row-turns"), element("code", "", "ai-row-branch"), element("span", "", "ai-row-path"));
       button.addEventListener("click", () => select(item.id, true));
       row.append(button);
       return row;
@@ -631,6 +670,9 @@
         put(asks, item.asks.length ? plural(item.asks.length, "request waits", "requests wait") + " for your answer" : "");
         asks.hidden = !item.asks.length;
         put(button.querySelector(".ai-row-start"), startedText(item));
+        const turns = button.querySelector(".ai-row-turns");
+        put(turns, rowTurns(item));
+        turns.hidden = !turns.textContent;
         const branch = button.querySelector(".ai-row-branch");
         put(branch, item.branch);
         branch.hidden = !item.branch;
@@ -1023,9 +1065,32 @@
       const tools = new Map(item.tools.map(call => [call.id, call]));
       const terminals = new Map(item.terminals.map(terminal => [terminal.id, terminal]));
       const out = [], drawn = new Set();
+      // Each prompt after the first starts a follow-up turn (phase 10A).
+      // The items carry no turn number, so turns are counted in order, and
+      // only while the stream still starts at the session's first prompt.
+      const counted = !item.truncated;
+      const many = item.turns > 1 || item.items.filter(entry => entry.kind === "prompt").length > 1;
+      // A person's session runs under their allow rules until a turn
+      // raises the ceiling (R28); a session agentflow started for routed
+      // work asks from its first turn.
+      const raised = raisedTurn(item);
+      const ownRules = turn => item.startedBy === "person" && (item.ceiling !== "confirm" || (raised > 0 && turn < raised));
+      let prompts = 0;
       for (const entry of item.items) {
-        // The prompt, the plan and usage have their own places on the page.
-        if (entry.kind === "usage" || entry.kind === "prompt") continue;
+        // The plan and usage have their own places on the page, and so has
+        // the first prompt.
+        if (entry.kind === "usage") continue;
+        if (entry.kind === "prompt") {
+          prompts++;
+          const first = counted && prompts === 1;
+          if (first && !many) continue;
+          const turn = counted ? prompts : 0;
+          const routed = turn > 1 && item.routed.has(turn);
+          const own = routed && ownRules(turn);
+          out.push({key: "p" + entry.seq, kind: "turn", turn, first, routed, own, text: first ? "" : entry.text, at: entry.at,
+            sign: ["turn", entry.seq, turn, first, routed, own, entry.text.length].join(":")});
+          continue;
+        }
         const last = out[out.length - 1];
         if (entry.kind === "message" || entry.kind === "thought") {
           // The agent sends text in pieces; pieces in a row are one text.
@@ -1045,7 +1110,10 @@
           continue;
         }
         if (entry.kind === "plan" && last?.kind === "plan") { last.at = entry.at; last.sign = "plan" + entry.seq; continue; }
-        out.push({key: "i" + entry.seq, kind: entry.kind, text: entry.text, at: entry.at, sign: entry.kind + entry.seq + ":" + entry.text});
+        // The session host's note that a turn raised the ceiling (R28).
+        // Agentflow writes every info item; an agent cannot.
+        const kind = entry.kind === "info" && raisedNote.test(entry.text) ? "ceiling" : entry.kind;
+        out.push({key: "i" + entry.seq, kind, text: entry.text, at: entry.at, sign: kind + entry.seq + ":" + entry.text});
       }
       return out;
     }
@@ -1108,6 +1176,25 @@
         }
         if (entry.terminal) parts.push(...terminalParts(entry.terminal, "output"));
         call.diffs.forEach((diff, index) => parts.push(lazy("diff" + index, "Changes to " + (diff.path || "a file"), () => diffBody(diff))));
+      } else if (entry.kind === "turn") {
+        // A turn's start: a heading, so a reader can move from turn to turn.
+        const name = entry.turn ? "Turn " + entry.turn : "A new turn";
+        parts.push(element("h4", name + " started", "ai-turn-title"));
+        if (entry.first) {
+          parts.push(element("p", "Its prompt is under Prompt.", "muted ai-turn-note"));
+        } else {
+          parts.push(lazy("prompt", "What " + (entry.turn ? "turn " + entry.turn : "this turn") + " was asked", () => [scroller(block(entry.text, 8192), "Prompt of " + name.toLowerCase(), "ai-prompt-text")]));
+          if (entry.routed) {
+            if (entry.own) node.dataset.tone = "warn";
+            parts.push(element("p", "Agentflow routed draft work here. The draft this turn wrote is under Draft with AI.", "ai-turn-note"));
+            if (entry.own) parts.push(element("p", "This turn ran under your allow rules. Its data was written by others and could make it write without asking.", "ai-warn"));
+          }
+        }
+      } else if (entry.kind === "ceiling") {
+        node.dataset.tone = "warn";
+        const line = element("p", "", "ai-event");
+        line.append(element("span", "Asks you first", "ai-kind"), " ", entry.text);
+        parts.push(line);
       } else {
         const tone = entry.kind === "unasked" ? "warn" : entry.kind === "limit" ? "bad" : "";
         if (tone) node.dataset.tone = tone;
@@ -1174,10 +1261,24 @@
       box.hidden = !can && mine.state !== "failed";
       find("ai-cancel-open").hidden = !can || confirming || mine.state === "sending" || mine.state === "sent";
       find("ai-cancel-confirm").hidden = !can || !confirming;
+      put(queuedNote(), item.queued ? (item.queued === 1 ? "The queued turn is dropped and never runs." : "The " + item.queued + " queued turns are dropped and never run.") : "");
+      queuedNote().hidden = !item.queued;
       const status = find("ai-cancel-status");
       put(status, can || mine.state === "failed" ? mine.message : "");
       status.hidden = !status.textContent;
       status.dataset.state = mine.state === "failed" ? "bad" : "";
+    }
+    // The cancel question's line about queued turns, made once.
+    function queuedNote() {
+      let note = find("ai-cancel-queued");
+      if (!note) {
+        note = element("p", "", "ai-cancel-queued");
+        note.id = "ai-cancel-queued";
+        note.hidden = true;
+        find("ai-cancel-question").after(note);
+        find("ai-cancel-confirm").setAttribute("aria-describedby", note.id);
+      }
+      return note;
     }
     async function sendCancel() {
       const item = session();
@@ -1211,9 +1312,12 @@
       put(find("ai-session-detail"), view.detail);
 
       const who = item.startedBy === "agent" ? "An agent" + (item.client ? " (" + item.client + ")" : "") : item.startedBy === "person" ? "You" : "Not reported";
-      fill(find("ai-session-facts"), [item.id, who, item.ceiling, item.worktree, item.branch].join("\u0000"), () => {
+      const raised = raisedTurn(item), live = stateView(item).live;
+      fill(find("ai-session-facts"), [item.id, who, item.ceiling, item.worktree, item.branch, item.turns, item.queued, raised, live].join("\u0000"), () => {
         const facts = [term("Started by", who)];
-        if (item.ceiling === "confirm") facts.push(term("Limits", "An agent started this session. Everything except reading inside the worktree asks you first."));
+        if (item.ceiling === "confirm") facts.push(term("Limits", limitsText(item, raised)));
+        else if (item.startedBy === "person" && (live || item.turns > 1)) facts.push(term("Limits", "Your allow rules apply to every turn of this session. Work routed here can carry text others wrote, such as a diff or review comments, and that text can make it write without asking."));
+        if (item.turns > 1 || item.queued) facts.push(term("Turns", turnsText(item)));
         facts.push(term("Worktree", element("code", item.worktree || "not reported")));
         if (item.branch) facts.push(term("Branch", element("code", item.branch)));
         return facts;
@@ -1303,9 +1407,11 @@
         confirming = false;
       }
       const any = state.sessions.length > 0;
-      const asks = waiting(state), running = state.sessions.filter(item => stateView(item).live).length;
+      const asks = waiting(state), running = state.sessions.filter(item => stateView(item).live && item.state !== "idle").length;
+      const between = state.sessions.filter(item => item.state === "idle").length;
       const parts = [plural(state.sessions.length, "session")];
       if (running) parts.push(running + " running");
+      if (between) parts.push(between + " between turns");
       if (asks) parts.push(plural(asks, "request waits", "requests wait") + " for your answer");
       const cap = state.maxRunning ? " You are running " + state.running + " of at most " + state.maxRunning + " sessions on this computer." : "";
       put(find("ai-summary"), any ? parts.join(" · ") + "." + cap : "");
@@ -1356,8 +1462,16 @@
           if (before) out.push({text: item.name + " asks for your permission: " + askHeading(ask).toLowerCase() + (open() ? "" : ". Answer it on the AI sessions page"), always: true});
         }
         if (!before) continue;
-        if (!was) out.push({text: "Session " + item.name + " started"});
-        else if (stateView(was).label !== stateView(item).label && item.state !== "waiting") out.push({text: "Session " + item.name + ": " + stateView(item).label.toLowerCase()});
+        if (!was) { out.push({text: "Session " + item.name + " started"}); continue; }
+        // One sentence per session and update. A new turn says so, in
+        // place of the change back to running it brings.
+        const news = [];
+        const turned = item.turns > was.turns && item.turns > 1;
+        if (turned) news.push("turn " + item.turns + " started");
+        if (stateView(was).label !== stateView(item).label && item.state !== "waiting" && !(turned && item.state === "running")) news.push(stateView(item).label.toLowerCase());
+        if (item.queued > was.queued) news.push(plural(item.queued, "turn") + " queued");
+        if (item.ceiling === "confirm" && was.ceiling !== "confirm") news.push("everything except reading now asks you first");
+        if (news.length) out.push({text: "Session " + item.name + ": " + news.join(", ")});
       }
       return out;
     }
@@ -1431,7 +1545,13 @@
 
     // The helpers the other views of this page draw with, so all of them treat untrusted text the same way.
     const kit = {text, list, record, count, time, pick, plural, number, shown, block, exact, whole, wholeBlock, bytes, parts, markName, codeName, clock, remaining, element, stateTag, setTag, put, term, plainCode, sessionForm, now, open,
-      sessionState, stateView, askHeading, reasonText, lineDiff, command, exactly, scroller, lazy};
+      sessionState, stateView, askHeading, reasonText, lineDiff, command, exactly, scroller, lazy,
+      // Phase 10A: the draft view opens the session a routed draft ran in.
+      hasSession: id => Boolean(current?.sessions.some(item => item.id === id)), showSession(id) {
+        if (selected !== id) return select(id, true);
+        find("ai-session-title").focus({preventScroll: true});
+        find("ai-session").scrollIntoView({block: "nearest"});
+      }};
     return {
       show, status, tick, select,
       drafts: scope.AgentflowAIDraft ? scope.AgentflowAIDraft.createDraft({...options, kit}) : null, // the draft view (ai-draft.js)
