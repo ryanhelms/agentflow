@@ -99,6 +99,9 @@
     await until(() => visible(byID("ai-history-empty")),"the empty history did not show");
     check(!visible(byID("ai-history-none")) && !visible(byID("ai-history-body")) && byID("ai-history-jump").textContent === "History" && byID("ai-history-usage-summary").textContent.startsWith("No session of this repository has ended since ")
       && !visible(byID("ai-history-usage-body")) && !visible(byID("ai-history-usage-notes")) && !said(),"the empty views are wrong: " + byID("ai-history-usage-summary").textContent);
+    // A daemon without the usage ledger sends rows of none and no start: the view does not say since when.
+    await post("emit",snapshot(2,[entry(state([],{since:"0001-01-01T00:00:00Z",sessions:0,rows:[]}))]));
+    await until(() => byID("ai-history-usage-summary").textContent === "No usage is recorded for this repository yet.","usage without a start is worded wrongly: " + byID("ai-history-usage-summary").textContent);
     byID("ai-history-jump").click();
     check(document.activeElement === byID("ai-history-title"),"the jump did not move focus to the history");
     byID("ai-history-usage-jump").click();
@@ -159,6 +162,8 @@
     check(rows().length === 0,"Find read its text as a pattern");
     type("COMPARE/X");
     check(rows().length === 1 && row(5),"Find did not match the branch");
+    await new Promise(resolve => setTimeout(resolve,600));
+    byID("live-announcer").textContent = "";
     type(ais(4).slice(-6) + "\"; rm -rf ~ #");
     check(rows().length === 0 && !commands(page).some(text => text.includes("rm -rf")),"typed text reached a command");
     type(ais(4));
@@ -196,10 +201,12 @@
     // A kept draft that the draft view lists opens there.
     const draft = {session:ais(7),feature:"commit",harness:"claude-acp",harness_name:"Claude Agent",worktree:"~/wt/x",worktree_id:"first",state:"ready",started_by:"person",created_at:at(-9000),ended_at:at(-8000),manifest:null,denied:0,turn:0,
       draft:{session:ais(7),feature:"commit",state:"ready",finished:at(-8000),note:"x",candidates:[]}};
-    await post("emit",delta(6,"ai.session.ended",[entry(state([kept(7,{kind:"draft",feature:"commit",prompt:""}),...mixed()],usage([]),{drafts:[draft],features:[{id:"commit",label:"Commit message",available:false,code:"feature_off"}]}))]));
+    await post("emit",delta(6,"ai.session.ended",[entry(state([kept(7,{kind:"draft",feature:"commit",prompt:"",transcript:false}),...mixed()],usage([]),{drafts:[draft],features:[{id:"commit",label:"Commit message",available:false,code:"feature_off"}]}))]));
     await until(() => rows().length === 7,"the kept draft did not show");
     row(7).click();
-    check(button("Show the draft") && commands(body).length === 0,"a listed draft is not offered to open");
+    // It opens there with or without a transcript: a draft's result is kept apart from it.
+    check(button("Show the draft") && commands(body).length === 0 && body.querySelector(".ai-history-open").textContent.includes("Its transcript is not kept") && body.querySelector(".ai-history-open").textContent.includes("The draft's result is kept apart from it.")
+      && !body.querySelector(".ai-history-open").textContent.includes("all that remains"),"a listed draft is not offered to open: " + body.querySelector(".ai-history-open").textContent);
     button("Show the draft").click();
     check(aiPage.drafts.selected === ais(7) && document.activeElement === byID("ai-draft-item-title"),"Show the draft did not open the draft view");
 

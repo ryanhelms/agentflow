@@ -274,9 +274,8 @@
     }
     function buildOpen(each, listed, drafted) {
       const out = [heading("Read it", "ai-history-open-title")];
-      if (!each.transcript) {
-        out.push(element("p", "Its transcript is not kept: retention removed it, or ai.sessions.keep_transcripts is off. What is listed here is all that remains.", "ai-ask-fixed"));
-      } else if (listed || drafted) {
+      const gone = "Its transcript is not kept: retention removed it, or ai.sessions.keep_transcripts is off.";
+      if (listed || drafted) {
         const open = draw.button(drafted ? "Show the draft" : "Show the session", "button secondary small ai-history-show");
         open.addEventListener("click", () => {
           if (!drafted) return k.showSession(each.id);
@@ -284,6 +283,10 @@
           options.root.querySelector("#ai-draft-item")?.scrollIntoView({block: "nearest"});
         });
         out.push(element("p", drafted ? "Its result is on this page, under Draft with AI." : "Its stream is on this page, under Sessions.", "ai-delegate-step"), open);
+        // What the page still lists opens there, with or without a transcript.
+        if (!each.transcript) out.push(element("p", gone + (drafted ? " The draft's result is kept apart from it." : " The stream there may be empty."), "ai-ask-fixed"));
+      } else if (!each.transcript) {
+        out.push(element("p", gone + " What is listed here is all that remains.", "ai-ask-fixed"));
       } else {
         out.push(...draw.offer((each.kind === "draft" ? "This page shows only the newest drafts." : "This page shows the stream of the newest sessions only.") + " To read this one, in a terminal in this repository:",
           "agentflow ai status " + each.id, "Command that shows the session", ""));
@@ -474,7 +477,7 @@
       const since = current.since ? " since " + new Date(current.since).toLocaleDateString([], {month: "short", day: "numeric"}) : "";
       const line = find("ai-history-usage-summary");
       put(line, !current.offers ? "" : any ? plural(current.sessions || current.rows.reduce((sum, each) => sum + each.sessions, 0), "session") + " ended" + since + "." + (current.left ? " " + plural(current.left, "more row") + " are not shown." : "")
-        : "No session of this repository has ended" + since + ".");
+        : current.since ? "No session of this repository has ended" + since + "." : "No usage is recorded for this repository yet.");
       line.hidden = !current.offers;
       const box = find("ai-history-usage-body");
       box.hidden = !any;

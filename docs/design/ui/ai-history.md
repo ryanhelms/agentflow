@@ -106,9 +106,9 @@ never changes the entry you are reading, and the page it is on stays shown.
 
 | Case | The part shows |
 | --- | --- |
-| The transcript is not kept | "Its transcript is not kept: retention removed it, or ai.sessions.keep_transcripts is off. What is listed here is all that remains." |
-| The session is one of the sessions this page lists | "Its stream is on this page, under Sessions." and **Show the session**, which opens it in the stream view |
-| The draft is one of the drafts this page lists | "Its result is on this page, under Draft with AI." and **Show the draft** |
+| The session is one of the sessions this page lists | "Its stream is on this page, under Sessions." and **Show the session**, which opens it in the stream view. Without a transcript: "… The stream there may be empty." |
+| The draft is one of the drafts this page lists | "Its result is on this page, under Draft with AI." and **Show the draft**. Without a transcript: "… The draft's result is kept apart from it." |
+| Not listed, and the transcript is not kept | "Its transcript is not kept: retention removed it, or ai.sessions.keep_transcripts is off. What is listed here is all that remains." |
 | Any other | "This page shows the stream of the newest sessions only." and `agentflow ai status <id>` to copy |
 
 The page lists at most 20 sessions with their stream, so most kept entries are read in a
@@ -170,6 +170,7 @@ absent; without a reported cost the line ends "Cost: none reported."
 | A daemon that sends no history or no usage | "This console's daemon does not show the history." or "… does not show usage.", with how to update |
 | Nothing kept | "No session or draft of this repository has ended yet, or none is kept any longer." |
 | Nothing used | "No session of this repository has ended since Oct 30." |
+| Usage without a start, as a daemon without the usage ledger sends it | "No usage is recorded for this repository yet." |
 | Offline, reconnecting, resyncing | the last values; the top bar's indicator alone says it. Nothing here goes on running, so no part says the page may be behind |
 | An entry that is no longer kept | the view moves to the first one listed; focus goes to the panel's heading |
 
