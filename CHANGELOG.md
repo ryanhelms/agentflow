@@ -5,6 +5,20 @@ Conventional Commit messages by `scripts/changelog.sh`; do not edit it by hand.
 Features, fixes, performance changes, reverts and breaking changes are listed;
 docs, tests, CI and chores are not.
 
+## [0.65.0](https://github.com/ryanhelms/agentflow/compare/v0.64.0...v0.65.0) - 2026-11-29
+
+### Features
+
+- add the phase 10a router and work package contract (#195) ([e36cc9f](https://github.com/ryanhelms/agentflow/commit/e36cc9fa71a701ffa169ef0674041b38dcacd326))
+- add the acp session/load call and fake resume modes (#191) ([1fe4728](https://github.com/ryanhelms/agentflow/commit/1fe47287d6b6529694485db417aedf42949735bb))
+- show only the settings the selected providers use (#183) ([26f5812](https://github.com/ryanhelms/agentflow/commit/26f5812a1c787711e858dc2cb28d9fa1841e805d))
+- refuse ai drafts in the primary checkout (#194) ([9da05e7](https://github.com/ryanhelms/agentflow/commit/9da05e7e555157e7d3f327ffabca83117f99b0cf))
+- add the phase 10A follow-up turn contract (#190) ([0f71e85](https://github.com/ryanhelms/agentflow/commit/0f71e856dee7014b74f18e5b76b44a4f612806da))
+- add follow-up turns to ai sessions and ai send (#197) ([79bdc59](https://github.com/ryanhelms/agentflow/commit/79bdc5927fe65e253906ccfc9f1ffc5842ca18a4))
+- route ai drafts and add ai work packages (#198) ([0ab0c01](https://github.com/ryanhelms/agentflow/commit/0ab0c018bf4c35628cb6e45386dc50e45b0bb940))
+- show ai session turns and draft routes in the console (#199) ([582d97d](https://github.com/ryanhelms/agentflow/commit/582d97d160788d8d178bb5f65de81bcd7d4b05a0))
+- resume ended ai sessions with ai resume (#200) ([2d19c32](https://github.com/ryanhelms/agentflow/commit/2d19c323d5ce617436bf97e75110266cae796c6f))
+
 ## [0.64.0](https://github.com/ryanhelms/agentflow/compare/v0.63.1...v0.64.0) - 2026-11-28
 
 ### Features
