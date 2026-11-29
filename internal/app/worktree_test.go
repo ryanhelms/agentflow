@@ -142,12 +142,24 @@ func TestPromote(t *testing.T) {
 		}
 		return "", errors.New("unexpected")
 	}
+	t.Setenv("AGENTFLOW_ALLOW_PROMOTE", "")
 	t.Setenv("CLAUDECODE", "1")
 	if _, err := a.Promote(ctx, "", "", false, "", gh); err == nil || !strings.Contains(err.Error(), "not an AI agent") {
 		t.Fatalf("agent promote: %v", err)
 	}
 	t.Setenv("CLAUDECODE", "")
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	t.Setenv("AGENTFLOW_CODEX_HOST_ACTIVE", "")
+	t.Setenv(SessionEnv, "")
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if strings.HasPrefix(name, "CODEX_") && name != "CODEX_HOME" {
+			t.Setenv(name, "")
+			if err := os.Unsetenv(name); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	t.Setenv("CODEX_THREAD_ID", "abc")
 	if AgentEnvironment() != "CODEX_THREAD_ID" {
 		t.Fatalf("codex detection: %q", AgentEnvironment())

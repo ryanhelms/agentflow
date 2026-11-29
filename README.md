@@ -482,7 +482,8 @@ Deployments and release lookup also support local JSON fixtures.
 | Finish merged worktrees, report the rest | `agentflow sweep [--all-repos]` | `/agentflow:sweep` |
 | Hand work to a session in another repository | `agentflow delegate --repo NAME TASK` | `agentflow_delegate` or `/agentflow:delegate` |
 | Start an AI session in a new worktree of a listed repository (always confirmed first) | `agentflow delegate --repo NAME --harness ID TASK` | `agentflow_delegate` with `harness` |
-| Open the develop → main release PR (you, not an agent) | `agentflow promote` | – |
+| Preview the develop → main release PR | `agentflow promote --dry-run` | – |
+| Open the develop → main release PR from a standalone terminal | `agentflow promote` | – |
 | See the ticket context | `agentflow context` | loaded automatically at session start |
 | Track acceptance criteria | `agentflow ac`, `agentflow ac done ITEM --evidence SHA`, [`agentflow ac --ai`](#draft-a-commit-pr-or-criteria-check-with---ai) | `/agentflow:ac` |
 | Check for scope drift | `agentflow scope` | `/agentflow:scope` |

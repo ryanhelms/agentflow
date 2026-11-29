@@ -141,9 +141,15 @@ anything.
 from the integration branch into `main`. The body asks for a merge commit, not a squash. If
 an open promotion PR exists, it returns that one.
 
-It refuses when an AI agent runs it (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, any `CODEX_*`
-variable other than `CODEX_HOME`, or agentflow's Codex host marker). Set
-`AGENTFLOW_ALLOW_PROMOTE=1` to run it from such an environment yourself.
+Use `--dry-run` from any environment to preview the PR or see the existing PR URL.
+The preview performs a GitHub PR lookup without creating a PR or asking for confirmation.
+
+Run the command without `--dry-run` from a standalone terminal to open the PR. Even a
+command typed by hand can be refused in an integrated terminal if it inherits an agent
+marker. Agentflow checks `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`,
+`AGENTFLOW_CODEX_HOST_ACTIVE`, `AGENTFLOW_ACP_SESSION`, and any `CODEX_*` variable other
+than `CODEX_HOME`. `AGENTFLOW_ALLOW_PROMOTE=1` is the existing override for a developer
+running the command themselves.
 
 ## Enforcement with local hooks
 

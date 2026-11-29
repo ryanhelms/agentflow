@@ -186,7 +186,21 @@ func TestSweepToolPublishesRepositoryWideEvents(t *testing.T) {
 
 func TestPromotePublishesConfirmApplyAndRefusal(t *testing.T) {
 	r := newOpsRepo(t, "agentflow: 1\n", confirmEverything)
-	r.fakeGH(t, "#!/bin/sh\ncase \"$2\" in\n  list) exit 0 ;;\n  create) echo https://github.com/acme/app/pull/9 ;;\nesac\n")
+	ghLog := filepath.Join(t.TempDir(), "gh.log")
+	t.Setenv("PROMOTE_GH_LOG", ghLog)
+	t.Setenv("PROMOTE_EXISTING_PR", "")
+	r.fakeGH(t, `#!/bin/sh
+case "$2" in
+  list)
+    printf '%s\n' "$*" >> "$PROMOTE_GH_LOG"
+    printf '%s' "$PROMOTE_EXISTING_PR"
+    ;;
+  create)
+    printf '%s\n' "$*" >> "$PROMOTE_GH_LOG"
+    echo https://github.com/acme/app/pull/9
+    ;;
+esac
+`)
 	quietStdout(t)
 
 	// Inside an agent session, promote refuses: the people-only rule.
@@ -197,13 +211,29 @@ func TestPromotePublishesConfirmApplyAndRefusal(t *testing.T) {
 	evs := wantOpTypes(t, em, bus.TypeOpRequested, bus.TypeOpFailed)
 	wantWorktreeScope(t, evs, true)
 
-	t.Setenv("AGENTFLOW_ALLOW_PROMOTE", "1")
 	em, env, err := r.cli(t, false, "promote", "--from", "develop", "--dry-run")
 	if err != nil || !strings.Contains(env.Out.String(), `"dry_run": true`) {
 		t.Fatalf("dry run: %v, output %q", err, env.Out.String())
 	}
 	wantOpTypes(t, em)
 
+	existing := "https://github.com/acme/app/pull/8"
+	t.Setenv("PROMOTE_EXISTING_PR", existing)
+	em, env, err = r.cli(t, false, "promote", "--from", "develop", "--dry-run")
+	if err != nil || !strings.Contains(env.Out.String(), `"exists": true`) || !strings.Contains(env.Out.String(), existing) {
+		t.Fatalf("existing PR in dry run: %v, output %q", err, env.Out.String())
+	}
+	wantOpTypes(t, em)
+	if lines := r.auditLines(t); len(lines) != 0 {
+		t.Fatalf("promotion refusal or dry run wrote audit lines: %v", lines)
+	}
+	wantLookup := "pr list --base main --head develop --state open --json url --jq .[0].url // empty\n"
+	if calls, err := os.ReadFile(ghLog); err != nil || string(calls) != wantLookup+wantLookup {
+		t.Fatalf("GitHub calls after refusal and both dry runs: %q, %v", calls, err)
+	}
+
+	t.Setenv("PROMOTE_EXISTING_PR", "")
+	t.Setenv("AGENTFLOW_ALLOW_PROMOTE", "1")
 	em, env, err = r.cli(t, false, "promote", "--from", "develop", "--yes")
 	if err != nil {
 		t.Fatal(err)
