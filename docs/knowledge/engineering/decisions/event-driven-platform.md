@@ -7366,6 +7366,18 @@ So the demo starts **one** session. The account's own starts are not visible fro
 7. The security review below is done.
 8. Tag `develop-p10b` and update the ledger.
 
+### Phase 10B amendments from the lanes
+
+*Coordinator, 2026-11-29, from lanes 10B.3 and 10B.4. Where a row differs from the text above, the row wins.*
+
+| # | Amends | Change |
+| --- | --- | --- |
+| 1 | "Phase 10B AI projection additions" | The new type is `AIUsageSummary` (`json:"usage"`); phase 7 already has `AIUsage`, which is unchanged. `History` and `Usage.Rows` are sent as `[]`, never null. |
+| 2 | "File ownership for phase 10B lanes", 10B.4 | Also `internal/command/ops/config_settings.go` (the requester hunks only) and new test files for them. The R32 PR carries those hunks. |
+| 3 | "Phase 10B harness sharing", R32 | `settings.Save` is not enough alone: the command line and console operations set the requester, and a call without one is an agent. The check sits where save and undo converge, before the gate, and compares the old and new `ai.harnesses.disabled` lists. A save by anyone but a person is refused when the personal file does not parse. An agent undoing its own `ai harnesses add` is refused. |
+| 4 | "Phase 10A compatibility" (answer 11) and R32 | `agentflow_config_apply` cannot write `ai.harnesses.disabled`: it saves only approval settings to the personal file and publishes only repository files. |
+| 5 | R32 | R32 protects IDs, not programs. An agent can still add or change an enabled harness through `ai.harnesses.overrides`, confirming its own request. Open question for the owner; nothing changes until answered. |
+
 ### Phase 10B security
 
 **Threat model.** Phases 7 to 9's, plus:
@@ -7484,4 +7496,6 @@ The contract rests on reading the code on `develop` at `1afc947`. Nothing below 
 
 ### Phase 10B owner questions
 
-Answered on 2026-11-28; recorded in "Phase 10A owner decisions" (decisions 1 to 11). None is open.
+The questions of 2026-11-28 are answered and recorded in "Phase 10A owner decisions" (decisions 1 to 11).
+
+Open since 2026-11-29: should only a person be able to add a harness, or change its program or arguments, through `ai.harnesses.overrides` in their own agentflow home ("Phase 10B amendments from the lanes", row 5)?
