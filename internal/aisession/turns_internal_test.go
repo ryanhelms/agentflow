@@ -179,4 +179,45 @@ func TestTurnDraft(t *testing.T) {
 	if _, _, err := m.TurnDraft(ctx, id, 1); !errors.Is(err, ErrNoSession) {
 		t.Errorf("turn 1: %v", err)
 	}
+	// Scoped like Draft: this repository reads it, another one does not.
+	common := t.TempDir()
+	if _, err := st.Update(id, func(s *Session) error { s.Common = common; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, b, err := m.TurnDraft(WithScope(ctx, common), id, 2); err != nil || b == nil {
+		t.Errorf("own repository: %q, %v", b, err)
+	}
+	if _, b, err := m.TurnDraft(WithScope(ctx, t.TempDir()), id, 2); !errors.Is(err, ErrNoSession) || b != nil {
+		t.Errorf("another repository: %q, %v", b, err)
+	}
+}
+
+// F1: what a request does happens in the turn it arrived in, never after
+// that turn ended and never in a later one.
+func TestInTurnDoKeepsTheRequestsTurn(t *testing.T) {
+	h := &host{}
+	run := func(r *Request) bool {
+		ran := false
+		err := h.inTurnDo(r, func() error { ran = true; return nil })
+		return ran && err == nil
+	}
+	if !run(&Request{}) {
+		t.Error("before the first turn: refused")
+	}
+	h.turnSeq, h.inTurn = 1, true
+	r := &Request{turn: 1}
+	if !run(r) {
+		t.Error("in its own turn: refused")
+	}
+	h.inTurn = false
+	if run(r) {
+		t.Error("between turns: ran")
+	}
+	h.turnSeq, h.inTurn = 2, true
+	if run(r) {
+		t.Error("turn 1's request ran in turn 2")
+	}
+	if h.sess.Counters.Denied != 2 {
+		t.Errorf("denied %d, want 2", h.sess.Counters.Denied)
+	}
 }

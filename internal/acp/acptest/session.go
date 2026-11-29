@@ -59,6 +59,10 @@ type Step struct {
 	Update json.RawMessage `json:"update,omitempty"`
 	// Ask sends one client request and logs the answer or the error code.
 	Ask *Ask `json:"ask,omitempty"`
+	// Async, with Ask in a multi-turn script, sends the request without
+	// waiting for its answer, so the turn can end while it is pending; the
+	// answer is logged when it comes (phase 10A).
+	Async bool `json:"async,omitempty"`
 	// ToolUnasked is a tool_call (the ToolCall object, as JSON) sent as
 	// in_progress and then updated to completed, with no request.
 	ToolUnasked json.RawMessage `json:"tool_unasked,omitempty"`

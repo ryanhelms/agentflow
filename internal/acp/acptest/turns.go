@@ -41,8 +41,9 @@ func MultiTurnAnswer(n int, prompt string) string {
 	return fmt.Sprintf("%s%d done.", MultiTurnPrefix, n)
 }
 
-// multiTurn plays one turn of a MultiTurn script. Steps' Ask, Update and
-// Sleep steps are played on the first turn only, before its message.
+// multiTurn plays one turn of a MultiTurn script. Steps' Ask (Async
+// included), Update and Sleep steps are played on the first turn only,
+// before its message.
 func (p *player) multiTurn(ctx context.Context) acp.PromptResponse {
 	p.mu.Lock()
 	p.turns++
@@ -64,6 +65,8 @@ func (p *player) multiTurn(ctx context.Context) acp.PromptResponse {
 func (p *player) playRequests(ctx context.Context, steps []Step) {
 	for _, st := range steps {
 		switch {
+		case st.Ask != nil && st.Async:
+			go p.ask(context.WithoutCancel(ctx), st.Ask)
 		case st.Ask != nil:
 			p.ask(ctx, st.Ask)
 		case st.Update != nil:

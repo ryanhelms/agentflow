@@ -697,3 +697,113 @@ func TestRoutedDraftTurnTooLargeKeepsTheSession(t *testing.T) {
 	_, _ = r.m.Cancel(ctx, s.ID)
 	r.d.Wait(t, s.ID, 60*time.Second)
 }
+
+// waitPid returns the pid a test script wrote to path, 0 if none within d.
+func waitPid(path string, d time.Duration) int {
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(path); err == nil {
+			if n, _ := strconv.Atoi(strings.TrimSpace(string(b))); n > 0 {
+				return n
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return 0
+}
+
+// F1: an ask still waiting when its turn ends is denied then, as on
+// cancel, and an allow sent afterwards does nothing: no terminal starts and
+// no file is written. The session goes running, then idle, and the next
+// turn runs.
+func TestAskWaitingAtTurnEndIsDenied(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	bin := script(t, "sleeper", "echo $$ > \"$1\"\nexec /bin/sleep 30\n")
+	for _, c := range []struct {
+		name string
+		ask  *acptest.Ask
+	}{
+		{"terminal", &acptest.Ask{Terminal: acptest.JSON(map[string]any{"command": "sleeper", "args": []string{pidFile}, "cwd": "{cwd}"})}},
+		{"write", &acptest.Ask{Write: acptest.JSON(map[string]any{"path": "{cwd}/late.txt", "content": "late\n"})}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sc := acptest.MultiTurn()
+			sc.Steps = []acptest.Step{{Async: true, Ask: c.ask}, {Sleep: "1s"}}
+			r := newDraftRigWith(t, acptest.Script{Session: sc}, staySettings(time.Minute, 0), bin)
+			ctx := person(context.Background())
+			s := r.run(t, ctx, "Ask and end the turn")
+			var a aisession.AskRecord
+			deadline := time.Now().Add(10 * time.Second)
+			for a.ID == "" && time.Now().Before(deadline) {
+				if _, asks, err := r.m.Get(ctx, s.ID); err == nil && len(asks) > 0 {
+					a = asks[0]
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			if a.ID == "" {
+				t.Fatal("no ask was held")
+			}
+			got := r.waitFor(t, s.ID, "idle after turn 1", idleAfter(1))
+			if _, asks, _ := r.m.Get(ctx, s.ID); len(asks) != 0 {
+				t.Errorf("asks still held while idle: %d", len(asks))
+			}
+			_, _ = r.m.Answer(ctx, aisession.AnswerRequest{Session: s.ID, Ask: a.ID, Decision: aisession.Allow, Fingerprint: a.Fingerprint})
+			if pid := waitPid(pidFile, time.Second); pid != 0 {
+				t.Errorf("the terminal started after its turn ended (pid %d)", pid)
+			}
+			if _, err := os.Stat(filepath.Join(r.wt, "late.txt")); err == nil {
+				t.Error("the file was written after its turn ended")
+			}
+			var answered bool
+			for _, e := range readLog(t, r.log) {
+				if e.Asked != "" && e.Asked != acp.MethodRequestPermission {
+					answered = true
+					if e.Code != acp.CodeRequestCancelled {
+						t.Errorf("%s answered code %d, want cancelled", e.Asked, e.Code)
+					}
+				}
+			}
+			if !answered {
+				t.Error("the ask was never answered")
+			}
+			if _, err := r.m.FollowUp(ctx, s.ID, "Again", aisession.FollowUp{}); err != nil {
+				t.Fatal(err)
+			}
+			got = r.waitFor(t, s.ID, "turn 2", idleAfter(2))
+			if got.State != aisession.StateIdle {
+				t.Errorf("after turn 2: %s", got.State)
+			}
+			_, _ = r.m.Cancel(ctx, s.ID)
+			r.d.Wait(t, s.ID, 60*time.Second)
+		})
+	}
+}
+
+// F1: an allowed terminal asked for in the turn's last instant either
+// starts inside the turn, and is killed with it, or is refused; it never
+// runs while the session is idle.
+func TestLastInstantTerminalDoesNotOutliveTheTurn(t *testing.T) {
+	for i := range 4 {
+		pidFile := filepath.Join(t.TempDir(), "pid")
+		bin := script(t, "sleeper", "echo $$ > \"$1\"\nexec /bin/sleep 30\n")
+		sc := acptest.MultiTurn()
+		sc.Steps = []acptest.Step{{Async: true, Ask: &acptest.Ask{Terminal: acptest.JSON(map[string]any{"command": "sleeper", "args": []string{pidFile}, "cwd": "{cwd}"})}}}
+		set := staySettings(time.Minute, 0)
+		set.Rules = map[string]config.AIRule{"sleeper": {Kind: config.AIRuleKindTerminal, Match: "sleeper", Decision: config.AIDecisionAllow}}
+		r := newDraftRigWith(t, acptest.Script{Session: sc}, set, bin)
+		ctx := person(context.Background())
+		s := r.run(t, ctx, "Start")
+		r.waitFor(t, s.ID, "idle", idleAfter(1))
+		if pid := waitPid(pidFile, time.Second); pid != 0 {
+			deadline := time.Now().Add(3 * time.Second)
+			for alive(pid) && time.Now().Before(deadline) {
+				time.Sleep(20 * time.Millisecond)
+			}
+			if alive(pid) {
+				t.Errorf("run %d: the terminal runs while the session is idle (pid %d)", i, pid)
+			}
+		}
+		_, _ = r.m.Cancel(ctx, s.ID)
+		r.d.Wait(t, s.ID, 60*time.Second)
+	}
+}

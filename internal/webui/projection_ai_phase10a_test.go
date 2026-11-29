@@ -47,6 +47,10 @@ func TestAIStateTurnsAndRoutedDrafts(t *testing.T) {
 		d.Route.Target != aiwork.Session || d.Route.Session != s.ID {
 		t.Errorf("routed draft %+v", d)
 	}
+	// Another repository's console reads no draft of this session.
+	if other := aiStateOf(AIOptions{Store: st}, "other", t.TempDir()); len(other.Drafts) != 0 || len(other.Sessions) != 0 {
+		t.Errorf("another repository sees %d drafts, %d sessions", len(other.Drafts), len(other.Sessions))
+	}
 	b, _ := json.Marshal(state.Sessions[0])
 	var m map[string]any
 	_ = json.Unmarshal(b, &m)

@@ -265,6 +265,9 @@ type Request struct {
 	// Reason is why it would ask: control_file, secret_file, terminal,
 	// repository_program, no_locations, kind, rule, gate, ceiling.
 	Reason string
+	// turn is the turn the request arrived in (F1): what it does must
+	// happen in that turn, never after it or in a later one.
+	turn int
 }
 
 type Path struct {

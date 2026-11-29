@@ -428,7 +428,16 @@ func (h *host) RequestPermission(ctx context.Context, p acp.RequestPermissionReq
 	if ctx.Err() != nil || (v.Handler == HandlerCancel) {
 		return cancelled, nil
 	}
-	return pickOption(p.Options, v.Decision), nil
+	if v.Decision != Allow {
+		return pickOption(p.Options, v.Decision), nil
+	}
+	// An allow is sent only while the turn it was asked in runs (F1).
+	out := pickOption(p.Options, Deny)
+	_ = h.inTurnDo(r, func() error {
+		out = pickOption(p.Options, Allow)
+		return nil
+	})
+	return out, nil
 }
 
 // pickOption chooses by kind, never by name: allow is the first
@@ -484,7 +493,16 @@ func (h *host) ReadTextFile(ctx context.Context, p acp.ReadTextFileRequest) (acp
 		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": display(pth), "decision": "deny", "code": v.Code})})
 		return acp.ReadTextFileResponse{}, denied(v.Code)
 	}
-	content, size, err := h.files.readChecked(pth.Rel, pth.info, p.Line, p.Limit)
+	var content string
+	var size int64
+	err := h.inTurnDo(r, func() error {
+		var err error
+		content, size, err = h.files.readChecked(pth.Rel, pth.info, p.Line, p.Limit)
+		return err
+	})
+	if isBetweenTurns(err) {
+		return acp.ReadTextFileResponse{}, denied(VerdictBetweenTurns)
+	}
 	if err != nil {
 		code := fsCode(err)
 		if code == VerdictNotFound {
@@ -538,12 +556,20 @@ func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (a
 	}
 	// Checked again right before the rename: the path must still lead
 	// where the chain looked.
-	sum, err := h.files.writeChecked(pth.Rel, p.Content, pth.dir, func() error {
-		if !h.unchanged(p.Path, pth, checked) {
-			return &fsError{VerdictChanged}
-		}
-		return nil
+	var sum string
+	err := h.inTurnDo(r, func() error {
+		var err error
+		sum, err = h.files.writeChecked(pth.Rel, p.Content, pth.dir, func() error {
+			if !h.unchanged(p.Path, pth, checked) {
+				return &fsError{VerdictChanged}
+			}
+			return nil
+		})
+		return err
 	})
+	if isBetweenTurns(err) {
+		return acp.WriteTextFileResponse{}, denied(VerdictBetweenTurns)
+	}
 	if err != nil {
 		if fsCode(err) == VerdictChanged {
 			h.audit(r, deny(HandlerBoundary, VerdictChanged), "")
@@ -556,6 +582,9 @@ func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (a
 	h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "write", "path": pth.Rel, "size": len(p.Content), "sha256": sum, "decision": "allow", "code": v.Code})})
 	return acp.WriteTextFileResponse{}, nil
 }
+
+// isBetweenTurns reports whether err is inTurnDo's refusal.
+func isBetweenTurns(err error) bool { return errors.Is(err, errNotThisTurn) }
 
 // unchanged reports whether asked still resolves as it did when the chain
 // decided: the boundary passes, the resolved file is the same, and its
@@ -636,7 +665,18 @@ func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) 
 	if p.OutputByteLimit != nil {
 		limit = *p.OutputByteLimit
 	}
-	t, err := h.terms.start(cmd, env, limit)
+	// Started only while the turn it was asked in runs; that turn's end
+	// waits for it, then kills it with the turn's other terminals (F1).
+	var t *terminal
+	err := h.inTurnDo(r, func() error {
+		var err error
+		t, err = h.terms.start(cmd, env, limit)
+		return err
+	})
+	if isBetweenTurns(err) {
+		h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"line": Visible(cmd.Line, 4096), "cwd": Visible(cwd.Rel, 1024), "decision": "deny", "code": VerdictBetweenTurns})})
+		return acp.CreateTerminalResponse{}, denied(VerdictBetweenTurns)
+	}
 	if err != nil {
 		if errors.Is(err, errTooManyTerminals) {
 			return acp.CreateTerminalResponse{}, denied(VerdictTooManyTerminals)

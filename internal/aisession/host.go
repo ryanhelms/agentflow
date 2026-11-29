@@ -81,8 +81,17 @@ type host struct {
 	// the first), the routed draft turn running (its answer is collected
 	// like a draft's), and the chain's settings, kept so that R28 can
 	// raise the ceiling between turns.
-	turn      int
-	inTurn    bool // a prompt turn runs (F1: requests outside one are refused)
+	turn   int
+	inTurn bool // a prompt turn runs (F1: requests outside one are refused)
+	// F1: turnSeq numbers the prompt turns run; turnDone is closed when the
+	// current one ends, which denies its waiting asks; turnMu is held for
+	// reading around what a request does and for writing when a turn ends,
+	// so nothing a request starts begins after its turn ended; asks counts
+	// the asks being held, which turn end waits for.
+	turnSeq   int
+	turnDone  chan struct{}
+	turnMu    sync.RWMutex
+	asks      sync.WaitGroup
 	turnDraft *FollowUp
 	chainCfg  ChainConfig
 }
@@ -565,12 +574,10 @@ func (h *host) firstPrompt() (string, string) {
 func (h *host) prompt(ctx context.Context, start time.Time, text string) string {
 	h.mu.Lock()
 	h.inTurn = true
+	h.turnSeq++
+	h.turnDone = make(chan struct{})
 	h.mu.Unlock()
-	defer func() {
-		h.mu.Lock()
-		h.inTurn = false
-		h.mu.Unlock()
-	}()
+	defer h.endTurn()
 	deadline := start.Add(h.limits.MaxDuration + CancelWait + 5*time.Second)
 	pctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
@@ -796,6 +803,54 @@ func changedFiles(ctx context.Context, root string) []string {
 
 // ---- decisions ----
 
+// errNotThisTurn is inTurnDo's refusal: the request's turn has ended.
+var errNotThisTurn = errors.New("aisession: the request's turn has ended")
+
+// endTurn ends the running turn (F1): once nothing a request of it is
+// doing is still under way, no request of it may do anything more; its
+// waiting asks are denied, as on cancel, and endTurn returns after they
+// are let go, so the state is running again before the session goes idle.
+func (h *host) endTurn() {
+	h.turnMu.Lock()
+	h.mu.Lock()
+	h.inTurn = false
+	if h.turnDone != nil {
+		close(h.turnDone)
+	}
+	h.mu.Unlock()
+	h.turnMu.Unlock()
+	h.asks.Wait()
+}
+
+// turnNow returns the running turn's number, false when none runs although
+// one ran. Before the first turn the phase 7 rules hold.
+func (h *host) turnNow() (int, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.turnSeq, h.inTurn || h.turnSeq == 0
+}
+
+// sameTurnLocked reports whether the turn r arrived in still runs; h.mu is held.
+func (h *host) sameTurnLocked(r *Request) bool {
+	return h.turnSeq == r.turn && (h.inTurn || h.turnSeq == 0)
+}
+
+// inTurnDo runs fn only while the turn r arrived in runs, and holds the
+// turn's end until fn returns: a terminal fn starts is registered before
+// the turn's terminals are killed. Otherwise r is refused between_turns.
+func (h *host) inTurnDo(r *Request, fn func() error) error {
+	h.turnMu.RLock()
+	defer h.turnMu.RUnlock()
+	h.mu.Lock()
+	ok := h.sameTurnLocked(r)
+	h.mu.Unlock()
+	if !ok {
+		h.refuseBetweenTurns(r)
+		return errNotThisTurn
+	}
+	return fn()
+}
+
 // refuseBetweenTurns refuses r because no turn runs (F1), counted and
 // audited like every other denial.
 func (h *host) refuseBetweenTurns(r *Request) Verdict {
@@ -809,9 +864,11 @@ func (h *host) refuseBetweenTurns(r *Request) Verdict {
 
 // decide runs the chain and, for an ask, holds the request for a person.
 func (h *host) decide(ctx context.Context, r *Request) Verdict {
-	if h.betweenTurns() {
+	turn, ok := h.turnNow()
+	if !ok {
 		return h.refuseBetweenTurns(r)
 	}
+	r.turn = turn
 	h.touch()
 	v := Run(ctx, h.currentChain(), r)
 	if h.draft {
@@ -890,6 +947,10 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 	case h.cancelling:
 		h.mu.Unlock()
 		return deny(HandlerCancel, VerdictCancelled)
+	case !h.sameTurnLocked(r):
+		// The turn ended after decide began: nothing is held for it (F1).
+		h.mu.Unlock()
+		return deny(HandlerLimit, VerdictBetweenTurns)
 	case len(h.waiting) >= MaxAsksWaiting:
 		h.mu.Unlock()
 		return deny(HandlerLimit, VerdictTooManyAsks)
@@ -940,8 +1001,11 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 	signal := make(chan struct{})
 	h.waiting[rec.ID] = signal
 	first := len(h.waiting) == 1
+	turnDone := h.turnDone
+	h.asks.Add(1)
 	h.mu.Unlock()
 
+	defer h.asks.Done()
 	defer func() {
 		h.mu.Lock()
 		delete(h.waiting, rec.ID)
@@ -968,7 +1032,7 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 		h.o.OnAsk(rec)
 	}
 
-	v, by := h.awaitAnswer(ctx, rec)
+	v, by := h.awaitAnswer(ctx, rec, turnDone)
 	h.ev.answered(ctx, rec.ID, v, by)
 	h.record(ctx, Item{Kind: ItemAnswer, ToolCall: rec.ToolCallID, Data: dataOf(map[string]string{
 		"ask": rec.ID, "decision": string(v.Decision), "by": by, "handler": v.Handler, "code": v.Code,
@@ -979,7 +1043,8 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 
 // awaitAnswer waits for the answer file. Only a person's allow with a
 // valid HMAC over this ask's fingerprint allows; anything else rejects.
-func (h *host) awaitAnswer(ctx context.Context, rec AskRecord) (Verdict, string) {
+// The end of the turn the ask was held in denies it, as cancel does (F1).
+func (h *host) awaitAnswer(ctx context.Context, rec AskRecord, turnDone <-chan struct{}) (Verdict, string) {
 	t := time.NewTicker(askPoll)
 	defer t.Stop()
 	for {
@@ -1001,6 +1066,8 @@ func (h *host) awaitAnswer(ctx context.Context, rec AskRecord) (Verdict, string)
 			return Verdict{Decision: Deny, Handler: HandlerCancel, Code: VerdictCancelled}, ""
 		case <-h.cancelCh:
 			return Verdict{Decision: Deny, Handler: HandlerCancel, Code: VerdictCancelled}, ""
+		case <-turnDone:
+			return Verdict{Decision: Deny, Handler: HandlerCancel, Code: VerdictBetweenTurns}, ""
 		case <-t.C:
 		}
 	}

@@ -112,8 +112,13 @@ agentflow ai send SESSION "Now add a test for it"
   once.
 - **Nothing runs between turns.** While a session is `idle`, every file,
   terminal and permission request the harness sends is refused with
-  `between_turns`, counted and audited like other denials. When a turn ends and
-  a follow-up is possible, agentflow kills the terminals that turn started.
+  `between_turns`, counted and audited like other denials. A request asked
+  during a turn acts only in that turn: when the turn ends, its asks still
+  waiting are denied, as on `ai cancel`, and an allow given later starts
+  nothing and writes nothing. When a turn ends and a follow-up is possible,
+  agentflow kills the terminals that turn started, with their process group.
+  On Windows only the terminal's direct child process is killed; a process it
+  started can keep running.
 - **Who may send.** You may send to any session of this repository. An agent may
   send only to a session an agent started, and always gets `needs_confirmation`
   first; its `--yes` is ignored. A session never sends (`nested`), and the
