@@ -54,6 +54,11 @@ func draftForPerson(ctx context.Context, env command.CLIEnv, inv command.Invoker
 	switch v := out.(type) {
 	case ai.Draft:
 		d = v
+	case AIDraftResult:
+		d = v.Draft
+	case AIDraftQueued:
+		printQueued(os.Stdout, v)
+		return nil, nil
 	case AIDraftRunning:
 		if !v.foreground {
 			return nil, env.Print(v, nil)

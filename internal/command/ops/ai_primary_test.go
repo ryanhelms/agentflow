@@ -17,8 +17,9 @@ import (
 
 const primaryFix = "agentflow start <task> --worktree"
 
-// TestPrimaryCheckoutRefusesAI (owner answer 9): ai draft, its dry run and
-// --show-prompt, agentflow_ai_draft and every --ai are refused
+// TestPrimaryCheckoutRefusesAI (owner answer 9, R31): ai draft, its dry
+// run and --show-prompt, agentflow_ai_draft, ai work, agentflow_ai_work and
+// every --ai are refused
 // primary_checkout in the primary checkout, with the feature on or off,
 // from a subdirectory, through a symlink and with GIT_DIR and
 // GIT_WORK_TREE pointing git elsewhere. Nothing starts, and reads of past
@@ -83,6 +84,11 @@ func TestPrimaryCheckoutRefusesAI(t *testing.T) {
 							t.Errorf("agentflow_ai_draft %v: %s", in, text)
 						}
 					}
+					// An agent's work package (R31).
+					cw, _ := aiTool(t, a, "agentflow_ai_work")
+					if text, isErr := callText(t, cw, "agentflow_ai_work", map[string]any{"feature": "commit"}); !isErr || !strings.Contains(text, "(primary_checkout)") {
+						t.Errorf("agentflow_ai_work: %s", text)
+					}
 					env := &commandtest.Env{App: a, Answer: true}
 					_, inv := recording()
 					// ai draft for an agent and for a person.
@@ -97,6 +103,8 @@ func TestPrimaryCheckoutRefusesAI(t *testing.T) {
 						{"ai", "draft", "commit", "--yes"},
 						{"ai", "draft", "commit", "--dry-run"},
 						{"ai", "draft", "commit", "--dry-run", "--show-prompt"},
+						{"ai", "work", "commit"},
+						{"ai", "work", "pr", "--json"},
 						{"commit", "--ai"},
 						{"commit", "--ai", "--prepare"},
 						{"pr", "--ai"},
