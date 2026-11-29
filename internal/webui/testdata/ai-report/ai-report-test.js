@@ -66,6 +66,10 @@
     await until(() => !byID("console-shell").hidden && !byID("page-overview").hidden,"the overview did not open");
     document.querySelector('.rail nav a[data-page="ai"]').click();
     await until(() => !page.hidden,"the AI sessions page did not open");
+    // Every request the page makes from here on is counted, whatever makes it; the fixture's own are left out.
+    performance.setResourceTimingBufferSize(5000);
+    const requests = () => performance.getEntriesByType("resource").filter(item => !/\/fixture\/|\/result$/.test(item.name)).length;
+    const opened = requests();
     check(box.hidden && byID("ai-report-jump").hidden,"the view shows before the first state");
 
     // The reader is defensive, and a result without a report, a summary or a finding draws nothing.
@@ -153,7 +157,7 @@
 
     // The view announced nothing of its own, sent nothing, and nothing made untrusted text an element.
     check(!said().includes("report"),"the view announced a report: " + said());
-    check((await sent()).length === 0,"the view sent a request");
+    check((await sent()).length === 0 && requests() === opened && !box.querySelector("form, input, select, textarea"),"the view sent a request or has a field: " + (requests() - opened));
     check(inert(),"untrusted text became part of the page");
   } catch (error) {
     result = error.stack || error.message;
