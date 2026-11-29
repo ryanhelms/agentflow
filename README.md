@@ -62,7 +62,7 @@ code. agentflow makes git the source of truth and turns the rest into automation
 | **Confluence** | Release notes, docs-as-code sync, epic design pages, sprint reports from shared templates |
 | **Signals** | Slack and webhook notifications with per-destination replay, hygiene checks (stale PRs, idle tickets), incident flow, Jira issues from security alerts and failing builds |
 | **Plugins** | Add behaviour without changing agentflow: YAML rules or a small program, installed from a local path after a confirmation that lists every permission, turned on in your personal settings, with its own settings on the Settings page · see [docs/plugins.md](docs/plugins.md) |
-| **AI assist** | 57 MCP tools, detection of the AI coding agents (ACP harnesses) on your machine, a live event stream of git and configuration changes, ticket context at session start, acceptance-criteria tracking, scope-drift checks, standups, Claude PR drafts (opt-in) |
+| **AI assist** | 70 MCP tools, detection of the AI coding agents (ACP harnesses) on your machine, a live event stream of git and configuration changes, ticket context at session start, acceptance-criteria tracking, scope-drift checks, standups, Claude PR drafts (opt-in) |
 
 ## Architecture
 
@@ -502,6 +502,8 @@ Deployments and release lookup also support local JSON fixtures.
 | Approve or decline a write a plugin asked for (you, at a terminal) | `agentflow plugin approve OP_ID [--decline]` | – |
 | List the AI harnesses on this machine, with each one's state and fix | `agentflow ai harnesses [--probe] [--all] [--id ID]` | `agentflow_ai_harnesses` or `/agentflow:ai` |
 | Check why a harness is missing or not ready | `agentflow ai doctor [--probe]` | `agentflow_ai_doctor` or `/agentflow:ai` |
+| Print a harness as a file to share, with no sign-in field | `agentflow ai harnesses export ID` | – |
+| Add a harness from a shared file, switched off (always confirmed first) | `agentflow ai harnesses add FILE [--dry-run]` | `agentflow_ai_harness_add` or `/agentflow:ai` |
 | Run one prompt through a harness in this worktree (always confirmed first) | `agentflow ai run --harness ID [--detach] PROMPT` | `agentflow_ai_run` or `/agentflow:ai` |
 | Follow AI sessions, or one session's transcript | `agentflow ai status [SESSION] [--follow] [--since SEQ]` | `agentflow_ai_status` or `/agentflow:ai` |
 | Answer a request a session waits on (agents can only reject) | `agentflow ai respond SESSION ASK (--allow \| --reject)` | `agentflow_ai_respond` (reject only) |
@@ -961,6 +963,20 @@ overrides. Adding or removing an override, or changing anything in it but `name`
 `base_name`, is a loosening change, because it can change what agentflow runs: the Save
 review marks it, and your `console.autonomy` rule applies to it.
 
+#### Share a harness
+
+```text
+agentflow ai harnesses export my-agent > my-agent.yml   # your definition, with no sign-in field
+agentflow ai harnesses add my-agent.yml --dry-run       # what it would add; writes nothing
+agentflow ai harnesses add my-agent.yml                 # asks, then adds it switched off
+```
+
+A shared file chooses a program on your PATH and its arguments, so read them before you
+add it. The file follows the rules of a plugin's harness, may set no sign-in or
+credential field and needs an ID you do not have yet. The harness starts switched off,
+and only you switch it on. [Share a harness](docs/harnesses.md#share-a-harness)
+explains the file and the refusals.
+
 ### Run an AI session
 
 `ai run` runs one prompt through a ready harness, in the task worktree you run it
@@ -1354,6 +1370,10 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   display names, or add a new ID that the same save lists as disabled, with a bare
   command name, plain arguments and no sign-in or credential field. A save that
   would leave a `config.yml` that does not load is refused for everyone.
+  A shared harness file is untrusted input: `ai harnesses add` holds it to a plugin's
+  rules, refuses every sign-in, credential and configuration variable field, always
+  asks, and adds the harness switched off. `ai harnesses export` leaves sign-in fields
+  out and refuses an absolute command; it does not look for secrets in arguments.
   [AI harnesses](docs/harnesses.md)
 - **AI sessions.** A session runs only in the worktree of the process that starts it,
   never in the primary checkout. It gets a listed environment without tokens, keys,
@@ -1553,7 +1573,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. AI agents working on this repo fo
 | [docs/worktrees.md](docs/worktrees.md) | Task worktrees, `go.work`, `finish`, `sweep`, `promote` and the hooks |
 | [docs/plugins.md](docs/plugins.md) | Add, turn on and remove plugins, what a plugin may do, and how to write one |
 | [docs/events.md](docs/events.md) | Live events: `agentflow events`, `agentflow_events` and the console's event stream |
-| [docs/harnesses.md](docs/harnesses.md) | AI harness detection: states, `ai harnesses`, `ai doctor`, what a probe runs and who may ask |
+| [docs/harnesses.md](docs/harnesses.md) | AI harness detection and sharing: states, `ai harnesses`, `ai doctor`, what a probe runs, who may ask, `ai harnesses add` and `export` |
 | [docs/ai-sessions.md](docs/ai-sessions.md) | AI sessions: `ai run`, `status`, `respond`, `cancel` and `history`, the request checks, who may answer, limits and what agentflow cannot control |
 | [docs/ai-drafts.md](docs/ai-drafts.md) | AI drafts and second opinions: `ai draft`, `ai review`, the feature settings, the manifest, what is filtered and never sent, and the answer rules |
 | [docs/ai-compare.md](docs/ai-compare.md) | AI compares: `ai compare`, `status` and `test`, the worktrees, who runs tests, what is kept and how `ai discard` removes it |

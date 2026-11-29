@@ -1,0 +1,74 @@
+$ agentflow ai harnesses add <share>/share.yml
+--- stdin
+n
+--- stdout
+--- stderr
+Agentflow console.settings: confirm (default)
+default sets console.settings (local) to confirm. This operation requires confirmation. cli/<owner> owns this prompt until <time>. Show the summary and wait for approval before applying it
+{
+  "warning": "This file chooses a program on your PATH and its arguments. agentflow will start it when it is probed or used.",
+  "harness": "shared-one",
+  "definition": {
+    "name": "Shared",
+    "command": "shared-acp",
+    "args": [
+      "--acp"
+    ]
+  },
+  "settings": {
+    "operation": "config.set",
+    "confirm": [
+      {
+        "id": "personal:ai.harnesses.overrides.shared-one",
+        "reason": "loosens",
+        "message": "Adds the harness override shared-one, which can choose the program agentflow starts."
+      }
+    ],
+    "changes": [
+      {
+        "id": "personal:ai.harnesses.overrides",
+        "before": {
+          "set": false
+        },
+        "after": {
+          "json": {
+            "shared-one": {
+              "args": [
+                "--acp"
+              ],
+              "command": "shared-acp",
+              "name": "Shared"
+            }
+          },
+          "set": true
+        }
+      },
+      {
+        "id": "personal:ai.harnesses.disabled",
+        "before": {
+          "json": [
+            "kimi"
+          ],
+          "set": true
+        },
+        "after": {
+          "json": [
+            "kimi",
+            "shared-one"
+          ],
+          "set": true
+        }
+      }
+    ],
+    "base": {
+      "personal": "sha256:<digest-1>",
+      "repo": "sha256:<digest-2>"
+    },
+    "after": {
+      "personal": "sha256:<digest-3>"
+    }
+  }
+}
+Add this harness, switched off? [y/N]: 
+--- error
+cancelled

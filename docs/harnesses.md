@@ -237,7 +237,7 @@ Two changes stay open to anyone who may save settings:
   downloader, arguments that are plain words or flags (no path, host or URL), and no
   `status_*`, `credential_env` or `config_env` field. It stays off until you take it
   off that list. Read its command and arguments before you do. An agent cannot change
-  or undo its offer.
+  or undo its offer. [`ai harnesses add`](#share-a-harness) offers a harness this way.
 
 Limits of the rule:
 
@@ -260,6 +260,86 @@ A save is refused, for everyone, when it would write a `config.yml` that agentfl
 cannot load, such as `ai.harnesses.poll_interval: 1s`, `probe_timeout: 1h` or more
 than 64 `disabled` IDs. Detection ignores every harness setting of such a file, the
 ignore list included.
+
+## Share a harness
+
+You can give another person your harness definition as a file, or add theirs.
+
+```text
+agentflow ai harnesses export ID [--json]
+agentflow ai harnesses add FILE [--dry-run] [--yes] [--json]
+```
+
+| Command | MCP tool | Does |
+| --- | --- | --- |
+| `ai harnesses export` | none | prints the harness as a shared file |
+| `ai harnesses add` | `agentflow_ai_harness_add` (`share`, the file's text; `dry_run`; `confirm_token`) | adds the harness to your settings, switched off |
+
+**A shared file chooses a program on your PATH and its arguments.** Agentflow starts
+that program when the harness is probed or used. Read both before you add the file.
+
+### The file
+
+```yaml
+agentflow_harness: 1   # required
+id: my-agent           # required: an ID you do not have yet
+command: my-agent-acp  # required: a bare name, looked up on your PATH
+name: My agent
+kind: adapter          # native or adapter
+args: [--acp]
+version_args: [--version]
+no_version: false
+base_name: My CLI
+base_commands: [my-cli]
+min_version: 1.2.0
+```
+
+### What `add` refuses
+
+- A file that is not in this format: larger than 16 KiB, with an unknown key, with YAML
+  anchors or aliases, or with more than one document.
+- `id_taken`: an ID that the registry, agentflow, an installed plugin (turned on or
+  not) or your overrides already define.
+- `share_field`: any `status_*`, `credential_env` or `config_env` field. They would
+  hand your sign-in check or your variables to a program someone else chose.
+- A file with no command.
+- What a plugin's harness may not do: an absolute command, a package runner,
+  interpreter, shell or downloader, or an argument that is not a plain word or flag
+  (no path, host or URL).
+
+A file that is in the format gets a list: each ID, sign-in field and missing command
+problem, then only the first problem of the plugin rules. A second one can show after
+you fix the first.
+
+### What the add does
+
+`--dry-run` shows the definition, every problem and the two settings it would save, and
+writes nothing. Without it, the add is one settings save:
+
+- It sets `ai.harnesses.overrides.<id>` and adds the ID to `ai.harnesses.disabled`, so
+  the harness starts switched off and nothing probes it.
+- It always asks. A person answers y/N, or passes `--yes`. An agent's `--yes` is
+  ignored: every add by an agent needs your confirmation.
+- It is a loosening change, so your `console.autonomy` rule applies.
+- `config undo` takes it back. Only a person can, because the undo takes the ID off the
+  disabled list.
+
+To use the harness, take it off **Harnesses to ignore** in Settings (AI harnesses), or
+use `config set` in your own terminal. An AI session can neither add nor export.
+
+With `-` as FILE, the file comes from standard input, which leaves no answer for the
+question. Use `-` with `--dry-run`.
+
+### What `export` writes
+
+`export` prints the harness as the registry, agentflow, your enabled plugins and your
+overrides define it, also when it is switched off. It leaves out every sign-in field
+and refuses a command that is an absolute path (`export_absolute`). It warns
+(`share_args`) about an argument that `add` would refuse, such as `--log=../run.log`.
+**Read the file before you send it:** agentflow does not look for secrets in arguments.
+
+A harness that the other person already has, such as one from the registry, is refused
+as `id_taken`: change the `id` in the file.
 
 ## `ai doctor` checks
 
