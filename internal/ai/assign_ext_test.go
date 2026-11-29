@@ -1,0 +1,69 @@
+package ai_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/ryanhelms/agentflow/internal/acp/acptest"
+	"github.com/ryanhelms/agentflow/internal/ai"
+	"github.com/ryanhelms/agentflow/internal/ai/aitest"
+	"github.com/ryanhelms/agentflow/internal/app"
+	"github.com/ryanhelms/agentflow/internal/config"
+)
+
+// An answer that is not JSON is shown without an assignment's value.
+func TestShownAnswerRedactsAssignments(t *testing.T) {
+	aitest.Use(t, &aitest.Feature{})
+	tf := targetsFile(t, nil, map[string]any{"paths": []string{"a.go"}})
+	d := finish(t, tf, "end_turn", "not json: pass\u200bword=hunter2zz && deploy")
+	if strings.Contains(d.Answer, "hunter2zz") || !strings.Contains(d.Answer, "&& deploy") {
+		t.Errorf("shown %q", d.Answer)
+	}
+}
+
+// Prose in a target label or a part's name never refuses a draft: it is
+// redacted, and the prepared prompt passes the last check. A quoted
+// secret in a label still refuses (TestSecretLabelsRefuse).
+func TestProseTargetLabelsPrepare(t *testing.T) {
+	r := newRig(t, acptest.Draft(), commitOn())
+	diff := "diff --git a/n.txt b/n.txt\n--- a/n.txt\n+++ b/n.txt\n@@ -1 +1 @@\n-a\n+b\n"
+	for _, label := range []string{"API key: stored in vault", "Rotate the password: done"} {
+		t.Run(label, func(t *testing.T) {
+			aitest.Use(t, &aitest.Feature{
+				Targets: []ai.Target{{Index: 1, Kind: "section", ID: label, Label: label}},
+				Parts:   []ai.Part{{Kind: ai.PartDiff, Label: label, Source: "git", Text: diff}},
+			})
+			p, err := ai.Prepare(person(), r.a, r.o, ai.Request{Feature: ai.FeatureCommit})
+			if err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+			if strings.Contains(p.Prompt(), "stored in") || strings.Contains(p.Prompt(), "password: done") {
+				t.Errorf("the label's value is sent")
+			}
+			if p.Manifest.Targets[0].ID != label {
+				t.Errorf("target ID changed to %q", p.Manifest.Targets[0].ID)
+			}
+		})
+	}
+}
+
+// A ticket's description that no part carries is still shown in the
+// manifest without an assignment's value; the hint, a part, is redacted
+// as it is sent.
+func TestManifestTextRedactsAssignments(t *testing.T) {
+	r := newRig(t, acptest.Draft(), config.UserAIFeatures{Ticket: config.UserAIFeature{Harness: "drafter"}})
+	aitest.Use(t, &aitest.Feature{FeatureID: ai.FeatureTicket, GatherFn: func(context.Context, *app.App, ai.Request) ([]ai.Part, error) {
+		return nil, nil
+	}})
+	p, err := ai.Prepare(person(), r.a, r.o, ai.Request{Feature: ai.FeatureTicket, Text: "set pass\u200bword=hunter2zz then deploy", Hint: "API_TOKEN=\x1b[0mhunter3zz"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := p.Manifest; strings.Contains(m.Text, "hunter2zz") || !strings.Contains(m.Text, "then deploy") || strings.Contains(m.Hint, "hunter3zz") {
+		t.Errorf("manifest text %q, hint %q", m.Text, m.Hint)
+	}
+	if strings.Contains(p.Prompt(), "hunter3zz") {
+		t.Error("the hint's value is sent")
+	}
+}

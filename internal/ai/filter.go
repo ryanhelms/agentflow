@@ -93,6 +93,9 @@ func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 			return nil, refuse(CodeSecretInContext, "A part's name still holds what looks like a secret, so agentflow does not send it.",
 				"Remove the secret from where the part comes from, then draft again.")
 		}
+		// A name is prose ("API key: stored in vault"): an assignment in it
+		// is redacted, never refused, so the prompt passes the last check.
+		p.Label, p.Source = redactAssignments(p.Label), redactAssignments(p.Source)
 		t := p.Text
 		if !utf8.ValidString(t) {
 			t = strings.ToValidUTF8(t, "�")
@@ -107,8 +110,10 @@ func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 		}
 		// 3. Hidden characters made visible.
 		t = visible(t)
-		// 4. Known token shapes.
-		red := aisession.Redact(t)
+		// 4. Known token shapes, and the values of assignments to
+		// secret-sounding names (redactAssignments reads past the codes
+		// step 3 wrote).
+		red := redactAssignments(aisession.Redact(t))
 		p.Redacted += max(0, strings.Count(red, aisession.Redacted)-strings.Count(t, aisession.Redacted))
 		t = red
 		// 6 (per part). The feature's caps.
@@ -183,10 +188,18 @@ func ShownLine(s string, max int) string {
 }
 
 // SecretText reports whether s looks like it holds a secret: the scanner
-// finds one, or a known token shape would be redacted.
+// finds one, or a known token shape would be redacted. It does not use the
+// assignment rule, so prose in a name, a JSON key or a target never
+// refuses a draft; PromptSecret adds that rule for the built prompt.
 func SecretText(s string) bool {
 	return app.ContainsSecret(s) || aisession.Redact(s) != s
 }
+
+// PromptSecret is the last check on a built prompt: SecretText, or an
+// assignment redactAssignments would still redact. Every part, name and
+// target label was redacted before the build, so a hit is a bypass and
+// refuses the draft.
+func PromptSecret(s string) bool { return SecretText(s) || assignmentSecret(s) }
 
 // secretInJSON reports whether s, or any string in it when it is JSON,
 // looks like a secret. JSON that does not decode is checked as text.

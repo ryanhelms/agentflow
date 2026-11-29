@@ -148,50 +148,5 @@ var redactRe = regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z
 // Redacted replaces a token match.
 const Redacted = "[redacted]"
 
-// Redact replaces known token shapes with [redacted], and the value of
-// every assignment to a secret-sounding name (redactAssignment).
-func Redact(s string) string {
-	return redactAssignment(redactRe.ReplaceAllString(s, Redacted))
-}
-
-// assignmentRe is an assignment, with = := or :, to a name that holds
-// password, passwd, secret, token, api key, access key, private key or
-// credential, with _ - . or nothing around them (AWS_SECRET_ACCESS_KEY,
-// "api-key", --password). The name may be quoted, as in JSON or YAML, and
-// the value quoted (also with escaped quotes) or bare. Only the value is
-// replaced. The AI path redacts these; agentflow commit's secret check
-// (internal/app) does not use this pattern.
-var assignmentRe = regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]*(?:password|passwd|secret|token|api[ _.\-]?key|access[ _.\-]?key|private[ _.\-]?key|credential)[A-Za-z0-9_.\-]*)` +
-	`(\\?["']?[ \t]*(?::=|[:=])[ \t]*)` +
-	`(\\"[^"\n]*?\\"|"[^"\n]*"|'[^'\n]*'|<[^<>\n]*>|[^\s"'\x60,;]+)`)
-
-func redactAssignment(s string) string {
-	return assignmentRe.ReplaceAllStringFunc(s, func(m string) string {
-		sub := assignmentRe.FindStringSubmatch(m)
-		value := sub[3]
-		quote := ""
-		switch {
-		case strings.HasPrefix(value, `\"`):
-			quote, value = `\"`, strings.TrimSuffix(strings.TrimPrefix(value, `\"`), `\"`)
-		case len(value) >= 2 && (value[0] == '"' || value[0] == '\''):
-			quote, value = value[:1], value[1:len(value)-1]
-		}
-		if placeholder(value) {
-			return m
-		}
-		return sub[1] + sub[2] + quote + Redacted + quote
-	})
-}
-
-// placeholder is a value that holds no secret: empty, a variable
-// ($VAR, ${...}, ${{ ... }}), <...>, only asterisks, or already redacted.
-func placeholder(v string) bool {
-	v = strings.TrimSpace(v)
-	switch {
-	case v == "", v == Redacted, strings.HasPrefix(v, "$"),
-		strings.HasPrefix(v, "<") && strings.HasSuffix(v, ">"),
-		strings.Trim(v, "*") == "":
-		return true
-	}
-	return false
-}
+// Redact replaces known token shapes with [redacted].
+func Redact(s string) string { return redactRe.ReplaceAllString(s, Redacted) }

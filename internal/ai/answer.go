@@ -84,7 +84,7 @@ func finish(id aisession.ID, targets []byte, stopReason, answer string) Draft {
 	}
 	// The answer is shown only when it is invalid or failed, and never when
 	// it looks like it holds a secret (step 5 applies to it as well).
-	shown, withheld := aisession.Sanitize(aisession.Redact(answer), MaxShownAnswer), false
+	shown, withheld := aisession.Clamp(redactAssignments(aisession.Sanitize(answer, 0)), MaxShownAnswer), false
 	if secretInAnswer(answer, shown) {
 		shown, withheld = "", true
 		d.Issues = append(d.Issues, Issue{Code: IssueSecretInDraft, Message: "The answer looks like it holds a secret, so it is not shown."})
@@ -357,7 +357,7 @@ func cleanString(fv reflect.Value, name string, r fieldRule) []Issue {
 		return c
 	}, s)
 	hazard = hazard || len(s) != len(strings.ToValidUTF8(in, ""))
-	red := aisession.Redact(s)
+	red := redactAssignments(aisession.Redact(s))
 	redacted := red != s
 	s = red
 	if r.line {
@@ -372,7 +372,7 @@ func cleanString(fv reflect.Value, name string, r fieldRule) []Issue {
 		out = append(out, Issue{Code: IssueHazardRemoved, Field: name, Message: "Hidden or control characters were removed from the drafted text."})
 	}
 	if redacted {
-		out = append(out, Issue{Code: IssueRedacted, Field: name, Message: "Something shaped like a token was replaced with [redacted]."})
+		out = append(out, Issue{Code: IssueRedacted, Field: name, Message: "Something shaped like a token or a secret's value was replaced with [redacted]."})
 	}
 	if cut {
 		out = append(out, Issue{Code: IssueCut, Field: name, Message: "The drafted text was longer than agentflow keeps and was cut."})
