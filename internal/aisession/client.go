@@ -493,14 +493,10 @@ func (h *host) ReadTextFile(ctx context.Context, p acp.ReadTextFileRequest) (acp
 		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": display(pth), "decision": "deny", "code": v.Code})})
 		return acp.ReadTextFileResponse{}, denied(v.Code)
 	}
-	var content string
-	var size int64
-	err := h.inTurnDo(r, func() error {
-		var err error
-		content, size, err = h.files.readChecked(pth.Rel, pth.info, p.Line, p.Limit)
-		return err
-	})
-	if isBetweenTurns(err) {
+	// Read outside the turn lock (it never blocks: openRegular), and handed
+	// over only while the request's turn still runs (F1).
+	content, size, err := h.files.readChecked(pth.Rel, pth.info, p.Line, p.Limit)
+	if terr := h.inTurnDo(r, func() error { return nil }); isBetweenTurns(terr) {
 		return acp.ReadTextFileResponse{}, denied(VerdictBetweenTurns)
 	}
 	if err != nil {
@@ -556,17 +552,13 @@ func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (a
 	}
 	// Checked again right before the rename: the path must still lead
 	// where the chain looked.
-	var sum string
-	err := h.inTurnDo(r, func() error {
-		var err error
-		sum, err = h.files.writeChecked(pth.Rel, p.Content, pth.dir, func() error {
-			if !h.unchanged(p.Path, pth, checked) {
-				return &fsError{VerdictChanged}
-			}
-			return nil
-		})
-		return err
-	})
+	// Only the last check and the rename run under the turn lock (F1).
+	sum, err := h.files.writeGuarded(pth.Rel, p.Content, pth.dir, func() error {
+		if !h.unchanged(p.Path, pth, checked) {
+			return &fsError{VerdictChanged}
+		}
+		return nil
+	}, func(commit func() error) error { return h.inTurnDo(r, commit) })
 	if isBetweenTurns(err) {
 		return acp.WriteTextFileResponse{}, denied(VerdictBetweenTurns)
 	}

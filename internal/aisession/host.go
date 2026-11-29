@@ -577,13 +577,15 @@ func (h *host) prompt(ctx context.Context, start time.Time, text string) string 
 	h.turnSeq++
 	h.turnDone = make(chan struct{})
 	h.mu.Unlock()
-	defer h.endTurn()
 	deadline := start.Add(h.limits.MaxDuration + CancelWait + 5*time.Second)
 	pctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	done := make(chan struct{})
 	go h.watch(ctx, start, done)
 	defer close(done)
+	// The turn ends while watch still runs, so ai cancel and max_duration
+	// keep working while it ends (F1).
+	defer h.endTurn()
 	res, err := acp.Prompt(pctx, h.proc.Conn(), acp.PromptRequest{SessionID: h.agentSession, Prompt: []acp.ContentBlock{{Type: "text", Text: text}}})
 	h.mu.Lock()
 	cancelling, cancelCode := h.cancelling, h.cancelCode

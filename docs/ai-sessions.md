@@ -119,6 +119,10 @@ agentflow ai send SESSION "Now add a test for it"
   agentflow kills the terminals that turn started, with their process group.
   On Windows only the terminal's direct child process is killed; a process it
   started can keep running.
+- **A file read never waits.** agentflow reads and writes only regular files:
+  a FIFO, device or socket is refused `not_regular` without waiting on it, so
+  the harness cannot hold a turn open, or stop `ai cancel` and
+  `ai.sessions.max_duration` from working, by swapping a file for one.
 - **Who may send.** You may send to any session of this repository. An agent may
   send only to a session an agent started, and always gets `needs_confirmation`
   first; its `--yes` is ignored. A session never sends (`nested`), and the

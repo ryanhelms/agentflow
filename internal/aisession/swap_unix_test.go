@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // The chain classified notes.txt as a plain file. Any time after that,
@@ -99,5 +101,58 @@ func writeAt(t *testing.T, p, body string) {
 	}
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// F1: a FIFO with no writer, there when the chain looked or swapped in
+// later, never blocks a read or the write preview: both return at once.
+func TestFIFONeverBlocks(t *testing.T) {
+	w, _ := fsRig(t)
+	f, err := openFiles(w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fifo := filepath.Join(w.real, "pipe")
+	if err := os.WriteFile(fifo, []byte("plain\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, code := w.resolve(fifo)
+	if code != "" {
+		t.Fatal(code)
+	}
+	if err := os.Remove(fifo); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan []string, 1)
+	go func() {
+		var bad []string
+		if _, _, err := f.readChecked(p.Rel, p.info, nil, nil); err == nil {
+			bad = append(bad, "a FIFO was read")
+		}
+		if _, _, err := f.readChecked(p.Rel, nil, nil, nil); err == nil {
+			bad = append(bad, "a FIFO was read without a check")
+		}
+		if exists, _, _, ok := f.state(p.Rel); !exists || ok {
+			bad = append(bad, "the write preview took a FIFO for a file")
+		}
+		if _, err := f.writeChecked(p.Rel, "x\n", nil, nil); fsCode(err) != VerdictNotRegular {
+			bad = append(bad, "a write over a FIFO: "+fsCode(err))
+		}
+		done <- bad
+	}()
+	select {
+	case bad := <-done:
+		for _, b := range bad {
+			t.Error(b)
+		}
+	case <-time.After(5 * time.Second):
+		if w, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			_ = w.Close()
+		}
+		t.Fatal("a FIFO blocked the file operations")
 	}
 }
