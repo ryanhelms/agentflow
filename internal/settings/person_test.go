@@ -3,13 +3,18 @@ package settings_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/app"
+	"github.com/ryanhelms/agentflow/internal/config"
+	"github.com/ryanhelms/agentflow/internal/plugin/manifest"
+	"github.com/ryanhelms/agentflow/internal/policy"
 	"github.com/ryanhelms/agentflow/internal/settings"
 )
 
@@ -222,4 +227,351 @@ func TestEnableHarnessRefusalHidesAnOddID(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "(invalid ID)") || strings.Contains(err.Error(), "Odd") {
 		t.Fatalf("refusal %v", err)
 	}
+}
+
+// Only a person adds, changes or removes a harness in
+// personal:ai.harnesses.overrides of the account's own home.
+
+const (
+	overridesID = "personal:ai.harnesses.overrides"
+	mineID      = overridesID + ".mine"
+	overridden  = "ai:\n  harnesses:\n    disabled: [mine]\n    overrides:\n" +
+		"      mine: {name: Mine, command: my-agent, args: [acp]}\n      gemini: {args: [--acp]}\n"
+)
+
+// asAccountHome makes f's agentflow home the account's own, reached through a
+// link, as ~/.agentflow can be. It changes a process-wide setting, so its
+// tests do not run in parallel.
+func (f *fixture) asAccountHome(t *testing.T) {
+	t.Helper()
+	account := t.TempDir()
+	if err := os.Symlink(f.home, filepath.Join(account, ".agentflow")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(config.OverrideAccountHome(account))
+}
+
+// accountFixture is a fixture in the account's own home with this personal
+// file.
+func accountFixture(t *testing.T, file string) *fixture {
+	t.Helper()
+	f := newFixture(t, "task-1")
+	f.asAccountHome(t)
+	f.writePersonal(t, file)
+	return f
+}
+
+// offer adds the new harness id the way an agent may: the override, and the
+// ID on the disabled list in the same save.
+func offer(id string, disabled ...string) []settings.Edit {
+	return []settings.Edit{
+		set(overridesID+"."+id, map[string]any{"command": "offered-acp", "args": []string{"--acp"}}),
+		set(disabledID, append(disabled, id)),
+	}
+}
+
+// installPlugin records an installed plugin, not enabled, that adds the
+// harness id.
+func installPlugin(t *testing.T, home, id string) {
+	t.Helper()
+	err := manifest.UpdateRegistry(home, func(r *manifest.Registry) error {
+		p := manifest.Installed{ID: "extra", Version: "1.0.0", Tier: manifest.TierDeclarative}
+		p.Manifest.Extensions.Harness = []manifest.HarnessEntry{{ID: id}}
+		r.Plugins = append(r.Plugins, p)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOverridePersonOnly(t *testing.T) {
+	whole := map[string]any{"mine": map[string]any{"command": "other-agent"}}
+	for name, cs := range map[string]settings.ChangeSet{
+		"add a harness that stays on": change(set(overridesID+".other", map[string]any{"command": "other-agent"})),
+		"add a registry ID by name":   change(set(overridesID+".goose", map[string]any{"name": "Goose"})),
+		"change a command":            change(set(mineID, map[string]any{"name": "Mine", "command": "other-agent", "args": []string{"acp"}})),
+		"change one field":            change(set(mineID+".command", "other-agent")),
+		"change arguments":            change(set(mineID+".args", []string{"acp", "--yolo"})),
+		"add a credential variable":   change(set(mineID+".credential_env", []string{"ANTHROPIC_API_KEY"})),
+		"add a config variable":       change(set(mineID+".config_env", []string{"CODEX_HOME"})),
+		"change the kind":             change(set(mineID+".kind", "adapter")),
+		"change the base command":     change(set(mineID+".base_commands", []string{"other-cli"})),
+		"change the version check":    change(set(mineID+".version_args", []string{"version"})),
+		"change the oldest version":   change(set(mineID+".min_version", "0.1.0")),
+		"remove a field":              change(unset(mineID + ".args")),
+		"remove an entry":             change(unset(mineID)),
+		"remove every entry":          change(unset(overridesID)),
+		"replace the whole map":       change(set(overridesID, whole)),
+		"among other edits":           change(set("personal:approval_window", "10m"), set(mineID+".command", "other-agent")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := accountFixture(t, overridden)
+			for who, ctx := range notPersons(t) {
+				f.refusedNeedsPerson(t, who, func() (any, error) { return f.svc.Save(ctx, cs, "", noGate(t)) })
+			}
+			// The same change is a valid save for a person.
+			saves(t, f.saving(asPerson(t), cs))
+		})
+	}
+
+	// Display names, and everything outside the overrides, stay open.
+	for name, cs := range map[string]settings.ChangeSet{
+		"rename a harness":       change(set(mineID+".name", "My agent")),
+		"name its base CLI":      change(set(mineID+".base_name", "My CLI")),
+		"drop a display name":    change(unset(mineID + ".name")),
+		"turn a harness off":     change(set(disabledID, []string{"mine", "goose"})),
+		"change another setting": change(set("personal:ai.harnesses.poll_interval", "1m")),
+		"offer a new harness":    {Edits: offer("offered", "mine")},
+	} {
+		t.Run("an agent may "+name, func(t *testing.T) {
+			f := accountFixture(t, overridden)
+			saves(t, f.saving(t.Context(), cs))
+		})
+	}
+}
+
+// An offered harness is new, defined nowhere else and switched off.
+func TestOverridePersonOnlyOffer(t *testing.T) {
+	refused := func(t *testing.T, f *fixture, edits []settings.Edit, names string) {
+		t.Helper()
+		before := f.personal(t)
+		out, err := f.svc.Save(t.Context(), change(edits...), "", noGate(t))
+		if err == nil || !strings.Contains(err.Error(), "needs_person") || !strings.Contains(err.Error(), "overrides."+names) {
+			t.Errorf("got %#v, %v; want needs_person for %s", out, err, names)
+		}
+		if f.personal(t) != before {
+			t.Errorf("a refused save wrote the file: %q", f.personal(t))
+		}
+	}
+	t.Run("not switched off", func(t *testing.T) {
+		f := accountFixture(t, overridden)
+		refused(t, f, offer("offered", "mine")[:1], "offered")
+	})
+	t.Run("an ID of the registry", func(t *testing.T) {
+		f := accountFixture(t, overridden)
+		refused(t, f, offer("goose", "mine"), "goose")
+	})
+	t.Run("an ID of an installed plugin", func(t *testing.T) {
+		f := accountFixture(t, overridden)
+		installPlugin(t, f.home, "from-plugin")
+		refused(t, f, offer("from-plugin", "mine"), "from-plugin")
+		saves(t, f.saving(t.Context(), change(offer("offered", "mine")...)))
+	})
+	t.Run("plugins that cannot be read", func(t *testing.T) {
+		f := accountFixture(t, overridden)
+		path := manifest.RegistryPath(f.home)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		refused(t, f, offer("offered", "mine"), "offered")
+	})
+	t.Run("with another change", func(t *testing.T) {
+		f := accountFixture(t, overridden)
+		refused(t, f, append(offer("offered", "mine"), set(mineID+".command", "other-agent")), "mine")
+	})
+	t.Run("changed or removed afterwards", func(t *testing.T) {
+		f := accountFixture(t, overridden)
+		saves(t, f.saving(t.Context(), change(offer("offered", "mine")...)))
+		refused(t, f, []settings.Edit{set(overridesID+".offered.command", "other-agent")}, "offered")
+		refused(t, f, []settings.Edit{unset(overridesID + ".offered")}, "offered")
+	})
+}
+
+// Undo goes through the same check as Save, whatever token it carries.
+func TestOverridePersonOnlyOnUndo(t *testing.T) {
+	f := accountFixture(t, overridden)
+	person := asPerson(t)
+	undo := func(ctx context.Context) func() (any, error) {
+		return func() (any, error) { return f.svc.Undo(ctx, settings.UndoRequest{}, "", noGate(t)) }
+	}
+
+	saves(t, f.saving(person, change(set(mineID+".command", "other-agent"))))
+	for who, ctx := range notPersons(t) {
+		f.refusedNeedsPerson(t, who, undo(ctx))
+	}
+	token := asks(t, f.undoing(person))
+	f.refusedNeedsPerson(t, "a person's token", func() (any, error) {
+		return f.svc.Undo(t.Context(), settings.UndoRequest{}, token, noGate(t))
+	})
+	out, err := f.undoing(person)(token)
+	if _, ok := out.(settings.SaveResult); err != nil || !ok || !strings.Contains(f.personal(t), "my-agent") {
+		t.Fatalf("a person's undo: %#v, %v, file %q", out, err, f.personal(t))
+	}
+
+	// An agent cannot take back the harness it offered itself.
+	saves(t, f.saving(t.Context(), change(offer("offered", "mine")...)))
+	f.refusedNeedsPerson(t, "its own offer", undo(t.Context()))
+	saves(t, f.undoing(person))
+	if strings.Contains(f.personal(t), "offered") {
+		t.Fatalf("a person's undo of the offer: %q", f.personal(t))
+	}
+}
+
+func TestOverridePersonOnlyAccountHome(t *testing.T) {
+	edit := change(set(mineID+".command", "other-agent"))
+	refused := func(t *testing.T, f *fixture) {
+		t.Helper()
+		f.refusedNeedsPerson(t, "an agent", func() (any, error) { return f.svc.Save(t.Context(), edit, "", noGate(t)) })
+	}
+	write := func(t *testing.T, path string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(overridden), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A temporary home, as of a test or a demo, is not covered.
+	t.Run("another home", func(t *testing.T) {
+		f := newFixture(t, "task-1")
+		t.Cleanup(config.OverrideAccountHome(t.TempDir()))
+		f.writePersonal(t, overridden)
+		saves(t, f.saving(t.Context(), edit))
+	})
+	t.Run("the folder itself", func(t *testing.T) {
+		f := newFixture(t, "task-1")
+		account := t.TempDir()
+		f.home = filepath.Join(account, ".agentflow")
+		if err := os.Mkdir(f.home, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("AGENTFLOW_HOME", f.home)
+		t.Cleanup(config.OverrideAccountHome(account))
+		f.writePersonal(t, overridden)
+		refused(t, f)
+	})
+	t.Run("another home whose file links to the account's", func(t *testing.T) {
+		f := newFixture(t, "task-1")
+		account := t.TempDir()
+		own := filepath.Join(account, ".agentflow", "config.yml")
+		if err := os.Mkdir(filepath.Dir(own), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		write(t, own)
+		t.Cleanup(config.OverrideAccountHome(account))
+		if err := os.Symlink(own, filepath.Join(f.home, "config.yml")); err != nil {
+			t.Fatal(err)
+		}
+		f.reopen(t)
+		refused(t, f)
+	})
+	// A dotfiles folder that holds the file the account's config.yml links to.
+	t.Run("the folder the account's file links to", func(t *testing.T) {
+		f := newFixture(t, "task-1")
+		account := t.TempDir()
+		if err := os.Mkdir(filepath.Join(account, ".agentflow"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		f.writePersonal(t, overridden)
+		if err := os.Symlink(filepath.Join(f.home, "config.yml"), filepath.Join(account, ".agentflow", "config.yml")); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(config.OverrideAccountHome(account))
+		refused(t, f)
+	})
+}
+
+// A needs_person refusal of either rule is audited, on save and on undo.
+func TestPersonOnlyRefusalIsAudited(t *testing.T) {
+	for name, tc := range map[string]struct {
+		// refused is a save an agent may not make; undone is a person's
+		// save an agent may not undo.
+		refused, undone settings.Edit
+	}{
+		"switching a harness on": {set(disabledID, []string{}), set(disabledID, []string{"mine", "goose"})},
+		"changing a harness":     {set(mineID+".command", "other-agent"), set(mineID+".command", "other-agent")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := accountFixture(t, overridden)
+			var lines []policy.OperationAudit
+			record := func(a policy.OperationAudit) { lines = append(lines, a) }
+			refusal := func(operation string) {
+				t.Helper()
+				want := policy.OperationAudit{Class: policy.Local, Action: "console.settings", Operation: operation, Outcome: "failed", Code: "needs_person"}
+				if len(lines) != 1 || lines[0] != want {
+					t.Errorf("audit lines %+v, want %+v", lines, want)
+				}
+				lines = nil
+			}
+
+			f.svc.Audit = record
+			if _, err := f.svc.Save(t.Context(), change(tc.refused), "", noGate(t)); err == nil {
+				t.Fatal("the save was not refused")
+			}
+			refusal("config.set")
+
+			f.svc.Audit = nil
+			saves(t, f.saving(asPerson(t), change(tc.undone)))
+			f.svc.Audit = record
+			if _, err := f.svc.Undo(t.Context(), settings.UndoRequest{}, "", noGate(t)); err == nil {
+				t.Fatal("the undo was not refused")
+			}
+			refusal("config.undo")
+		})
+	}
+}
+
+// A save may not write a personal file that does not load: detection would
+// ignore the disabled list with every other harness setting.
+func TestSaveMayNotBreakThePersonalFile(t *testing.T) {
+	many := make([]string, config.MaxHarnessesDisabled+1)
+	for i := range many {
+		many[i] = fmt.Sprintf("h%d", i)
+	}
+	invalid := func(t *testing.T, f *fixture, who string, out any, err error) {
+		t.Helper()
+		pv, ok := out.(settings.Preview)
+		if err != nil || !ok || pv.Status != settings.StatusInvalid ||
+			!slices.ContainsFunc(pv.Diagnostics, func(d settings.Diagnostic) bool { return strings.Contains(d.Message, "would not load") }) {
+			t.Errorf("%s: got %#v, %v; want an invalid preview", who, out, err)
+		}
+	}
+	for name, edit := range map[string]settings.Edit{
+		"poll_interval":     set("personal:ai.harnesses.poll_interval", "1s"),
+		"probe_timeout":     set("personal:ai.harnesses.probe_timeout", "1h"),
+		"too many disabled": set(disabledID, append(many, "mine")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := accountFixture(t, overridden)
+			cs := change(edit)
+			pv, err := f.svc.Preview(t.Context(), cs)
+			invalid(t, f, "preview", pv, err)
+			for who, ctx := range map[string]context.Context{"a person": asPerson(t), "an agent": t.Context()} {
+				out, err := f.svc.Save(ctx, cs, "", noGate(t))
+				invalid(t, f, who, out, err)
+			}
+			if f.personal(t) != overridden {
+				t.Errorf("the file changed: %q", f.personal(t))
+			}
+		})
+	}
+
+	// Undo would put back a value that does not load.
+	t.Run("undo", func(t *testing.T) {
+		f := newFixture(t, "task-1")
+		const broken = "ai:\n  harnesses:\n    disabled: [mine]\n    poll_interval: 1s\n"
+		if err := os.WriteFile(filepath.Join(f.home, "config.yml"), []byte(broken), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// The repair is a save like any other.
+		saves(t, f.saving(asPerson(t), change(set("personal:ai.harnesses.poll_interval", "30s"))))
+		out, err := f.svc.Undo(asPerson(t), settings.UndoRequest{}, "", noGate(t))
+		invalid(t, f, "undo", out, err)
+		if strings.Contains(f.personal(t), "poll_interval: 1s") {
+			t.Errorf("undo wrote the broken value: %q", f.personal(t))
+		}
+	})
+
+	// A save that leaves the personal file alone is not held up by it.
+	t.Run("a repository edit", func(t *testing.T) {
+		f := newFixture(t, "task-1")
+		if err := os.WriteFile(filepath.Join(f.home, "config.yml"), []byte("ai:\n  harnesses:\n    poll_interval: 1s\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cs := settings.ChangeSet{Edits: []settings.Edit{set("repo:commit.subject_max", 60)}, Repo: settings.RepoTarget{Mode: settings.RepoWorktree}}
+		saves(t, f.saving(t.Context(), cs))
+	})
 }

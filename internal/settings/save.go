@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,7 +18,10 @@ import (
 	"github.com/ryanhelms/agentflow/internal/configconsole"
 	"github.com/ryanhelms/agentflow/internal/filelock"
 	"github.com/ryanhelms/agentflow/internal/gitx"
+	"github.com/ryanhelms/agentflow/internal/harness"
+	"github.com/ryanhelms/agentflow/internal/harness/acpregistry"
 	"github.com/ryanhelms/agentflow/internal/harness/harnessdef"
+	"github.com/ryanhelms/agentflow/internal/plugin/manifest"
 	"github.com/ryanhelms/agentflow/internal/policy"
 )
 
@@ -114,15 +118,12 @@ func (s *Service) Save(ctx context.Context, cs ChangeSet, token string, gate Gat
 
 // commit gates a checked plan and applies it.
 //
-// It writes its own audit line, with the class and action it gated under,
-// for every outcome but a refusal before the gate (which an audit line of
-// the Invoker never had either).
+// It writes its own audit line, with the class and action it gates under,
+// for every outcome but a refused preview (which an audit line of the Invoker
+// never had either). A needs_person refusal is audited as failed.
 func (s *Service) commit(ctx context.Context, p *plan, operation, undoOf, token string, gate Gate) (any, error) {
 	if p.preview.Status != StatusOK {
 		return p.preview, nil
-	}
-	if err := personOnly(ctx, p); err != nil {
-		return nil, err
 	}
 	class, action, related := p.gate()
 	id, _ := policy.OperationIDOf(token)
@@ -130,6 +131,13 @@ func (s *Service) commit(ctx context.Context, p *plan, operation, undoOf, token 
 		if s.Audit != nil {
 			s.Audit(policy.OperationAudit{Class: class, Action: action, Operation: operation, OperationID: id, Outcome: outcome, Code: code})
 		}
+	}
+	if err := s.personOnly(ctx, p); err != nil {
+		var refused *app.AIRefusal
+		if errors.As(err, &refused) {
+			audit("failed", refused.Refusal.Code)
+		}
+		return nil, err
 	}
 	pend, err := gate(app.OperationGate{Class: class, Action: action, Related: related, Summary: p.summary(operation),
 		Token: token, RequireConfirmation: true, Commands: []string{"agentflow ui"}})
@@ -165,15 +173,17 @@ func (s *Service) commit(ctx context.Context, p *plan, operation, undoOf, token 
 
 // personOnly refuses, with needs_person, what only a person may save: taking
 // a harness ID off personal:ai.harnesses.disabled, which switches that
-// harness back on (ADR "Phase 10B harness sharing", R32). The calling surface
-// puts the requester in ctx; without one the caller is an agent.
+// harness back on (ADR "Phase 10B harness sharing", R32), and adding or
+// changing a harness override in the account's own home
+// (overrideNeedingPerson). The calling surface puts the requester in ctx;
+// without one the caller is an agent.
 //
 // commit calls it for Save and for Undo, so an agent cannot undo a save that
-// turned a harness off, and before the gate, so no token or approval gets
-// past it. It compares the file as read with the file to be written, whatever
-// the edits were. When the file as read does not parse, what is off is
-// unknown, so only a person may save at all.
-func personOnly(ctx context.Context, p *plan) error {
+// turned a harness off or set an override, and before the gate, so no token
+// or approval gets past it. It compares the file as read with the file to be
+// written, whatever the edits were. When the file as read does not parse,
+// what it holds is unknown, so only a person may save at all.
+func (s *Service) personOnly(ctx context.Context, p *plan) error {
 	if r, ok := aisession.RequesterFrom(ctx); ok && r.Kind == aisession.RequesterPerson {
 		return nil
 	}
@@ -195,7 +205,174 @@ func personOnly(ctx context.Context, p *plan) error {
 				"Ask the person to remove it in Settings, or to run agentflow config set or config undo in their own terminal")
 		}
 	}
+	if id := s.overrideNeedingPerson(p, was, next); id != "" {
+		return refuse("only a person may add or change a harness: this save changes ai.harnesses.overrides."+harnessdef.SafeID(id),
+			"Ask the person to make the change in Settings, or to run agentflow config set or config undo in their own terminal. "+
+				"Without them you may only change display names, or add a new harness ID that the same save lists in ai.harnesses.disabled")
+	}
 	return nil
+}
+
+// Only a person adds, changes or removes a harness in
+// personal:ai.harnesses.overrides of the account's own agentflow home: an
+// override chooses the program agentflow runs and what that program
+// receives. Display names are the exception, and so is the way an agent
+// offers a harness (offered). A home that is not the account's own, such as a
+// temporary one of a test or a demo, is not covered.
+
+// overrideNeedingPerson returns the first harness ID, in order, whose
+// override this save changes in a way only a person may, or "". p's personal
+// file is the one read, and was and next are the two parsed files.
+func (s *Service) overrideNeedingPerson(p *plan, was, next *config.User) string {
+	old, cur := was.AI.Harnesses.Overrides, next.AI.Harnesses.Overrides
+	changed := changedOverrides(old, cur)
+	if len(changed) == 0 || !s.writesAccountFile(p) {
+		return ""
+	}
+	for _, id := range changed {
+		if !s.offered(id, old, cur, next.AI.Harnesses.Disabled) {
+			return id
+		}
+	}
+	return ""
+}
+
+// changedOverrides are the sorted IDs whose entry is added, removed, or
+// differs in anything but its display names.
+func changedOverrides(was, next map[string]harnessdef.Definition) []string {
+	var ids []string
+	for id, d := range was {
+		if n, ok := next[id]; !ok || !reflect.DeepEqual(withoutNames(d), withoutNames(n)) {
+			ids = append(ids, id)
+		}
+	}
+	for id := range next {
+		if _, ok := was[id]; !ok {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// withoutNames is d without its display names, the only fields anyone may
+// change. Every other field, a new one included, is compared.
+func withoutNames(d harnessdef.Definition) harnessdef.Definition {
+	d.Name, d.BaseName = "", ""
+	return d
+}
+
+// offered reports whether the change to id only offers a new harness: the
+// entry is new, nothing else defines the ID, and the file as written lists it
+// in ai.harnesses.disabled, so it stays off until a person takes it off the
+// list. When what else defines it cannot be read, it is not offered.
+func (s *Service) offered(id string, was, next map[string]harnessdef.Definition, disabled []string) bool {
+	_, existed := was[id]
+	_, exists := next[id]
+	if existed || !exists || !slices.Contains(disabled, id) {
+		return false
+	}
+	defined, err := s.definedHarnesses()
+	return err == nil && !defined[id]
+}
+
+// definedHarnesses are the IDs the pinned registry, agentflow's overlay or an
+// installed plugin, enabled or not, defines.
+func (s *Service) definedHarnesses() (map[string]bool, error) {
+	catalog, err := acpregistry.Load()
+	if err != nil {
+		return nil, err
+	}
+	overlay, err := harness.LoadOverlay()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, e := range catalog.Entries {
+		out[e.ID] = true
+	}
+	for id := range overlay {
+		out[id] = true
+	}
+	homes := []string{s.Home}
+	if account, err := config.AccountAgentflowHome(); err == nil {
+		homes = append(homes, account)
+	}
+	for _, home := range homes {
+		reg, err := manifest.ReadRegistry(home)
+		if err != nil {
+			return nil, err
+		}
+		for _, plugin := range reg.Plugins {
+			for _, e := range plugin.Manifest.Extensions.Harness {
+				out[e.ID] = true
+			}
+		}
+	}
+	return out, nil
+}
+
+// writesAccountFile reports whether the personal file this save writes is the
+// account's own: the home is config.AccountAgentflowHome(), or its config.yml
+// is, or links to, the account's. When that cannot be told, it is.
+func (s *Service) writesAccountFile(p *plan) bool {
+	account, err := config.AccountAgentflowHome()
+	if err != nil {
+		return true
+	}
+	return samePlace(s.Home, account) || samePlace(p.files.personal.abs, filepath.Join(account, "config.yml"))
+}
+
+// samePlace reports whether a and b lead to the same file or folder, links
+// followed. When one does not exist, their paths are compared with the links
+// of the existing part followed, without case, as on macOS and Windows. When
+// one cannot be checked, they count as the same.
+func samePlace(a, b string) bool {
+	ia, errA := os.Stat(a)
+	ib, errB := os.Stat(b)
+	for _, err := range []error{errA, errB} {
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return true
+		}
+	}
+	if errA == nil && errB == nil {
+		return os.SameFile(ia, ib)
+	}
+	return strings.EqualFold(followLinks(a), followLinks(b))
+}
+
+// followLinks is p with the links of its longest existing part followed.
+func followLinks(p string) string {
+	cur, rest := filepath.Clean(p), ""
+	for {
+		if real, err := filepath.EvalSymlinks(cur); err == nil {
+			return filepath.Join(real, rest)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return filepath.Join(cur, rest)
+		}
+		cur, rest = parent, filepath.Join(filepath.Base(cur), rest)
+	}
+}
+
+// The loadable check ends the check chain, for everyone: a save may not write
+// a personal file that config.ValidateAI rejects. Detection ignores every
+// harness setting of such a file, the disabled list with them, and no command
+// loads it.
+func init() { chain = append(chain, loadableLink) }
+
+func loadableLink(c *check) {
+	if c.next[0] == c.files.personal.Content {
+		return
+	}
+	u, err := parseUser(c.next[0])
+	if err != nil {
+		return // filesLink reports a file that does not parse
+	}
+	if err := config.ValidateAI(u.AI); err != nil {
+		c.add(SeverityError, nil, CodeAI, PersonalFile+" would not load: "+err.Error()+".")
+	}
 }
 
 // PartialResult is a save whose repository part was published while the

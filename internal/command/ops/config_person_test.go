@@ -9,6 +9,7 @@ import (
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/command/commandtest"
 	"github.com/ryanhelms/agentflow/internal/command/ops"
+	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/settings"
 	"github.com/ryanhelms/agentflow/internal/webui"
 )
@@ -179,5 +180,118 @@ func TestConfigEnableHarnessConsole(t *testing.T) {
 	})
 	if got := personalFile(t, f); strings.Contains(got, "goose") {
 		t.Fatalf("undo left %q", got)
+	}
+}
+
+// Only a person adds or changes a harness override in the account's own home:
+// each surface must keep that.
+
+const (
+	mineOverride  = "ai:\n  harnesses:\n    overrides:\n      mine:\n        command: my-agent\n"
+	otherCommand  = `ai.harnesses.overrides={"mine":{"command":"other-agent"}}`
+	otherOverride = `{"mine":{"command":"other-agent"}}`
+)
+
+// accountHarness is a fixture in the account's own home, reached through a
+// link, whose personal file sets the harness mine. It changes a process-wide
+// setting, so its tests do not run in parallel.
+func accountHarness(t *testing.T) *fixture {
+	t.Helper()
+	f := newFixture(t)
+	account := t.TempDir()
+	if err := os.Symlink(f.app.Home, filepath.Join(account, ".agentflow")); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(config.OverrideAccountHome(account))
+	if err := os.WriteFile(filepath.Join(f.app.Home, "config.yml"), []byte(mineOverride), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestConfigOverrideHarnessCLI(t *testing.T) {
+	t.Run("an agent", func(t *testing.T) {
+		f := accountHarness(t)
+		atTerminal(t)
+		// The person's own save, which an undo would take back.
+		if err := configCLI(t, f, "set", "--yes", `ai.harnesses.overrides={"mine":{"command":"my-agent","args":["acp"]}}`); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("CLAUDECODE", "1")
+		refusedOnCLI(t, f, "set", "--yes", otherCommand)
+		refusedOnCLI(t, f, "set", "--json", "--yes", otherCommand)
+		refusedOnCLI(t, f, "set", "--yes", "--unset", "ai.harnesses.overrides")
+		refusedOnCLI(t, f, "undo", "--yes")
+
+		// It may still offer a new harness that stays off.
+		offer := `ai.harnesses.overrides={"mine":{"command":"my-agent","args":["acp"]},"offered":{"command":"offered-acp"}}`
+		refusedOnCLI(t, f, "set", "--yes", offer)
+		if err := configCLI(t, f, "set", "--yes", offer, `ai.harnesses.disabled=["offered"]`); err != nil {
+			t.Fatalf("offer: %v", err)
+		}
+		if got := personalFile(t, f); !strings.Contains(got, "offered-acp") {
+			t.Fatalf("offer left %q", got)
+		}
+		refusedOnCLI(t, f, "undo", "--yes")
+	})
+
+	t.Run("a person", func(t *testing.T) {
+		f := accountHarness(t)
+		atTerminal(t)
+		if err := configCLI(t, f, "set", "--yes", otherCommand); err != nil {
+			t.Fatal(err)
+		}
+		if err := configCLI(t, f, "undo", "--yes"); err != nil {
+			t.Fatal(err)
+		}
+		if got := personalFile(t, f); !strings.Contains(got, "my-agent") {
+			t.Fatalf("undo left %q", got)
+		}
+	})
+
+	// A temporary home, as the demos use, is not covered.
+	t.Run("another home", func(t *testing.T) {
+		f := newFixture(t)
+		t.Cleanup(config.OverrideAccountHome(t.TempDir()))
+		t.Setenv("CLAUDECODE", "1")
+		if err := configCLI(t, f, "set", "--yes", otherCommand); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestConfigOverrideHarnessMCP(t *testing.T) {
+	f := accountHarness(t)
+	atTerminal(t)
+	before := personalFile(t, f)
+	_, inv := recording()
+	cs, tool := connectTool(t, lookup(t, "config.set"), f.app, inv)
+	text, isErr := callText(t, cs, tool.Name, map[string]any{"edits": []any{map[string]any{
+		"id": "personal:ai.harnesses.overrides", "op": "set", "value": map[string]any{"mine": map[string]any{"command": "other-agent"}},
+	}}})
+	if !isErr || !strings.Contains(text, "(needs_person)") {
+		t.Errorf("error %v, %s", isErr, text)
+	}
+	if got := personalFile(t, f); got != before {
+		t.Errorf("an MCP call changed the personal file: %q", got)
+	}
+}
+
+func TestConfigOverrideHarnessConsole(t *testing.T) {
+	f := accountHarness(t)
+	t.Setenv("CLAUDECODE", "1")
+	terminal(t, false)
+	cs := settings.ChangeSet{Edits: []settings.Edit{{ID: "personal:ai.harnesses.overrides", Op: settings.OpSet, Value: []byte(otherOverride)}}}
+	call := webui.SettingsCall{Dir: f.dir}
+	out, err := ops.ConsoleSettingsForTest.Save(t.Context(), call, cs, "")
+	p, ok := out.(*app.Pending)
+	if err != nil || !ok {
+		t.Fatalf("got %#v, %v; want needs_confirmation", out, err)
+	}
+	if _, err := ops.ConsoleSettingsForTest.Save(t.Context(), call, cs, p.ConfirmToken); err != nil {
+		t.Fatal(err)
+	}
+	if got := personalFile(t, f); !strings.Contains(got, "other-agent") {
+		t.Fatalf("save left %q", got)
 	}
 }

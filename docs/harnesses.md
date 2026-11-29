@@ -154,7 +154,8 @@ Later layers win, field by field:
    fetched while agentflow runs.
 2. Agentflow's own corrections to it.
 3. Enabled declarative plugins, which can only add new harnesses.
-4. Your personal settings, which can change any harness or add one.
+4. Your personal settings, which can change any harness or add one. In your own
+   agentflow home, [only you can do that](#only-a-person-adds-or-changes-a-harness).
 
 A repository cannot add or change a harness. An `ai` section in a repository's
 `.agentflow/config.yml` is ignored.
@@ -209,9 +210,42 @@ The rule covers every save that would remove an ID:
 If your `config.yml` does not parse, agentflow cannot tell which harnesses are off. It
 then refuses every `config set` and `config undo` save that is not a person's.
 
-The rule covers this list only. `ai.harnesses.overrides` can still add or change a
-harness, after the usual confirmation. The rule stops ordinary agent behaviour, not a
-program running as you that fakes a terminal or edits `config.yml` itself.
+## Only a person adds or changes a harness
+
+An entry of `ai.harnesses.overrides` chooses the program agentflow runs for a harness
+and what that program receives. In your account's own agentflow home (`~/.agentflow`),
+only a person can add, change or remove one: on the **Settings** page, or with
+`config set` or `config undo` in a terminal outside an AI agent and outside an AI
+session. Anyone else is refused (`needs_person`), and a `confirm_token` or an approval
+does not change this.
+
+The rule compares the file before and after the save, so it also covers
+`config set --unset` and `config undo`. Two changes stay open to anyone who may save
+settings:
+
+- changing an entry's `name` or `base_name`, which are display names only;
+- offering a new harness: an ID that the registry, agentflow, an installed plugin and
+  your overrides do not define yet, listed in `ai.harnesses.disabled` by the same save.
+  It stays off until you take it off that list. Read its command, arguments and
+  `credential_env` before you do. An agent cannot change or undo its offer.
+
+Where the rule does not apply:
+
+- **Another agentflow home.** A home set with `AGENTFLOW_HOME`, such as the temporary
+  one of a test, is not covered, unless its `config.yml` is or links to the file in
+  your own home. This includes a home of your own that you moved there for good.
+- **Plugins.** The rule covers `ai.harnesses.overrides` only. An enabled plugin can
+  also add a harness under a new ID.
+
+Both rules stop ordinary agent behaviour, not a program running as you that fakes a
+terminal or edits `config.yml` itself.
+
+## Settings that would not load are never saved
+
+A save is refused, for everyone, when it would write a `config.yml` that agentflow
+cannot load, such as `ai.harnesses.poll_interval: 1s`, `probe_timeout: 1h` or more
+than 64 `disabled` IDs. Detection ignores every harness setting of such a file, the
+ignore list included.
 
 ## `ai doctor` checks
 
