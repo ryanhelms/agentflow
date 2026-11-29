@@ -124,8 +124,8 @@ and what agentflow cannot control.
 asks the harness the user set in `ai.features.<feature>.harness` for a draft. No input
 chooses a harness or a directory.
 
-`standup` summarizes this repository's recent work (your commits, its pull requests and
-the tasks they name) since the last working day. Its result is the text in `report`;
+`standup` summarizes this repository's recent work (your commits, the pull requests of
+`origin` and the tasks the commits name) since the last working day. Its result is the text in `report`;
 there is nothing to apply. `eod` writes one note for each task a commit since local
 midnight names; its one candidate is the input of `agentflow_eod_post`, and posts
 nothing until you or the user run it.

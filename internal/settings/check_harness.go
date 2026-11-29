@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -80,20 +81,37 @@ func harnessLink(c *check) {
 }
 
 // overrideLoosening says how going from the harness overrides a to b loosens
-// policy, or "" (ADR "Phase 10B restrictive readings", R26): an override can
-// change the program a routed feature starts, so adding an entry, or changing
-// its command, args, kind or base_commands, loosens. Removing one does not.
+// policy, or "" (ADR "Phase 10B restrictive readings", R26, and amendment row
+// 11's set of fields): an override can change the program a routed feature
+// starts, so adding or removing an entry loosens, and so does any change to
+// one but its name and base_name.
 func overrideLoosening(a, b map[string]harnessdef.Definition) string {
-	for _, id := range slices.Sorted(maps.Keys(b)) {
-		old, ok := a[id]
-		d, name := b[id], harnessdef.SafeID(id)
+	ids := slices.AppendSeq(slices.Collect(maps.Keys(a)), maps.Keys(b))
+	slices.Sort(ids)
+	for _, id := range slices.Compact(ids) {
+		old, had := a[id]
+		d, has := b[id]
+		name := harnessdef.SafeID(id)
 		switch {
-		case !ok:
+		case !had:
 			return fmt.Sprintf("Adds the harness override %s, which can choose the program agentflow starts.", name)
-		case d.Command != old.Command || d.Kind != old.Kind ||
-			!slices.Equal(d.Args, old.Args) || !slices.Equal(d.BaseCommands, old.BaseCommands):
-			return fmt.Sprintf("Changes what the harness override %s starts: its command, arguments, kind or base commands.", name)
+		case !has:
+			return fmt.Sprintf("Removes the harness override %s, which can change the program agentflow starts.", name)
+		case behaviour(d) != behaviour(old):
+			return fmt.Sprintf("Changes what the harness override %s starts or how agentflow checks it.", name)
 		}
 	}
 	return ""
+}
+
+// behaviour is every field of a definition but its display names. A field
+// added to harnessdef.Definition counts without a change here. An empty list
+// and an absent one are the same, as harness.Merge reads them.
+func behaviour(d harnessdef.Definition) string {
+	d.Name, d.BaseName = "", ""
+	b, err := json.Marshal(d)
+	if err != nil {
+		return err.Error() // not reachable: strings, numbers and lists of them
+	}
+	return string(b)
 }

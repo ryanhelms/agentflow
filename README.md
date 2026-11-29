@@ -953,9 +953,9 @@ interpreters and shells are never run, also with a version in the name (`python3
 `ai.harnesses.disabled` lists the harnesses agentflow ignores, and only you can take
 one off it: in Settings, or with `config set` or `config undo` in your own terminal.
 [AI harnesses](docs/harnesses.md) explains the states, the checks and the
-overrides. Adding an override, or changing its `command`, `args`, `kind` or
-`base_commands`, is a loosening change, because it can choose the program agentflow
-starts: the Save review marks it, and your `console.autonomy` rule applies to it.
+overrides. Adding or removing an override, or changing anything in it but `name` and
+`base_name`, is a loosening change, because it can change what agentflow runs: the Save
+review marks it, and your `console.autonomy` rule applies to it.
 
 ### Run an AI session
 
@@ -1056,8 +1056,9 @@ terminal.
 **Standup and end-of-day drafts read this repository only.**
 
 - `ai draft standup` summarizes your work here since the last working day: your commits
-  on local branches, this repository's pull requests you opened or reviewed, and the
-  tasks those commits and the branch name. The result is text; nothing is posted.
+  on local branches, the pull requests of `origin` you opened or reviewed (when it is on
+  GitHub), and the tasks named by those commits and the branch name. The result is text;
+  nothing is posted.
 - `ai draft eod` writes one note for each task with commits since local midnight. Its
   candidate is the input of `eod post`, so it needs the Jira task provider
   (`eod_unsupported` otherwise).

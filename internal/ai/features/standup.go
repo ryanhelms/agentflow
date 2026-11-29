@@ -41,7 +41,7 @@ func (standupFeature) Gather(ctx context.Context, a *app.App, r ai.Request) (ai.
 		tasks.WriteString("\n")
 	}
 	if tasks.Len() > 0 {
-		parts = append(parts, ai.Part{Kind: ai.PartTask, Label: "tasks the commits or the branch name", Source: d.Source, Text: tasks.String()})
+		parts = append(parts, ai.Part{Kind: ai.PartTask, Label: "tasks named by the commits or the branch name", Source: d.Source, Text: tasks.String()})
 	}
 	return ai.Context{Feature: ai.FeatureStandup, Parts: parts}, nil
 }

@@ -154,18 +154,20 @@ reads your work in every repository and project, and sends nothing to a model.
 
 | Draft | What it sends | What comes back |
 | --- | --- | --- |
-| `standup` | the subjects of your commits on local branches (8 KiB); titles of this repository's pull requests you opened or reviewed (4 KiB); title and status of up to 10 tasks those commits or the branch name (4 KiB) | `report`, at most 4 KiB. There is no candidate and nothing to apply |
+| `standup` | the subjects of your commits on local branches (8 KiB); titles of the pull requests of `origin` you opened or reviewed (4 KiB); title and status of up to 10 tasks named by those commits or the branch name (4 KiB) | `report`, at most 4 KiB. There is no candidate and nothing to apply |
 | `eod` | for each task a commit names (up to 10), the subjects of those commits (8 KiB each) | one candidate for `agentflow eod post` (`agentflow_eod_post`) with a one-line note per task, at most 200 bytes. Nothing is posted until you run it |
 
 - Your commits are those whose author address is your `git config user.email`, up to the
-  newest 200 in the window.
+  newest 200 in the window. A `.mailmap` does not change whose they are.
 - Pull requests are read only when `origin` is a GitHub repository, with a search limited
-  to `repo:<owner/name>`. In a fork, that is the repository you open pull requests into.
-- Tasks come from your task provider, only for the keys the commits and the branch name.
-  A GitHub issue of another repository is not read, nor is any GitHub issue without a
-  GitHub `origin`. When the repository lists Jira projects
-  (`task_management.settings.projects`), a key of another project is not read and gets
-  no end-of-day note. A task or search that cannot be read is left out without a warning.
+  to `repo:<owner/name>` of `origin`. In a fork, `origin` is your fork, so pull requests
+  you opened into the upstream repository are not found.
+- Tasks come from your task provider, only for the keys in the commits and the branch
+  name. A GitHub issue of another repository is not read, nor is any GitHub issue without
+  a GitHub `origin`. An Asana task is read only from `task_management.settings.project`.
+  When the repository lists Jira projects (`task_management.settings.projects`), a key of
+  another project is not read and gets no end-of-day note. A task or search that cannot
+  be read is left out without a warning.
 - `eod` reads no provider. When more than 10 tasks have commits, those worked on longest
   ago are left out.
 

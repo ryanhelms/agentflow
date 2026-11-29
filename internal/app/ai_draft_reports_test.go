@@ -85,8 +85,9 @@ func reportOffline(t *testing.T) func(http.ResponseWriter, *http.Request) {
 	}
 }
 
-// Every GitHub search is of this repository, and only the tasks its own
-// commits and branch name are asked for, of the projects it lists (R11).
+// Every GitHub search is of origin, also in a fork, and only the tasks named
+// by its own commits and branch name are asked for, of the projects it lists
+// (R11).
 func TestReportScopedToRepository(t *testing.T) {
 	now := reportClock(t)
 	var requests []string
@@ -113,6 +114,8 @@ func TestReportScopedToRepository(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
+	// A pull request would go upstream; the search is still of origin.
+	docsGit(t, dir, "remote", "add", "upstream", "git@github.com:other/app.git")
 	const me = "dev@example.com"
 	// Before the window, someone else's (one address holds the other), on a
 	// remote-tracking ref only, then the author's own on two branches.
@@ -187,17 +190,25 @@ func TestReportOwnIssuesOnly(t *testing.T) {
 // Without a GitHub origin nothing is read from GitHub: no request, and no
 // client, so no gh is looked up (R11).
 func TestReportGatherOffline(t *testing.T) {
-	for name, c := range map[string]struct{ tasks, origin string }{
-		"no origin, no task provider":    {reportNoTasks, ""},
-		"no origin, GitHub issues":       {reportIssuesConfig, ""},
-		"another host, no task provider": {reportNoTasks, "git@gitlab.example:team/app.git"},
-		"another host, GitHub issues":    {reportIssuesConfig, "https://gitlab.example/team/app.git"},
-		"no origin, file tasks":          {"  provider: filesystem\n", ""},
-		"no origin, Jira without a site": {"  provider: jira\n", ""},
+	// A configured issue repository resolves without any remote.
+	const configured = reportIssuesConfig + "  settings: {repository: team/app}\n"
+	for name, c := range map[string]struct{ tasks, origin, other string }{
+		"no origin, no task provider":            {reportNoTasks, "", ""},
+		"no origin, GitHub issues":               {reportIssuesConfig, "", ""},
+		"another host, no task provider":         {reportNoTasks, "git@gitlab.example:team/app.git", ""},
+		"another host, GitHub issues":            {reportIssuesConfig, "https://gitlab.example/team/app.git", ""},
+		"no origin, a named issue repository":    {configured, "", ""},
+		"another host, a named issue repository": {configured, "git@gitlab.example:team/app.git", ""},
+		"only another remote is on GitHub":       {configured, "", "git@github.com:team/app.git"},
+		"no origin, file tasks":                  {"  provider: filesystem\n", "", ""},
+		"no origin, Jira without a site":         {"  provider: jira\n", "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			now := reportClock(t)
 			a, dir := reportFixture(t, c.tasks, c.origin, reportOffline(t))
+			if c.other != "" {
+				docsGit(t, dir, "remote", "add", "mirror", c.other)
+			}
 			reportCommitAt(t, dir, now.Add(-time.Hour), "dev@example.com", "feat(PLAT-1): offline", "Task-Ref: github-issues/team%2Fapp/5")
 			d, err := a.ReportDraftContext(t.Context(), 24*time.Hour)
 			if err != nil {
@@ -225,6 +236,50 @@ func TestReportGatherOffline(t *testing.T) {
 			t.Error("a provider client was built")
 		}
 	})
+}
+
+// A .mailmap neither makes another person's commits the author's nor hides
+// the author's own.
+func TestReportIgnoresMailmap(t *testing.T) {
+	now := reportClock(t)
+	a, dir := reportFixture(t, reportNoTasks, "", reportOffline(t))
+	mailmap := "Dev <dev@example.com> <other@example.com>\nElse <else@example.com> <dev@example.com>\n"
+	if err := os.WriteFile(filepath.Join(dir, ".mailmap"), []byte(mailmap), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	docsGit(t, dir, "config", "log.mailmap", "true")
+	reportCommitAt(t, dir, now.Add(-2*time.Hour), "dev@example.com", "feat: mine")
+	reportCommitAt(t, dir, now.Add(-time.Hour), "other@example.com", "feat: theirs")
+	d, err := a.ReportDraftContext(t.Context(), 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"feat: mine"}; !slices.Equal(d.Subjects, want) {
+		t.Errorf("subjects %q, want %q", d.Subjects, want)
+	}
+}
+
+// Of the Asana projects a repository maps, a report reads only its own.
+func TestReportOwnAsanaProjectOnly(t *testing.T) {
+	now := reportClock(t)
+	t.Setenv("ASANA_ACCESS_TOKEN", "fixture")
+	const config = "  provider: asana\n  settings: {project: \"10\", transitions: {\"20\": {pr.opened: \"22\"}}}\n"
+	a, dir := reportFixture(t, config, "", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/1.0/tasks/101" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		fmt.Fprint(w, `{"data":{"gid":"101","name":"Ours","completed":false,"memberships":[{"project":{"gid":"10"},"section":{"gid":"11","name":"Ready"}}]}}`)
+	})
+	reportCommitAt(t, dir, now.Add(-time.Hour), "dev@example.com", "feat: both", "Task-Ref: asana/20/102\nTask-Ref: asana/10/101")
+	d, err := a.ReportDraftContext(t.Context(), 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []ReportTask{{Key: "asana/10/101", Title: "Ours", Status: "Ready"}}; !slices.Equal(d.Tasks, want) {
+		t.Errorf("tasks %+v, want %+v", d.Tasks, want)
+	}
 }
 
 func TestEODDraftContext(t *testing.T) {
@@ -278,7 +333,9 @@ func TestEODDraftContext(t *testing.T) {
 	if err != nil || len(d.Tasks) != 10 || d.Tasks[0].Key != "MANY-12" || d.Tasks[9].Key != "MANY-21" {
 		t.Errorf("ten tasks: %+v %v", d, err)
 	}
-	// An empty user.email would match every author.
+	// With no user.email, the commits of an author with no address are not
+	// taken for the person's.
+	reportCommitAt(t, dir, now.Add(-30*time.Minute), "", "feat(PLAT-8): nobody's")
 	docsGit(t, dir, "config", "user.email", "")
 	if got := code(0); got != "nothing_to_draft" {
 		t.Errorf("no user.email: %q", got)

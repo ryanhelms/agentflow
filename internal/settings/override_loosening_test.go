@@ -1,24 +1,28 @@
 package settings_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/ryanhelms/agentflow/internal/app"
+	"github.com/ryanhelms/agentflow/internal/harness/harnessdef"
 	"github.com/ryanhelms/agentflow/internal/settings"
 )
 
-// ADR "Phase 10B restrictive readings", R26: adding a harness override, or
-// changing its command, args, kind or base_commands, loosens; removing one
-// and changing anything else does not.
+// ADR "Phase 10B restrictive readings", R26, over amendment row 11's set of
+// fields: adding or removing a harness override loosens, and so does any
+// change to one but its name and base_name.
 func TestOverrideEditLoosens(t *testing.T) {
 	const (
-		file = "ai:\n  harnesses:\n    overrides:\n      my-agent:\n        name: Mine\n        command: my-agent\n        args: [acp]\n"
-		all  = "personal:ai.harnesses.overrides"
-		one  = all + ".my-agent"
+		file = "ai:\n  harnesses:\n    overrides:\n      my-agent:\n        name: Mine\n        command: my-agent\n        args: [acp]\n" +
+			"        kind: adapter\n        status_from: self\n        status_args: [auth, status]\n"
+		all = "personal:ai.harnesses.overrides"
+		one = all + ".my-agent"
 	)
 	entry := func(change map[string]any) map[string]any {
-		m := map[string]any{"name": "Mine", "command": "my-agent", "args": []string{"acp"}}
+		m := map[string]any{"name": "Mine", "command": "my-agent", "args": []string{"acp"}, "kind": "adapter",
+			"status_from": "self", "status_args": []string{"auth", "status"}}
 		for k, v := range change {
 			m[k] = v
 		}
@@ -27,24 +31,43 @@ func TestOverrideEditLoosens(t *testing.T) {
 	whole := func(change map[string]any) settings.Edit {
 		return set(all, map[string]any{"my-agent": entry(change)})
 	}
-	for name, tc := range map[string]struct {
+	type edit struct {
 		file    string
 		edit    settings.Edit
 		message string // empty: not a loosening edit
-	}{
+	}
+	const changed = "Changes what the harness override my-agent starts"
+	cases := map[string]edit{
 		"first entry":           {"", whole(nil), "Adds the harness override my-agent"},
 		"another entry":         {file, set(all+".other", map[string]any{"command": "other"}), "Adds the harness override other"},
-		"command":               {file, whole(map[string]any{"command": "their-agent"}), "Changes what the harness override my-agent starts"},
-		"command by its key":    {file, set(one+".command", "their-agent"), "Changes what the harness override my-agent starts"},
-		"args":                  {file, whole(map[string]any{"args": []string{"acp", "--yolo"}}), "my-agent starts"},
-		"args by the entry key": {file, set(one, entry(map[string]any{"args": []string{"serve"}})), "my-agent starts"},
-		"kind":                  {file, whole(map[string]any{"kind": "adapter"}), "my-agent starts"},
-		"base_commands":         {file, whole(map[string]any{"base_commands": []string{"mine"}}), "my-agent starts"},
-		"name only":             {file, whole(map[string]any{"name": "Renamed"}), ""},
-		"min_version only":      {file, whole(map[string]any{"min_version": "1.2.3"}), ""},
-		"removed":               {file, set(all, map[string]any{}), ""},
-		"unset":                 {file, settings.Edit{ID: all, Op: settings.OpUnset}, ""},
-	} {
+		"command by its key":    {file, set(one+".command", "their-agent"), changed},
+		"args by the entry key": {file, set(one, entry(map[string]any{"args": []string{"serve"}})), changed},
+		"empty lists":           {file, whole(map[string]any{"version_args": []string{}, "base_commands": []string{}}), ""},
+		"removed":               {file, set(all, map[string]any{}), "Removes the harness override my-agent"},
+		"unset":                 {file, settings.Edit{ID: all, Op: settings.OpUnset}, "Removes the harness override my-agent"},
+	}
+	// One case for each field of a definition, so a new field needs one.
+	values := map[string]any{
+		"name": "Renamed", "base_name": "Other CLI",
+		"kind": "native", "command": "their-agent", "args": []string{"acp", "--yolo"},
+		"version_args": []string{"version"}, "no_version": true, "base_commands": []string{"mine"}, "min_version": "1.2.3",
+		"status_from": "base", "status_args": []string{"whoami"}, "status_signed_in": []int{3}, "status_signed_out": []int{4},
+		"status_signed_out_line": "Not signed in", "credential_env": []string{"MY_TOKEN"}, "config_env": []string{"MY_CONFIG_DIR"},
+		"status_source": "the vendor's documentation",
+	}
+	for _, field := range reflect.VisibleFields(reflect.TypeFor[harnessdef.Definition]()) {
+		key, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+		value, ok := values[key]
+		if !ok {
+			t.Fatalf("no case for the field %q", key)
+		}
+		message := changed
+		if key == "name" || key == "base_name" {
+			message = ""
+		}
+		cases["field "+key] = edit{file, whole(map[string]any{key: value}), message}
+	}
+	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, "task-1")
 			f.writePersonal(t, tc.file)

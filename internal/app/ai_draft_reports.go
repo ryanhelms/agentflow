@@ -4,8 +4,8 @@ package app
 // report features"). Unlike Standup, which reads the person's work across
 // every repository and project, they read this repository's activity only
 // (R11): commits on its local branches by the configured author, pull
-// requests found with a repo: search, and the tasks those commits or the
-// branch name. Nothing here writes, posts or stages.
+// requests of origin found with a repo: search, and the tasks named by those
+// commits or the branch name. Nothing here writes, posts or stages.
 
 import (
 	"context"
@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ryanhelms/agentflow/internal/gitx"
 	"github.com/ryanhelms/agentflow/internal/provider"
 	"github.com/ryanhelms/agentflow/internal/provider/legacy"
 )
@@ -27,7 +28,7 @@ const (
 // reportNow is the clock of the report windows (a variable for tests).
 var reportNow = time.Now
 
-// ReportTask is one task a report's commits or branch name.
+// ReportTask is one task named by a report's commits or the branch name.
 type ReportTask struct {
 	Key, Title, Status string
 }
@@ -79,12 +80,12 @@ func (a *App) ReportDraftContext(ctx context.Context, since time.Duration) (*Rep
 			}
 		}
 	}
-	// GitHub is read only for a GitHub origin (R11).
-	repo, repoErr := a.GitHubRepo(ctx)
-	if repoErr == nil {
+	// GitHub is read only for a GitHub origin, and searched only for it (R11).
+	repo, github := a.reportOrigin(ctx)
+	if github {
 		d.PRs, d.Reviewed = a.reportPulls(ctx, repo, from)
 	}
-	d.Tasks = a.reportTasks(ctx, keys, repoErr == nil)
+	d.Tasks = a.reportTasks(ctx, keys, github)
 	return d, nil
 }
 
@@ -137,13 +138,16 @@ func (a *App) EODDraftContext(ctx context.Context, since time.Duration) (*EODDra
 // reportCommits is the configured author's commits on the local branches
 // since from, newest first. It refuses an empty window (nothing_to_draft).
 func (a *App) reportCommits(ctx context.Context, from time.Time) ([]reportCommit, error) {
-	// An empty author would match everyone's commits.
+	// With no address, the filter "<>" would match every commit whose author
+	// has none.
 	email := a.Repo.UserEmail(ctx)
 	if email == "" {
 		return nil, deliveryRefusal("nothing_to_draft", "git has no user.email, so your commits cannot be told from others'.",
 			"Set git config user.email, then draft again.")
 	}
-	out, err := a.Repo.Git(ctx, "log", "--branches", "--date-order", "--no-merges", "--fixed-strings", "--author=<"+email+">",
+	// A .mailmap, which anyone can commit, must not pass another address off
+	// as the author's.
+	out, err := a.Repo.Git(ctx, "log", "--branches", "--date-order", "--no-merges", "--no-use-mailmap", "--fixed-strings", "--author=<"+email+">",
 		"--since="+from.Format(time.RFC3339), "--max-count="+strconv.Itoa(reportMaxCommits),
 		"--no-show-signature", "--no-decorate", "--no-color", "--no-notes", "--format=%s%x00%B%x00", "--")
 	if err != nil {
@@ -173,7 +177,22 @@ func (a *App) reportKeys(message string) []string {
 	return keys
 }
 
-// reportPulls is the titles of this repository's pull requests the viewer
+// reportOrigin is owner/name of the remote named origin, when the code host
+// is GitHub.com and origin is a repository there (R11). GitHubRepo is not
+// that: it names where a pull request would go, upstream in a fork.
+func (a *App) reportOrigin(ctx context.Context) (string, bool) {
+	d, err := a.githubRemotes(ctx)
+	if err != nil {
+		return "", false
+	}
+	i := slices.IndexFunc(d.Remotes, func(r gitx.Remote) bool { return r.Name == "origin" })
+	if i < 0 || d.Remotes[i].Forge != gitx.ForgeGitHub || !publicGitHubRemote(d.Remotes[i].URL) {
+		return "", false
+	}
+	return d.Remotes[i].URL.Path, true
+}
+
+// reportPulls is the titles of origin's pull requests the viewer
 // opened, and of those they reviewed, updated since from. Every search
 // carries repo: (R11). A search that fails adds nothing.
 func (a *App) reportPulls(ctx context.Context, repo string, from time.Time) (own, reviewed []string) {
