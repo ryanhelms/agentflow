@@ -158,8 +158,10 @@ var worktreeBaseRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z
 
 // ValidWorktreeBase reports whether b may be used as worktree.base.
 func ValidWorktreeBase(b string) bool {
+	// HEAD and refs/... would name git state other than a branch.
 	return len(b) <= 200 && worktreeBaseRe.MatchString(b) && !strings.Contains(b, "..") &&
-		!strings.HasSuffix(b, ".lock") && !strings.HasSuffix(b, ".")
+		!strings.HasSuffix(b, ".lock") && !strings.HasSuffix(b, ".") &&
+		b != "HEAD" && !strings.HasPrefix(b, "refs/")
 }
 
 // GoWork describes the go.work written into each task worktree.

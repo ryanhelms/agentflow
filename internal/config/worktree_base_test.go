@@ -38,7 +38,7 @@ func TestWorktreeBase(t *testing.T) {
 	}
 	// A repository's config is hostile input: nothing that git could read as an
 	// option, a revision expression or a path outside refs/heads.
-	for _, bad := range []string{"-f", "--upload-pack=x", ".hidden", "a/../b", "a..b", "main.lock", "main.", "a//b", "/main", "main/", "a b", "main~1", "main^", "a:b", "@{u}", "a\\b", "HEAD@{1}", strings.Repeat("a", 201)} {
+	for _, bad := range []string{"-f", "--upload-pack=x", ".hidden", "a/../b", "a..b", "main.lock", "main.", "a//b", "/main", "main/", "a b", "main~1", "main^", "a:b", "@{u}", "a\\b", "HEAD@{1}", "HEAD", "refs/heads/main", "refs/remotes/origin/main", strings.Repeat("a", 201)} {
 		if ValidWorktreeBase(bad) {
 			t.Errorf("accepted %q", bad)
 		}

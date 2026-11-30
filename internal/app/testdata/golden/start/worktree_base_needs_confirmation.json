@@ -7,7 +7,8 @@
     "branch": "issue-42-0efd766f81d9",
     "key": "org/repo#42",
     "repo": "<repo>",
-    "start_point": "origin/develop",
+    "start_commit": "<object-1>",
+    "start_point": "refs/remotes/origin/develop",
     "summary": "Add quota",
     "task_ref": "github-issues/org%2Frepo/42",
     "transition": {

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/ryanhelms/agentflow/internal/atlassian"
+	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/contextx"
 	"github.com/ryanhelms/agentflow/internal/flowmap"
 	"github.com/ryanhelms/agentflow/internal/policy"
@@ -251,6 +252,8 @@ type StartResult struct {
 	GoWork *worktree.GoWorkResult `json:"go_work,omitempty"`
 	// Next tells the developer where to start the agent.
 	Next string `json:"next,omitempty"`
+	// startCommit is the confirmed commit the branch starts at, when worktree.base is set.
+	startCommit string
 }
 
 // Start creates a branch (or worktree) for key, assigns it and moves it to the start status.
@@ -309,28 +312,45 @@ func (a *App) Start(ctx context.Context, key string, worktree bool, token string
 		res.Worktree = a.taskWorktreePath(ctx, branch)
 		summary["worktree_path"] = res.Worktree
 	}
-	if a.Cfg != nil && a.Cfg.Worktree.Base != "" {
-		// Named only when worktree.base is set, so that summaries without it stay as they were.
-		summary["start_point"] = a.baseRef(ctx)
+	baseSet := a.Cfg != nil && a.Cfg.Worktree.Base != ""
+	var startRef, startCommit string
+	if baseSet {
+		// Named only when worktree.base is set, so that summaries without it stay as they
+		// were. The fetch comes before the summary, and the branch starts at the commit the
+		// summary names: a fetch between preview and apply changes the summary, so the
+		// confirmation no longer matches and is asked again.
+		_, _ = a.Repo.Git(ctx, "fetch", "--quiet", "origin")
+		startRef, startCommit = a.baseStart(ctx)
+		summary["start_point"] = startRef
+		summary["start_commit"] = startCommit
 	}
 	if col != nil && len(col.OthersOnTicket) > 0 {
 		summary["warning"] = "others already have work on this ticket: " + strings.Join(col.OthersOnTicket, ", ")
 	}
 	desktop := writes != nil && writes.Assignment.Binding.Owner == "agentflow"
-	if p, err := a.gate(policy.Remote, "start", summary, token, desktop || token != "", []string{"git switch -c " + branch + " origin/" + a.integrationBranch(ctx)}, writes.expiresAt()); p != nil || err != nil {
+	if p, err := a.gate(policy.Remote, "start", summary, token, desktop || token != "", []string{"git switch -c " + branch + " " + a.startSuggestion(ctx, summary)}, writes.expiresAt()); p != nil || err != nil {
 		return p, err
 	}
-	_, _ = a.Repo.Git(ctx, "fetch", "--quiet", "origin")
 	start := "origin/" + a.Repo.DefaultBranch(ctx)
-	if a.Cfg != nil && a.Cfg.Worktree.Base != "" {
-		start = a.baseRef(ctx)
-	} else if _, err := a.Repo.Git(ctx, "rev-parse", "--verify", "--quiet", start); err != nil {
+	switch {
+	case baseSet && startCommit != "":
+		start = startCommit
+	case baseSet:
 		start = "HEAD"
+	default:
+		_, _ = a.Repo.Git(ctx, "fetch", "--quiet", "origin")
+		if _, err := a.Repo.Git(ctx, "rev-parse", "--verify", "--quiet", start); err != nil {
+			start = "HEAD"
+		}
+	}
+	recordBase := start
+	if baseSet && startCommit != "" {
+		recordBase = startRef
 	}
 	if worktree {
 		err = a.Repo.AddWorktree(ctx, res.Worktree, branch, start)
 		if err == nil {
-			err = a.prepareWorktree(ctx, &res, ref.String(), start)
+			err = a.prepareWorktree(ctx, &res, ref.String(), recordBase)
 		}
 	} else {
 		err = a.Repo.CreateBranch(ctx, branch, start)
@@ -619,25 +639,38 @@ func (a *App) Keys(ctx context.Context, rng string) ([]string, error) {
 	return a.keysInMessages(msgs, false)
 }
 
-// integrationBranch is the branch new work starts from and pull requests
-// propose: the repository's worktree.base, or the remote's default branch.
-func (a *App) integrationBranch(ctx context.Context) string {
-	if a.Cfg != nil && a.Cfg.Worktree.Base != "" {
-		return a.Cfg.Worktree.Base
-	}
-	return a.Repo.DefaultBranch(ctx)
+// baseRef is the ref this branch's work is compared against:
+// refs/remotes/origin/<worktree.base> or refs/heads/<worktree.base> when the
+// key is set and one exists, otherwise the repository's BaseRef.
+func (a *App) baseRef(ctx context.Context) string {
+	ref, _ := a.baseStart(ctx)
+	return ref
 }
 
-// baseRef is the ref this branch's work is compared against:
-// origin/<worktree.base> or <worktree.base> when the key is set and one
-// exists, otherwise the repository's BaseRef.
-func (a *App) baseRef(ctx context.Context) string {
-	if a.Cfg != nil && a.Cfg.Worktree.Base != "" {
-		for _, ref := range []string{"origin/" + a.Cfg.Worktree.Base, a.Cfg.Worktree.Base} {
-			if _, err := a.Repo.Git(ctx, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
-				return ref
+// baseStart is baseRef and the commit it names now. worktree.base comes from
+// a committed, so untrusted, config: it is resolved only as a fully qualified
+// remote-tracking or local branch, so it can never name a tag, a stash, a
+// commit prefix or FETCH_HEAD. The commit is "" when baseRef does not resolve.
+func (a *App) baseStart(ctx context.Context) (ref, commit string) {
+	if a.Cfg != nil && a.Cfg.Worktree.Base != "" && config.ValidWorktreeBase(a.Cfg.Worktree.Base) {
+		for _, ref := range []string{"refs/remotes/origin/" + a.Cfg.Worktree.Base, "refs/heads/" + a.Cfg.Worktree.Base} {
+			if out, err := a.Repo.Git(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}"); err == nil {
+				return ref, strings.TrimSpace(out)
 			}
 		}
 	}
-	return a.Repo.BaseRef(ctx)
+	ref = a.Repo.BaseRef(ctx)
+	if out, err := a.Repo.Git(ctx, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}"); err == nil {
+		commit = strings.TrimSpace(out)
+	}
+	return ref, commit
+}
+
+// startSuggestion is the start point the suggested `git switch -c` names: the
+// confirmed commit when worktree.base is set, otherwise origin/<default branch>.
+func (a *App) startSuggestion(ctx context.Context, summary map[string]any) string {
+	if c, _ := summary["start_commit"].(string); c != "" {
+		return c
+	}
+	return "origin/" + a.Repo.DefaultBranch(ctx)
 }

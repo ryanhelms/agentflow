@@ -35,13 +35,19 @@ worktree:
 ```
 
 - `agentflow start` creates the branch or worktree from `origin/develop`. Its confirmation
-  summary names the start point as `start_point`. If `origin/develop` does not exist, it
-  uses a local `develop`. If neither exists, it falls back to the remote's default branch.
+  summary names the start point (`start_point`, for example `refs/remotes/origin/develop`)
+  and its commit (`start_commit`), and the branch starts at exactly that commit. If
+  `origin/develop` moves before you confirm, the confirmation no longer matches and
+  `start` asks again. If `origin/develop` does not exist, it uses a local `develop`. If
+  neither exists, it falls back to the remote's default branch.
+- The value is looked up only as the branch `refs/remotes/origin/<base>` or
+  `refs/heads/<base>`, never as a tag, a stash, a commit or `FETCH_HEAD`.
 - `agentflow pr` proposes `develop` as the base, and `agentflow pr --check` compares the
   branch with `origin/develop`.
 - Without the key, both use the remote's default branch, as before.
 - The value must be a plain branch name: letters, digits, `.`, `_`, `-` and `/`, not
-  starting with `-` or `.`. agentflow refuses to load a config with any other value.
+  starting with `-` or `.`, and not `HEAD` or a name starting with `refs/`. agentflow
+  refuses to load a config with any other value.
 - `policy.allow_auto_pr_publication` covers only pull requests into the remote's default
   branch, so a pull request into `develop` always asks for confirmation.
 
