@@ -72,13 +72,13 @@ func TestRefusesUnparsableLines(t *testing.T) {
 		if r == nil || r.Unparsed == "" || !strings.Contains(r.Message(), "cannot check") {
 			t.Errorf("%s: %+v", name, r)
 		}
-		if d := time.Since(start); d > 2*time.Second {
+		if d := time.Since(start); d > 2*time.Second*raceSlowdown {
 			t.Errorf("%s: took %v", name, d)
 		}
 	}
 	start := time.Now()
 	SimpleCommands(strings.Repeat("env -S env ", 20_000))
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > 2*time.Second*raceSlowdown {
 		t.Errorf("SimpleCommands took %v", d)
 	}
 	for _, cmd := range []string{"env -S 'env -S true'", nest("git status", maxDepth)} {

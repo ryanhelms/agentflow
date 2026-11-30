@@ -47,7 +47,7 @@ func TestWorstLinesStayLinear(t *testing.T) {
 		_ = checker().Check(cmd)
 		Read(cmd)
 		RunsGHMerge(cmd)
-		if d := time.Since(start); d > 2*time.Second {
+		if d := time.Since(start); d > 2*time.Second*raceSlowdown {
 			t.Errorf("%s: took %v", name, d)
 		}
 	}
