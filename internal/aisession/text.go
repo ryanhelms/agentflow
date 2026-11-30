@@ -107,22 +107,31 @@ func Hazard(r rune) bool {
 }
 
 // Visible shows text that names what will run or be touched (a path, a
-// command line, a working directory, an environment value): terminal
-// sequences and invalid UTF-8 are dropped, and every hazard character
-// (newline and tab included) is written as <U+XXXX>, so the person sees
-// exactly which characters are there instead of a look-alike. The result
-// is clamped to max bytes.
+// command line, a working directory, an environment value) with every
+// character it holds: each hazard character (newline, tab, ESC and the
+// other control characters included) is written as <U+XXXX>, so the person
+// sees exactly which characters are there instead of a look-alike, and
+// nothing is removed. A terminal sequence is shown, not stripped: stripping
+// one could take the text after it with it, and a person would allow a
+// command they were not shown. Invalid UTF-8 is shown as U+FFFD. The result
+// is cut to max bytes, never inside a <U+XXXX> mark. Applied again to its
+// own result it changes nothing.
 func Visible(s string, max int) string {
-	s = StripTerminal(s)
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\uFFFD")
+	}
 	var b strings.Builder
 	for _, r := range s {
+		piece := string(r)
 		if Hazard(r) {
-			fmt.Fprintf(&b, "<U+%04X>", r)
-			continue
+			piece = fmt.Sprintf("<U+%04X>", r)
 		}
-		b.WriteRune(r)
+		if max > 0 && b.Len()+len(piece) > max {
+			break
+		}
+		b.WriteString(piece)
 	}
-	return Clamp(b.String(), max)
+	return b.String()
 }
 
 func bidiControl(r rune) bool {
