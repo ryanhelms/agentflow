@@ -135,7 +135,7 @@
     // The changed control files and their warning come first, each as text, with a hidden character Agentflow marked drawn as a mark.
     const warn = plan.querySelector(".ai-draft-start-files");
     check(warn.classList.contains("ai-warn") && warn.querySelector("p").textContent === "Warning: these control files changed. The harness loads them when it starts, before it asks you anything. Read them first."
-      && JSON.stringify([...warn.querySelectorAll("li")].map(node => node.textContent)) === JSON.stringify(["CLAUDE.md",".claude/settings.json",hostile,"docs/<U+202E>gpj.md"]) && warn.querySelector(".ai-mark").textContent === "<U+202E>"
+      && JSON.stringify([...warn.querySelectorAll("li")].map(node => node.textContent)) === JSON.stringify(["CLAUDE.md",".claude/settings.json",hostile,"docs/<U+202E>gpj.md"]) && warn.querySelector(".ai-mark").textContent === "<U+202E>" && [...plan.querySelectorAll(".ai-draft-start-list")].every(node => node.tabIndex === 0 && node.getAttribute("aria-label"))
       && warn.compareDocumentPosition(plan.querySelector(".ai-draft-start")) & Node.DOCUMENT_POSITION_FOLLOWING,"the changed control files are wrong: " + warn.textContent);
     check(fact("Session").textContent === "A new session in this worktree. Every write and command asks you." && fact("Ceiling").textContent === "confirm" && fact("Program").textContent === "~/bin/claude-acp"
       && JSON.stringify(items("Arguments")) === JSON.stringify(["--acp","--model=opus 4","$(touch p)"]) && fact("Home").textContent === "A separate, empty home folder." && JSON.stringify(items("Variables")) === JSON.stringify(["PATH","HOME","LANG"])

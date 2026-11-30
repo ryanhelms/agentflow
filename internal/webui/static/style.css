@@ -703,6 +703,7 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-draft-route > .ai-draft-start { margin-top: var(--s-3); }
 .ai-draft-start-files > p { margin: 0 0 var(--s-2); }
 .ai-draft-start-list { max-height: 9rem; overflow-y: auto; }
+.ai-draft-start-list:focus-visible { outline-offset: -2px; }
 .ai-draft-parts { width: 100%; margin-top: var(--s-3); border-collapse: collapse; font-size: var(--fs-sm); }
 .ai-draft-parts caption { padding-bottom: var(--s-1); color: var(--text); font-weight: 700; text-align: start; }
 .ai-draft-parts th, .ai-draft-parts td { padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--border-strong); font-weight: 400; text-align: start; vertical-align: top; }

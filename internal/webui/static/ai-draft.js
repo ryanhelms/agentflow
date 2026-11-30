@@ -743,6 +743,8 @@
     const codes = (values, name) => {
       const items = element("ul", "", "ai-paths ai-draft-start-list");
       items.setAttribute("aria-label", name);
+      // A long list scrolls, so it takes focus: the keyboard can reach every entry before Send.
+      items.tabIndex = 0;
       for (const value of values) items.appendChild(element("li")).append(exactly(value));
       return items;
     };
@@ -822,7 +824,7 @@
       const starts = confirm.route?.target === "new" || Boolean(confirm.start), noStart = startBlocked(confirm.route, confirm.start);
       put(find("ai-draft-confirm-lead"), starts
         ? "Nothing has been sent yet. Send starts a new session in this worktree, not only a draft: that session can change files and run commands. Below is everything a " + inSentence(name) + " draft would send from this computer, and what the session may use. Discard sends nothing and starts nothing."
-        : "Nothing has been sent yet. This is everything a " + name.toLowerCase() + " draft would send from this computer. Send starts the draft. Discard sends nothing.");
+        : "Nothing has been sent yet. This is everything a " + inSentence(name) + " draft would send from this computer. Send starts the draft. Discard sends nothing.");
       refill(find("ai-draft-confirm-body"), confirm.id + ":" + (m?.hash || ""), () => manifestView(m, true));
       const going = routeBox();
       going.hidden = !confirm.route;
