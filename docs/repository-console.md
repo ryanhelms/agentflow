@@ -177,8 +177,13 @@ agentflow config undo
   Confluence site, the Asana project, a fixture's file) must be in the same save.
   The preview lists the removals. The confirmation summary has them under
   `removes` and what stays under `keeps`. `config undo` restores them.
+- A kept `repository` value that means something else for the new provider (the
+  repository of the issues, then the repository of the task files) is named in a
+  warning, with both meanings.
 - A required setting that only your own `~/.agentflow/providers/` definitions give
   is accepted with a warning: teammates and CI would not have it.
+- Removing a setting keeps the comments of the settings that stay. A comment
+  directly above or beside the removed setting goes with it.
 - Undo holds one record per worktree. After another save, Undo can no longer bring
   back what an earlier switch removed; take it from version control instead.
 - All layers are written or none. If a layer file changes between the

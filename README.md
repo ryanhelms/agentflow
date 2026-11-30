@@ -1553,7 +1553,11 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   `agentflow init --force` for this: it also overwrites `.agentflow/config.yml` and the
   pinned workflow. The Claude Code and Codex plugins get the check when the plugin
   updates.
-- **Audit.** Every local and remote action is logged to `~/.agentflow/audit.log`.
+- **Audit.** Every local and remote action is logged to `~/.agentflow/audit.log`. When it
+  reaches 10 MiB it is renamed to `audit.log.1`, replacing the older one, and a new
+  `audit.log` starts, so old audit lines are deleted: enough audited calls, an agent's
+  included, push earlier lines out of both files. The limit is fixed, with no setting. A
+  link, pipe or folder at `audit.log` is never written to.
 - **Change control.** `flow-map.yml` blocks need the owning team lead's approval
   ([CODEOWNERS](CODEOWNERS)); caller workflows pin agentflow to a release
   commit SHA, and each new agentflow release reaches a repo only through a reviewed
