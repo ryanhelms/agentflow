@@ -408,8 +408,8 @@ func TestUntrustedTurnsAlwaysAsk(t *testing.T) {
 }
 
 // standup and eod take since_hours; a standup package has no next call, and
-// its draft prints the report as the model's words. ci is a known ID that is
-// not in this build yet.
+// its draft prints the report as the model's words. ci without a GitHub
+// origin reads nothing.
 func TestStandupWorkAndDraft(t *testing.T) {
 	r := newDraftOps(t, config.Autonomy{})
 	if out, err := exec.Command("git", "-C", r.wt, "config", "user.email", "t@example.invalid").CombinedOutput(); err != nil {
@@ -433,12 +433,12 @@ func TestStandupWorkAndDraft(t *testing.T) {
 		in   map[string]any
 		code string
 	}{
-		"hours before now":          {map[string]any{"feature": "standup", "since_hours": -1}, "(usage)"},
-		"hours no duration holds":   {map[string]any{"feature": "standup", "since_hours": 1 << 40}, "(usage)"},
-		"another feature's window":  {map[string]any{"feature": "commit", "since_hours": 1}, "(usage)"},
-		"another feature's check":   {map[string]any{"feature": "standup", "check": "test"}, "(usage)"},
-		"eod without Jira":          {map[string]any{"feature": "eod"}, "(eod_unsupported)"},
-		"ci, not in this build yet": {map[string]any{"feature": "ci", "check": "test"}, "(unknown_feature)"},
+		"hours before now":           {map[string]any{"feature": "standup", "since_hours": -1}, "(usage)"},
+		"hours no duration holds":    {map[string]any{"feature": "standup", "since_hours": 1 << 40}, "(usage)"},
+		"another feature's window":   {map[string]any{"feature": "commit", "since_hours": 1}, "(usage)"},
+		"another feature's check":    {map[string]any{"feature": "standup", "check": "test"}, "(usage)"},
+		"eod without Jira":           {map[string]any{"feature": "eod"}, "(eod_unsupported)"},
+		"ci without a GitHub origin": {map[string]any{"feature": "ci", "check": "test"}, "(no_github)"},
 	} {
 		if text, isErr := work(c.in); !isErr || !strings.Contains(text, c.code) {
 			t.Errorf("%s: %s", name, text)

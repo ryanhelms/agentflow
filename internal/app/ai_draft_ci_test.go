@@ -213,3 +213,40 @@ func TestStripTerminalCodes(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// R15: only the remote named origin counts. A GitHub remote by another name
+// reads nothing, and with an upstream beside origin the checks are origin's.
+func TestCIReadsTheRemoteNamedOrigin(t *testing.T) {
+	t.Run("no origin", func(t *testing.T) {
+		a := deliveryRepo(t)
+		mustGit(t, a.Repo, "remote", "add", "fork", "https://github.com/me/r.git")
+		mustGit(t, a.Repo, "update-ref", "refs/remotes/fork/PLAT-1-quota", "HEAD")
+		a.ghc = gh.New("fixture-token")
+		rec := ciTransport(t, func(w http.ResponseWriter, r *http.Request) { t.Errorf("request %s", r.URL) })
+		_, err := a.CIDraftContext(t.Context(), deliveryGit(a), ciOptions(false))
+		deliveryCode(t, err, "no_github")
+		if got := rec.paths(); len(got) > 0 {
+			t.Fatalf("requests: %v", got)
+		}
+	})
+	t.Run("origin beside upstream", func(t *testing.T) {
+		a, _ := ciRepo(t)
+		mustGit(t, a.Repo, "remote", "set-url", "origin", "https://github.com/me/r.git")
+		mustGit(t, a.Repo, "remote", "add", "upstream", "https://github.com/o/r.git")
+		mustGit(t, a.Repo, "update-ref", "refs/remotes/upstream/main", "main")
+		var repos []string
+		ciTransport(t, func(w http.ResponseWriter, r *http.Request) {
+			repos = append(repos, strings.Join(strings.SplitN(strings.TrimPrefix(r.URL.Path, "/repos/"), "/", 3)[:2], "/"))
+			http.Error(w, "{}", http.StatusNotFound)
+		})
+		_, _ = a.CIDraftContext(t.Context(), deliveryGit(a), ciOptions(false))
+		if len(repos) == 0 {
+			t.Fatal("no request was made")
+		}
+		for _, r := range repos {
+			if r != "me/r" {
+				t.Fatalf("read %s, want origin's me/r", r)
+			}
+		}
+	})
+}
