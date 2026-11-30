@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryanhelms/agentflow/internal/bus"
 	"github.com/ryanhelms/agentflow/internal/plugin"
 )
 
@@ -15,7 +16,7 @@ import (
 func TestPluginsStateSaysWhyPluginsAreHeld(t *testing.T) {
 	src, layers := pluginFixture()
 	layers.SetErr(errors.New("yaml: line 3: did not find expected key\nsecond line"))
-	host := plugin.NewHost(plugin.Options{Source: src, Layers: layers, Home: t.TempDir()})
+	host := plugin.NewHost(plugin.Options{Source: src, Layers: layers, Home: t.TempDir(), Bus: bus.New(bus.Options{})})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if err := host.Start(ctx); err == nil {

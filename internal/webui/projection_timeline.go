@@ -107,16 +107,18 @@ func (p *timelineProjection) State(ctx context.Context, key ProjectionKey) (json
 const timelineScan = 4
 
 // timelineShare is the most of the window one source keeps while other
-// sources have events in it (ADR "Phase 11 decisions", D6).
+// sources have events in it (ADR "Phase 11 decisions", D6). All plugins
+// together count as one source (shareGroup).
 const timelineShare = timelineWindow / 2
 
 // events reads the repository's stored events back from the newest and
 // keeps the ones of the timeline's topics, oldest first: at most
-// timelineWindow of them, each source (Event.Source) at most timelineShare
-// while another source has events among them (P5.2). It reads the newest
-// window of the store, and older windows, up to timelineScan in all, only
-// while a plugin holds more than its share, so that a plugin publishing at
-// its full rate cannot push other sources' operations out. cut is true when
+// timelineWindow of them, each source (Event.Source; all plugins together
+// count as one) at most timelineShare while another source has events
+// among them (P5.2). It reads the newest window of the store, and older
+// windows, up to timelineScan in all, only while the plugins hold more than
+// their share, so that plugins publishing at their full rate cannot push
+// other sources' operations out. cut is true when
 // older events exist that were not read, or matching events were left out.
 func (p *timelineProjection) events(ctx context.Context) (events []bus.Event, cut bool, err error) {
 	s := p.repo.store
@@ -201,14 +203,23 @@ func read0(ctx context.Context, s store.Store, repo bus.RepoID, topics []bus.Top
 	return out, 0, nil
 }
 
-// pluginOverShare reports whether a plugin's events are more than its share
-// of events, newest first.
+// shareGroup is the share a source counts against: all plugins together
+// share one, so several plugins publishing at once cannot push other
+// sources' operations out either; any other source has its own.
+func shareGroup(source string) string {
+	if strings.HasPrefix(source, plugin.OriginPrefix) {
+		return plugin.OriginPrefix
+	}
+	return source
+}
+
+// pluginOverShare reports whether the plugins' events, together, are more
+// than their share of events, newest first.
 func pluginOverShare(events []bus.Event) bool {
-	count := map[string]int{}
+	n := 0
 	for _, e := range events {
-		if strings.HasPrefix(e.Source, plugin.OriginPrefix) {
-			count[e.Source]++
-			if count[e.Source] > timelineShare {
+		if shareGroup(e.Source) == plugin.OriginPrefix {
+			if n++; n > timelineShare {
 				return true
 			}
 		}
@@ -217,15 +228,15 @@ func pluginOverShare(events []bus.Event) bool {
 }
 
 // shareWindow keeps, from events newest first, at most timelineWindow, each
-// source at most timelineShare while another source has events among them.
-// capped reports whether a source was held to its share.
+// share group (shareGroup) at most timelineShare while another group has
+// events among them. capped reports whether a group was held to its share.
 func shareWindow(events []bus.Event) (kept []bus.Event, capped bool) {
-	sources := map[string]bool{}
+	groups := map[string]bool{}
 	for _, e := range events {
-		sources[e.Source] = true
+		groups[shareGroup(e.Source)] = true
 	}
 	limit := timelineWindow
-	if len(sources) > 1 {
+	if len(groups) > 1 {
 		limit = timelineShare
 	}
 	count := map[string]int{}
@@ -233,11 +244,12 @@ func shareWindow(events []bus.Event) (kept []bus.Event, capped bool) {
 		if len(kept) == timelineWindow {
 			return kept, true // more matching events than the window
 		}
-		if count[e.Source] == limit {
+		g := shareGroup(e.Source)
+		if count[g] == limit {
 			capped = true
 			continue
 		}
-		count[e.Source]++
+		count[g]++
 		kept = append(kept, e)
 	}
 	return kept, capped

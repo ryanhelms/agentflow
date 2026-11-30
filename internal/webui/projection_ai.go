@@ -620,10 +620,20 @@ func aiAskOf(a aisession.AskRecord) AIAsk {
 	return ask
 }
 
+// turnRequester is a stored item's requester when it is one the host
+// records (aisession.TurnRequester), else "".
+func turnRequester(r string) string {
+	switch r {
+	case aisession.TurnByPerson, aisession.TurnByAgent, aisession.TurnByConsole:
+		return r
+	}
+	return ""
+}
+
 // aiItemOf is a stored transcript item as the projection shows it.
 func aiItemOf(it aisession.Item) AIItem {
 	out := AIItem{Seq: it.Seq, Time: it.Time, Kind: it.Kind, Text: it.Text, ToolCall: it.ToolCall,
-		Turn: it.Turn, Requester: aisession.SanitizeLine(it.Requester, 16)}
+		Turn: it.Turn, Requester: turnRequester(it.Requester)}
 	if it.Kind == aisession.ItemInfo && len(it.Data) > 0 {
 		var d struct {
 			Turn *int   `json:"dropped_turn"`
