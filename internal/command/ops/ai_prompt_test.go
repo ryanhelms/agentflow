@@ -43,12 +43,14 @@ type promptHarness struct {
 	shown   chan string
 	done    chan struct{}
 	exited  chan struct{}
+	// showWait is how long waitShown waits for a prompt.
+	showWait time.Duration
 }
 
 func startPrompt(t *testing.T) *promptHarness {
 	t.Helper()
 	r, w := io.Pipe()
-	h := &promptHarness{in: w, out: &syncBuffer{}, answers: make(chan answered, 8), shown: make(chan string, 8), done: make(chan struct{}), exited: make(chan struct{})}
+	h := &promptHarness{in: w, out: &syncBuffer{}, answers: make(chan answered, 8), shown: make(chan string, 8), done: make(chan struct{}), exited: make(chan struct{}), showWait: 2 * time.Second}
 	h.p = newForegroundPrompt(r, h.out, io.Discard, func(a aisession.AskRecord, d aisession.Decision) error {
 		h.answers <- answered{a.ID, d}
 		return nil
@@ -104,7 +106,7 @@ func (h *promptHarness) waitShown(t *testing.T, id string) {
 		if got != id {
 			t.Fatalf("prompt shown for %s, want %s", got, id)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(h.showWait):
 		t.Fatalf("no prompt for %s:\n%s", id, h.out.String())
 	}
 }
