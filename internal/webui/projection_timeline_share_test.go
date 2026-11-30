@@ -104,3 +104,47 @@ func TestTimelineWindowShare(t *testing.T) {
 		t.Fatalf("alone: %d events, cut %v, read %d, %v", len(events), cut, alone.reads, err)
 	}
 }
+
+// #285 review: two plugins publishing alternately, each at exactly the
+// share, count as one source, so they do not push another source's
+// operation out of the window.
+func TestTimelineWindowShareOfSeveralPlugins(t *testing.T) {
+	m := &memoryStore{repo: repoA}
+	at := timelineNow.Add(-time.Hour)
+	add := func(e bus.Event) {
+		t.Helper()
+		e.ID, e.Repo, e.Time = fmt.Sprintf("ev-%05d", len(m.events)+1), repoA, at
+		at = at.Add(time.Second)
+		if _, err := m.Append(t.Context(), e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	op := fmt.Sprintf("op_%032x", 1)
+	add(bus.Event{Type: bus.TypeOpRequested, Source: "cli", Worktree: "main", CorrelationID: op,
+		Payload: payload(t, bus.OpPayload{Operation: "commit", Client: "cli"})})
+	add(bus.Event{Type: bus.TypeOpApplied, Source: "cli", Worktree: "main", CorrelationID: op,
+		Payload: payload(t, bus.OpPayload{Operation: "commit", Client: "cli"})})
+	for i := range timelineWindow {
+		source := "plugin:one"
+		if i%2 == 1 {
+			source = "plugin:two"
+		}
+		add(bus.Event{Type: bus.TypePluginAnnotationAdded, Source: source, CorrelationID: op,
+			Payload: payload(t, map[string]any{"text": "note", "level": "info"})})
+	}
+	p := &timelineProjection{repo: &repoEvents{id: repoA, store: m}, now: func() time.Time { return timelineNow }}
+	events, cut, err := p.events(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bySource := map[string]int{}
+	for _, e := range events {
+		bySource[e.Source]++
+	}
+	if bySource["cli"] != 2 || bySource["plugin:one"]+bySource["plugin:two"] > timelineShare || !cut {
+		t.Fatalf("kept %v, cut %v", bySource, cut)
+	}
+	if st := timelineOf(events, timelineNow); len(st.Operations) != 1 {
+		t.Fatalf("operations %+v", st.Operations)
+	}
+}

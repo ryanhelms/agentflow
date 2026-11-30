@@ -44,3 +44,15 @@ func TestAIStateItemTurnsAndDroppedTurns(t *testing.T) {
 		t.Fatalf("items %s", b)
 	}
 }
+
+// #285 review: only the requesters the host records reach the projection.
+func TestAIItemRequesterIsAllowListed(t *testing.T) {
+	for in, want := range map[string]string{
+		aisession.TurnByPerson: "person", aisession.TurnByAgent: "agent", aisession.TurnByConsole: "console",
+		"": "", "admin": "", "Person": "", "person\u202e": "", "<b>x</b>": "",
+	} {
+		if got := aiItemOf(aisession.Item{Kind: aisession.ItemMessage, Requester: in}).Requester; got != want {
+			t.Errorf("requester %q shown as %q, want %q", in, got, want)
+		}
+	}
+}

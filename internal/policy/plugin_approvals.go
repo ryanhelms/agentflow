@@ -320,12 +320,18 @@ func (g *Gate) loadPluginRecord(id string) (approvalRecord, error) {
 // request whose plugin host is gone.
 func (g *Gate) pluginApproval(r approvalRecord) PluginApproval {
 	out := pluginApproval(r)
-	// Fail closed: a request with no host predates host IDs, so the host
-	// that held it is gone too.
-	if r.State == pending && (out.Request.Host == "" || out.Request.Host != currentPluginHost(g.auditDir)) {
+	if pluginHostGone(r.State, out.Request.Host, currentPluginHost(g.auditDir)) {
 		out.DaemonRestarted = true
 	}
 	return out
+}
+
+// pluginHostGone reports whether a plugin's request in state, held by plugin
+// host instance host, can no longer run because current is another host or
+// none. Fail closed: a request with no host predates host IDs, so the host
+// that held it is gone too.
+func pluginHostGone(state, host, current string) bool {
+	return state == pending && (host == "" || host != current)
 }
 
 func pluginApproval(r approvalRecord) PluginApproval {
