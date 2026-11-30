@@ -278,6 +278,28 @@
     await post("emit",delta(24,"ai.compare.changed",[entry(state([record(1,"done",finished())]))]));
     await until(() => rows().length === 1,"the compares did not go away");
 
+    // An invalid record (#298): the ID and the code only. The page names the code, says that nothing acts on the
+    // compare, and offers no cancel, no test command and no discard command for it.
+    const before = commands().length;
+    await post("emit",delta(25,"ai.compare.changed",[entry(state([record(1,"done",finished()),{id:aic(7),state:"invalid",code:"record_changed",runs:[]},{id:aic(8),state:"invalid",code:"outside_worktree_root",runs:[]},{id:aic(9),state:"invalid",code:"<b>new",runs:[]}]))]));
+    await until(() => rows().length === 4,"the invalid compares are not listed");
+    check(row(7).querySelector(".ai-row-name").textContent === "Compare with an invalid record" && row(7).querySelector(".ai-state").textContent === "Invalid record" && row(7).querySelector(".ai-state").dataset.tone === "bad"
+      && !row(7).querySelector(".ai-row-start") && row(7).querySelector(".ai-compare-row-id").textContent === aic(7),"an invalid compare's row is wrong: " + row(7).textContent);
+    row(7).click();
+    await until(() => tag() === "Invalid record","the invalid compare did not open");
+    check(detail().includes("nothing acts on it") && detail().includes("is not this compare's own") && detail().endsWith("Reason code record_changed.")
+      && byID("ai-compare-item-title").textContent === "Compare with an invalid record " + aic(7),"the invalid compare does not say its code or that nothing acts on it: " + detail());
+    check(!cards().length && !button("Cancel compare") && !visible(body.querySelector(".ai-compare-tests")) && !visible(body.querySelector(".ai-compare-glance"))
+      && !commands(byID("ai-compare-item")).length && !body.textContent.includes("Started by"),"an invalid compare shows runs, tests, a cancel or a command: " + body.textContent);
+    row(8).click();
+    await until(() => detail().endsWith("Reason code outside_worktree_root."),"the second invalid code has no text");
+    check(detail().includes("outside the folder"),"outside_worktree_root has no sentence: " + detail());
+    row(9).click();
+    await until(() => detail().endsWith("No reason code was reported."),"an unknown code was shown as given: " + detail());
+    check(commands().length <= before,"an invalid compare added a command");
+    await post("emit",delta(26,"ai.compare.changed",[entry(state([record(1,"done",finished())]))]));
+    await until(() => rows().length === 1,"the invalid compares did not go away");
+
     // The page sent only the cancels, and nothing made untrusted text an element.
     const all = await sent();
     check(all.length === 2 && all.every(item => item.route === "cancel"),"the view sent another request: " + JSON.stringify(all));

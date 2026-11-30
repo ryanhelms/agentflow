@@ -20,7 +20,12 @@
 // and the shared parts from the delegated-session view (ai-delegate.js).
 (function (scope) {
   const compareForm = /^aic_[0-9a-f]{16}$/;
-  const compareStates = ["creating", "running", "ended", "testing", "done", "failed", "cancelled"];
+  // invalid: Agentflow refused the compare's record. Its state carries the ID and a code only, and no run.
+  const compareStates = ["creating", "running", "ended", "testing", "done", "failed", "cancelled", "invalid"];
+  const invalidCodes = {
+    record_changed: "Its record names a worktree, a branch or a harness that is not this compare's own.",
+    outside_worktree_root: "Its record names a worktree outside the folder where Agentflow puts this repository's compares, for example after your worktree folder setting changed."
+  };
   const sessionStates = ["starting", "initializing", "creating", "running", "waiting", "cancelling", "ended"];
   const runStates = [...sessionStates, "failed", "cancelled"];
   const testStates = ["done", "testing", "not_run: needs_person", "not_run: no_test_command"];
@@ -99,6 +104,9 @@
     }
     case "failed": return {label: "Failed", tone: "bad", live: false, detail: "Agentflow could not create a worktree or start a session, so it started nothing more. " + (item.code ? failureText(k, item.code, "this repository") + " " : "") + "Nothing is undone: what was created is kept."};
     case "cancelled": return {label: "Cancelled", tone: "neutral", live: false, detail: "The compare was cancelled. Its worktrees and branches are kept."};
+    // The code is always named: it is what the terminal prints for this compare too.
+    case "invalid": return {label: "Invalid record", tone: "bad", live: false, detail: "Agentflow does not accept this compare's record, so nothing acts on it: Agentflow shows no run of it, cancels nothing in it and runs no test for it. "
+      + (invalidCodes[item.code] ? invalidCodes[item.code] + " " : "") + (item.code ? "Reason code " + item.code + "." : "No reason code was reported.")};
     default: return {label: "Unknown state", tone: "neutral", live: false, detail: "This console does not know this compare state. Update Agentflow." + code};
     }
   }
@@ -198,7 +206,7 @@
     const item = () => current?.items.find(entry => entry.id === selected) || null;
     const offline = () => live.state === "offline";
     const settings = () => options.settingsRoute ? options.settingsRoute("ai") : "#settings?group=ai";
-    const title = entry => "Compare of " + plural(entry.runs.length, "harness", "harnesses");
+    const title = entry => entry.state === "invalid" ? "Compare with an invalid record" : "Compare of " + plural(entry.runs.length, "harness", "harnesses");
 
     // ---- The parts of the selected compare, built once ----
 
@@ -255,7 +263,8 @@
       button.append(head);
       if (entry.waiting) button.append(element("span", plural(entry.waiting, "run waits", "runs wait") + " for your answer", "ai-row-asks"));
       if (entry.acted) button.append(element("span", plural(entry.acted, "run") + " acted without asking", "ai-row-asks ai-row-unasked"));
-      button.append(element("span", startedText(entry), "ai-row-start"), element("span", entry.runs.map(run => run.name).join(", "), "ai-row-path"));
+      // An invalid record gives no start and no runs to name.
+      if (entry.state !== "invalid") button.append(element("span", startedText(entry), "ai-row-start"), element("span", entry.runs.map(run => run.name).join(", "), "ai-row-path"));
       button.append(element("code", entry.id, "ai-row-branch ai-compare-row-id"));
       if (entry.branch) button.append(element("code", entry.branch, "ai-row-branch"));
       if (entry.id === selected) button.setAttribute("aria-current", "true");
@@ -491,8 +500,11 @@
       let held = draw.refill(tests, JSON.stringify([entry.id, entry.state, entry.tests, view.live, entry.runs.map(run => run.test)]), () => buildTests(entry));
       held = draw.refill(glance, JSON.stringify([entry.id, entry.state, entry.moreRuns, entry.runs.map(run => [run.name, run.view.label, run.view.live, run.files.length + run.moreFiles, run.unlisted, run.added, run.removed, run.rows.length, run.cut, run.clipped, run.test])]), () => buildGlance(entry)) || held;
       side.hidden = !entry.runs.length;
+      // An invalid record has no runs, no tests and no start to show: its tag, its sentence and its ID are all there is.
+      tests.hidden = glance.hidden = entry.state === "invalid";
       held = renderRuns(entry, fresh) || held;
       held = draw.refill(facts, JSON.stringify([entry.id, entry.base, entry.branch, entry.startedBy, entry.created, entry.ended]), () => {
+        if (entry.state === "invalid") return [term("Compare", element("code", entry.id))];
         const out = [term("Compare", element("code", entry.id)), term("Started by", entry.startedBy === "agent" ? "An agent. Agentflow asks you before anything its runs do through it, except reading inside their worktree. A harness can also act with its own tools, which Agentflow cannot stop." : entry.startedBy === "person" ? "You" : "Not reported")];
         if (entry.base) out.push(term("Base commit", element("code", entry.base), " Every run started from it. Changes that were not committed then are not in the runs."));
         if (entry.branch) out.push(term("Branch", element("code", entry.branch)));

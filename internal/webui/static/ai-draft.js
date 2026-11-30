@@ -1053,6 +1053,7 @@
         }
         const line = element("p", mine_.message, "ai-cancel-status");
         line.setAttribute("role", "status");
+        line.setAttribute("aria-live", "polite");
         line.dataset.state = mine_.state === "failed" ? "bad" : "";
         box.append(line);
         out.push(box);

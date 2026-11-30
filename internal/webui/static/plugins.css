@@ -33,7 +33,7 @@
 
 /* A write of the plugin that waits for the person, with the command that approves it. */
 .pg-approvals { max-width: 78ch; margin-top: var(--s-4); padding: var(--s-3) var(--s-4); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); font-size: var(--fs-sm); }
-.pg-approval-list { display: grid; gap: var(--s-3); margin: var(--s-3) 0 0; padding: 0; list-style: none; }
+.pg-approval-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); margin: var(--s-3) 0 0; padding: 0; list-style: none; }
 .pg-approval-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem var(--s-3); }
 .pg-approval-head time { color: var(--text-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .pg-approvals .pg-command pre { background: var(--surface); }

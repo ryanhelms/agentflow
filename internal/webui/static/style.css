@@ -325,8 +325,9 @@ a.row-title:not([href]) { color: var(--text); }
 /* The Plugins page's rail entry (docs/design/ui/plugins.md). The page's own rules are in plugins.css. */
 span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ico-plugin::after { content: ""; position: absolute; inset: 50% auto auto 100%; width: .22rem; height: .34rem; translate: 0 -50%; background: currentColor; }
-/* How many plugins need attention: a number on the entry, with its sentence for screen readers beside it. */
-.nav-count { margin-inline-start: auto; min-width: 1.25rem; padding: 0 .3rem; color: var(--brand-midnight); background: var(--warn); font: 650 var(--fs-2xs)/1.6 var(--font); text-align: center; font-variant-numeric: tabular-nums; }
+/* How many plugins need attention: a number on the entry, with its sentence for screen readers beside it.
+   The rail is midnight in both themes, so the count keeps the one amber that reads on it (the light theme's --warn gives 3.0:1). */
+.nav-count { margin-inline-start: auto; min-width: 1.25rem; padding: 0 .3rem; color: var(--brand-midnight); background: var(--on-dark-warn); font: 650 var(--fs-2xs)/1.6 var(--font); text-align: center; font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) {
   .nav-count { border: 1px solid CanvasText; }
 }
@@ -923,3 +924,14 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 @media (forced-colors: active) {
   .ai-report-finding { border-color: CanvasText; }
 }
+
+/* Tap targets (docs/design/ui/review-phase-11.md): every control is at least 24 CSS pixels high and wide.
+   Buttons that read as links, disclosure summaries and links that stand on a line of their own were 15 to 21 pixels high. */
+details summary { padding-block: .2rem; }
+.st-link, .timeline-jump, .hn-jump, .ai-delegate-jump-link, .ai-quote-more, .route button, .document-line-link { min-height: 1.5rem; }
+.section-heading > a, .ai-draft-settings, .hn-fix-link a, .timeline-annotations a { display: inline-block; padding-block: .15rem; }
+.hn-fix-link a { padding-block: .3rem; }
+a.row-title { padding-block: .12rem; }
+/* The worktree picker's list: one row per worktree, and the whole row is the link. */
+#worktrees { margin: var(--s-3) 0 0; padding: 0; list-style: none; }
+#worktrees a { display: block; padding: .6rem 0; border-top: var(--keyline) solid var(--border); font: var(--fs-sm)/1.5 var(--mono); overflow-wrap: anywhere; }

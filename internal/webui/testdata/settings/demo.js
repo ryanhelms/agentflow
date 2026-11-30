@@ -210,6 +210,7 @@
     learn(await (await nativeFetch("/w/first/api/settings/catalog", {headers: {Authorization: "Bearer " + session}})).json());
   }
   await snapshot();
+  document.documentElement.dataset.demo = "ready";
 
   // Hooks for the reviewer: an outside edit, and a protected branch.
   window.demo = {

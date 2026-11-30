@@ -15,6 +15,7 @@
   /* on-dark/* */
   --on-dark-primary: #fdfff8;
   --on-dark-secondary: #c3d0fc;
+  --on-dark-warn: #ffb547; /* a count on the midnight rail, in both themes */
   --on-dark-faint: #87a0f9;
 
   /* space/s-1..s-10 — 4px grid */

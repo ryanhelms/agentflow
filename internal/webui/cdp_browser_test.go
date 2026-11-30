@@ -1,0 +1,295 @@
+package webui
+
+import (
+	"bufio"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+)
+
+// cdpConn is a DevTools protocol connection to one browser tab, enough for a
+// browser test to set the tab's viewport and emulated media. It speaks the
+// WebSocket protocol itself (RFC 6455, text frames only) because the module
+// has no WebSocket package and takes no new dependency.
+type cdpConn struct {
+	mu   sync.Mutex
+	conn net.Conn
+	r    *bufio.Reader
+	next int
+}
+
+// dialCDP opens the tab's debugging socket, a ws://127.0.0.1:port/... address
+// that Chrome gave for the tab.
+func dialCDP(ctx context.Context, address string) (*cdpConn, error) {
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "ws" {
+		return nil, fmt.Errorf("not a debugging socket address: %q", address)
+	}
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "tcp", u.Host)
+	if err != nil {
+		return nil, err
+	}
+	nonce := make([]byte, 16)
+	if _, err := rand.Read(nonce); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	// No Origin header: Chrome refuses a debugging socket opened by a page.
+	request := "GET " + u.RequestURI() + " HTTP/1.1\r\nHost: " + u.Host + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+		"Sec-WebSocket-Key: " + base64.StdEncoding.EncodeToString(nonce) + "\r\nSec-WebSocket-Version: 13\r\n\r\n"
+	if _, err := io.WriteString(conn, request); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	r := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(r, nil)
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	// The answer to an upgrade has no body; the connection stays open.
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		_ = conn.Close()
+		return nil, fmt.Errorf("debugging socket: %s", resp.Status)
+	}
+	return &cdpConn{conn: conn, r: r}, nil
+}
+
+func (c *cdpConn) close() { _ = c.conn.Close() }
+
+// call sends one command and waits for its answer. Events and the answers of
+// other commands are skipped.
+func (c *cdpConn) call(method string, params any) error {
+	_, err := c.ask(method, params)
+	return err
+}
+
+// ask is call with the command's result.
+func (c *cdpConn) ask(method string, params any) (json.RawMessage, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.next++
+	id := c.next
+	body, err := json.Marshal(map[string]any{"id": id, "method": method, "params": params})
+	if err != nil {
+		return nil, err
+	}
+	_ = c.conn.SetDeadline(time.Now().Add(20 * time.Second))
+	if err := c.write(1, body); err != nil {
+		return nil, err
+	}
+	for {
+		message, err := c.read()
+		if err != nil {
+			return nil, err
+		}
+		var answer struct {
+			ID     int             `json:"id"`
+			Result json.RawMessage `json:"result"`
+			Error  *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(message, &answer) != nil || answer.ID != id {
+			continue
+		}
+		if answer.Error != nil {
+			return nil, fmt.Errorf("%s: %s", method, answer.Error.Message)
+		}
+		return answer.Result, nil
+	}
+}
+
+// write sends one masked frame, as a client must.
+func (c *cdpConn) write(opcode byte, payload []byte) error {
+	header := []byte{0x80 | opcode}
+	switch n := len(payload); {
+	case n < 126:
+		header = append(header, 0x80|byte(n))
+	case n < 1<<16:
+		header = append(header, 0x80|126)
+		header = binary.BigEndian.AppendUint16(header, uint16(n))
+	default:
+		header = append(header, 0x80|127)
+		header = binary.BigEndian.AppendUint64(header, uint64(n))
+	}
+	mask := make([]byte, 4)
+	if _, err := rand.Read(mask); err != nil {
+		return err
+	}
+	header = append(header, mask...)
+	for i, b := range payload {
+		header = append(header, b^mask[i%4])
+	}
+	_, err := c.conn.Write(header)
+	return err
+}
+
+// read returns the next whole text message. It answers a ping and joins a
+// message sent in several frames.
+func (c *cdpConn) read() ([]byte, error) {
+	var message []byte
+	for {
+		head := make([]byte, 2)
+		if _, err := io.ReadFull(c.r, head); err != nil {
+			return nil, err
+		}
+		size := uint64(head[1] & 0x7f)
+		switch size {
+		case 126:
+			ext := make([]byte, 2)
+			if _, err := io.ReadFull(c.r, ext); err != nil {
+				return nil, err
+			}
+			size = uint64(binary.BigEndian.Uint16(ext))
+		case 127:
+			ext := make([]byte, 8)
+			if _, err := io.ReadFull(c.r, ext); err != nil {
+				return nil, err
+			}
+			size = binary.BigEndian.Uint64(ext)
+		}
+		if head[1]&0x80 != 0 || size > 64<<20 {
+			return nil, errors.New("debugging socket: unexpected frame")
+		}
+		payload := make([]byte, size)
+		if _, err := io.ReadFull(c.r, payload); err != nil {
+			return nil, err
+		}
+		switch head[0] & 0x0f {
+		case 8:
+			return nil, errors.New("debugging socket closed")
+		case 9:
+			if err := c.write(10, payload); err != nil {
+				return nil, err
+			}
+			continue
+		case 10:
+			continue
+		}
+		message = append(message, payload...)
+		if head[0]&0x80 != 0 {
+			return message, nil
+		}
+	}
+}
+
+// emulate sets the tab's viewport width and its emulated media. scheme is
+// "light" or "dark"; forced turns forced colours on. A width of 0 clears the
+// viewport override.
+func (c *cdpConn) emulate(width int, scheme string, forced bool) error {
+	if width == 0 {
+		if err := c.call("Emulation.clearDeviceMetricsOverride", map[string]any{}); err != nil {
+			return err
+		}
+	} else if err := c.call("Emulation.setDeviceMetricsOverride", map[string]any{"width": width, "height": 900, "deviceScaleFactor": 1, "mobile": false}); err != nil {
+		return err
+	}
+	features := []map[string]string{{"name": "forced-colors", "value": map[bool]string{true: "active", false: "none"}[forced]}}
+	if scheme == "light" || scheme == "dark" {
+		features = append(features, map[string]string{"name": "prefers-color-scheme", "value": scheme})
+	}
+	return c.call("Emulation.setEmulatedMedia", map[string]any{"features": features})
+}
+
+// emulation serves POST /fixture/emulate?width=360&scheme=dark&forced=1, which
+// a checks file calls to change its own tab. The answer is 204 once Chrome has
+// applied the change, so the checks file must still assert what it asked for:
+// innerWidth, the theme and the forced-colors media query.
+type emulation struct {
+	ready chan struct{}
+	conn  *cdpConn
+}
+
+func newEmulation() *emulation { return &emulation{ready: make(chan struct{})} }
+
+func (e *emulation) attach(conn *cdpConn) { e.conn = conn; close(e.ready) }
+
+func (e *emulation) serve(w http.ResponseWriter, r *http.Request) {
+	select {
+	case <-e.ready:
+	case <-r.Context().Done():
+		return
+	}
+	query := r.URL.Query()
+	width, err := strconv.Atoi(query.Get("width"))
+	if err != nil || width < 0 || width > 4000 {
+		http.Error(w, "width must be a number of CSS pixels", http.StatusBadRequest)
+		return
+	}
+	if err := e.conn.emulate(width, query.Get("scheme"), query.Get("forced") == "1"); err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// screenshot returns a PNG of the whole page, not only the window.
+func (c *cdpConn) screenshot() ([]byte, error) {
+	metrics, err := c.ask("Page.getLayoutMetrics", map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+	var layout struct {
+		Size struct {
+			Width  float64 `json:"width"`
+			Height float64 `json:"height"`
+		} `json:"cssContentSize"`
+	}
+	if err := json.Unmarshal(metrics, &layout); err != nil {
+		return nil, err
+	}
+	shot, err := c.ask("Page.captureScreenshot", map[string]any{"format": "png", "captureBeyondViewport": true,
+		"clip": map[string]any{"x": 0, "y": 0, "width": layout.Size.Width, "height": min(layout.Size.Height, 12000), "scale": 1}})
+	if err != nil {
+		return nil, err
+	}
+	var picture struct {
+		Data []byte `json:"data"`
+	}
+	if err := json.Unmarshal(shot, &picture); err != nil {
+		return nil, err
+	}
+	return picture.Data, nil
+}
+
+// shot serves POST /fixture/shot?name=overview-dark-360. With
+// AGENTFLOW_TEST_SCREENSHOTS set to a folder it writes a picture of the page
+// there, for a person's design review; otherwise it does nothing.
+func (e *emulation) shot(w http.ResponseWriter, r *http.Request) {
+	dir := os.Getenv("AGENTFLOW_TEST_SCREENSHOTS")
+	name := r.URL.Query().Get("name")
+	if dir == "" || name == "" || name != filepath.Base(name) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	select {
+	case <-e.ready:
+	case <-r.Context().Done():
+		return
+	}
+	picture, err := e.conn.screenshot()
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, name+".png"), picture, 0600)
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

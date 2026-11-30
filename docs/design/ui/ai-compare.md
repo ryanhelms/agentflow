@@ -77,6 +77,7 @@ running · 1 run waits for your answer.").
 | `done` | Done; **Tests failed** when a test did not pass | `--ok` only when every run has a diff, passed and asked first; `--warn` when a run has no test result, kept no diff, did not end well or acted without asking; `--bad` for Tests failed | read each test's result beside its diff; copy the discard command |
 | `failed` | Failed | `--bad` | read why; copy the discard command |
 | `cancelled` | Cancelled | neutral | copy the discard command |
+| `invalid` | Invalid record | `--bad` | nothing: the page shows the compare's ID, the reason code and its sentence (`record_changed`, `outside_worktree_root`), says that nothing acts on the compare, and offers no cancel, no test and no command |
 | a state this console does not know | Unknown state | neutral | read the reason code |
 
 A compare never reads as a green success over a failed test, a run without a diff or a

@@ -502,6 +502,8 @@
     const ended = running({state:"ended",code:"cancelled",ended_at:at(0),asks:[],changed_files:["internal/greet.go"]});
     await post("emit",delta(31,"ai.session.ended",[entry(state([ended,finished,failed],{running:0}))]));
     await until(() => byID("ai-session-state").textContent === "Cancelled","the end of the session did not show");
+    // The announcement is written a frame after the state text.
+    await until(() => said().includes("Session Claude Agent: cancelled"),"the end of the session was not announced: " + said());
     check(cards().length === 0 && byID("ai-asks").hidden && byID("ai-cancel").hidden && !byID("ai-changed").hidden && byID("ai-changed-list").textContent === "internal/greet.go" && byID("ai-changed-count").textContent === "1 file"
       && byID("ai-nav-count").hidden && row(1).getAttribute("aria-current") === "true" && said().includes("Session Claude Agent: cancelled"),"the ended session is wrong: " + said());
     check((await sent()).every(item => item.route === "respond" || item.route === "cancel") && (await sent()).length === 4,"the page sent another request");
