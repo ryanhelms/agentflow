@@ -59,6 +59,7 @@ func newDraftRigWith(t *testing.T, s acptest.Script, sessions aisessiontest.Sett
 		s.Log = log
 	}
 	args := acptest.Install(t, bin, "fake-draft", s)
+	aisessiontest.QuickExit(t, filepath.Join(bin, "fake-draft"))
 	if sessions.Overrides == nil {
 		sessions.Overrides = map[string]harnessdef.Definition{}
 	}
