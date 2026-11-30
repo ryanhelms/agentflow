@@ -576,9 +576,17 @@ func (s *Service) apply(ctx context.Context, p *plan, id, undoOf string) (any, e
 	if p.touches(config.FieldPersonal) && moved() {
 		return nil, fmt.Errorf("the personal settings file moved after the review: %w", policy.ErrChanged)
 	}
+	// The folders checked now are the folders written: one swapped since
+	// the review, for a link or another folder, is refused here, and one
+	// swapped from now on is refused by writeIn (ADR "Phase 11", B.7).
+	if p.touches(config.FieldPersonal) && !sameFolderSince(p.files.personal.dir, now.personal.dir) ||
+		p.touches(config.FieldRepo) && p.mode() == RepoWorktree && !sameFolderSince(p.files.repo.dir, now.repo.dir) {
+		return nil, errSwapped
+	}
 	// A save that cannot be journaled would leave the previous record to
 	// be undone over it: refuse before writing anything.
-	if err := s.journalWritable(); err != nil {
+	journal, err := s.journalWritable()
+	if err != nil {
 		return nil, errors.New("cannot write the settings journal, so nothing was saved")
 	}
 	res := SaveResult{Status: StatusSaved, Operation: id, Changes: p.preview.Changes, Restart: p.preview.Restart, Error: p.note}
@@ -591,7 +599,11 @@ func (s *Service) apply(ctx context.Context, p *plan, id, undoOf string) (any, e
 			if protectedBranch(branch, now.repo.Content, p.next[1]) {
 				return nil, fmt.Errorf("the worktree is now on a protected branch: %w", policy.ErrChanged)
 			}
-			if err := writeAtomic(now.repo.abs, p.next[1], 0); err != nil {
+			// The file exists (a save needs it), so its folder does too.
+			if err := writeIn(now.repo.dir, now.repo.abs, p.next[1], 0); err != nil {
+				if errors.Is(err, policy.ErrChanged) {
+					return nil, err
+				}
 				return nil, errors.New("could not write " + RepoFile)
 			}
 			pub = &Publication{Mode: RepoWorktree, Branch: branch}
@@ -611,8 +623,17 @@ func (s *Service) apply(ctx context.Context, p *plan, id, undoOf string) (any, e
 	personalDone := false
 	if p.touches(config.FieldPersonal) {
 		// Asked again: publishing the repository half takes time.
-		if moved() || writePersonalFile(p.files.personal.abs, p.next[0]) != nil {
+		var werr error
+		if moved() {
+			werr = errSwapped
+		} else {
+			werr = writePersonalFile(p.files.personal.abs, p.next[0], now.personal.dir)
+		}
+		if werr != nil {
 			if !repoDone {
+				if errors.Is(werr, policy.ErrChanged) {
+					return nil, werr
+				}
 				return nil, errors.New("could not write the personal settings")
 			}
 			res.Status, res.Error = StatusPartial, "The repository change was saved, but the personal settings could not be written."
@@ -636,10 +657,10 @@ func (s *Service) apply(ctx context.Context, p *plan, id, undoOf string) (any, e
 		rec.Edits = append(rec.Edits, JournalEdit{ID: e.ID, Before: orNull(e.before, e.beforeSet), After: orNull(e.after, e.afterSet), Implied: e.implied})
 	}
 	if len(rec.Edits) > 0 {
-		if err := s.writeJournal(ctx, rec); err != nil {
+		if err := s.writeJournalIn(ctx, rec, journal); err != nil {
 			// Never leave the previous save's record: undo would revert it
 			// over this one.
-			_ = os.Remove(s.JournalPath(ctx))
+			_ = removeIn(journal, s.JournalPath(ctx))
 		} else {
 			res.Undo = true
 		}
@@ -670,46 +691,13 @@ func (s *Service) lock() (func(), error) {
 	return func() { _ = f.Close() }, nil
 }
 
-// writePersonalFile writes the personal layer; tests replace it to fail.
-var writePersonalFile = func(path, content string) error { return writeAtomic(path, content, 0o600) }
+// writePersonalFile writes the personal layer into the folder dir; tests
+// replace it to fail.
+var writePersonalFile = func(path, content string, dir os.FileInfo) error { return writeIn(dir, path, content, 0o600) }
 
 func orNull(raw json.RawMessage, set bool) json.RawMessage {
 	if !set {
 		return json.RawMessage("null")
 	}
 	return canonical(raw)
-}
-
-// writeAtomic replaces path with content: a temporary file in the same
-// directory, fsync, rename. perm 0 keeps the current file's mode.
-func writeAtomic(path, content string, perm os.FileMode) error {
-	if perm == 0 {
-		perm = 0o644
-		if info, err := os.Stat(path); err == nil {
-			perm = info.Mode().Perm()
-		}
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".agentflow-settings-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	if _, err := f.WriteString(content); err != nil {
-		return err
-	}
-	if err := f.Chmod(perm); err != nil {
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
 }

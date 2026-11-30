@@ -663,6 +663,10 @@ func loosening(before, after [2]string, rules rulePlugins) string {
 			return fmt.Sprintf("Stops protecting %s.", branch)
 		}
 	}
+	// Turning SecOps off stops agentflow reading security findings (R36).
+	if before[1] != after[1] && selectedProvider(before[1], "secops") != "none" && selectedProvider(after[1], "secops") == "none" {
+		return "Turns off SecOps, so agentflow stops reading security findings for triage."
+	}
 	// Harness toggles compare effective values: nil means on.
 	switch {
 	case b.autoProbe && !a.autoProbe:
