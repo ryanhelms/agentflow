@@ -291,9 +291,12 @@ func (h *host) resume(ctx context.Context, init acp.InitializeResponse, servers 
 
 	// Row 4: a mode is set whatever the harness restored: the configured
 	// one when the answer offers it, else the one the original session
-	// started in. When neither can be set, the restored mode stands.
+	// started in. When neither can be set, the restored mode stands. With
+	// an account layer only the account's mode applies (Q6): the recorded
+	// one may come from the session home's settings.
+	account := h.m.o.accountLayer() != nil
 	mode := ""
-	for _, want := range []string{s.Modes[sess.Harness], startMode} {
+	for _, want := range resumeModes(s.Modes[sess.Harness], startMode, account) {
 		if want == "" || !offers(resp.Modes, want) {
 			continue
 		}
@@ -307,7 +310,7 @@ func (h *host) resume(ctx context.Context, init acp.InitializeResponse, servers 
 		break
 	}
 	recorded := mode
-	if recorded == "" {
+	if recorded == "" && !account {
 		recorded = startMode
 	}
 	h.st.writeAgentSession(h.id, agentSession, recorded)
@@ -320,6 +323,16 @@ func (h *host) resume(ctx context.Context, init acp.InitializeResponse, servers 
 		s.Replayed = replayed
 	})
 	return ""
+}
+
+// resumeModes are the modes a resume tries in turn: the configured one,
+// then the one the original session started in, except with an account
+// layer (Q6), whose configured mode is the only one that applies.
+func resumeModes(configured, start string, account bool) []string {
+	if account {
+		return []string{configured}
+	}
+	return []string{configured, start}
 }
 
 // offers reports whether modes offers the mode id.
