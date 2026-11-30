@@ -89,6 +89,9 @@ type eventRuntime struct {
 	mu    sync.Mutex
 	repos map[string]*repoEvents // by registeredWorktree.CloneID
 	byID  map[bus.RepoID]*repoEvents
+	// opening holds, by CloneID, a channel closed when an attach that is
+	// opening that repository's store finishes.
+	opening map[string]chan struct{}
 	// github and approvals are the read sides of the GitHub poller (lane
 	// 2.3) and the approval journal (lane 2.1). Their runtimeExtensions set
 	// them from start; until then the activity and approvals projections
@@ -187,34 +190,16 @@ func (rt *eventRuntime) store(id bus.RepoID) (store.Store, bool) {
 }
 
 // attach makes sure w's repository has a store and a projector, and that
-// the watcher follows w.
+// the watcher follows w. The store is opened outside rt.mu, so publishing
+// to other repositories (the store interceptor takes rt.mu) never waits
+// for an open; a second attach of the same repository waits for the first
+// and uses its result. A failed attach leaves nothing behind, so a later
+// attach tries again.
 func (rt *eventRuntime) attach(w registeredWorktree) (*repoEvents, error) {
-	rt.mu.Lock()
-	r := rt.repos[w.CloneID]
-	if r == nil {
-		s, err := openEventStore(rt.ctx, w.Common, store.RoleOwner)
-		if err != nil {
-			rt.mu.Unlock()
-			return nil, err
-		}
-		r = &repoEvents{id: s.Repo(), common: w.Common, store: s, global: rt.global, bus: rt.bus, github: rt.githubCache, worktrees: map[bus.WorktreeID]registeredWorktree{}}
-		r.projector = newProjector(r.id, repoProjections(r, rt.githubCache, rt.approvalSource))
-		topics := append([]bus.Topic{{Repo: r.id, Worktree: bus.Any, Types: "**"}}, globalTopics...)
-		sub, err := rt.bus.Subscribe(bus.SubscribeOptions{Name: "projector/" + string(r.id)}, topics...)
-		if err != nil {
-			_ = s.Close()
-			rt.mu.Unlock()
-			return nil, err
-		}
-		rt.repos[w.CloneID] = r
-		rt.byID[r.id] = r
-		rt.wg.Add(1)
-		go func() {
-			defer rt.wg.Done()
-			r.projector.run(rt.ctx, sub)
-		}()
+	r, err := rt.repoFor(w)
+	if err != nil {
+		return nil, err
 	}
-	rt.mu.Unlock()
 	if !r.addWorktree(w) {
 		return r, nil // already watched, for example under another host name
 	}
@@ -226,6 +211,72 @@ func (rt *eventRuntime) attach(w registeredWorktree) (*repoEvents, error) {
 		ext.attached(r, w)
 	}
 	return r, nil
+}
+
+// repoFor returns w's repository, opening its store and starting its
+// projector the first time.
+func (rt *eventRuntime) repoFor(w registeredWorktree) (*repoEvents, error) {
+	for {
+		rt.mu.Lock()
+		if r := rt.repos[w.CloneID]; r != nil {
+			rt.mu.Unlock()
+			return r, nil
+		}
+		if wait := rt.opening[w.CloneID]; wait != nil {
+			rt.mu.Unlock()
+			select {
+			case <-wait:
+				continue
+			case <-rt.ctx.Done():
+				return nil, rt.ctx.Err()
+			}
+		}
+		done := make(chan struct{})
+		if rt.opening == nil {
+			rt.opening = map[string]chan struct{}{}
+		}
+		rt.opening[w.CloneID] = done
+		rt.mu.Unlock()
+		r, sub, err := rt.openRepo(w)
+		rt.mu.Lock()
+		delete(rt.opening, w.CloneID)
+		close(done)
+		if err == nil && rt.ctx.Err() != nil {
+			_ = sub.Close()
+			_ = r.store.Close()
+			err = rt.ctx.Err()
+		}
+		if err != nil {
+			rt.mu.Unlock()
+			return nil, err
+		}
+		rt.repos[w.CloneID] = r
+		rt.byID[r.id] = r
+		rt.wg.Add(1)
+		rt.mu.Unlock()
+		go func() {
+			defer rt.wg.Done()
+			r.projector.run(rt.ctx, sub)
+		}()
+		return r, nil
+	}
+}
+
+// openRepo opens w's store and subscribes its projector; rt.mu is not held.
+func (rt *eventRuntime) openRepo(w registeredWorktree) (*repoEvents, bus.Subscription, error) {
+	s, err := openEventStore(rt.ctx, w.Common, store.RoleOwner)
+	if err != nil {
+		return nil, nil, err
+	}
+	r := &repoEvents{id: s.Repo(), common: w.Common, store: s, global: rt.global, bus: rt.bus, github: rt.githubCache, worktrees: map[bus.WorktreeID]registeredWorktree{}}
+	r.projector = newProjector(r.id, repoProjections(r, rt.githubCache, rt.approvalSource))
+	topics := append([]bus.Topic{{Repo: r.id, Worktree: bus.Any, Types: "**"}}, globalTopics...)
+	sub, err := rt.bus.Subscribe(bus.SubscribeOptions{Name: "projector/" + string(r.id)}, topics...)
+	if err != nil {
+		_ = s.Close()
+		return nil, nil, err
+	}
+	return r, sub, nil
 }
 
 // repoProjections are the projections of one repository's projector.

@@ -141,7 +141,7 @@ func streamTabs(raw []string) ([]string, error) {
 // event-driven-platform. The handler wrapper has already checked the host,
 // the origin and the Bearer session.
 func (s *server) eventStream(w http.ResponseWriter, r *http.Request) {
-	ev := s.events
+	ev := s.liveEvents()
 	if ev == nil {
 		problem(w, http.StatusServiceUnavailable, "live events are not available for this console")
 		return
