@@ -211,17 +211,31 @@ func transcriptValue(s string) string {
 	return VisibleRawCut(r, maxTranscriptPath)
 }
 
-// leaksToken reports whether s, with terminal sequences and hidden
-// characters removed, still holds a token shape or token characters right
-// after a [redacted] marker (the tail of a token split in the middle).
+// escPairRe is an ESC and the one character after it.
+var escPairRe = regexp.MustCompile(`\x1b.?`)
+
+// leaksToken reports whether s still holds a token shape, or token
+// characters right after a [redacted] marker (the tail of a token split in
+// the middle), in any of three copies: with only the hidden characters
+// removed; with each ESC and the character after it removed too (ESC X,
+// and the introducers of OSC and DCS, whose full stripping would take the
+// token's tail with it); and with whole terminal sequences removed (CSI
+// and its kin).
 func leaksToken(s string) bool {
-	clean := strings.Map(func(r rune) rune {
-		if Hazard(r) {
-			return -1
+	unhidden := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if Hazard(r) {
+				return -1
+			}
+			return r
+		}, s)
+	}
+	for _, c := range []string{unhidden(s), unhidden(escPairRe.ReplaceAllString(s, "")), unhidden(StripTerminal(s))} {
+		if redactRe.MatchString(c) || redactTailRe.MatchString(c) {
+			return true
 		}
-		return r
-	}, StripTerminal(s))
-	return redactRe.MatchString(clean) || redactTailRe.MatchString(clean)
+	}
+	return false
 }
 
 // maxTranscriptPath bounds a path in a transcript-only item.
