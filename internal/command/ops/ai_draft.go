@@ -177,6 +177,7 @@ var aiDraftSpec = command.Spec[aiDraftIn, any]{
 	Describe: func(in aiDraftIn) command.Detail {
 		return command.Detail{Subject: "ai draft " + aisession.SanitizeLine(in.Feature, 16)}
 	},
+	Links: aiOutLinks,
 	Run: func(ctx context.Context, a *app.App, in aiDraftIn) (any, error) {
 		ctx = aiRequester(ctx, a)
 		return aiDraft(ctx, a, in)

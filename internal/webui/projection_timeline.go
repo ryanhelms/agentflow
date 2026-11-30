@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/bus"
 	"github.com/ryanhelms/agentflow/internal/bus/store"
 	"github.com/ryanhelms/agentflow/internal/plugin"
@@ -18,11 +19,12 @@ import (
 // projection_timeline_state.go. The state is an event-sourced read model:
 // it is rebuilt from the repository's stored op.* and approval.* events on
 // every such event, so a missed event is repaired by the next one or by a
-// snapshot.
+// snapshot. The usage of an operation's AI session is read from the usage
+// ledger, never from an event.
 
 func init() {
 	projectionExtensions = append(projectionExtensions, func(r *repoEvents) Projection {
-		return &timelineProjection{repo: r, now: time.Now}
+		return &timelineProjection{repo: r, now: time.Now, runtime: currentAI}
 	})
 }
 
@@ -57,6 +59,9 @@ const (
 type timelineProjection struct {
 	repo *repoEvents
 	now  func() time.Time
+	// runtime gives the daemon's session store, whose home holds the usage
+	// ledger; nil shows no usage.
+	runtime func() AIOptions
 }
 
 func (p *timelineProjection) Name() string { return ProjectionTimeline }
@@ -66,6 +71,7 @@ func (p *timelineProjection) Topics() []bus.Topic {
 		{Repo: p.repo.id, Worktree: bus.Any, Types: "op.**"},
 		{Repo: p.repo.id, Worktree: bus.Any, Types: "approval.**"},
 		{Repo: p.repo.id, Worktree: bus.Any, Types: bus.Pattern(bus.TypePluginAnnotationAdded)},
+		{Repo: p.repo.id, Worktree: bus.Any, Types: bus.Pattern(bus.TypeAISessionEnded)},
 	}
 }
 
@@ -90,6 +96,7 @@ func (p *timelineProjection) State(ctx context.Context, key ProjectionKey) (json
 	}
 	st := timelineOf(events, p.now())
 	attachAnnotations(&st, events)
+	p.attachUsage(&st)
 	st.Truncated = st.Truncated || cut
 	return json.Marshal(st)
 }
@@ -428,6 +435,41 @@ func httpsURL(raw string) string {
 		return ""
 	}
 	return raw
+}
+
+// attachUsage adds to each operation with an ai_session link the usage of
+// that session, once it ended. Only a record of this repository is
+// attached, so a link never shows another repository's session. The ledger
+// is read only when an operation has such a link.
+func (p *timelineProjection) attachUsage(st *TimelineState) {
+	linked := map[string][]int{} // session ID -> operations
+	for i, op := range st.Operations {
+		for _, l := range op.Links {
+			if l.Kind == bus.OpLinkSession && aisession.ValidID(l.ID) {
+				linked[l.ID] = append(linked[l.ID], i)
+				break
+			}
+		}
+	}
+	if len(linked) == 0 || p.runtime == nil {
+		return
+	}
+	home := aisession.StoreHome(p.runtime().Store)
+	if home == "" {
+		return
+	}
+	// The zero time: as far back as the ledger keeps.
+	records, err := aisession.ReadUsage(home, p.repo.common, time.Time{})
+	if err != nil {
+		return
+	}
+	for _, r := range records {
+		for _, i := range linked[string(r.Session)] {
+			st.Operations[i].Usage = &TimelineUsage{Session: string(r.Session), Harness: r.Harness, Code: r.Code, DurationMS: r.DurationMS,
+				ContextUsed: r.ContextUsed, ContextSize: r.ContextSize,
+				CostReported: r.CostReported, CostAmount: r.CostAmount, CostCurrency: r.CostCurrency}
+		}
+	}
 }
 
 // attachAnnotations adds each plugin.annotation.added event in events
