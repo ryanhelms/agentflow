@@ -473,6 +473,14 @@ func TestSafeGitConfigSweep(t *testing.T) {
 				t.Skipf("not proven on %s: %s", gitVersionOrLookup(t), row.skip)
 			}
 			c := newCase(t)
+			// No automatic maintenance or gc in the case's own git runs
+			// (#260): a control's fetch or merge, or a setup commit, can
+			// start "git maintenance run --auto" in the background, whose
+			// objects/maintenance.lock the safe add's snapshot then sees as
+			// its own write. This is the global layer, so a row that plants
+			// gc or maintenance keys locally still wins, and the safe
+			// commands set both off with -c whatever it says.
+			c.appendFile(filepath.Join(c.home, ".gitconfig"), "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n")
 			baseRepo(c)
 			if row.plant != nil {
 				row.plant(c)
