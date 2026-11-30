@@ -161,7 +161,8 @@ func (o *writersOwner) Accept(ctx context.Context, e bus.Event) (bus.Event, erro
 func startOwner(t *testing.T, dir, prefix, endpointFile string) *writersOwner {
 	t.Helper()
 	// Children appending in this moment can keep OwnerLock past the
-	// owner's short wait; the daemon's next attach would try again.
+	// owner's short wait, so the test tries again. The daemon does not:
+	// a failed attach is not retried (left for lane 11.11).
 	var s store.Store
 	var err error
 	for try := 0; ; try++ {
