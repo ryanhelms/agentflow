@@ -509,7 +509,7 @@ terminal would, and every row it adds starts with a mark:
 | Row starts with | It continues |
 | --- | --- |
 | `more+ ` | the line above: a path, command, folder, variable, description, option, `[ask]` line or row of `ai status` |
-| `old+ ` or `new+ ` | an `old| ` or `new| ` line of a write's change |
+| `old+ ` or `new+ ` | an `old\| ` or `new\| ` line of a write's change |
 
 A line below the request's first line says this once. A long request says it again
 right before its note, because the first one has scrolled away.
