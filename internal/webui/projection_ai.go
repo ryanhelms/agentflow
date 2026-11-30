@@ -547,7 +547,7 @@ func aiSessionOf(store aisession.Store, s aisession.Session, home string) AISess
 	tools := map[string]int{} // ID -> index in out.ToolCalls
 	terms := map[string]int{}
 	for _, it := range items {
-		out.Items = append(out.Items, AIItem{Seq: it.Seq, Time: it.Time, Kind: it.Kind, Text: it.Text, ToolCall: it.ToolCall})
+		out.Items = append(out.Items, aiItemOf(it))
 		switch it.Kind {
 		case aisession.ItemTool:
 			var tc AIToolCall
@@ -618,4 +618,20 @@ func aiAskOf(a aisession.AskRecord) AIAsk {
 		ask.Diff = &AIDiff{Path: d.Path, OldText: d.OldText, NewText: d.NewText, Cut: d.Cut}
 	}
 	return ask
+}
+
+// aiItemOf is a stored transcript item as the projection shows it.
+func aiItemOf(it aisession.Item) AIItem {
+	out := AIItem{Seq: it.Seq, Time: it.Time, Kind: it.Kind, Text: it.Text, ToolCall: it.ToolCall,
+		Turn: it.Turn, Requester: aisession.SanitizeLine(it.Requester, 16)}
+	if it.Kind == aisession.ItemInfo && len(it.Data) > 0 {
+		var d struct {
+			Turn *int   `json:"dropped_turn"`
+			Code string `json:"code"`
+		}
+		if json.Unmarshal(it.Data, &d) == nil && d.Turn != nil && *d.Turn > 0 {
+			out.Dropped = &AIDroppedTurn{Turn: *d.Turn, Code: aisession.SanitizeLine(d.Code, 64)}
+		}
+	}
+	return out
 }

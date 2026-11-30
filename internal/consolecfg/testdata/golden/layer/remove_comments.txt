@@ -15,6 +15,11 @@ commit:
   # no keys yet
   require_key: false # until Jira
   subject_max: 60
+nested:
+  outer:
+    inner: 1
+    # about kept, hung below inner
+  kept: 2
 list:
   - one
   # about two, hung below one
@@ -38,6 +43,11 @@ commit:
   # no keys yet
   require_key: false # until Jira
   subject_max: 60
+nested:
+  outer:
+    inner: 1
+    # about kept, hung below inner
+  kept: 2
 list:
   - one
   # about two, hung below one
@@ -50,11 +60,17 @@ agentflow: 1
 # Task settings
 task_management:
   provider: github-issues # chosen by the team
+  # a note at the end of settings
 # Commit rules
 commit:
   # no keys yet
   require_key: false # until Jira
   subject_max: 60
+nested:
+  outer:
+    inner: 1
+    # about kept, hung below inner
+  kept: 2
 list:
   - one
   # about two, hung below one
@@ -78,6 +94,11 @@ task_management:
 # Commit rules
 commit:
   subject_max: 60
+nested:
+  outer:
+    inner: 1
+    # about kept, hung below inner
+  kept: 2
 list:
   - one
   # about two, hung below one
@@ -103,8 +124,41 @@ commit:
   # no keys yet
   require_key: false # until Jira
   subject_max: 60
+nested:
+  outer:
+    inner: 1
+    # about kept, hung below inner
+  kept: 2
 list:
   # about two, hung below one
+  - two
+# trailing comment
+--- remove nested.outer
+# repository settings
+agentflow: 1
+# Task settings
+task_management:
+  provider: github-issues # chosen by the team
+  settings:
+    # the repository of the issues
+    repository: example/console
+    # about the labels, after a blank line, hung below repository
+
+    # labels we add
+    labels: [agentflow]
+    # a note at the end of settings
+# Commit rules
+commit:
+  # no keys yet
+  require_key: false # until Jira
+  subject_max: 60
+nested:
+  # about kept, hung below inner
+  kept: 2
+list:
+  - one
+  # about two, hung below one
+
   - two
 # trailing comment
 --- remove agentflow
@@ -124,6 +178,11 @@ commit:
   # no keys yet
   require_key: false # until Jira
   subject_max: 60
+nested:
+  outer:
+    inner: 1
+    # about kept, hung below inner
+  kept: 2
 list:
   - one
   # about two, hung below one
