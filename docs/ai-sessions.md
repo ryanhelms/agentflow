@@ -363,7 +363,9 @@ session ID, kind, harness and end code. Cost is only in the ledger and in
 `session.json`: no audit line and no event carries it. Records are kept 90 days
 and the file at most 4 MiB, oldest first; there is no setting. A session that
 never launched, or whose host was lost, has no record, and one that failed
-before the host opened its audit log has no audit line.
+before the host opened its audit log has no audit line. `audit.log` rotates at 10 MiB to
+`audit.log.1`, replacing the older one, so old audit lines, `ai.usage` lines included, are
+deleted; the usage ledger keeps its own 90 days.
 
 ## Requests and answers
 
