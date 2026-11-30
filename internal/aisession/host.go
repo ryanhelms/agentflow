@@ -839,11 +839,12 @@ func (h *host) end(ctx context.Context, code string) Session {
 	return s
 }
 
-// changedName shows a changed path as it is: hidden characters are
-// written as <U+XXXX> (Visible) rather than deleted, so a name split by a
-// hidden character never joins into a token shape in session.json; token
-// shapes left whole are still redacted.
-func changedName(name string) string { return Clamp(Redact(Visible(name, 0)), 512) }
+// changedName shows a changed path as it is: hidden characters, terminal
+// sequences included, are written as <U+XXXX> (VisibleAll) rather than
+// deleted, so a name split by a hidden character never joins into a token
+// shape in session.json, and no character of a name is lost (phase 11
+// B.8); token shapes left whole are still redacted.
+func changedName(name string) string { return Clamp(Redact(VisibleAll(name, 0)), 512) }
 
 // changedFiles lists the worktree's changed paths, worktree-relative.
 func changedFiles(ctx context.Context, root string) []string {

@@ -39,7 +39,15 @@ func randomHex(n int) string {
 // terminal sequences removed, control characters other than newline and
 // tab removed, bidirectional controls removed, known token shapes
 // redacted, and the result clamped to max bytes at a character boundary.
+//
+// Tokens are redacted twice: in the text as it came, and once the
+// sequences are gone. A sequence's final byte can be a token's first
+// character (ESC A before AKIA...), so the second pass alone would see
+// only the rest of the token (phase 11 B.8). The first pass's marker
+// starts with a NUL, which a two-byte escape takes instead and the
+// control filter then drops, so "[redacted]" stays.
 func Sanitize(s string, max int) string {
+	s = redactRe.ReplaceAllString(s, "\x00"+Redacted)
 	s = StripTerminal(s)
 	s = strings.Map(func(r rune) rune {
 		switch {
@@ -110,19 +118,37 @@ func Hazard(r rune) bool {
 // command line, a working directory, an environment value): terminal
 // sequences and invalid UTF-8 are dropped, and every hazard character
 // (newline and tab included) is written as <U+XXXX>, so the person sees
-// exactly which characters are there instead of a look-alike. The result
-// is clamped to max bytes.
+// exactly which characters are there instead of a look-alike. The text
+// "<U+" itself is written with its "<" as <U+003C>, so a name holding the
+// literal text "<U+202E>" never looks like one holding U+202E (phase 11
+// P5.14). The result is clamped to max bytes.
 func Visible(s string, max int) string {
-	s = StripTerminal(s)
-	var b strings.Builder
-	for _, r := range s {
-		if Hazard(r) {
-			fmt.Fprintf(&b, "<U+%04X>", r)
-			continue
-		}
-		b.WriteRune(r)
+	return Clamp(markHazards(StripTerminal(s)), max)
+}
+
+// VisibleAll is Visible that drops nothing: invalid UTF-8 is shown as
+// U+FFFD and every terminal sequence's characters are marked like other
+// hazards (ESC as <U+001B>), never removed (phase 11 B.8).
+func VisibleAll(s string, max int) string {
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\uFFFD")
 	}
-	return Clamp(b.String(), max)
+	return Clamp(markHazards(s), max)
+}
+
+func markHazards(s string) string {
+	var b strings.Builder
+	for i, r := range s {
+		switch {
+		case Hazard(r):
+			fmt.Fprintf(&b, "<U+%04X>", r)
+		case r == '<' && strings.HasPrefix(s[i+1:], "U+"):
+			b.WriteString("<U+003C>")
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func bidiControl(r rune) bool {

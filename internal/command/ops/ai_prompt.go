@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -135,6 +136,11 @@ type foregroundPrompt struct {
 	// printed, for tests, is called once a prompt is on screen.
 	printed  func(id string)
 	armDelay time.Duration
+	// flush discards input typed but not yet read, just before a prompt
+	// is armed (phase 11 P5.16): the terminal holds a partly typed line
+	// until its newline, so without it a line begun before the prompt
+	// would be read after it and answer it.
+	flush func()
 
 	mu       sync.Mutex
 	queue    []aisession.AskRecord
@@ -146,9 +152,15 @@ type foregroundPrompt struct {
 }
 
 func newForegroundPrompt(in io.Reader, out, errOut io.Writer, respond func(aisession.AskRecord, aisession.Decision) error) *foregroundPrompt {
+	flush := func() {}
+	if f, ok := in.(*os.File); ok {
+		fd := f.Fd() // taken before the reader starts
+		flush = func() { flushInput(fd) }
+	}
 	return &foregroundPrompt{
 		lines: newLineSource(in), out: out, errOut: errOut, respond: respond,
 		printer: &aiPrinter{w: out}, resolved: map[string]bool{}, wake: make(chan struct{}, 1), armDelay: promptArmDelay,
+		flush: flush,
 	}
 }
 
@@ -250,6 +262,7 @@ func (p *foregroundPrompt) wait(ask aisession.AskRecord, gone <-chan struct{}, d
 	for waiting := true; waiting; {
 		select {
 		case <-arm.C:
+			p.flush()
 			lines, stop = p.lines.next()
 			if p.shown != nil {
 				p.shown(ask.ID)

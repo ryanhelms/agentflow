@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -439,9 +440,21 @@ func (h *historySearch) unit(id ID, kind, text string, marks []seqMark) bool {
 	return true
 }
 
+// searchRedactRe is redactRe plus the rest of a private key that the host
+// left after its own [redacted] (phase 11 B.5). The host redacts each
+// stored chunk alone: a chunk that holds a key's BEGIN line is redacted to
+// its end, but the chunks after it hold the rest of the key in the clear.
+// After a [redacted], the search also replaces key body lines up to and
+// including an END line, or, with no END line in the run, every following
+// line of 16 or more base64 characters and a short last one. It errs
+// toward hiding text that is not a key.
+var searchRedactRe = regexp.MustCompile(redactRe.String() +
+	`|\[redacted\][A-Za-z0-9+/=\s:,_-]*?-----END [A-Z ]*PRIVATE KEY-----` +
+	`|\[redacted\][A-Za-z0-9+/=_-]*(?:\r?\n[A-Za-z0-9+/=]{16,})+(?:\r?\n[A-Za-z0-9+/=]{1,15}(?:\r?\n|$))?`)
+
 // redactMarked is Redact that moves marks with the text they point at.
 func redactMarked(text string, marks []seqMark) (string, []seqMark) {
-	spans := redactRe.FindAllStringIndex(text, -1)
+	spans := searchRedactRe.FindAllStringIndex(text, -1)
 	if spans == nil {
 		return text, marks
 	}

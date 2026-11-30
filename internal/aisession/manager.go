@@ -444,7 +444,7 @@ func changedControlFiles(ctx context.Context, root string) []string {
 	var names []string
 	add := func(out string) {
 		for _, line := range strings.Split(out, "\x00") {
-			if line = strings.TrimSpace(line); line != "" {
+			if strings.TrimSpace(line) != "" {
 				names = append(names, line)
 			}
 		}
@@ -459,8 +459,9 @@ func changedControlFiles(ctx context.Context, root string) []string {
 	}
 	var out []string
 	for _, n := range names {
-		if IsControlFile(n) && !slices.Contains(out, n) {
-			out = append(out, SanitizeLine(n, 512))
+		// Phase 11 B.8: hidden characters are marked, never dropped.
+		if name := changedName(n); IsControlFile(n) && !slices.Contains(out, name) {
+			out = append(out, name)
 		}
 	}
 	slices.Sort(out)

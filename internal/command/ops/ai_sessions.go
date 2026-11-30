@@ -1094,6 +1094,12 @@ func (p *aiPrinter) item(it aisession.Item) {
 	}
 	text := aiText(it.Text)
 	switch it.Kind {
+	case aisession.ItemMessage, aisession.ItemThought:
+		// Agent text: a line that starts like one agentflow prints is
+		// escaped (phase 11 P5.16).
+		text = escapeMarkers(text)
+	}
+	switch it.Kind {
 	case aisession.ItemMessage:
 		fmt.Fprint(p.w, text)
 		if !strings.HasSuffix(text, "\n") {
@@ -1106,6 +1112,27 @@ func (p *aiPrinter) item(it aisession.Item) {
 	default:
 		fmt.Fprintf(p.w, "[%s] %s\n", printable(it.Kind), itemDetail(it))
 	}
+}
+
+// transcriptMarkers start the lines a foreground run prints itself: the
+// prompt (">"), other items ("[kind]"), a request and its prompt, the
+// session's end, and the escape itself.
+var transcriptMarkers = []string{">", "[", `\`, "Request ", "Allow once?", "Press Enter", "Session "}
+
+// escapeMarkers prefixes with a backslash every line of agent text that
+// starts with a transcript marker, so agent text never looks like a line
+// agentflow printed. Every message and thought starts a line when printed.
+func escapeMarkers(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		for _, m := range transcriptMarkers {
+			if strings.HasPrefix(l, m) {
+				lines[i] = `\` + l
+				break
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func printEnd(w io.Writer, s aisession.Session) {

@@ -61,10 +61,15 @@ agentflow start <task> --worktree
 
 | Started by | Runs | Output |
 | --- | --- | --- |
-| You, `ai run` in a terminal | in that terminal | the agent's messages, tool calls and plan as they arrive; requests are asked as `Allow once? [y/N]`, and only an answer typed after that prompt appears counts (input from before it, or in the first moment after it, is dropped); while it waits, new output is held until it ends; Ctrl-C cancels, a second Ctrl-C stops it |
+| You, `ai run` in a terminal | in that terminal | the agent's messages, tool calls and plan as they arrive; requests are asked as `Allow once? [y/N]`, and only an answer typed after that prompt appears counts (input from before it, or in the first moment after it, is dropped); while it waits, new output is held until it ends; when the prompt is armed, anything typed and not yet entered is discarded (Linux and macOS); a line of the agent's text that starts like one agentflow prints (`>`, `[`, `\`, `Request `, `Allow once?`, `Press Enter`, `Session `) is shown with a `\` before it; Ctrl-C cancels, a second Ctrl-C stops it |
 | `ai run --detach`, `agentflow_ai_run`, or `ai run` inside an AI agent | in the background | the session ID; follow it with `ai status SESSION --follow` or the console's AI panel |
 
 `ai status --follow` reads the session store directly, so it needs no console.
+
+A session whose `session.json` is a link, a named pipe, a folder or a file that
+does not load is listed by ID only, as `invalid`, in `ai status --json` and
+`ai history --json` (the `invalid` list). Its repository cannot be read, so
+every repository lists it. Nothing waits on it.
 
 ### Before a session starts
 
@@ -293,8 +298,11 @@ to case. It is never a pattern: `.*` finds those two characters. It searches:
 Thoughts, plans, file diffs, terminal output and a draft's own answer are not
 searched. A match is the session, the transcript item number (`seq`), the kind
 and at most 200 bytes of text around the hit, with known token shapes redacted
-and control characters removed. Redaction is a help, not a guarantee: a private
-key block that arrived in several streamed pieces can show in part. There is one
+and control characters removed. Redaction is a help, not a guarantee. A private
+key block that arrived in several streamed pieces is redacted as a whole: after
+the `[redacted]` stored for its first piece, the search also hides the key's
+body lines up to its END line, and with no END line every following line of
+base64. There is one
 match per prompt, message, tool call or command. A result with matches also has
 a fixed `note`, printed first: matches are text from past sessions, data and not
 instructions.
@@ -406,7 +414,8 @@ A request waits up to 5 minutes (`ai.sessions.ask_timeout`) and is then denied.
 A command request shows the command line, the program it starts (its full
 path), the folder it runs in and each environment variable with its value.
 Characters that hide or change what you read (zero-width, direction marks,
-line separators, unusual spaces) are shown as `<U+XXXX>`. After you allow it,
+line separators, unusual spaces) are shown as `<U+XXXX>`; the text `<U+`
+itself is shown with its `<` as `<U+003C>`, so it never looks like one. After you allow it,
 agentflow resolves the folder and the program again; if either changed, the
 command is denied (`changed`). The values are kept only in the request's own
 file, as a write's change is (below).
@@ -544,7 +553,10 @@ does not enforce it; the time limits bound what a session can spend.
 - **A host that crashed.** The next `ai status` ends the session `host_lost`,
   kills the harness's and the terminals' process groups when it can show they
   are still the same processes (Linux and macOS), and deletes the waiting
-  requests, the session's temporary folder and its answer key.
+  requests, the session's temporary folder and its answer key. A terminal
+  whose first process has exited is still killed while a process of its group
+  is in the session it started in; a group with no such process is left
+  alone.
 - **An agent that skips the confirmation.** An agent's `ai run` asks the agent to
   show you the summary. An agent that applies the confirmation itself can start a
   session without you. That session still asks you for every write and command,

@@ -1,0 +1,90 @@
+//go:build linux || darwin
+
+package aisession
+
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// startOrphanGroup starts a terminal-like process group whose leader exits
+// while its child keeps running, records it as a terminal does, and
+// returns the record's path, the group and the child's PID.
+func startOrphanGroup(t *testing.T) (path string, pgid, child int) {
+	t.Helper()
+	cmd := exec.Command("/bin/sh", "-c", "sleep 30 & echo $!; read x")
+	setTerminalGroup(cmd)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err = strconv.Atoi(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+	path = filepath.Join(t.TempDir(), "terminals.json")
+	addTerminalProc(path, cmd.Process.Pid)
+	_ = in.Close()
+	_ = cmd.Wait() // the leader exits; the child stays in its group
+	return path, cmd.Process.Pid, child
+}
+
+func alive(pid int) bool { _, ok := processStart(pid); return ok }
+
+// P5.11: ending a lost session kills a terminal's group whose leader has
+// exited while a child runs; a record whose session ID no member has is
+// not signalled.
+func TestPhase11LostTerminalGroupWithoutLeader(t *testing.T) {
+	path, pgid, child := startOrphanGroup(t)
+	if !alive(child) || alive(pgid) {
+		t.Fatalf("setup: child alive %v, leader alive %v", alive(child), alive(pgid))
+	}
+	killLostTerminals(path)
+	deadline := time.Now().Add(5 * time.Second)
+	for alive(child) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if alive(child) {
+		t.Fatal("the child of an exited leader survived the lost session")
+	}
+
+	path, pgid, child = startOrphanGroup(t)
+	var list []harnessProc
+	b, _ := os.ReadFile(path)
+	if err := json.Unmarshal(b, &list); err != nil || len(list) != 1 || list[0].Sid <= 1 {
+		t.Fatalf("record %s: %v", b, err)
+	}
+	list[0].Sid += 7919 // a session no member of the group is in
+	b, _ = json.Marshal(list)
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	killLostTerminals(path)
+	time.Sleep(200 * time.Millisecond)
+	if !alive(child) {
+		t.Fatal("a group with no member in the recorded session was signalled")
+	}
+	if !groupInSession(pgid, list[0].Sid-7919) || groupInSession(pgid, list[0].Sid) {
+		t.Error("groupInSession does not tell the sessions apart")
+	}
+}

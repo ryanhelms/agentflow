@@ -161,7 +161,7 @@ func readRegular(path string, limit int) ([]byte, error) {
 	if !info.Mode().IsRegular() || info.Size() > int64(limit) {
 		return nil, errBadTurn
 	}
-	f, err := os.Open(path)
+	f, err := openHistoryFile(path) // never waits, never follows a link
 	if err != nil {
 		return nil, err
 	}
