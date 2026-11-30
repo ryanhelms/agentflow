@@ -114,6 +114,7 @@ make shellcheck   # all shell scripts, launchers and hooks
 make actionlint   # all workflows
 make check        # everything CI runs (vet, test, lint, shellcheck, actionlint, agent docs)
 make install-hooks   # build ./agentflow and check your commit messages locally
+make soak         # soak tests (TestSoak*) at full scale with AGENTFLOW_SOAK=1; not run in CI
 make snapshot     # local multi-platform GoReleaser build, no publish
 make e2e          # drives the Claude Code plugin with `claude -p` (uses your Claude account)
 go test ./internal/app ./internal/cli -run Golden -update   # rewrite golden files after an intended output change

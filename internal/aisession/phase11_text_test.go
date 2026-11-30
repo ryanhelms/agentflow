@@ -47,7 +47,7 @@ func TestPhase11ChangedNamesMarkHiddenCharacters(t *testing.T) {
 		{".github/workflows/a\x1b[31m.yml", ".github/workflows/a<U+001B>[31m.yml"},
 		{"CLAUDE\u00a0.md", "CLAUDE<U+00A0>.md"},
 		{"a\tb", "a<U+0009>b"},
-		{"bad\xffbyte", "bad�byte"},
+		{"bad\xffbyte", "bad<0xFF>byte"},
 		{"x/<U+202E>.md", "x/<U+003C>U+202E>.md"},
 	} {
 		if got := changedName(c.in); got != c.want {
@@ -72,6 +72,38 @@ func TestPhase11LiteralMarkerIsEscaped(t *testing.T) {
 	// A reader that shows stored text again with Visible changes nothing.
 	if again := Visible(literal, 0); again != literal {
 		t.Errorf("Visible again: %q", again)
+	}
+}
+
+// VisibleRaw removes nothing, as Visible does: every terminal sequence is
+// marked and the text after it kept; an invalid byte shows as <0xNN>, and a
+// literal "<0x" is escaped as a literal "<U+" is.
+func TestPhase11VisibleRawKeepsEverything(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"echo ok \x1bX; touch tail", "echo ok <U+001B>X; touch tail"},
+		{"echo ok \x1b]0; touch tail", "echo ok <U+001B>]0; touch tail"},
+		{"echo ok \x1bPq; touch tail", "echo ok <U+001B>Pq; touch tail"},
+		{"a\x1b[31mb", "a<U+001B>[31mb"},
+		{"a\u009bb", "a<U+009B>b"},
+		{"a\xffb", "a<0xFF>b"},
+		{"a<0xFF>b", "a<U+003C>0xFF>b"},
+		{"a\ufffdb", "a\ufffdb"},
+	} {
+		if got := VisibleRaw(c.in, 0); got != c.want {
+			t.Errorf("VisibleRaw(%q) = %q, want %q", c.in, got, c.want)
+		}
+		if got := VisibleAll(c.in, 0); got != c.want {
+			t.Errorf("VisibleAll(%q) = %q, want %q", c.in, got, c.want)
+		}
+		if got := VisibleRaw(c.in, 0); Visible(got, 0) != got {
+			t.Errorf("Visible changes VisibleRaw's %q", got)
+		}
+	}
+	if VisibleRaw("a\xffb", 0) == VisibleRaw("a<0xFF>b", 0) {
+		t.Error("a byte and the literal text of its mark look the same")
+	}
+	if got := VisibleRawCut("x"+strings.Repeat("\x1b", 200)+"tail", 100); len(got) > 100 || !strings.Contains(got, "[cut: ") {
+		t.Errorf("VisibleRawCut = %q", got)
 	}
 }
 

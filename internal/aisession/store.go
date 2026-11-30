@@ -168,6 +168,11 @@ func readGuarded(path string, max int64) ([]byte, error) {
 // draft, its targets, a delegation or compare record), and maxUsageLedger
 // the usage ledger, when they are read back with readGuarded (phase 11 B.4).
 const (
+	// maxAskFile bounds an ask or answer file read back. A request is
+	// never shortened, and the largest one an 8 MiB ACP frame can carry
+	// grows when marked (a literal "<U+" takes 10 bytes), so the bound is
+	// well above that.
+	maxAskFile     = 64 << 20
 	maxStoredFile  = 8 << 20
 	maxUsageLedger = 64 << 20
 )
@@ -780,7 +785,7 @@ func (s *fileStore) GetAsk(id ID, ask string) (AskRecord, error) {
 	if err != nil {
 		return AskRecord{}, err
 	}
-	b, err := readGuarded(p, 1<<20)
+	b, err := readGuarded(p, maxAskFile)
 	if err != nil {
 		return AskRecord{}, err
 	}
@@ -864,7 +869,7 @@ func (s *fileStore) ReadAnswer(id ID, ask string) (AnswerRecord, bool, error) {
 	if err != nil {
 		return AnswerRecord{}, false, err
 	}
-	b, err := readGuarded(p, 1<<20)
+	b, err := readGuarded(p, maxAskFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return AnswerRecord{}, false, nil
 	}

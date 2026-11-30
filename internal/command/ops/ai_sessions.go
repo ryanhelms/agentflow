@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
@@ -814,7 +815,7 @@ func runAIRespond(ctx context.Context, call command.CLICall[aiRespondIn], in aiR
 	if ask == nil {
 		return fmt.Errorf("session %s has no waiting request %s", in.Session, in.Ask)
 	}
-	printAsk(os.Stderr, *ask)
+	printAskToAnswer(os.Stderr, *ask)
 	if !ask.CanAllow {
 		return fmt.Errorf("this request cannot be allowed; reject it: agentflow ai respond %s %s --reject", in.Session, in.Ask)
 	}
@@ -824,6 +825,66 @@ func runAIRespond(ctx context.Context, call command.CLICall[aiRespondIn], in aiR
 	in.person, in.Fingerprint = true, ask.Fingerprint
 	out, err := call.Invoke(ctx, in)
 	return call.Env.Print(out, err)
+}
+
+// printAskToAnswer prints the whole request before a prompt that answers
+// it. A long request can push its own start out of the terminal's
+// scrollback, so after one it says, right before the prompt, how long each
+// long value is and to read all of it first. Nothing is cut or refused.
+func printAskToAnswer(w io.Writer, ask aisession.AskRecord) {
+	var b strings.Builder
+	printAsk(&b, ask)
+	_, _ = io.WriteString(w, b.String())
+	if note := longAskNote(b.String(), ask); note != "" {
+		fmt.Fprintln(w, note)
+	}
+}
+
+// A request is long when it prints more than longAskLines lines or holds a
+// value of more than longAskChars characters.
+const (
+	longAskLines = 40
+	longAskChars = 4000
+)
+
+// longAskNote is the line printed before the prompt of a long request, or
+// "" for a short one.
+func longAskNote(printed string, ask aisession.AskRecord) string {
+	type value struct {
+		name string
+		n    int
+	}
+	var values []value
+	add := func(name, v string) {
+		values = append(values, value{name, utf8.RuneCountInString(visible(v))})
+	}
+	add("the command", ask.Line)
+	add("the program", ask.Program)
+	add("the folder", ask.Cwd)
+	for i, p := range ask.Paths {
+		add(fmt.Sprintf("path %d", i+1), p)
+	}
+	for i, p := range ask.ResolvedPaths {
+		add(fmt.Sprintf("where path %d leads", i+1), p)
+	}
+	for i, e := range ask.Env {
+		add(fmt.Sprintf("the name of variable %d", i+1), e.Name)
+		add(fmt.Sprintf("the value of variable %d", i+1), e.Value)
+	}
+	var long []string
+	for _, v := range values {
+		if v.n > longAskChars {
+			long = append(long, fmt.Sprintf("%s has %d characters", v.name, v.n))
+		}
+	}
+	if len(long) == 0 && strings.Count(printed, "\n") <= longAskLines {
+		return ""
+	}
+	what := "This request is long"
+	if len(long) > 0 {
+		what += ": " + strings.Join(long, ", ")
+	}
+	return what + ". Scroll up to its first line (Request " + ask.ID + ") and read all of it before you allow it."
 }
 
 // printAsk shows the whole request: what, where, why, and the harness's own

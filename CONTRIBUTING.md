@@ -62,7 +62,16 @@ PRs that change it.
 make build         # build ./agentflow
 make test          # unit tests
 make check         # everything CI runs (needs golangci-lint, shellcheck, actionlint)
+make soak          # soak tests at full scale, up to 30 minutes (make test runs them small)
 make snapshot      # goreleaser --snapshot --clean
+```
+
+The console's browser tests in `internal/webui` run only when `AGENTFLOW_TEST_CHROME` names
+an installed Chrome or Chromium; otherwise they skip. CI always sets it. To run them
+locally on macOS:
+
+```bash
+AGENTFLOW_TEST_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" go test ./internal/webui
 ```
 
 Golden files in `internal/app/testdata/golden/` and `internal/cli/testdata/golden/` pin the
