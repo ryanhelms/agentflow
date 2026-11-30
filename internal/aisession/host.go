@@ -158,7 +158,7 @@ func newHost(m *manager, st *fileStore, id ID, o HostOptions) (*host, error) {
 	fmt.Fprintf(f, "%d\n", os.Getpid())
 	_ = f.Close()
 	h := &host{m: m, st: st, o: o, id: id, sess: sess, waiting: map[string]chan struct{}{}, tools: map[string]*toolState{},
-		terms: newTerminals(), cancelCh: make(chan struct{}), activity: m.o.Now(), draft: sess.IsDraft()}
+		terms: newTerminals(st.path(id, terminalsFile)), cancelCh: make(chan struct{}), activity: m.o.Now(), draft: sess.IsDraft()}
 	h.ev = newEvents(m.o, sess)
 	return h, nil
 }
@@ -622,7 +622,7 @@ func (h *host) firstPrompt() (string, string) {
 		text = items[0].Text
 	}
 	if h.draft || h.isWork() {
-		b, err := os.ReadFile(h.st.path(h.id, draftPromptFile))
+		b, err := readGuarded(h.st.path(h.id, draftPromptFile), MaxDraftPrompt)
 		if err != nil || len(b) > MaxDraftPrompt {
 			return "", CodeLaunch
 		}
@@ -843,11 +843,12 @@ func (h *host) end(ctx context.Context, code string) Session {
 	return s
 }
 
-// changedName shows a changed path as it is: hidden characters are
-// written as <U+XXXX> (Visible) rather than deleted, so a name split by a
-// hidden character never joins into a token shape in session.json; token
-// shapes left whole are still redacted.
-func changedName(name string) string { return Clamp(Redact(Visible(name, 0)), 512) }
+// changedName shows a changed path as it is: hidden characters, terminal
+// sequences included, are written as <U+XXXX> (VisibleAll) rather than
+// deleted, so a name split by a hidden character never joins into a token
+// shape in session.json, and no character of a name is lost (phase 11
+// B.8); token shapes left whole are still redacted.
+func changedName(name string) string { return Clamp(Redact(VisibleAll(name, 0)), 512) }
 
 // changedFiles lists the worktree's changed paths, worktree-relative.
 func changedFiles(ctx context.Context, root string) []string {
@@ -1081,23 +1082,23 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 	}
 	moved := false
 	for _, p := range r.Paths {
-		rec.Paths = append(rec.Paths, Visible(display(p), 4096))
+		rec.Paths = append(rec.Paths, VisibleRaw(display(p), 0))
 		res := display(p)
 		if forms, _ := h.w.forms(p); len(forms) > 1 {
 			res, moved = forms[1], true
 		}
-		rec.ResolvedPaths = append(rec.ResolvedPaths, Visible(res, 4096))
+		rec.ResolvedPaths = append(rec.ResolvedPaths, VisibleRaw(res, 0))
 	}
 	if !moved {
 		rec.ResolvedPaths = nil
 	}
 	if c := r.Command; c != nil {
-		rec.Line, rec.Cwd, rec.EnvNames, rec.Program = Visible(c.Line, 64<<10), Visible(c.Cwd.Rel, 4096), c.EnvNames, Visible(tilde(c.Resolved), 4096)
+		rec.Line, rec.Cwd, rec.EnvNames, rec.Program = VisibleRaw(c.Line, 0), VisibleRaw(c.Cwd.Rel, 0), c.EnvNames, VisibleRaw(tilde(c.Resolved), 0)
 		if rec.Cwd == "" {
 			rec.Cwd = "."
 		}
 		for _, e := range stateOf(ctx).env {
-			rec.Env = append(rec.Env, AskEnv{Name: Visible(e.Name, 256), Value: Visible(e.Value, MaxAgentEnvValue*9)})
+			rec.Env = append(rec.Env, AskEnv{Name: VisibleRaw(e.Name, 0), Value: VisibleRaw(e.Value, 0)})
 		}
 	}
 	if r.Kind == KindWrite {
@@ -1138,9 +1139,10 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 		h.transition(ctx, StateWaiting, "", nil)
 	}
 	h.ev.asked(ctx, rec)
-	// The transcript never holds the write preview or env values.
-	shown := rec
-	shown.Diff, shown.Env = nil, nil
+	// The transcript never holds the write preview or env values, and
+	// its copy may be shortened, with a cut mark; the ask file, which
+	// every surface shows and answers from, holds every value whole.
+	shown := transcriptAsk(rec)
 	h.record(ctx, Item{Kind: ItemAsk, ToolCall: rec.ToolCallID, Data: dataOf(shown)})
 	if h.o.OnAsk != nil {
 		h.o.OnAsk(rec)
@@ -1154,6 +1156,30 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 	h.audit(r, v, by)
 	return v
 }
+
+// transcriptAsk is the copy of an ask the transcript keeps: no write
+// preview and no env values, and each value at most maxShownValue bytes,
+// ending in a cut mark when it is longer.
+func transcriptAsk(rec AskRecord) AskRecord {
+	shown := rec
+	shown.Diff, shown.Env = nil, nil
+	cut := func(list []string) []string {
+		if list == nil {
+			return nil
+		}
+		out := make([]string, len(list))
+		for i, v := range list {
+			out[i] = VisibleCut(v, maxShownValue)
+		}
+		return out
+	}
+	shown.Paths, shown.ResolvedPaths, shown.EnvNames = cut(rec.Paths), cut(rec.ResolvedPaths), cut(rec.EnvNames)
+	shown.Line, shown.Cwd, shown.Program = VisibleCut(rec.Line, maxShownValue), VisibleCut(rec.Cwd, maxShownValue), VisibleCut(rec.Program, maxShownValue)
+	return shown
+}
+
+// maxShownValue bounds one value in a transcript item.
+const maxShownValue = 4096
 
 // awaitAnswer waits for the answer file. Only a person's allow with a
 // valid HMAC over this ask's fingerprint allows; anything else rejects.

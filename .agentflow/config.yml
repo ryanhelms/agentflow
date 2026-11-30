@@ -30,3 +30,7 @@ commit:
 # The coordinator may merge those PRs, never into main.
 policy:
   coordinator_merge: true
+
+# start branches from origin/develop and pr proposes develop while the program runs.
+worktree:
+  base: develop

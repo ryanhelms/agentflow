@@ -199,6 +199,12 @@ func (s *server) serve(ctx context.Context, c net.Conn) {
 			return
 		}
 		resp, keep := s.handle(ctx, req)
+		if resp.Error != nil && ctx.Err() != nil {
+			// The daemon is stopping and Accept failed for that reason:
+			// close without an answer, so the client reports ErrNoDaemon
+			// (the documented fallback), not a rejection of the event.
+			return
+		}
 		if writeJSON(c, time.Time{}, resp) != nil || !keep {
 			return
 		}

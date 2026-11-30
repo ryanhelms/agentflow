@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/ryanhelms/agentflow/internal/bus"
@@ -166,7 +165,7 @@ func (h *host) workTurn() *FollowUp {
 	if !h.isWork() {
 		return nil
 	}
-	targets, _ := os.ReadFile(h.st.path(h.id, draftTargetsFile))
+	targets, _ := readGuarded(h.st.path(h.id, draftTargetsFile), maxStoredFile)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	f := FollowUp{Turn: 1, By: h.sess.StartedBy, Feature: h.sess.Feature, Untrusted: true, Targets: targets}

@@ -5,6 +5,16 @@ Conventional Commit messages by `scripts/changelog.sh`; do not edit it by hand.
 Features, fixes, performance changes, reverts and breaking changes are listed;
 docs, tests, CI and chores are not.
 
+## [0.67.0](https://github.com/ryanhelms/agentflow/compare/v0.66.0...v0.67.0) - 2026-11-30
+
+### Features
+
+- store the turn and requester of every transcript item (#241) ([30bc040](https://github.com/ryanhelms/agentflow/commit/30bc040064203de94697b508a0d3edd6a1e8fddc))
+
+### Fixes
+
+- mark escape characters in permission requests (#257) ([89cff64](https://github.com/ryanhelms/agentflow/commit/89cff644102f5c4cfe287bb2b1003966adb784e7))
+
 ## [0.66.0](https://github.com/ryanhelms/agentflow/compare/v0.65.0...v0.66.0) - 2026-11-30
 
 ### Features

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ryanhelms/agentflow/internal/acp"
 	"github.com/ryanhelms/agentflow/internal/filelock"
 )
 
@@ -124,7 +125,7 @@ func (s *fileStore) read(id ID) (Session, error) {
 	if !ValidID(string(id)) {
 		return Session{}, ErrNoSession
 	}
-	b, err := os.ReadFile(s.path(id, sessionFile))
+	b, err := readGuarded(s.path(id, sessionFile), maxSessionFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Session{}, ErrNoSession
 	}
@@ -137,6 +138,58 @@ func (s *fileStore) read(id ID) (Session, error) {
 	}
 	return out, nil
 }
+
+// maxSessionFile bounds what is read of a session.json.
+const maxSessionFile = 1 << 20
+
+// readGuarded reads the regular file at path, at most max bytes. It never
+// waits and never follows a link: a FIFO, a link, a folder or any other
+// file that is not regular is refused at once (phase 11 B.4), as is a file
+// longer than max.
+func readGuarded(path string, max int64) ([]byte, error) {
+	f, err := openHistoryFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return nil, errNotRegularFile
+	}
+	b, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > max {
+		return nil, errors.New("aisession: the file is too large")
+	}
+	return b, nil
+}
+
+// maxStoredFile bounds a JSON file agentflow wrote for a session (a
+// draft, its targets, a delegation or compare record), and maxUsageLedger
+// the usage ledger, when they are read back with readGuarded (phase 11 B.4).
+const (
+	maxStoredFile  = 8 << 20
+	maxUsageLedger = 64 << 20
+)
+
+// askGrowth bounds how many bytes of an ask file one byte of the ACP
+// frame that carried the request can become. A request is never
+// shortened: each value is marked (U+0085, two bytes, is written
+// "<U+0085>", 4 times as long; a "'" in a command line is quoted as
+// '\” and JSON-escaped, 5 times), and a write's path is kept three times
+// (paths, resolved paths, the diff header): at most 12. The file is
+// written without HTML escaping, which would make a mark 17 bytes.
+const askGrowth = 16
+
+// maxAskFile bounds an ask or answer file read back: the largest request
+// the transport carries, grown by askGrowth, so every ask agentflow writes
+// can be read, shown and answered.
+func maxAskFile() int64 { return int64(acp.SessionLimits.MaxFrame) * askGrowth }
+
+// errNotRegularFile: something other than a regular file sits where a
+// file is expected.
+var errNotRegularFile = errors.New("aisession: not a regular file")
 
 func (s *fileStore) write(sess Session) error {
 	b, err := json.MarshalIndent(sess, "", "  ")
@@ -216,6 +269,44 @@ func (s *fileStore) listLocked() ([]Session, error) {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	return out, nil
+}
+
+// StateInvalid marks a session whose session.json does not load: a link,
+// a FIFO, a folder or a file that is not a session record (phase 11 B.4).
+// It is never a Session's state; InvalidSessions lists them.
+const StateInvalid = "invalid"
+
+// InvalidSession is a session directory whose record does not load. Only
+// its ID is known: the record that would name its repository is what
+// cannot be read, so every repository's ai status and ai history list it.
+type InvalidSession struct {
+	Session ID     `json:"session"`
+	State   string `json:"state"` // StateInvalid
+}
+
+// InvalidSessions lists the sessions of st whose session.json does not
+// load, by ID. It reads each record without waiting on it or following a
+// link, so it returns at once whatever sits at the name. List and Get
+// leave these sessions out, as before.
+func InvalidSessions(st Store) []InvalidSession {
+	s, ok := st.(*fileStore)
+	if !ok {
+		return nil
+	}
+	entries, err := os.ReadDir(filepath.Join(s.dir, sessionsDir))
+	if err != nil {
+		return nil
+	}
+	var out []InvalidSession
+	for _, e := range entries {
+		if !e.IsDir() || !ValidID(e.Name()) {
+			continue
+		}
+		if _, err := s.read(ID(e.Name())); err != nil && !errors.Is(err, ErrNoSession) {
+			out = append(out, InvalidSession{Session: ID(e.Name()), State: StateInvalid})
+		}
+	}
+	return out
 }
 
 // List returns the store's sessions, newest first. Stubs (Elsewhere) are
@@ -692,11 +783,23 @@ func (s *fileStore) PutAsk(a AskRecord) error {
 	if err != nil {
 		return err
 	}
-	b, err := json.Marshal(a)
+	b, err := marshalAsk(a)
 	if err != nil {
 		return err
 	}
 	return writePrivate(p, b)
+}
+
+// marshalAsk is a's JSON without HTML escaping: a "<U+XXXX>" mark stays
+// 8 bytes instead of 17 (see askGrowth).
+func marshalAsk(a AskRecord) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(a); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }
 
 func (s *fileStore) GetAsk(id ID, ask string) (AskRecord, error) {
@@ -704,7 +807,7 @@ func (s *fileStore) GetAsk(id ID, ask string) (AskRecord, error) {
 	if err != nil {
 		return AskRecord{}, err
 	}
-	b, err := os.ReadFile(p)
+	b, err := readGuarded(p, maxAskFile())
 	if err != nil {
 		return AskRecord{}, err
 	}
@@ -788,7 +891,7 @@ func (s *fileStore) ReadAnswer(id ID, ask string) (AnswerRecord, bool, error) {
 	if err != nil {
 		return AnswerRecord{}, false, err
 	}
-	b, err := os.ReadFile(p)
+	b, err := readGuarded(p, maxAskFile())
 	if errors.Is(err, fs.ErrNotExist) {
 		return AnswerRecord{}, false, nil
 	}
@@ -807,7 +910,7 @@ func (s *fileStore) AnswerKey(id ID) ([]byte, error) {
 	if !ValidID(string(id)) {
 		return nil, ErrNoSession
 	}
-	b, err := os.ReadFile(s.path(id, answerKeyFile))
+	b, err := readGuarded(s.path(id, answerKeyFile), 64)
 	if err != nil {
 		return nil, err
 	}

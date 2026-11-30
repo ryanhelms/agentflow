@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"strings"
 	"time"
 
@@ -75,17 +73,8 @@ func (s *fileStore) writeAgentSession(id ID, agentSession, mode string) {
 // readSmall reads a regular file of at most max bytes, without following
 // a link.
 func readSmall(path string, max int64) (string, bool) {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > max {
-		return "", false
-	}
-	f, err := os.Open(path)
+	b, err := readGuarded(path, max)
 	if err != nil {
-		return "", false
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, max+1))
-	if err != nil || int64(len(b)) > max {
 		return "", false
 	}
 	return string(b), true

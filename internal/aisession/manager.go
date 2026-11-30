@@ -444,7 +444,7 @@ func changedControlFiles(ctx context.Context, root string) []string {
 	var names []string
 	add := func(out string) {
 		for _, line := range strings.Split(out, "\x00") {
-			if line = strings.TrimSpace(line); line != "" {
+			if strings.TrimSpace(line) != "" {
 				names = append(names, line)
 			}
 		}
@@ -459,8 +459,9 @@ func changedControlFiles(ctx context.Context, root string) []string {
 	}
 	var out []string
 	for _, n := range names {
-		if IsControlFile(n) && !slices.Contains(out, n) {
-			out = append(out, SanitizeLine(n, 512))
+		// Phase 11 B.8: hidden characters are marked, never dropped.
+		if name := changedName(n); IsControlFile(n) && !slices.Contains(out, name) {
+			out = append(out, name)
 		}
 	}
 	slices.Sort(out)
@@ -682,7 +683,7 @@ func (s *fileStore) validClaim(id ID, token string) bool {
 			token, _ = t.(string)
 		}
 	}
-	want, err := os.ReadFile(s.path(id, claimTokenFile))
+	want, err := readGuarded(s.path(id, claimTokenFile), 4096)
 	if err != nil || token == "" {
 		return false
 	}
@@ -693,7 +694,7 @@ func (s *fileStore) validClaim(id ID, token string) bool {
 // repoIDOf reads the repository's bus repository ID from its event store
 // (<common>/agentflow/events/repo-id), or "" when it has none yet.
 func repoIDOf(common string) string {
-	b, err := os.ReadFile(filepath.Join(common, "agentflow", "events", "repo-id"))
+	b, err := readGuarded(filepath.Join(common, "agentflow", "events", "repo-id"), 4096)
 	if err != nil {
 		return ""
 	}

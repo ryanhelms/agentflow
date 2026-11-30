@@ -161,7 +161,7 @@ func readRegular(path string, limit int) ([]byte, error) {
 	if !info.Mode().IsRegular() || info.Size() > int64(limit) {
 		return nil, errBadTurn
 	}
-	f, err := os.Open(path)
+	f, err := openHistoryFile(path) // never waits, never follows a link
 	if err != nil {
 		return nil, err
 	}
@@ -407,7 +407,7 @@ func ReadTurnDraft(st Store, id ID, turn int) ([]byte, error) {
 	if !ValidID(string(id)) || turn < 1 {
 		return nil, ErrNoSession
 	}
-	b, err := os.ReadFile(filepath.Join(st.Dir(id), turnsDir, strconv.Itoa(turn), draftFile))
+	b, err := readGuarded(filepath.Join(st.Dir(id), turnsDir, strconv.Itoa(turn), draftFile), maxStoredFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrNoSession
 	}

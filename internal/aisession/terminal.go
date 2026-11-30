@@ -37,9 +37,16 @@ type terminals struct {
 	mu      sync.Mutex
 	byID    map[string]*terminal
 	started int
+	// procs is terminals.json: each terminal is listed from its start
+	// until it is released (phase 11 P5.11), so a reader that ends a lost
+	// session can still reach a group whose leader exited while its
+	// children run. "" lists none.
+	procs string
 }
 
-func newTerminals() *terminals { return &terminals{byID: map[string]*terminal{}} }
+func newTerminals(procs string) *terminals {
+	return &terminals{byID: map[string]*terminal{}, procs: procs}
+}
 
 var errTooManyTerminals = errors.New("too many terminals")
 
@@ -83,6 +90,10 @@ func (ts *terminals) start(c *Command, env []string, limit uint64) (*terminal, e
 	t.cmd = cmd
 	if err := cmd.Start(); err != nil {
 		return nil, err
+	}
+	pid := cmd.Process.Pid
+	if ts.procs != "" {
+		addTerminalProc(ts.procs, pid)
 	}
 	go func() {
 		err := cmd.Wait()

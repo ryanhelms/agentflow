@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -66,11 +67,22 @@ func runBrowserFixture(t *testing.T, path string, configure func(*http.ServeMux,
 	srv.Start()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	profile := t.TempDir()
+	// The profile is not a t.TempDir: Chrome's helper processes can still be
+	// writing to it when the test ends (#245), and TempDir's cleanup then fails.
+	profile, err := os.MkdirTemp("", "agentflow-chrome-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { removeProfile(t, profile) })
 	cmd := exec.CommandContext(ctx, chrome, "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
 		"--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-default-apps",
 		"--disable-extensions", "--enable-automation", "--use-mock-keychain", "--remote-debugging-port=0",
 		"--proxy-server=http://127.0.0.1:1", "--proxy-bypass-list=127.0.0.1", "--user-data-dir="+profile, "about:blank")
+	// Stop Chrome with SIGTERM, so it shuts down its helper processes, and kill
+	// it only if it has not exited 5 s later. Where SIGTERM cannot be sent
+	// (Windows), WaitDelay kills it at once.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +102,25 @@ func runBrowserFixture(t *testing.T, path string, configure func(*http.ServeMux,
 		t.Fatalf("Chromium exited before reporting fixture results: %v", exitErr)
 	case <-ctx.Done():
 		t.Fatal("timed out waiting for Chromium to run the local fixture")
+	}
+}
+
+// removeProfile removes a browser profile, retrying for up to 10 s while
+// Chrome's last helper processes exit. A profile it still cannot remove is
+// reported as an error, never ignored.
+func removeProfile(t *testing.T, profile string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		err := os.RemoveAll(profile)
+		if err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("remove the browser profile %s: %v", profile, err)
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 

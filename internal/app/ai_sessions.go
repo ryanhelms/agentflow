@@ -191,6 +191,9 @@ func askViews(asks []aisession.AskRecord) []AIAsk {
 // AIStatusList is ai status without a session: every session, newest first.
 type AIStatusList struct {
 	Sessions []AISessionStatus `json:"sessions"`
+	// Invalid are the sessions whose record does not load (phase 11 B.4),
+	// by ID only.
+	Invalid []aisession.InvalidSession `json:"invalid,omitempty"`
 }
 
 // AISessionItems is ai status SESSION: the session, its waiting asks and
@@ -248,6 +251,9 @@ func (a *App) AIStatus(ctx context.Context, o aisession.Options, id aisession.ID
 				}
 			}
 			out.Sessions = append(out.Sessions, st)
+		}
+		if store, err := aisession.OpenStore(o.Home); err == nil {
+			out.Invalid = aisession.InvalidSessions(store)
 		}
 		return out, nil
 	}
