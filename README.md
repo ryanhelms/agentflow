@@ -1422,8 +1422,9 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   checkout. [Task worktrees](docs/worktrees.md)
 - **Repository boundary.** A session changes only the repository it runs in. The pre-bash
   hook refuses `gh -R`/`--repo`, `GH_REPO`, PR URLs, `gh api repos/...` writes, `git -C`,
-  `--git-dir` and `cd DIR && git ...` that change another repository, in every mode; reads
-  stay allowed. The session-start hook exports `AGENTFLOW_SESSION_REPO`, and the
+  `--git-dir`, `cd DIR && git ...` and `cd DIR && agentflow ai cancel ...` that change
+  another repository, in every mode, also behind prefixes such as `sudo -u x` or
+  `nice -n 5`; reads stay allowed. The session-start hook exports `AGENTFLOW_SESSION_REPO`, and the
   `pre-commit` and `pre-push` hooks refuse commits and pushes from another repository's
   session. `policy.coordinator_merge` looks up the base in the PR's own repository.
   `agentflow delegate` hands the work to a session in the other repository. When the

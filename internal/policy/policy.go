@@ -335,7 +335,7 @@ var pluginDecisions = []string{"add", "remove", "approve"}
 // cached build, or through go run, also inside a shell, script or another
 // wrapper (boundary.SimpleCommands). It does not see every form: not a command
 // built while it runs, piped into a shell or written to a file first, nor one
-// behind an option that takes a separate value (sudo -u me). This stops
+// behind a prefix option that boundary does not know takes a value. This stops
 // ordinary agent use, not a deliberate way around. Unlike the patterns above, a command
 // that only mentions the words in an argument of another program does not
 // match.
@@ -380,20 +380,9 @@ func allowsSessionAsk(cmd string) bool {
 func agentflowInvocations(cmd string) [][]string {
 	var out [][]string
 	for _, words := range boundary.SimpleCommands(cmd) {
-		program, args := words[0], words[1:]
-		switch name := boundary.ProgramName(program); {
-		case name == "agentflow":
-		// The Claude Code plugin's launcher is bin/launch.
-		case name == "launch" && (strings.Contains(strings.ToLower(program), "agentflow") || strings.Contains(program, "CLAUDE_PLUGIN_ROOT")):
-		case name == "go" && len(args) > 1 && args[0] == "run" && boundary.ProgramName(args[1]) == "agentflow":
-			args = args[2:]
-		default:
-			continue
+		if args, ok := boundary.AgentflowArgs(words); ok {
+			out = append(out, args)
 		}
-		if len(args) > 1 && args[0] == "--native-client" {
-			args = args[2:]
-		}
-		out = append(out, args)
 	}
 	return out
 }

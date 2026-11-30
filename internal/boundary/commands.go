@@ -15,8 +15,8 @@ import (
 //
 // It only reads the line. A program named through a variable, a command line
 // read from a pipe or a file, or one built while it runs is not seen. Nor is a
-// command behind a prefix option that takes a separate value (sudo -u me), or
-// behind a shell option before -c (bash -o pipefail -c).
+// command behind a prefix option that takes a separate value and is not in
+// wrappers, or behind a shell option before -c (bash -o pipefail -c).
 func SimpleCommands(cmd string) [][]string {
 	var out [][]string
 	collect(cmd, 0, &out)
@@ -66,13 +66,11 @@ func collect(cmd string, depth int, out *[][]string) {
 
 // addCommand records one simple command and the commands it runs in turn.
 func addCommand(words []string, depth int, out *[][]string) {
-	all := words
-	words = unwrap(words)
+	words, xargs := unwrap(words)
 	if len(words) == 0 || depth > maxDepth {
 		return
 	}
-	// unwrap only drops from the front.
-	if slices.ContainsFunc(all[:len(all)-len(words)], func(w string) bool { return ProgramName(w) == "xargs" }) {
+	if xargs {
 		words = append(slices.Clone(words), InputArgs)
 	}
 	*out = append(*out, words)
@@ -157,28 +155,21 @@ func commandFlag(a string) bool {
 var shellKeywords = map[string]bool{"if": true, "then": true, "else": true, "elif": true, "do": true, "while": true, "until": true, "!": true, "{": true}
 
 // unwrap drops everything before the program: assignments, shell keywords and
-// command prefixes, however they are combined.
-func unwrap(words []string) []string {
+// command prefixes, however they are combined. It reports whether xargs was
+// one of the prefixes.
+func unwrap(words []string) (rest []string, xargs bool) {
 	env := map[string]string{}
 	for len(words) > 0 {
 		if assignRe.MatchString(words[0]) || shellKeywords[words[0]] {
 			words = words[1:]
 			continue
 		}
-		next := stripWrappers(words, env)
-		if len(next) > 0 {
-			switch ProgramName(next[0]) {
-			case "setsid", "stdbuf", "unbuffer", "caffeinate", "doas":
-				next = next[1:]
-				for len(next) > 0 && strings.HasPrefix(next[0], "-") {
-					next = next[1:]
-				}
-			}
-		}
-		if len(next) == len(words) {
+		if _, ok := wrappers[ProgramName(words[0])]; !ok {
 			break
 		}
-		words = next
+		var x bool
+		words, _, x = stripWrappers(words, env)
+		xargs = xargs || x
 	}
-	return words
+	return words, xargs
 }

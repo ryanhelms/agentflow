@@ -255,13 +255,43 @@ var assignRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
 // simple checks one simple command.
 func (st *state) simple(words []string, depth int) *Refusal {
+	orig := words
 	env := map[string]string{}
-	for len(words) > 0 && assignRe.MatchString(words[0]) {
-		k, v, _ := strings.Cut(words[0], "=")
-		env[k] = v
-		words = words[1:]
+	chdir := ""
+	// Assignments, shell keywords and prefixes, however they are combined.
+	for len(words) > 0 {
+		if shellKeywords[words[0]] {
+			words = words[1:]
+			continue
+		}
+		if assignRe.MatchString(words[0]) {
+			k, v, _ := strings.Cut(words[0], "=")
+			env[k] = v
+			words = words[1:]
+			continue
+		}
+		if _, ok := wrappers[ProgramName(words[0])]; !ok {
+			break
+		}
+		var dir string
+		words, dir, _ = stripWrappers(words, env)
+		chdir = joinDir(chdir, dir)
 	}
-	words = stripWrappers(words, env)
+	// The reading before phase 11 dropped every option word of a prefix. Where
+	// it sees another program, that one is checked too, so that no command it
+	// refused is allowed now (sudo -h git ..., exec -a git ...).
+	legacyEnv := map[string]string{}
+	if legacy := legacyStrip(orig, legacyEnv); len(legacy) > 0 && !slices.Equal(legacy, words) {
+		if r := st.fork().run(legacy, legacyEnv, "", depth); r != nil {
+			return r
+		}
+	}
+	return st.run(words, env, chdir, depth)
+}
+
+// run checks one simple command after its prefixes: words[0] is the
+// program, env its assignments and chdir the folder a prefix runs it in.
+func (st *state) run(words []string, env map[string]string, chdir string, depth int) *Refusal {
 	if len(words) == 0 {
 		return nil
 	}
@@ -273,6 +303,16 @@ func (st *state) simple(words []string, depth int) *Refusal {
 			return v
 		}
 		return st.c.Getenv(k)
+	}
+	if chdir != "" {
+		// env -C and sudo -D run the command in another folder; the shell
+		// itself stays where it is.
+		saved := st.cwd
+		st.cwd = st.dir(chdir, lookup)
+		defer func() { st.cwd = saved }()
+	}
+	if args, ok := AgentflowArgs(words); ok {
+		return st.agentflow(args, strings.Join(words, " "))
 	}
 	// zsh runs =gh as the gh on PATH.
 	name, args := filepath.Base(strings.TrimPrefix(words[0], "=")), words[1:]
@@ -292,9 +332,9 @@ func (st *state) simple(words []string, depth int) *Refusal {
 				st.env[k] = v
 			}
 		}
-	case "bash", "sh", "zsh", "dash":
+	case "bash", "sh", "zsh", "dash", "ksh", "fish":
 		for i, a := range args {
-			if a == "-c" && i+1 < len(args) {
+			if commandFlag(a) && i+1 < len(args) {
 				return st.fork().line(args[i+1], depth+1)
 			}
 		}
@@ -308,24 +348,40 @@ func (st *state) simple(words []string, depth int) *Refusal {
 	return nil
 }
 
-// stripWrappers drops command prefixes such as env, sudo and timeout.
-func stripWrappers(words []string, env map[string]string) []string {
+// legacyStrip is the prefix reading of phases 7 to 10: assignments, then
+// env, sudo, timeout and the like with every word that starts with a dash.
+func legacyStrip(words []string, env map[string]string) []string {
+	for len(words) > 0 && assignRe.MatchString(words[0]) {
+		k, v, _ := strings.Cut(words[0], "=")
+		env[k] = v
+		words = words[1:]
+	}
 	for len(words) > 0 {
 		switch filepath.Base(words[0]) {
 		case "env":
-			words = stripEnv(words[1:], env)
-			continue
-		case "command", "builtin", "exec", "time", "nohup", "nice", "sudo", "xargs":
+			words = words[1:]
+		options:
+			for len(words) > 0 {
+				switch {
+				case words[0] == "-u" || words[0] == "-C" || words[0] == "-S":
+					words = words[min(2, len(words)):]
+				case strings.HasPrefix(words[0], "-"):
+					words = words[1:]
+				case assignRe.MatchString(words[0]):
+					k, v, _ := strings.Cut(words[0], "=")
+					env[k] = v
+					words = words[1:]
+				default:
+					break options
+				}
+			}
+		case "command", "builtin", "exec", "time", "nohup", "nice", "sudo", "xargs", "timeout":
+			timeout := filepath.Base(words[0]) == "timeout"
 			words = words[1:]
 			for len(words) > 0 && strings.HasPrefix(words[0], "-") {
 				words = words[1:]
 			}
-		case "timeout":
-			words = words[1:]
-			for len(words) > 0 && strings.HasPrefix(words[0], "-") {
-				words = words[1:]
-			}
-			if len(words) > 0 {
+			if timeout && len(words) > 0 {
 				words = words[1:] // the duration
 			}
 		default:
@@ -335,23 +391,158 @@ func stripWrappers(words []string, env map[string]string) []string {
 	return words
 }
 
-// stripEnv drops the options and assignments of an env prefix.
-func stripEnv(words []string, env map[string]string) []string {
+// wrapper describes a command prefix that runs the command after its options.
+type wrapper struct {
+	short   string   // short options that take a value, attached or as the next word
+	attach  string   // short options whose value can only be attached (xargs -i{})
+	long    []string // long options that take a value (--user x or --user=x)
+	chdir   []string // options whose value is the folder the command runs in
+	split   []string // options whose value is itself a command line (env -S)
+	assigns bool     // NAME=value words may sit among the options
+	skip    int      // operands before the command (timeout's duration)
+}
+
+// wrappers are the command prefixes the boundary sees through, with the
+// options of the GNU, BSD and macOS forms that take a value. An option that
+// takes a value must be listed, or its value would be read as the program.
+var wrappers = map[string]wrapper{
+	"env": {short: "uCSP", long: []string{"unset", "chdir", "split-string"},
+		chdir: []string{"C", "chdir"}, split: []string{"S", "split-string"}, assigns: true},
+	"sudo": {short: "CDghpRrTtUu", long: []string{"close-from", "chdir", "group", "host", "prompt", "chroot",
+		"role", "command-timeout", "type", "other-user", "user"}, chdir: []string{"D", "chdir"}, assigns: true},
+	"doas":    {short: "uC"},
+	"nice":    {short: "n", long: []string{"adjustment"}},
+	"timeout": {short: "ks", long: []string{"kill-after", "signal"}, skip: 1},
+	"xargs": {short: "adEILnPsJRS", attach: "eil", long: []string{"arg-file", "delimiter", "max-args",
+		"max-procs", "max-chars", "process-slot-var"}},
+	"exec":       {short: "a"},
+	"time":       {short: "fo", long: []string{"format", "output"}},
+	"command":    {},
+	"builtin":    {},
+	"nohup":      {},
+	"setsid":     {},
+	"unbuffer":   {},
+	"stdbuf":     {short: "ioe", long: []string{"input", "output", "error"}},
+	"caffeinate": {short: "tw"},
+}
+
+// stripWrappers drops command prefixes such as env, sudo and timeout, with
+// their options and option values. It also returns the folder a prefix runs
+// the command in (env -C, sudo -D), relative to the current one, or "", and
+// whether xargs was one of them.
+func stripWrappers(words []string, env map[string]string) (rest []string, chdir string, xargs bool) {
 	for len(words) > 0 {
-		switch {
-		case words[0] == "-u" || words[0] == "-C" || words[0] == "-S":
-			words = words[min(2, len(words)):]
-		case strings.HasPrefix(words[0], "-"):
-			words = words[1:]
-		case assignRe.MatchString(words[0]):
-			k, v, _ := strings.Cut(words[0], "=")
-			env[k] = v
-			words = words[1:]
-		default:
-			return words
+		name := ProgramName(words[0])
+		spec, ok := wrappers[name]
+		if !ok {
+			break
 		}
+		xargs = xargs || name == "xargs"
+		words = words[1:]
+		set := func(name, value string) {
+			switch {
+			case slices.Contains(spec.chdir, name):
+				chdir = joinDir(chdir, value)
+			case slices.Contains(spec.split, name):
+				words = append(lex(value).words(), words...)
+			}
+		}
+	options:
+		for len(words) > 0 {
+			w := words[0]
+			switch {
+			case w == "--":
+				words = words[1:]
+				break options
+			case spec.assigns && assignRe.MatchString(w):
+				k, v, _ := strings.Cut(w, "=")
+				env[k] = v
+				words = words[1:]
+				continue
+			case !strings.HasPrefix(w, "-"):
+				break options
+			}
+			words = words[1:]
+			if long, ok := strings.CutPrefix(w, "--"); ok {
+				name, value, has := strings.Cut(long, "=")
+				if !has && slices.Contains(spec.long, name) && len(words) > 0 {
+					value, words, has = words[0], words[1:], true
+				}
+				if has {
+					set(name, value)
+				}
+				continue
+			}
+			for j := 1; j < len(w); j++ {
+				c := w[j : j+1]
+				if strings.Contains(spec.attach, c) {
+					break
+				}
+				if !strings.Contains(spec.short, c) {
+					continue
+				}
+				value := w[j+1:]
+				if value == "" && len(words) > 0 {
+					value, words = words[0], words[1:]
+				}
+				set(c, value)
+				break
+			}
+		}
+		words = words[min(spec.skip, len(words)):]
 	}
-	return words
+	return words, chdir, xargs
+}
+
+// joinDir resolves folder p against base, where both may be relative.
+func joinDir(base, p string) string {
+	if base == "" || filepath.IsAbs(p) || strings.HasPrefix(p, "~") {
+		return p
+	}
+	return filepath.Join(base, p)
+}
+
+// AgentflowArgs reports whether words run agentflow, and returns its
+// arguments after the program and an optional --native-client NAME. It finds
+// the program by name, by the path of the Claude Code plugin's launcher
+// (bin/launch) or of a cached build, or through go run.
+func AgentflowArgs(words []string) ([]string, bool) {
+	if len(words) == 0 {
+		return nil, false
+	}
+	program, args := words[0], words[1:]
+	switch name := ProgramName(program); {
+	case name == "agentflow":
+	case name == "launch" && (strings.Contains(strings.ToLower(program), "agentflow") || strings.Contains(program, "CLAUDE_PLUGIN_ROOT")):
+	case name == "go" && len(args) > 1 && args[0] == "run" && ProgramName(args[1]) == "agentflow":
+		args = args[2:]
+	default:
+		return nil, false
+	}
+	if len(args) > 1 && args[0] == "--native-client" {
+		args = args[2:]
+	}
+	return args, true
+}
+
+// aiReads are the agentflow ai commands that change no session or worktree.
+var aiReads = map[string]bool{"status": true, "harnesses": true, "doctor": true, "history": true, "usage": true}
+
+// agentflow refuses an agentflow ai command that acts on another repository
+// because it runs in that repository's folder: ai cancel, ai respond, ai
+// send and ai resume reach that repository's sessions (they act on the
+// sessions of the folder they run in), and ai run, ai draft and the like
+// start sessions there. Other agentflow commands are left to the git hooks
+// and the never-list.
+func (st *state) agentflow(args []string, cmd string) *Refusal {
+	if len(args) < 2 || args[0] != "ai" || aiReads[args[1]] || strings.HasPrefix(args[1], "-") {
+		return nil
+	}
+	repo, ok := st.c.Resolve(filepath.Clean(st.cwd))
+	if !ok || Same(repo, st.c.Home) {
+		return nil
+	}
+	return st.refuse(cmd, repo)
 }
 
 func firstArg(args []string) string {
