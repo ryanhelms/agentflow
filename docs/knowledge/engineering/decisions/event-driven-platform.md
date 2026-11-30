@@ -7390,7 +7390,7 @@ So the demo starts **one** session. The account's own starts are not visible fro
 | 14 | "Phase 10B history" (#217) | `History` keeps its declared signature and returns a partial search as the error `ErrHistoryTruncated`, with the results. |
 | 15 | "Phase 10B history" (#217) | A session delegated from this repository into another one is not listed. |
 | 16 | "Phase 10B history" (#217) | When the joined text ends in a stored `[redacted]`, the token characters that start the next chunk are dropped. |
-| 17 | "File ownership for phase 10B lanes", 10B.3 (#217) | `history_unix.go`, `history_windows.go` and the blueprint changed outside the lane's files. |
+| 17 | "File ownership for phase 10B lanes", 10B.3 (#217) | `history_unix.go`, `history_unix_test.go`, `history_windows.go` and the blueprint changed outside the lane's files. |
 | 18 | R26 and "Phase 10B configuration keys" (#219) | Adding or removing an entry of `personal:ai.harnesses.overrides`, or changing anything in it but `name` and `base_name`, is a loosening edit. An empty list and an absent one are the same. |
 | 19 | R11 and "Phase 10B report features" (#219) | The pull request search uses the git remote named `origin`, not `app.GitHubRepo` (the pull request target), so a fork's pull requests into upstream are not found. |
 | 20 | R11 and "Phase 10B report features" (#219) | Nothing is read from GitHub when agentflow cannot resolve both the pull request's source and target remotes to GitHub.com (another host, a failed detection, or a `code_hosting` role set to another provider), even if `origin` is on GitHub. |
