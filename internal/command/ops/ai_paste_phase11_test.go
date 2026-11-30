@@ -64,7 +64,7 @@ func TestPhase11PrintedCommandsPasteAsTheirArguments(t *testing.T) {
 	printAIStatus(&status, app.AIStatusList{Sessions: []app.AISessionStatus{{
 		Session: aisession.Session{ID: id, Harness: "drafter", State: aisession.StateWaiting, CreatedAt: time.Now()},
 		Asks:    []app.AIAsk{{ID: ask, Kind: aisession.KindTerminal, Line: "echo 'a b'; rm -rf ~ $(x) `y`", CanAllow: true}},
-	}}}, time.Now())
+	}}}, time.Now(), 80)
 	var respond []string
 	for _, l := range strings.Split(status.String(), "\n") {
 		if strings.Contains(l, "agentflow ai respond") {

@@ -24,6 +24,11 @@ import (
 //   - While a prompt waits, transcript items are held and printed when it
 //     ends, so nothing appears below the real prompt.
 //
+// A request and its prompt print to the same stream, and the request is wrapped
+// for the width of that stream's terminal (ai_wrap.go). It cannot be allowed
+// where the stream is no terminal or too narrow, and when the width changed
+// before a yes it is shown again and asked again, with the items still held.
+//
 // A prompt ends when it is answered, when its request is resolved another
 // way (an answer item, its expiry), or when the session ends.
 
@@ -141,27 +146,46 @@ type foregroundPrompt struct {
 	// until its newline, so without it a line begun before the prompt
 	// would be read after it and answer it.
 	flush func()
+	// columns is the width of the terminal the requests print to,
+	// typedColumns that of the one answers are typed at, and same whether
+	// they are one terminal.
+	columns      func() (int, bool)
+	typedColumns func() (int, bool)
+	same         func() bool
 
 	mu       sync.Mutex
 	queue    []aisession.AskRecord
 	resolved map[string]bool
 	active   string
+	asked    int           // the width the active request may be allowed at, or 0
 	gone     chan struct{} // closed when the active request is resolved
 	held     []aisession.Item
 	wake     chan struct{}
 }
 
 func newForegroundPrompt(in io.Reader, out, errOut io.Writer, respond func(aisession.AskRecord, aisession.Decision) error) *foregroundPrompt {
+	// The descriptors are taken before the reader starts.
+	var screen, keys []uintptr
+	if f, ok := out.(*os.File); ok {
+		screen = append(screen, f.Fd())
+	}
 	flush := func() {}
 	if f, ok := in.(*os.File); ok {
-		fd := f.Fd() // taken before the reader starts
+		fd := f.Fd()
+		keys = append(keys, fd)
 		flush = func() { flushInput(fd) }
 	}
-	return &foregroundPrompt{
+	p := &foregroundPrompt{
 		lines: newLineSource(in), out: out, errOut: errOut, respond: respond,
-		printer: &aiPrinter{w: out}, resolved: map[string]bool{}, wake: make(chan struct{}, 1), armDelay: promptArmDelay,
-		flush: flush,
+		resolved: map[string]bool{}, wake: make(chan struct{}, 1), armDelay: promptArmDelay,
+		flush: flush, columns: func() (int, bool) { return TerminalColumns(screen...) },
+		typedColumns: func() (int, bool) { return TerminalColumns(keys...) },
+		same: func() bool {
+			return len(screen) == 1 && len(keys) == 1 && SameTerminal(keys[0], screen[0])
+		},
 	}
+	p.printer = &aiPrinter{w: out, columns: func() (int, bool) { return either(p.columns, p.typedColumns) }}
+	return p
 }
 
 // onItems is HostOptions.OnItems. It never waits for input.
@@ -226,12 +250,7 @@ func (p *foregroundPrompt) show(done <-chan struct{}) (aisession.AskRecord, <-ch
 			}
 			p.active, p.gone = ask.ID, make(chan struct{})
 			gone := p.gone
-			printAskToAnswer(p.out, ask)
-			if ask.CanAllow {
-				fmt.Fprintf(p.out, "Allow once? [y/N] (denied at %s): ", ask.ExpiresAt.Local().Format("15:04:05"))
-			} else {
-				fmt.Fprint(p.out, "Press Enter to reject it: ")
-			}
+			p.present(ask)
 			p.mu.Unlock()
 			if p.printed != nil {
 				p.printed(ask.ID)
@@ -247,39 +266,92 @@ func (p *foregroundPrompt) show(done <-chan struct{}) (aisession.AskRecord, <-ch
 	}
 }
 
-// wait arms the prompt after armDelay, then ends it on its line, the
-// request being resolved, its expiry or the end of the session, and
-// answers only in the first case. It holds no lock while it waits.
-func (p *foregroundPrompt) wait(ask aisession.AskRecord, gone <-chan struct{}, done <-chan struct{}) {
-	expiry := time.NewTimer(time.Until(ask.ExpiresAt))
-	defer expiry.Stop()
+// present prints the request and its prompt for the screen as it is now. The
+// caller holds p.mu.
+func (p *foregroundPrompt) present(ask aisession.AskRecord) {
+	width, allow := lookAt(p.columns, p.typedColumns, p.same)
+	p.asked = 0
+	if ask.CanAllow {
+		p.asked = allow
+	}
+	printAskToAnswer(p.out, ask, width)
+	switch {
+	case p.asked > 0:
+		fmt.Fprintf(p.out, "Allow once? [y/N] (denied at %s): ", ask.ExpiresAt.Local().Format("15:04:05"))
+	case ask.CanAllow:
+		why := fmt.Sprintf("%s. Or allow it in the console, or with agentflow ai respond %s %s --allow in another terminal, or reject it here.", noAllow("standard output"), ask.Session, ask.ID)
+		printRows(p.out, "Note: "+why, width)
+		// With standard output elsewhere the note may not be seen.
+		if _, ok := p.columns(); !ok || !p.same() {
+			fmt.Fprintln(p.errOut, "agentflow: "+why+" Press Enter to reject it.")
+		}
+		fmt.Fprint(p.out, "Press Enter to reject it: ")
+	default:
+		fmt.Fprint(p.out, "Press Enter to reject it: ")
+	}
+}
+
+// read arms the prompt after armDelay and waits for what ends it: its line
+// (got), the request being resolved, its expiry or the end of the session
+// (ended). It holds no lock while it waits.
+func (p *foregroundPrompt) read(id string, gone, done <-chan struct{}, expiry <-chan time.Time) (line lineResult, got, ended bool) {
 	arm := time.NewTimer(p.armDelay)
 	defer arm.Stop()
 	var lines <-chan lineResult // nil, so never ready, until armed
 	stop := func() {}
-	var line lineResult
-	got, ended := false, false
-	for waiting := true; waiting; {
+	defer func() { stop() }()
+	for {
 		select {
 		case <-arm.C:
 			p.flush()
 			lines, stop = p.lines.next()
 			if p.shown != nil {
-				p.shown(ask.ID)
+				p.shown(id)
 			}
-			continue
 		case line = <-lines:
-			got = true
+			return line, true, false
 		case <-gone:
-		case <-expiry.C:
+			return line, false, false
+		case <-expiry:
+			return line, false, false
 		case <-done:
-			ended = true
+			return line, false, true
 		}
-		waiting = false
 	}
-	stop()
-	p.mu.Lock()
-	answer := got && !p.resolved[ask.ID]
+}
+
+// wait ends the active prompt, and answers only when its line did. A yes read
+// after the screen's width changed answers nothing: the same request is printed
+// again, still the active one, so nothing comes between, and asked again.
+func (p *foregroundPrompt) wait(ask aisession.AskRecord, gone <-chan struct{}, done <-chan struct{}) {
+	expiry := time.NewTimer(time.Until(ask.ExpiresAt))
+	defer expiry.Stop()
+	var line lineResult
+	var answer, yes, ended bool
+	for {
+		var got bool
+		line, got, ended = p.read(ask.ID, gone, done, expiry.C)
+		p.mu.Lock()
+		answer = got && !p.resolved[ask.ID]
+		yes = answer && p.asked > 0 && !line.eof && strings.HasPrefix(strings.ToLower(line.text), "y")
+		if !yes {
+			break
+		}
+		if _, now := lookAt(p.columns, p.typedColumns, p.same); now == p.asked {
+			break
+		}
+		if !time.Now().Before(ask.ExpiresAt) {
+			answer, yes = false, false
+			break
+		}
+		// The rows were marked for another width.
+		fmt.Fprintf(p.out, widthChanged+"\n", ask.ID)
+		p.present(ask)
+		p.mu.Unlock()
+		if p.printed != nil {
+			p.printed(ask.ID)
+		}
+	}
 	p.resolved[ask.ID] = true
 	if !answer && !ended {
 		fmt.Fprintf(p.out, "\nRequest %s is no longer waiting.\n", ask.ID)
@@ -294,7 +366,7 @@ func (p *foregroundPrompt) wait(ask aisession.AskRecord, gone <-chan struct{}, d
 		return
 	}
 	d := aisession.Deny
-	if ask.CanAllow && !line.eof && strings.HasPrefix(strings.ToLower(line.text), "y") {
+	if yes {
 		d = aisession.Allow
 	}
 	if err := p.respond(ask, d); err != nil {
