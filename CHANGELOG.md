@@ -5,6 +5,46 @@ Conventional Commit messages by `scripts/changelog.sh`; do not edit it by hand.
 Features, fixes, performance changes, reverts and breaking changes are listed;
 docs, tests, CI and chores are not.
 
+## [0.68.0](https://github.com/ryanhelms/agentflow/compare/v0.67.0...v0.68.0) - 2026-11-30
+
+### Features
+
+- add worktree.base for the integration branch (#246) ([3b854c5](https://github.com/ryanhelms/agentflow/commit/3b854c518f3644c9da55d578997c6ad0af48b1e4))
+
+### Fixes
+
+- remove the causes of six flaky tests (#253) ([ae6d9be](https://github.com/ryanhelms/agentflow/commit/ae6d9bec183eff62ddb286b96bbac42c9c02e1b6))
+- add event bus and store soak tests and fix their findings (#249) ([870bc9f](https://github.com/ryanhelms/agentflow/commit/870bc9fd320950b441c4e2b2eb43a061e295b935))
+- add watcher soak tests, fix their findings and two flakes (#255) ([8d8c372](https://github.com/ryanhelms/agentflow/commit/8d8c372a9af653edb60ea23530dfb30dbec16c37))
+- harden pin, doctor and the installed-binary checks (#254) ([77a3a21](https://github.com/ryanhelms/agentflow/commit/77a3a2158b65ee465bcaf685d790aba3ebbd5272))
+- harden AI session reads, redaction and lost terminals (#248) ([52fea70](https://github.com/ryanhelms/agentflow/commit/52fea704fedd02f5640536d526f83d9432a60dad))
+- block pre-bash without a verified binary and fix launchers (#261) ([10e1c94](https://github.com/ryanhelms/agentflow/commit/10e1c94fd5f0b432c2284fc7078f50201375848b))
+- keep watching approvals created after the daemon starts (#262) ([3e264ca](https://github.com/ryanhelms/agentflow/commit/3e264caa56946db1a5a5fe1700ddfd3c250a61b5))
+- finish the AI drafts lane of phase 11 (#265) ([33fb7c9](https://github.com/ryanhelms/agentflow/commit/33fb7c9205b91cfcb1c6fc0006b2b47e082c785e))
+- let only a person enable a plugin that adds a harness (#271) ([5e0a92b](https://github.com/ryanhelms/agentflow/commit/5e0a92b56a7a9124f9b0383c933e6e98ee85ee05))
+- **gitx:** list reflog commits and refuse bare repos in discard (#272) ([7ddd8ce](https://github.com/ryanhelms/agentflow/commit/7ddd8cec1641de21cd9e576a6dcf597097d16484))
+- **gitx:** read global includeIf files before adding a worktree (#274) ([8066a10](https://github.com/ryanhelms/agentflow/commit/8066a10fad58755a033a3c06a01fb0c44ff6117f))
+- keep comments and warn on kept values in settings saves (#278) ([9bbc632](https://github.com/ryanhelms/agentflow/commit/9bbc63265f6047235546a9227932dfabc691a840))
+- rotate audit.log at 10 MiB (#276) ([db25497](https://github.com/ryanhelms/agentflow/commit/db25497952d0d859f4a3e53636d7e35a263f16bc))
+- refuse swapped settings folders and loosen on secops off (#275) ([8b44c28](https://github.com/ryanhelms/agentflow/commit/8b44c2801ca8ca5c2ab68a8a950e3ffd005b3f69))
+- **gitx:** batch loss reads and refuse more unlisted repo state (#283) ([6409c08](https://github.com/ryanhelms/agentflow/commit/6409c08a73496fbba6fbd984a5f4723c71dbb4b2))
+- see through wrapper options in the repository boundary (#270) ([7b33803](https://github.com/ryanhelms/agentflow/commit/7b33803ac0f904046a0edd6494263f13cb62b758))
+- **aicompare:** list invalid records and check worktree.root (#281) ([877525e](https://github.com/ryanhelms/agentflow/commit/877525e9daed80182ad2639fd410fe58f5cb3152))
+- name a pending console draft and find renamed-host consoles (#282) ([08072c9](https://github.com/ryanhelms/agentflow/commit/08072c9f2df3d673073a0260a2795eabcd765f20))
+- tighten session rules for reviews, names and accounts (#280) ([b87c493](https://github.com/ryanhelms/agentflow/commit/b87c493e8cd69cac1e95e6e5ed693d18af6136b0))
+- harden plugin writes, removal and command panics (#284) ([d67ca3e](https://github.com/ryanhelms/agentflow/commit/d67ca3e3a19b3d56e20c8c550473581a4fb03ee0))
+- project turn data and keep plugins to half the timeline (#285) ([3716f67](https://github.com/ryanhelms/agentflow/commit/3716f67a9a5c5a17171b45357b66da28b2a9feaa))
+- apply the account's approval window to ai confirmations (#286) ([edeb376](https://github.com/ryanhelms/agentflow/commit/edeb376da82b75d191fdcbc42620adc6c2c56115))
+- harden harness probes, sign-in commands and plugin names (#287) ([ace7f14](https://github.com/ryanhelms/agentflow/commit/ace7f142065f606ba48a8b09ed49249bf286098c))
+- show held plugins and restarted plugin approvals (#288) ([ebe32ad](https://github.com/ryanhelms/agentflow/commit/ebe32adf996f323e08159c029f7427669693ba26))
+- read heredoc commit messages and report stale launchers (#290) ([eef19d7](https://github.com/ryanhelms/agentflow/commit/eef19d7fad6d4a5e7afaf34a53dc00d6cf259d1e))
+- **#294:** fail closed before a prompt is sent and on escapes (#295) ([0071035](https://github.com/ryanhelms/agentflow/commit/00710355aacd5bc535e67bead142d29f8c014072))
+- **#294:** fix review leftovers in base, events and compares (#298) ([eb77289](https://github.com/ryanhelms/agentflow/commit/eb77289281eb06d3e276880a08e21b528715b98c))
+- audit every console page at three widths and schemes (#299) ([2485adb](https://github.com/ryanhelms/agentflow/commit/2485adbc86192ead1aeee6a056f39cbba1e00743))
+- **#294:** show a permission request's description whole (#302) ([3dc3453](https://github.com/ryanhelms/agentflow/commit/3dc3453f3de2ca13152c2e2f1ebe97665a9686aa))
+- **#294:** record a terminal's session if its leader exits fast (#303) ([494cf7d](https://github.com/ryanhelms/agentflow/commit/494cf7db5d48ba4fb3c2edd2f1c172d8e37a3528))
+- mark agent text and finish the phase 11 UI items (#301) ([bc103ff](https://github.com/ryanhelms/agentflow/commit/bc103fffa0a35b689ee2643682d983c577ac1abc))
+
 ## [0.67.0](https://github.com/ryanhelms/agentflow/compare/v0.66.0...v0.67.0) - 2026-11-30
 
 ### Features
