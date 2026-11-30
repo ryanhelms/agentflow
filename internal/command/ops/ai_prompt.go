@@ -214,7 +214,7 @@ func (p *foregroundPrompt) show(done <-chan struct{}) (aisession.AskRecord, <-ch
 			}
 			p.active, p.gone = ask.ID, make(chan struct{})
 			gone := p.gone
-			printAsk(p.out, ask)
+			printAskToAnswer(p.out, ask)
 			if ask.CanAllow {
 				fmt.Fprintf(p.out, "Allow once? [y/N] (denied at %s): ", ask.ExpiresAt.Local().Format("15:04:05"))
 			} else {
