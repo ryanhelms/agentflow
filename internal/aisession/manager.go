@@ -270,6 +270,13 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 	if gitDir == common && !draft {
 		return nil, refuse(RefusePrimaryCheckout, "Sessions run only in a task worktree, never in the primary checkout.", "Run agentflow start <task> --worktree and start the session in the worktree it prints.")
 	}
+	// Phase 11 A.7: owner answer 9 refuses every draft but a second
+	// opinion in the primary checkout. The ai layer checks it when the
+	// draft is asked for; this checks it again when the session starts, so
+	// a worktree that became the primary checkout in between is refused.
+	if gitDir == common && draft && r.Draft.Feature != FeatureReview {
+		return nil, refuse(RefusePrimaryCheckout, "Drafts run only in a task worktree, never in the primary checkout.", "Run agentflow start <task> --worktree and draft in the worktree it prints.")
+	}
 	workDirs, err := m.o.workDirs(ctx, root)
 	if err != nil {
 		return nil, refuse(RefuseUnsafeEnvironment, "agentflow cannot read which repositories the console serves, so it cannot keep their programs off the session PATH.",

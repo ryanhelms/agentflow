@@ -338,8 +338,13 @@ func sendFindings(ctx context.Context, call command.CLICall[aiReviewIn], d ai.Dr
 	if s.Ceiling == "" {
 		fmt.Println("Warning: " + aiwork.PersonRulesWarning)
 	}
+	prompt, left := aiwork.FindingsPrompt(d, aisession.MaxPrompt)
+	if left > 0 {
+		// Phase 11 A.5 (D10): the turn keeps its 4 KiB cap.
+		fmt.Printf("%d of the %d findings did not fit in one turn and are left out; the turn says so. Read them all with: agentflow ai status %s\n", left, len(d.Findings), printable(string(d.Session)))
+	}
 	inv, origin := reviewSendInvoker(), call.Env.Origin(a)
-	in := aiSendIn{Session: string(s.ID), Prompt: aiwork.FindingsPrompt(d, aisession.MaxPrompt), untrusted: true}
+	in := aiSendIn{Session: string(s.ID), Prompt: prompt, untrusted: true}
 	return call.Env.Confirm(false, func(token string) (any, error) {
 		next := in
 		next.ConfirmToken = token
