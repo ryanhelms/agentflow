@@ -66,7 +66,7 @@ func currentSettingsBackend() SettingsBackend {
 
 func (s *server) settingsCall() SettingsCall {
 	call := SettingsCall{Dir: s.repo.Dir, Worktree: bus.WorktreeID(strings.Trim(strings.TrimPrefix(s.worktreePath, "/w/"), "/"))}
-	if r := s.events; r != nil && r.bus != nil {
+	if r := s.liveEvents(); r != nil && r.bus != nil {
 		call.Repo = r.id
 		call.Publish = func(ctx context.Context, e bus.Event) error {
 			_, err := r.bus.Publish(ctx, e)

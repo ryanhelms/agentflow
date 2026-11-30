@@ -30,6 +30,10 @@ function Get-AgentflowInsideRepository([string]$Path) {
     $rooted = $p.StartsWith('/')
   }
   if (!$rooted) { return 'cannot be checked (its path is not absolute)' }
+  if ([IO.Path]::DirectorySeparatorChar -eq '\' -and ![IO.Directory]::Exists([IO.Path]::GetPathRoot($p))) {
+    # A missing drive (an unplugged disk, a disconnected share): nothing there can be checked.
+    return "cannot be checked (its drive $([IO.Path]::GetPathRoot($p)) does not exist)"
+  }
   $parts = $p -split '[\\/]'
   if ($parts -contains '.' -or $parts -contains '..') { return 'cannot be checked (its path has a . or .. folder)' }
   $profileDir = [Environment]::GetFolderPath('UserProfile').TrimEnd('\', '/')
@@ -60,6 +64,28 @@ function Get-AgentflowInsideRepository([string]$Path) {
   }
   return $null
 }
+function Get-AgentflowFullPath([string]$Path) {
+  # $Path in one spelling, so that forward slashes, a trailing separator and an 8.3 short
+  # name compare equal to the long form.
+  try { $full = [IO.Path]::GetFullPath($Path) } catch { return $Path.TrimEnd('\', '/') }
+  if ([IO.Path]::DirectorySeparatorChar -eq '\' -and $full.Contains('~')) {
+    # Windows matches a short name to its long entry, so a lookup by the short name
+    # returns the long one. A part that is not found stays as it is.
+    $root = [IO.Path]::GetPathRoot($full)
+    $long = $root
+    foreach ($part in $full.Substring($root.Length).Split('\')) {
+      if (!$part) { continue }
+      $name = $part
+      if ($part.Contains('~') -and [IO.Directory]::Exists($long)) {
+        $hit = @([IO.Directory]::GetFileSystemEntries($long, $part))
+        if ($hit.Count -eq 1) { $name = [IO.Path]::GetFileName($hit[0]) }
+      }
+      $long = [IO.Path]::Combine($long, $name)
+    }
+    $full = $long
+  }
+  return $full.TrimEnd('\', '/')
+}
 function Get-AgentflowCacheRoot {
   # The install cache root: %LOCALAPPDATA%\agentflow, or the account's own one when that
   # is inside a repository.
@@ -69,8 +95,9 @@ function Get-AgentflowCacheRoot {
     if ($own) { return $own }
     throw 'agentflow: LOCALAPPDATA is not set and the account has no local application data folder'
   }
-  $cache = Join-Path $env:LOCALAPPDATA 'agentflow'
-  if ($own -and $cache.TrimEnd('\', '/') -eq $own.TrimEnd('\', '/')) { return $cache }
+  # Not Join-Path: it stops on a drive that does not exist (#141.4).
+  $cache = [IO.Path]::Combine($env:LOCALAPPDATA, 'agentflow')
+  if ($own -and (Get-AgentflowFullPath $cache) -eq (Get-AgentflowFullPath $own)) { return $cache }
   $why = Get-AgentflowInsideRepository $cache
   if (!$why) { return $cache }
   if (!$own) { throw "agentflow: not using the cache $cache (from LOCALAPPDATA): it $why, and the account has no local application data folder to use instead" }
@@ -85,15 +112,18 @@ function Get-AgentflowActive([string]$CacheRoot) {
   $pointer = Join-Path $CacheRoot 'current.txt'
   if (!(Test-Path -LiteralPath $pointer -PathType Leaf)) { return $null }
   $active = ([string](Get-Content -LiteralPath $pointer -Raw)).Trim()
-  if (!$active -or (Split-Path -Parent $active) -ne $CacheRoot -or
+  if (!$active -or (Get-AgentflowFullPath (Split-Path -Parent $active)) -ne (Get-AgentflowFullPath $CacheRoot) -or
       (Split-Path -Leaf $active) -notmatch '^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$') {
     [Console]::Error.WriteLine("agentflow: ignoring the cache pointer ${pointer}: it does not name a version folder of $CacheRoot")
     return $null
   }
   $local = [Environment]::GetFolderPath('LocalApplicationData')
   $why = $null
-  if (!$local -or $CacheRoot.TrimEnd('\', '/') -ne (Join-Path $local 'agentflow').TrimEnd('\', '/')) {
+  if (!$local -or (Get-AgentflowFullPath $CacheRoot) -ne (Get-AgentflowFullPath (Join-Path $local 'agentflow'))) {
     $why = Get-AgentflowInsideRepository $CacheRoot
+  }
+  if (!$why -and (Test-Path -LiteralPath (Join-Path $active '.git'))) {
+    $why = "cannot be checked (its version folder $active holds a .git)"
   }
   if (!$why) {
     foreach ($item in @($active, (Join-Path $active 'agentflow.exe'))) {
@@ -115,7 +145,7 @@ function Get-AgentflowActive([string]$CacheRoot) {
 $cacheRoot = Get-AgentflowCacheRoot
 $pointer = Join-Path $cacheRoot 'current.txt'
 $active = Get-AgentflowActive $cacheRoot
-if ($active -and (!$tag -or $active -eq (Join-Path $cacheRoot $tag.Substring(1)))) { & (Join-Path $active 'agentflow.exe') @commandArgs; exit $LASTEXITCODE }
+if ($active -and (!$tag -or (Get-AgentflowFullPath $active) -eq (Get-AgentflowFullPath (Join-Path $cacheRoot $tag.Substring(1))))) { & (Join-Path $active 'agentflow.exe') @commandArgs; exit $LASTEXITCODE }
 
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
   [Console]::Error.WriteLine('agentflow: first run needs the GitHub CLI (gh) logged in to github.com')
@@ -133,7 +163,9 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
   [Console]::Error.WriteLine("agentflow: first run, installing $tag")
-  gh release download $tag --repo ryanhelms/agentflow --dir $tmp --pattern $pkg --pattern checksums.txt 2>&1 | ForEach-Object { [Console]::Error.WriteLine($_) }
+  # Windows PowerShell 5.1 turns a native command's stderr into errors, which 'Stop' would
+  # make fatal before the exit code is checked, so these calls run under 'Continue'.
+  & { $ErrorActionPreference = 'Continue'; gh release download $tag --repo ryanhelms/agentflow --dir $tmp --pattern $pkg --pattern checksums.txt 2>&1 } | ForEach-Object { [Console]::Error.WriteLine($_) }
   if ($LASTEXITCODE -ne 0) { throw "agentflow: download of $tag failed" }
 
   $want = (Select-String -LiteralPath (Join-Path $tmp 'checksums.txt') -Pattern " $([regex]::Escape($pkg))$").Line.Split(' ')[0]
@@ -142,11 +174,11 @@ try {
 
   # GitHub has no attestations for private repositories owned by a user, so a private
   # release is installed on its checksum alone. A failed visibility lookup still verifies.
-  $visibility = gh repo view ryanhelms/agentflow --json visibility -q .visibility 2>$null
+  $visibility = & { $ErrorActionPreference = 'Continue'; gh repo view ryanhelms/agentflow --json visibility -q .visibility 2>$null }
   if ($env:AGENTFLOW_INSECURE_SKIP_ATTESTATION -eq '1' -or ($LASTEXITCODE -eq 0 -and $visibility -eq 'PRIVATE')) {
     [Console]::Error.WriteLine('agentflow: private release, skipping build attestation (checksum verified)')
   } else {
-    gh attestation verify (Join-Path $tmp $pkg) --repo ryanhelms/agentflow --signer-workflow ryanhelms/agentflow/.github/workflows/release.yml 2>&1 | ForEach-Object { [Console]::Error.WriteLine($_) }
+    & { $ErrorActionPreference = 'Continue'; gh attestation verify (Join-Path $tmp $pkg) --repo ryanhelms/agentflow --signer-workflow ryanhelms/agentflow/.github/workflows/release.yml 2>&1 } | ForEach-Object { [Console]::Error.WriteLine($_) }
     if ($LASTEXITCODE -ne 0) { throw 'agentflow: build attestation did not verify, not installing' }
   }
 

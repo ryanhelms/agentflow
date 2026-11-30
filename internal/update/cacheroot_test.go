@@ -69,6 +69,12 @@ func (f *cacheFixture) cases() []struct {
 	want string
 } {
 	own := filepath.Join(f.account, ".cache", "agentflow")
+	// Outside Windows a link is followed and its target checked. On Windows a
+	// path through a link cannot be checked, as in agentflow.ps1, so it is not used (#244).
+	throughLink := filepath.Join(f.outside, "real", "agentflow")
+	if runtime.GOOS == "windows" {
+		throughLink = own
+	}
 	return []struct {
 		name string
 		env  map[string]string
@@ -85,7 +91,7 @@ func (f *cacheFixture) cases() []struct {
 		{"nothing set", map[string]string{}, own},
 		{"the account's own cache", map[string]string{"HOME": f.account}, own},
 		{"inside the dotfiles repository at the account home", map[string]string{"XDG_CACHE_HOME": f.account + "/xdg"}, filepath.Join(f.account, "xdg", "agentflow")},
-		{"a repository link to a folder outside", map[string]string{"XDG_CACHE_HOME": f.repo + "/to-outside"}, filepath.Join(f.outside, "real", "agentflow")},
+		{"a repository link to a folder outside", map[string]string{"XDG_CACHE_HOME": f.repo + "/to-outside"}, throughLink},
 		{"a dangling link into the repository", map[string]string{"XDG_CACHE_HOME": f.outside + "/dangling"}, own},
 		{"a dangling link as HOME", map[string]string{"HOME": f.outside + "/dangling"}, own},
 	}
@@ -280,6 +286,15 @@ func TestActiveBinaryMatchesLauncher(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := os.Symlink(filepath.Join(cache, "1.0.0"), filepath.Join(cache, "current")); err != nil {
+				t.Fatal(err)
+			}
+			return scenario{f.account, map[string]string{"XDG_CACHE_HOME": f.outside}, ""}
+		},
+		// A version folder that holds a .git is a checkout, never an installed release (#141.7).
+		"version folder holds a .git": func(t *testing.T) scenario {
+			f := newCacheFixture(t)
+			bin := installFixture(t, filepath.Join(f.outside, "agentflow"), "1.0.0")
+			if err := os.Mkdir(filepath.Join(filepath.Dir(bin), ".git"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			return scenario{f.account, map[string]string{"XDG_CACHE_HOME": f.outside}, ""}

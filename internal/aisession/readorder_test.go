@@ -37,7 +37,10 @@ func readAnswers(t *testing.T, log string, n int) []string {
 // is still denied resume_replay.
 func TestLateReplayedRequestIsDenied(t *testing.T) {
 	script := acptest.MultiTurn()
-	script.Load = append([]acptest.Step{asyncRead("{cwd}/README.md")}, script.Load[0])
+	// The fake sends an Async ask from a goroutine: the pause lets it write
+	// the read before the load is answered, so it is a replayed request and
+	// not one read after the first prompt (the CI flake).
+	script.Load = append([]acptest.Step{asyncRead("{cwd}/README.md"), {Sleep: "300ms"}}, script.Load[0])
 	script.Steps = []acptest.Step{{Sleep: "3s"}} // turn 1 runs while the read is handled
 	r := newDraftRig(t, script, aisessiontest.Settings{AgentStart: true})
 	ctx := person(context.Background())

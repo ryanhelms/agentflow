@@ -13,10 +13,27 @@ set -eu
 # one used. A dangling link cannot be checked. Only the file system is read, never git,
 # so GIT_DIR and the other git variables cannot change the answer. Messages go to stderr.
 af_account_home() { # the account's home from the user database, never $HOME
-  af_u=$(id -un 2>/dev/null) || return 1
-  case $af_u in '' | -* | *[!A-Za-z0-9._-]*) return 1 ;; esac
-  af_h=
-  eval "af_h=~$af_u"
+  af_u=$(id -un 2>/dev/null) || af_u=
+  case $af_u in
+    '' | -* | *[!A-Za-z0-9._-]*) ;;
+    *)
+      af_h=
+      eval "af_h=~$af_u"
+      case $af_h in /*) printf '%s\n' "$af_h"; return 0 ;; esac
+      ;;
+  esac
+  # A name ~ cannot expand safely (an SSSD or AD name with an @), or an account the shell
+  # does not find: ask NSS by user ID, by absolute path, as the Go side does.
+  af_i=$(id -u 2>/dev/null) || return 1
+  case $af_i in '' | *[!0-9]*) return 1 ;; esac
+  if [ ! -x /usr/bin/getent ]; then return 1; fi
+  af_h=$(/usr/bin/getent passwd "$af_i" 2>/dev/null) || return 1
+  af_h=${af_h%%"
+"*}
+  af_e=${af_h#*:*:}
+  if [ "${af_e%%:*}" != "$af_i" ]; then return 1; fi
+  af_e=${af_e#*:*:*:}
+  af_h=${af_e%%:*}
   case $af_h in /*) printf '%s\n' "$af_h" ;; *) return 1 ;; esac
 }
 af_physical() { # the absolute, physical form of $1, which need not exist
@@ -98,6 +115,10 @@ af_installed() { # prints the checked binary under the cache root $1 (from af_ca
   af_a=$(af_account_home) || af_a=
   af_k=$(af_physical "$1") || af_k=-
   af_v=$(af_physical "$1/current") || af_v=
+  if [ -n "$af_v" ] && { [ -e "$af_v/.git" ] || [ -L "$af_v/.git" ]; }; then
+    printf 'agentflow: not running %s: its version folder %s holds a .git\n' "$1/current/agentflow" "$af_v" >&2
+    return 1
+  fi
   af_n=${af_v##*/}
   case $af_n in
     *[!0-9A-Za-z.+-]* | '') af_n= ;;

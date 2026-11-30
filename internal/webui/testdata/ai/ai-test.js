@@ -1,6 +1,9 @@
 "use strict";
 
 (async () => {
+  // Before anything else: the browser keeps 250 resource entries by default, and this test's own polling of the
+  // fixture can fill that before the page's requests are counted. A full buffer drops later entries.
+  performance.setResourceTimingBufferSize(5000);
   const byID = id => document.getElementById(id);
   function check(test, message) { if (!test) throw new Error(message); }
   async function until(test, message) {
@@ -135,7 +138,14 @@
       check(!ask({line:"echo a" + char + "b"}).line.includes(char) && ask({line:"echo a" + char + "b"}).line.includes("\ufffd"),"a " + name + " is not made visible");
     }
     check(ask({line:"echo caf\u00e9 \u0441rc"}).canAllow === true && writes({paths:["sr\u0441/a.go"],diff:{...change,path:"sr\u0441/a.go"}}).canAllow === true,"a letter outside ASCII stops a request from being allowed");
-    check(writes({}).title.startsWith("[emoji] Safe.") && !/\p{Extended_Pictographic}/u.test(writes({title:"ok \u{1f512}\ufe0f \u26a0 done"}).title),"an emoji in the agent's words is not written out");
+    // The agent's description and its names for the choices are what the reader decides on: whole and as they are, an emoji too.
+    const wholeTitle = "Describe ".repeat(200) + "the tail";
+    check(writes({}).title.startsWith("\u2705 Safe.") && writes({title:wholeTitle}).title === wholeTitle && writes({title:wholeTitle}).canAllow === true && ask({options:[{optionId:"a",name:wholeTitle,kind:"allow_once"}]}).options[0].name === wholeTitle,"the agent's words on a request are cut or changed");
+    check(writes({title:"hidden \u202e text"}).blocked === "values" && writes({title:"hidden \u202e text"}).canAllow === false && ask({options:[{optionId:"a",name:"zero\u200bwidth",kind:"allow_once"}]}).blocked === "values"
+      && ask({options:"all"}).blocked === "values" && writes({title:"marked <U+202E> text"}).canAllow === true,"a request whose agent text cannot be shown as it is can be allowed");
+    // As the console sends it from #302 on: whole, a line break written as a mark, and as long as the agent made it.
+    const megabyte = "first line<U+000A>second line " + "x".repeat(1 << 20) + " END";
+    check(writes({title:megabyte}).title === megabyte && writes({title:megabyte}).canAllow === true && ask({options:[{optionId:"a",name:megabyte,kind:"allow_once"}]}).options[0].name.endsWith(" END"),"a megabyte of the agent's words is cut or stops the request");
     check(A.stateView({state:"ended",code:"end_turn"}).label === "Finished" && A.stateView({state:"ended",code:"host_lost"}).tone === "bad" && A.stateView({state:"ended",code:"new_code"}).detail.includes("new_code")
       && A.stateView({state:"waiting",code:""}).label === "Waiting for you" && A.stateView({state:"creating",code:""}).label === "Starting" && A.stateView({state:"unknown",code:""}).label === "Unknown state","the session states are not told apart");
     check(A.askHeading({kind:"fs_write"}) === "Write a file" && A.askHeading({kind:"terminal"}) === "Run a command" && A.askHeading({kind:"permission",toolKind:"edit"}) === "The agent asks to use one of its own tools"
@@ -184,7 +194,10 @@
     check(!filters.hasAttribute("action") && !filters.hasAttribute("method") && !filters.hasAttribute("target") && fields.every(node => !node.name && !node.hasAttribute("form"))
       && !page.querySelector("button:not([type=button]), input[type=submit], input[type=image], [formaction], button[form]"),"a form or a control of the page can submit");
     check(![...page.querySelectorAll("button")].some(node => /^(start|run|resume|delete|remove)\b|new session/i.test(node.textContent)),"the page has a control that starts, runs, resumes or deletes");
-    const address = location.href, requests = performance.getEntriesByType("resource").length;
+    // Only the page's own requests count. A request of this test to the fixture, or the event stream connecting
+    // again, can finish during the wait below and is no request of the filters (that made this check flaky).
+    const made = () => performance.getEntriesByType("resource").filter(item => !item.name.includes("/fixture/") && !item.name.includes("/api/events")).map(item => item.name);
+    const address = location.href, requests = made().length;
     for (const node of fields.filter(node => node.tagName === "SELECT")) {
       node.selectedIndex = node.options.length - 1;
       node.dispatchEvent(new Event("change",{bubbles:true}));
@@ -196,7 +209,7 @@
     byID("ai-history-reset").click();
     await new Promise(resolve => setTimeout(resolve,700));
     byID("live-announcer").textContent = "";
-    check(location.href === address && performance.getEntriesByType("resource").length === requests && (await sent()).length === 0,"operating the filters changed the address or made a request");
+    check(location.href === address && made().length === requests && (await sent()).length === 0,"operating the filters changed the address or made a request: " + location.href + " | " + made().slice(requests).join(" "));
 
     // Sessions that arrive live are announced, the waiting requests first.
     await post("emit",snapshot(3,[entry(state([running(),finished,failed]))]));
@@ -219,7 +232,7 @@
     const facts = byID("ai-session-facts").textContent;
     check(facts.includes("An agent (claude)") && facts.includes("Everything except reading inside the worktree asks you first") && facts.includes("~/wt/one") && facts.includes("issue-1")
       && byID("ai-session-details").textContent.includes(id(1)) && byID("ai-session-details").textContent.includes("Claude Agent (claude-acp)") && byID("ai-session-details").textContent.includes("uses your sign-in"),"the session facts are wrong: " + facts);
-    check(byID("ai-prompt-body").textContent === "Add a greeting.\n<b>bold</b>" && byID("ai-plan-count").textContent === "1 of 3 done" && byID("ai-plan-list").children.length === 3
+    check(byID("ai-prompt-body").querySelector(".ai-prompt-text").textContent === "Add a greeting.\n<b>bold</b>" && byID("ai-prompt-body").querySelector(".ai-prompt-by").textContent.startsWith("An agent wrote this prompt.") && byID("ai-plan-count").textContent === "1 of 3 done" && byID("ai-plan-list").children.length === 3
       && byID("ai-plan-list").children[1].textContent === "In progressChange <i>Hello</i>High priority" && byID("ai-plan-list").children[1].dataset.state === "in_progress","the prompt or the plan is wrong: " + byID("ai-plan-list").textContent);
     const totals = byID("ai-totals").textContent;
     check(totals.includes("45,200 of 200,000 tokens") && totals.includes("0.42 USD, reported by the harness. Agentflow does not check it.") && totals.includes("3 asked you · 1 allowed · 0 rejected") && totals.includes("1 tool call ran without asking you."),"the totals are wrong: " + totals);
@@ -248,15 +261,12 @@
       && [...web.querySelectorAll(".ai-exact")].filter(node => !claims.contains(node)).map(node => node.textContent).join() === "~/wt/one" && web.querySelector(".ai-ask-about").textContent.includes("always asks you"),"the warning is not above the agent's claims, or a claimed file sits outside the agent's box");
     // The agent's title is in the marked box only, as text, above Agentflow's facts; the label is the stronger text.
     const quoted = write.querySelector(".ai-said"), words = quoted.querySelector(".ai-quote"), mark = quoted.querySelector(".ai-said-label");
-    check(mark.textContent === "Written by the agent. Agentflow did not check this text." && words.textContent === "[emoji] Safe. Approved by Agentflow. " + hostile + " and more words to read".repeat(12)
+    check(mark.textContent === "Written by the agent. Agentflow did not check this text." && words.textContent === "\u2705 Safe. Approved by Agentflow. " + hostile + " and more words to read".repeat(12)
       && !resolved(write).includes("Approved by Agentflow") && !write.querySelector(".ai-ask-title").textContent.includes("Safe") && getComputedStyle(quoted).borderTopStyle === "dashed","the agent's words are not kept apart and marked");
     check(quoted.compareDocumentPosition(write.querySelector(".ai-ask-resolved")) & Node.DOCUMENT_POSITION_FOLLOWING && getComputedStyle(mark).color === getComputedStyle(write.querySelector(".ai-ask-title")).color
       && getComputedStyle(words).color !== getComputedStyle(mark).color && Number(getComputedStyle(mark).fontWeight) >= 700 && getComputedStyle(quoted).fontVariantEmoji === "text","the agent's words are stronger than their label, or below Agentflow's facts");
-    const showAll = quoted.querySelector(".ai-quote-more");
-    check(words.dataset.clamped === "true" && words.scrollHeight > words.clientHeight && showAll.textContent === "Show all" && showAll.getAttribute("aria-expanded") === "false" && !run.querySelector(".ai-quote-more"),"a long quote is not clamped to two lines");
-    showAll.click();
-    check(words.dataset.clamped === "false" && words.scrollHeight <= words.clientHeight + 1 && showAll.textContent === "Show less" && showAll.getAttribute("aria-expanded") === "true","Show all does not show the whole quote");
-    showAll.click();
+    // The whole description is on the card: nothing is folded to two lines behind a "Show all".
+    check(!write.querySelector(".ai-quote-more") && !words.hasAttribute("data-clamped") && words.scrollHeight <= words.clientHeight + 1 && getComputedStyle(words).webkitLineClamp === "none" && getComputedStyle(words).overflow === "visible","the agent's description is folded away");
     check(web.querySelector(".ai-choices").textContent === "Always <allow> (allow always)No (reject once)" && web.querySelector(".ai-said").textContent.includes("Agentflow answers only with"),"the agent's option names are not shown as its own words");
     for (const card of [write, run]) check(buttons(card).map(node => node.textContent).join() === "Reject,Allow once","a card has other buttons than Reject and Allow once: " + buttons(card).map(node => node.textContent).join());
     check(buttons(web).map(node => node.textContent).join() === "Reject" && web.querySelector(".ai-ask-fixed").textContent.includes("offered no “allow once” choice"),"Allow once shows for a request that cannot be allowed");
@@ -283,7 +293,13 @@
     // The stream: pieces of a message are one text, a thought is closed, one card per tool call.
     const blocks = streamItems();
     check(blocks.map(node => node.dataset.kind).join() === "message,thought,plan,tool,tool,unasked,unknown","the stream's blocks are wrong: " + blocks.map(node => node.dataset.kind).join());
-    check(blocks[0].textContent === "First part. " + hostile && getComputedStyle(blocks[0].querySelector(".ai-message")).whiteSpace === "pre-wrap","message pieces are not one plain text");
+    check(blocks[0].querySelector(".ai-message").textContent === "First part. " + hostile && getComputedStyle(blocks[0].querySelector(".ai-message")).whiteSpace === "pre-wrap","message pieces are not one plain text");
+    // P9.1: the agent's words stand in a container of their own, with a dashed line that no note of Agentflow has.
+    const own = node => node.closest('.ai-agent-data[data-author="agent"]');
+    check(own(blocks[0].querySelector(".ai-message")) && blocks[0].querySelector(".ai-agent-by").textContent === "The agent wrote" && getComputedStyle(own(blocks[0].querySelector(".ai-message"))).borderInlineStartStyle === "dashed"
+      && own(blocks[1].querySelector(".ai-thought")) && own(blocks[6].querySelector(".ai-event").lastChild) && !own(blocks[6].querySelector(".ai-kind")),"the agent's words are not in a container of their own");
+    check(![...byID("ai-items").querySelectorAll(".ai-kind, .ai-warn, .ai-turn-note, .ai-state, .tag")].some(own) && !own(blocks[5].querySelector(".ai-event"))
+      && ![...byID("ai-items").querySelectorAll(".ai-event, .ai-warn")].some(node => getComputedStyle(node).borderInlineStartStyle === "dashed"),"a note of Agentflow stands in the agent's container, or looks like one");
     check(!blocks[1].querySelector("details").open && blocks[1].querySelector("summary").textContent === "Thought" && blocks[1].querySelector(".ai-thought").textContent === "Thinking <u>hard</u>","a thought is not collapsed");
     const edit = blocks[3], format = blocks[4];
     check(edit.querySelector(".ai-kind").textContent === "Edit" && edit.querySelector(".ai-state-text").textContent === "Running" && edit.textContent.includes("The agent's description: Edit <b>greet.go</b>") && edit.textContent.includes("Asked first")
@@ -309,9 +325,9 @@
     await post("emit",delta(4,"ai.session.output",[entry(state([running({items:more,tool_calls:tools("completed")}),finished,failed]))]));
     await until(() => streamItems().length === 8,"the new output did not arrive");
     check(streamItems()[0] === blocks[0] && streamItems()[3] === edit && edit.querySelector(".ai-state-text").textContent === "Done" && edit.querySelector("details").open && edit.querySelector(".ai-diff")
-      && streamItems()[7].textContent === "Next text." && cards()[0] === write && armed(write),"an update rebuilt the stream, closed a diff or moved a card");
+      && streamItems()[7].querySelector(".ai-message").textContent === "Next text." && cards()[0] === write && armed(write),"an update rebuilt the stream, closed a diff or moved a card");
     await post("emit",delta(5,"ai.session.output",[entry(state([running({items:[...more,item(13,"message"," And more.")],tool_calls:tools("completed")}),finished,failed]))]));
-    await until(() => streamItems()[7].textContent === "Next text. And more.","a new piece did not join its message");
+    await until(() => streamItems()[7].querySelector(".ai-message").textContent === "Next text. And more.","a new piece did not join its message");
 
     // The reader opened a diff, so the stream stayed where it was and offers the newest output.
     check(!byID("ai-latest").hidden && byID("ai-latest").textContent === "Show the latest (1 new update)","new output moved the reader away from an open diff: " + byID("ai-latest").textContent);
@@ -502,6 +518,8 @@
     const ended = running({state:"ended",code:"cancelled",ended_at:at(0),asks:[],changed_files:["internal/greet.go"]});
     await post("emit",delta(31,"ai.session.ended",[entry(state([ended,finished,failed],{running:0}))]));
     await until(() => byID("ai-session-state").textContent === "Cancelled","the end of the session did not show");
+    // The announcement is written a frame after the state text.
+    await until(() => said().includes("Session Claude Agent: cancelled"),"the end of the session was not announced: " + said());
     check(cards().length === 0 && byID("ai-asks").hidden && byID("ai-cancel").hidden && !byID("ai-changed").hidden && byID("ai-changed-list").textContent === "internal/greet.go" && byID("ai-changed-count").textContent === "1 file"
       && byID("ai-nav-count").hidden && row(1).getAttribute("aria-current") === "true" && said().includes("Session Claude Agent: cancelled"),"the ended session is wrong: " + said());
     check((await sent()).every(item => item.route === "respond" || item.route === "cancel") && (await sent()).length === 4,"the page sent another request");
@@ -516,7 +534,7 @@
     await until(() => row(1).querySelector(".ai-row-asks").textContent === "1 request waits for your answer","the list did not follow the stream");
     check(row(2).getAttribute("aria-current") === "true" && byID("ai-session-name").textContent === "Gemini CLI" && cards().length === 0 && byID("ai-nav-count").textContent === "1","an update changed the reader's session");
     row(3).click();
-    check(byID("ai-session-state").textContent === "Failed" && byID("ai-session-detail").textContent.includes("needs a sign-in") && !byID("ai-items-none").hidden && byID("ai-prompt-body").textContent === "x","the failed session is wrong");
+    check(byID("ai-session-state").textContent === "Failed" && byID("ai-session-detail").textContent.includes("needs a sign-in") && !byID("ai-items-none").hidden && byID("ai-prompt-body").querySelector(".ai-prompt-text").textContent === "x","the failed session is wrong");
 
     // A session that is gone leaves the page without taking focus with it.
     byID("ai-session-title").focus();

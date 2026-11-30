@@ -271,7 +271,8 @@ const (
 )
 
 // Request is one agent request, as agentflow resolved it. Title, ToolKind,
-// ToolCallID and Options are the agent's words (sanitized, display only);
+// ToolCallID and Options are the agent's words (display only): Title and
+// the option names as the harness sent them, the rest sanitized;
 // everything else agentflow worked out itself.
 type Request struct {
 	Session    ID
@@ -453,8 +454,8 @@ type AskRecord struct {
 	Kind       Kind                   `json:"kind"`
 	ToolCallID string                 `json:"tool_call,omitempty"`
 	ToolKind   acp.ToolKind           `json:"tool_kind,omitempty"`
-	Title      string                 `json:"title,omitempty"` // the agent's words, sanitized
-	Options    []acp.PermissionOption `json:"options,omitempty"`
+	Title      string                 `json:"title,omitempty"`   // the agent's words, whole and marked (VisibleRaw)
+	Options    []acp.PermissionOption `json:"options,omitempty"` // each name whole and marked (VisibleRaw)
 	// Paths are worktree-relative, or "~/..." outside the worktree.
 	Paths []string `json:"paths,omitempty"`
 	// ResolvedPaths, set when a link moves any of Paths elsewhere in the
@@ -767,6 +768,12 @@ type StartRequest struct {
 	// Detach hosts the session in a detached `ai host` process. A session
 	// an agent starts is always detached.
 	Detach bool
+	// Preview is for Prepare only, as a dry run asks (phase 11 P8.3,
+	// owner answer Q8): when the account layer routes the draft's feature
+	// to another harness, Prepare returns the plan with that refusal in
+	// Plan.WouldRefuse instead of refusing. Start refuses a request with
+	// Preview set; nothing is ever started from one.
+	Preview bool
 	// Draft makes the session a draft (phase 8); nil for ai run.
 	Draft *DraftStart
 	// Delegate runs the session in a delegation's worktree (phase 9); Dir
@@ -918,6 +925,9 @@ type Plan struct {
 	ControlFiles []string `json:"control_files,omitempty"`
 	Prompt       string   `json:"prompt"` // the first 4 KiB
 	Detached     bool     `json:"detached"`
+	// WouldRefuse, on a preview only, is the refusal a real start would
+	// get from the account layer (feature_off_account).
+	WouldRefuse *Refusal `json:"would_refuse,omitempty"`
 	// Resumes, for a resume (phase 10A), is the session it continues.
 	Resumes *ResumePlan `json:"resumes,omitempty"`
 }

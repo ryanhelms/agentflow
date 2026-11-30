@@ -524,7 +524,7 @@ func policyLink(c *check) {
 		if e.next == ([2]string{}) {
 			continue
 		}
-		if e.field.Meta.Loosens != config.LoosensNone {
+		if e.field.Meta.Loosens != config.LoosensNone || e.layer == config.FieldRepo && len(e.keys) > 0 && e.keys[0] == "secops" {
 			if msg := loosening(e.prior, e.next, c.rulePlugins()); msg != "" {
 				e.loosens = msg
 				c.add(SeverityInfo, e, CodeLoosens, msg)
@@ -663,6 +663,12 @@ func loosening(before, after [2]string, rules rulePlugins) string {
 			return fmt.Sprintf("Stops protecting %s.", branch)
 		}
 	}
+	// Turning SecOps off stops agentflow reading security findings (R36),
+	// and so does an empty list of finding sources (the coordinator's
+	// restrictive reading of R36).
+	if before[1] != after[1] && readsFindings(before[1]) && !readsFindings(after[1]) {
+		return "Turns off SecOps, so agentflow stops reading security findings for triage."
+	}
 	// Harness toggles compare effective values: nil means on.
 	switch {
 	case b.autoProbe && !a.autoProbe:
@@ -778,4 +784,24 @@ func effectLink(c *check) {
 			c.add(SeverityInfo, e, CodeApplies, "Applies to worktrees created from now on.")
 		}
 	}
+}
+
+// readsFindings reports whether the repository file content has agentflow
+// read security findings: SecOps selects a provider other than none, and
+// its finding sources (secops.settings.findings, or the provider's default
+// when unset) are not an empty list. A value that cannot be read counts as
+// reading, so only a clear "off" loosens.
+func readsFindings(content string) bool {
+	if selectedProvider(content, "secops") == "none" {
+		return false
+	}
+	raw, set, err := consolecfg.LayerValue(content, []string{"secops", "settings", "findings"})
+	if err != nil || !set || string(canonical(raw)) == "null" {
+		return true
+	}
+	var list []any
+	if json.Unmarshal(raw, &list) != nil {
+		return true
+	}
+	return len(list) > 0
 }

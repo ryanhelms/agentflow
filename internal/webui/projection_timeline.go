@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/ryanhelms/agentflow/internal/aisession"
@@ -101,10 +103,23 @@ func (p *timelineProjection) State(ctx context.Context, key ProjectionKey) (json
 	return json.Marshal(st)
 }
 
-// events reads the repository's newest timelineWindow stored events and
-// keeps the op.*, approval.* and plugin.annotation.added ones, oldest
-// first. cut is true when older
-// events exist that were not read.
+// timelineScan caps how far back the projection reads, in windows.
+const timelineScan = 4
+
+// timelineShare is the most of the window one source keeps while other
+// sources have events in it (ADR "Phase 11 decisions", D6). All plugins
+// together count as one source (shareGroup).
+const timelineShare = timelineWindow / 2
+
+// events reads the repository's stored events back from the newest and
+// keeps the ones of the timeline's topics, oldest first: at most
+// timelineWindow of them, each source (Event.Source; all plugins together
+// count as one) at most timelineShare while another source has events
+// among them (P5.2). It reads the newest window of the store, and older
+// windows, up to timelineScan in all, only while the plugins hold more than
+// their share, so that plugins publishing at their full rate cannot push
+// other sources' operations out. cut is true when
+// older events exist that were not read, or matching events were left out.
 func (p *timelineProjection) events(ctx context.Context) (events []bus.Event, cut bool, err error) {
 	s := p.repo.store
 	if s == nil {
@@ -114,35 +129,130 @@ func (p *timelineProjection) events(ctx context.Context) (events []bus.Event, cu
 	if err != nil {
 		return nil, false, err
 	}
-	from := bus.Cursor{}
-	if newest := head[p.repo.id]; newest > timelineWindow {
-		from[p.repo.id] = newest - timelineWindow
-		cut = true
-	}
 	topics := p.Topics()
-	read := func(from bus.Cursor) error {
-		for e, err := range s.ReadFrom(ctx, from) {
+	// read returns the matching events with from < Seq <= to, oldest first,
+	// and from as read: 0 when the store no longer has the events after
+	// the asked from.
+	read := func(from, to uint64) ([]bus.Event, uint64, error) {
+		var out []bus.Event
+		cursor := bus.Cursor{}
+		if from > 0 {
+			cursor[p.repo.id] = from
+		}
+		for e, err := range s.ReadFrom(ctx, cursor) {
+			if errors.Is(err, store.ErrCursorExpired) && from > 0 {
+				// Fewer events are retained than asked for: read what is
+				// left.
+				return read0(ctx, s, p.repo.id, topics, to)
+			}
 			if err != nil {
-				return err
+				return nil, from, err
+			}
+			if e.Seq > to {
+				break
 			}
 			// The store holds one repository; the check keeps the
 			// timeline to it whatever a store returns.
 			if e.Repo == p.repo.id && bus.MatchAny(topics, e) {
-				events = append(events, e)
+				out = append(out, e)
 			}
 		}
-		return nil
+		return out, from, nil
 	}
-	err = read(from)
-	if errors.Is(err, store.ErrCursorExpired) {
-		// Fewer events are retained than the window: read what is left.
-		events = events[:0]
-		err = read(bus.Cursor{})
+	var found []bus.Event // newest first
+	to := head[p.repo.id]
+	for range timelineScan {
+		if to == 0 {
+			break
+		}
+		from := uint64(0)
+		if to > timelineWindow {
+			from = to - timelineWindow
+		}
+		chunk, start, err := read(from, to)
+		if err != nil {
+			return nil, false, err
+		}
+		for i := len(chunk) - 1; i >= 0; i-- {
+			found = append(found, chunk[i])
+		}
+		to = start
+		if !pluginOverShare(found) {
+			break
+		}
 	}
-	if err != nil {
-		return nil, false, err
+	kept, capped := shareWindow(found)
+	slices.Reverse(kept)
+	return kept, to > 0 || capped, nil
+}
+
+// read0 reads the matching events with Seq <= to from the oldest retained.
+func read0(ctx context.Context, s store.Store, repo bus.RepoID, topics []bus.Topic, to uint64) ([]bus.Event, uint64, error) {
+	var out []bus.Event
+	for e, err := range s.ReadFrom(ctx, bus.Cursor{}) {
+		if err != nil {
+			return nil, 0, err
+		}
+		if e.Seq > to {
+			break
+		}
+		if e.Repo == repo && bus.MatchAny(topics, e) {
+			out = append(out, e)
+		}
 	}
-	return events, cut, nil
+	return out, 0, nil
+}
+
+// shareGroup is the share a source counts against: all plugins together
+// share one, so several plugins publishing at once cannot push other
+// sources' operations out either; any other source has its own.
+func shareGroup(source string) string {
+	if strings.HasPrefix(source, plugin.OriginPrefix) {
+		return plugin.OriginPrefix
+	}
+	return source
+}
+
+// pluginOverShare reports whether the plugins' events, together, are more
+// than their share of events, newest first.
+func pluginOverShare(events []bus.Event) bool {
+	n := 0
+	for _, e := range events {
+		if shareGroup(e.Source) == plugin.OriginPrefix {
+			if n++; n > timelineShare {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// shareWindow keeps, from events newest first, at most timelineWindow, each
+// share group (shareGroup) at most timelineShare while another group has
+// events among them. capped reports whether a group was held to its share.
+func shareWindow(events []bus.Event) (kept []bus.Event, capped bool) {
+	groups := map[string]bool{}
+	for _, e := range events {
+		groups[shareGroup(e.Source)] = true
+	}
+	limit := timelineWindow
+	if len(groups) > 1 {
+		limit = timelineShare
+	}
+	count := map[string]int{}
+	for _, e := range events {
+		if len(kept) == timelineWindow {
+			return kept, true // more matching events than the window
+		}
+		g := shareGroup(e.Source)
+		if count[g] == limit {
+			capped = true
+			continue
+		}
+		count[g]++
+		kept = append(kept, e)
+	}
+	return kept, capped
 }
 
 // timelineEvent is one op.* or approval.* event, decoded.

@@ -17,6 +17,18 @@ type lexed struct {
 	subs   []string
 }
 
+// words returns the words of l without its operators, as env -S splits its
+// value: env runs them as one command.
+func (l lexed) words() []string {
+	var out []string
+	for _, t := range l.tokens {
+		if t.op == "" {
+			out = append(out, t.word)
+		}
+	}
+	return out
+}
+
 // lex splits a shell command line into words and operators. It honours single
 // and double quotes, backslash escapes, comments, heredocs (whose bodies are
 // skipped) and $(...) or `...` substitutions (returned in subs). It is not a full

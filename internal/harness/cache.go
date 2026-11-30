@@ -351,8 +351,8 @@ func cacheClean(r ProbeRecord) (ProbeRecord, error) {
 		if m.Type != signInAgent && m.Type != signInTerminal {
 			continue
 		}
-		if m.Command != "" && !signInCommandSafe(m.Command) {
-			m.Command, m.Unsafe = "", true
+		if m.Command != "" && !signInCommandSafe(m.Command) || m.PowerShell != "" && !signInPowerShellSafe(m.PowerShell) {
+			m.Command, m.PowerShell, m.Unsafe = "", "", true
 		}
 		signIn = append(signIn, m)
 	}

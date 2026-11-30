@@ -58,6 +58,9 @@
   const shows = (key, name) => { const node = fact(key,name); return node && !node.hidden ? node.textContent : ""; };
   const part = (key, name) => card(key).querySelector('[data-part="' + name + '"]');
   const commands = node => [...node.querySelectorAll(".hn-command code")].map(code => code.textContent);
+  // The console writes announcements in the next animation frame and joins those
+  // still waiting for it, while the cards change at once. Wait for each one
+  // before causing the next, even where the cards already show the change.
   const said = () => byID("live-announcer").textContent;
   const label = () => byID("stream-label").textContent;
   const visible = node => getComputedStyle(node).display !== "none";
@@ -138,7 +141,7 @@
     check(!document.querySelector("#page-harnesses input, #page-harnesses select, #page-harnesses textarea, #page-harnesses form"),"the page has a control that edits a setting");
     check(!byID("harnesses-skipped").hidden && byID("harnesses-skipped-title").textContent === "2 PATH entries skipped" && byID("harnesses-skipped-list").children.length === 2
       && byID("harnesses-skipped-list").children[0].textContent === "~/GitHub/agentflow/bin inside a repository Agentflow is working in","the skipped PATH entries are wrong: " + byID("harnesses-skipped-list").textContent);
-    check(!byID("harnesses-problems").hidden && byID("harnesses-problems-title").textContent === "1 harness definition has a problem" && byID("harnesses-problem-list").textContent === "codex-acp from your settings command \"npx\" is a package runner launcher","the problems are wrong: " + byID("harnesses-problem-list").textContent);
+    check(!byID("harnesses-problems").hidden && byID("harnesses-problems-title").textContent === "1 harness definition has a problem" && byID("harnesses-problem-list").textContent === "codex-acp from your settings command \"npx\" is a package runner. Reason code launcher.","the problems are wrong: " + byID("harnesses-problem-list").textContent);
 
     // A ready native harness: its facts, no fix, sign-in not known with guidance kept closed.
     check(card("gemini").dataset.mark === "ready" && card("gemini").dataset.kind === "native" && shows("gemini","status") === "Ready" && fact("gemini","status").dataset.state === "good" && shows("gemini","name") === "Gemini CLI"
@@ -147,7 +150,7 @@
     check(fact("gemini","runs").textContent === "gemini --acp" && fact("gemini","runs").querySelectorAll("code").length === 2 && shows("gemini","path") === "~/.local/bin/gemini" && fact("gemini","base").parentNode.hidden && part("gemini","fix").hidden,"the command, path or fix of the ready card is wrong");
     check(shows("gemini","auth") === "Sign-in not known" && fact("gemini","auth").dataset.state === "unknown" && shows("gemini","auth-detail") === "Agentflow has no verified way to check sign-in for this harness."
       && !part("gemini","methods").open && shows("gemini","methods-title") === "How to sign in (2 ways)" && part("gemini","methods").querySelectorAll("li").length === 2 && commands(part("gemini","methods")).length === 0
-      && part("gemini","methods").textContent.includes("Start Gemini CLI in your terminal and sign in with its own login, then probe again."),"the sign-in guidance of an unchecked harness is wrong");
+      && part("gemini","methods").textContent.includes("Start Gemini CLI in your terminal, sign in there, then probe again."),"the sign-in guidance of an unchecked harness is wrong");
     check(fact("gemini","state").textContent === "Native ok" && fact("gemini","probe").textContent.startsWith("Answered in 812 ms · ") && fact("gemini","probe").querySelector("time").dateTime && shows("gemini","sources") === "the ACP registry, then Agentflow"
       && shows("gemini","acp") === "Protocol version 1 · agent gemini-cli 0.71.1" && shows("gemini","can") === "Resuming a session, images, embedded context, MCP servers over HTTP" && shows("gemini","cannot") === "Audio, MCP servers over SSE, signing out","the detection details are wrong: " + card("gemini").querySelector(".hn-about").textContent);
 
@@ -159,7 +162,7 @@
 
     // A cached answer still counts as ready; the environment note is said once; layers and notes are named.
     check(shows("my-agent","status") === "Ready" && fact("my-agent","probe").textContent.includes("(saved result)") && shows("my-agent","sources") === "plugin team-agents, then your settings","the cached harness is wrong");
-    check(!part("my-agent","fix").hidden && part("my-agent","fix").textContent === "You may be signed in with an environment variable; agentflow cannot check that." && shows("my-agent","auth") === "Sign-in not known" && shows("my-agent","auth-detail") === ""
+    check(!part("my-agent","fix").hidden && part("my-agent","fix").textContent === "You may be signed in with an environment variable; Agentflow cannot check that." && shows("my-agent","auth") === "Sign-in not known" && shows("my-agent","auth-detail") === ""
       && part("my-agent","notes").textContent === "The ACP registry has quarantined this agent.","the environment variable note or the quarantine note is wrong");
 
     // Signed out is not the same as not known: another label, another mark, the fix first and the methods open.
@@ -168,8 +171,23 @@
     check(part("codex-acp","fix").dataset.tone === "warn" && part("codex-acp","fix").querySelector(".hn-fix-text").textContent === "Sign in to Codex CLI, then probe again." && commands(part("codex-acp","fix")).join() === "codex login"
       && part("codex-acp","fix").compareDocumentPosition(part("codex-acp","sign-in")) & Node.DOCUMENT_POSITION_FOLLOWING,"the sign-in fix is wrong or not first");
     const methods = [...part("codex-acp","methods").querySelectorAll(".hn-method-list > li")];
-    check(part("codex-acp","methods").open && methods.length === 3 && commands(methods[0]).join() === "codex-acp login" && commands(methods[1]).length === 0 && methods[1].textContent.includes("Agentflow does not show this method's command")
-      && !part("codex-acp","methods").textContent.includes("PATH=/tmp") && methods[2].textContent.includes("sign in with its own login"),"the sign-in methods are wrong: " + part("codex-acp","methods").textContent);
+    // #119.7: one command for one task. The fix gives the sign-in command Agentflow checked, so a terminal method
+    // points to it and shows no second command; each method says where it happens in words.
+    check(part("codex-acp","methods").open && methods.length === 3 && commands(card("codex-acp")).join() === "codex login" && methods[0].textContent === "Sign in with ChatGPT A terminal commandUse the sign-in command above. It is the one Agentflow checked for this harness."
+      && methods[1].textContent.includes("Agentflow does not show the command for this method: it broke a rule for commands you copy. Use the sign-in command above.") && !part("codex-acp","methods").textContent.includes("PATH=/tmp")
+      && methods[2].textContent === "Use an API key Inside the harnessStart Codex CLI in your terminal, sign in there, then probe again.","the sign-in methods are wrong: " + part("codex-acp","methods").textContent);
+    // Without a checked command, a method keeps its own, and one whose command broke a rule says so.
+    check(commands(part("claude-acp","methods")).join() === "claude-agent-acp --cli auth login","a method lost its command although the card has no sign-in fix");
+    // #119.7: Agentflow's own fix text reads with the product's name as on the rest of the page; a command keeps its case.
+    check(part("goose","fix").querySelector(".hn-fix-text").textContent === "goose speaks ACP version 2; Agentflow needs version 1. Update goose." && part("pi-acp","fix").querySelector(".hn-fix-text").textContent.endsWith("Agentflow never installs it."),"the fix text's casing is wrong: " + part("goose","fix").textContent);
+    // #119.7: in forced colours a mark keeps its fill, so ready, signed out and not known still differ without colour.
+    await fetch("/fixture/emulate?width=1440&scheme=light&forced=1",{method:"POST"});
+    await until(() => matchMedia("(forced-colors: active)").matches,"forced colours did not turn on");
+    const shape = (key, name) => { const style = getComputedStyle(fact(key,name).querySelector(".state-mark")); return [style.forcedColorAdjust,style.backgroundColor === style.color,style.backgroundImage !== "none",style.borderRadius,style.borderStyle].join(); };
+    const shapes = [shape("gemini","name"),shape("codex-acp","name"),shape("codex-acp","auth"),shape("gemini","auth")];
+    check(shapes.every(value => value.startsWith("none,")) && new Set(shapes).size === 4 && getComputedStyle(card("codex-acp")).borderInlineStartColor === getComputedStyle(card("gemini")).borderInlineStartColor,"the marks do not differ in forced colours: " + shapes.join(" | "));
+    await fetch("/fixture/emulate?width=0&scheme=light&forced=0",{method:"POST"});
+    await until(() => !matchMedia("(forced-colors: active)").matches,"forced colours did not turn off");
 
     // Not probed, a failed probe, incompatible and adapter missing each read differently.
     // A harness that was never started: its fix box holds its own Probe now button, not a terminal command,
@@ -201,8 +219,8 @@
     check(copyButton.getAttribute("aria-label") === "Copy the command: npm install -g pi-acp@0.0.26","the Copy button does not name its command");
     copyButton.click();
     await until(() => copied === "npm install -g pi-acp@0.0.26" && said() === "Fix command copied." && copyButton.textContent === "Copied","Copy did not copy the fix command");
-    part("codex-acp","methods").querySelector(".hn-command button").click();
-    await until(() => copied === "codex-acp login" && said() === "Sign-in command copied.","Copy did not copy the sign-in command");
+    part("claude-acp","methods").querySelector(".hn-command button").click();
+    await until(() => copied === "claude-agent-acp --cli auth login" && said() === "Sign-in command copied.","Copy did not copy the sign-in command");
     Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async () => { throw new Error("denied"); }}});
     copyButton.click();
     await until(() => said().startsWith("The browser did not allow copying."),"a refused copy is not explained");
@@ -227,6 +245,7 @@
     const refused = (await sent("probe"));
     check(refused.length === 1 && refused[0].body === "{}" && refused[0].console === "console" && refused[0].content_type === "application/json","probing every harness does not send {}: " + JSON.stringify(refused));
     check(byID("harnesses-probe-error").textContent === "The probe did not start. This console probed less than a minute ago." && !probeAll.hasAttribute("aria-disabled") && byID("harnesses-probe-status").textContent === "","the refusal is not shown, or the button stays blocked");
+    await until(() => said() === "The probe did not start. This console probed less than a minute ago.","the refusal is not announced: " + said());
     await answer("probe","0");
 
     // Probe one card: the request names it, and every probe button waits for the next minute.
@@ -242,6 +261,7 @@
     check(part("gemini","probe-status").textContent === "Probe requested. The results arrive here." && part("gemini","probe").getAttribute("aria-describedby") === part("gemini","probe-status").id && visible(part("gemini","probe-status")),"a waiting card button gives no reason");
     probeAll.click();
     part("gemini","probe").click();
+    await until(() => said().startsWith("Probe requested. The results"),"a waiting probe button does not say why it waits: " + said());
     await pause(200);
     check((await sent("probe")).length === 2 && said().startsWith("Probe requested. The results"),"a waiting probe button sent a request, or did not say why it waits: " + said());
 
@@ -278,11 +298,12 @@
       && shows("evil","sources") === "plugin <s>x</s>" && part("evil","notes").textContent === "<img src=y>","hostile text is not shown as it is");
     check(part("evil","fix").querySelector(".hn-fix-text").textContent === "Run <b>bold</b> <a href=\"https://evil.example\">now</a>" && part("evil","fix").querySelector(".hn-fix-text code").textContent === "<b>bold</b>" && commands(part("evil","fix")).length === 0
       && !part("evil","fix").querySelector("a") && !page.innerHTML.includes("javascript:"),"an unsafe fix command or address is offered");
-    check(commands(part("evil","methods")).length === 0 && part("evil","methods").textContent.includes("Agentflow does not show this method's command") && part("evil","methods").textContent.includes("<iframe src=//evil.example>"),"a sign-in command with hidden characters is offered");
+    check(commands(part("evil","methods")).length === 0 && part("evil","methods").textContent.includes("Agentflow does not show the command for this method") && part("evil","methods").textContent.includes("<iframe src=//evil.example>"),"a sign-in command with hidden characters is offered");
     check(!part("creds","fix").querySelector("a") && part("creds","fix").textContent === "See the docs.","an address with a credential became a link");
-    check(byID("harnesses-skipped-list").textContent === "<b>dir</b> <i>why</i>" && byID("harnesses-problem-list").textContent === "<i>id</i> from <b>layer</b> <img src=z> ok_code","hostile header text is not shown as it is");
+    check(byID("harnesses-skipped-list").textContent === "<b>dir</b> <i>why</i>" && byID("harnesses-problem-list").textContent === "<i>id</i> from <b>layer</b> <img src=z>. Reason code ok_code.","hostile header text is not shown as it is");
     check(pictures().length === 0,"the page loaded an image: " + pictures().join());
     check(part("gemini","methods").open && card("gemini").querySelector(".hn-about").open,"an update closed a details element the reader opened");
+    await until(() => said() === "Harness creds found: ready. Harness <img src=x onerror=alert(1)> found: incompatible.","the hostile state is not announced: " + said());
 
     // A harness that goes away takes its card; focus moves to the page title.
     part("opencode","probe").focus();
@@ -294,10 +315,16 @@
     // A harness that appears is added in place, highlighted and announced; signing in changes the verdict live.
     const signedIn = {...codex,state:"adapter_installed",code:"ok",auth:{status:"signed_in",code:"ok",checked_at:at(0)},fix:undefined};
     const kept = card("gemini");
-    await post("emit",delta(7,"harness.detected",[entry(state([gemini,claude,signedIn,mine,probed,opencode,goose,pi]))]));
+    // #119.7: a harness that is signed out in another state. Its fix is for that state (a probe timeout), not a sign-in,
+    // so its terminal method keeps its own command.
+    const timedOut = {...opencode,auth:{status:"signed_out",code:"signed_out",checked_at:at(0)},sign_in:[{method:"login",type:"terminal",name:"Log in",command:"opencode auth login"}]};
+    await post("emit",delta(7,"harness.detected",[entry(state([gemini,claude,signedIn,mine,probed,timedOut,goose,pi]))]));
     await until(() => keys("ready") === "gemini,claude-acp,codex-acp,my-agent,cursor" && Boolean(card("opencode")),"the new and the signed-in harness did not arrive: " + keys("ready"));
     check(card("gemini") === kept && card("opencode").classList.contains("live-changed") && shows("codex-acp","auth") === "Signed in" && !part("codex-acp","methods").open && part("codex-acp","fix").hidden
       ,"the live change is wrong");
+    check(commands(part("opencode","methods")).join() === "opencode auth login" && !part("opencode","methods").textContent.includes("Use the sign-in command above"),"a fix that is no sign-in hid a method's command: " + part("opencode","methods").textContent);
+    // P9.3: a harness name is isolated with its own direction.
+    check(fact("gemini","name").querySelector(".fact-text").dir === "auto" && !fact("gemini","name").closest(".hn-name").hasAttribute("dir"),"a harness name is not isolated, or its heading takes the name's direction");
     await until(() => said() === "Harness Codex CLI: ready. Harness OpenCode found: probe failed.","the live change is not announced: " + said());
 
     // Automatic probes turned off in Settings shows here; the page itself changes nothing.
@@ -312,7 +339,7 @@
       fix:pluginFix("quiet-agent")});
     // Probed by name once: ready, with no fix box, and its own Probe now still says what it runs (--version when no version_args are sent).
     const trusted = harness("trusted-agent",{name:"Trusted",sources:["plugin:acme"],command:"trusted",args:["acp"],probe:{status:"cached",code:"ok",probed_at:at(-60000),duration_ms:90},notes:["plugin_launch"]});
-    await post("emit",delta(8,"config.layer.changed",[entry(state([gemini,claude,signedIn,mine,probed,waiting,plugged,unversioned,trusted,opencode,goose,pi],{auto_probe:false}))]));
+    await post("emit",delta(8,"config.layer.changed",[entry(state([gemini,claude,signedIn,mine,probed,waiting,plugged,unversioned,trusted,timedOut,goose,pi],{auto_probe:false}))]));
     await until(() => byID("harnesses-auto").textContent === "Off","automatic probes are not shown as off");
     const turnOn = part("waiting","fix").querySelector("a");
     check(shows("waiting","status") === "Not probed" && part("waiting","fix").querySelector(".hn-fix-text").textContent === "Automatic probes are off. Probe it yourself, or turn them on." && turnOn.textContent === "turn them on" && turnOn.getAttribute("href") === "#settings?group=ai"
@@ -328,17 +355,20 @@
     check(shows("trusted-agent","status") === "Ready" && part("trusted-agent","fix").hidden && part("trusted-agent","launch").textContent === "Probe now runs trusted --version for its version, then trusted acp."
       && part("trusted-agent","launch").compareDocumentPosition(part("trusted-agent","probe")) & Node.DOCUMENT_POSITION_FOLLOWING && !card("gemini").querySelector('[data-part="launch"]'),"a ready plugin harness offers Probe now without what it runs");
     check(byID("harnesses-auto").dataset.state === "off" && byID("harnesses-auto-detail").textContent.includes("only looks at files") && byID("harnesses-auto").classList.contains("live-changed"),"the automatic probes change is not shown");
+    await until(() => said() === "Harness waiting found: not probed. Harness Acme found: not probed. Harness Quiet found: not probed. and 1 more change.","the new harnesses are not announced: " + said());
 
     // Everything ready: the other group says that nothing needs attention.
     await post("emit",delta(9,"harness.changed",[entry(state([gemini,claude]))]));
     await until(() => keys("ready") === "gemini,claude-acp" && keys("attention") === "","the groups did not shrink");
     check(!byID("harnesses-attention-none").hidden && byID("harnesses-attention-list").hidden && byID("harnesses-attention-count").textContent === "" && byID("harnesses-summary").textContent.startsWith("2 harnesses found · 2 ready. "),"an empty group is not explained");
+    await until(() => said() === "Harness Codex CLI is no longer found. Harness My agent is no longer found. Harness Cursor is no longer found. and 7 more changes.","the shrunk groups are not announced: " + said());
 
     // Nothing found: the empty state with the commands to copy.
     await post("emit",delta(10,"harness.removed",[entry(state([]))]));
     await until(() => !byID("harnesses-empty").hidden,"the empty state does not show");
     check(byID("harnesses-ready").hidden && byID("harnesses-attention").hidden && byID("harnesses-probe").parentNode.hidden && byID("harnesses-probe-hint").hidden && commands(byID("harnesses-empty")).join() === "agentflow ai harnesses --all,agentflow ai doctor"
       && byID("harnesses-empty-title").textContent === "No ACP harnesses found on your PATH" && byID("harnesses-summary").textContent.startsWith("Checked at "),"the empty state is wrong");
+    await until(() => said() === "Harness Gemini CLI is no longer found. Harness Claude Agent is no longer found.","the empty list is not announced: " + said());
 
     // A daemon without harness detection: a notice, no probe button and no check.
     await post("emit",delta(11,"config.layer.changed",[entry({detector:false,registry,auto_probe:true,harnesses:[],checked_at:""})]));
@@ -355,13 +385,16 @@
     // Offline: the last values stay and the page says they may be stale.
     await post("emit",delta(12,"harness.detected",[entry(state([gemini,codex]))]));
     await until(() => keys("ready") === "gemini" && keys("attention") === "codex-acp","the harnesses did not return");
+    await until(() => said() === "Harness Gemini CLI found: ready. Harness Codex CLI found: sign-in needed.","the returned harnesses are not announced: " + said());
     await post("status?code=503");
     await post("drop");
     await until(() => label() === "Offline" && !byID("harnesses-note").hidden,"the page does not say that it is offline");
     check(byID("harnesses-note").textContent.includes("not available") && Boolean(card("gemini")) && !byID("harnesses-body").hidden,"the offline page dropped its values: " + byID("harnesses-note").textContent);
+    await until(() => said() === "Live updates are offline. The overview shows the last loaded values.","going offline is not announced: " + said());
     await post("status?code=0");
     await post("emit",snapshot(13,[entry(state([gemini,codex]))]));
     await until(() => label() === "Live" && byID("harnesses-note").hidden,"the page did not come back");
+    await until(() => said() === "Live updates restored.","coming back is not announced: " + said());
 
     // Another page hides this one, and its changes are no longer announced.
     location.hash = "#overview";
@@ -371,6 +404,27 @@
     await until(() => !card("codex-acp"),"the page did not follow the stream while closed");
     await pause(100);
     check(said() === before,"a change was announced while the page was closed: " + said());
+
+    // Wave 3: ambiguous_name (#287, R37) has its own sentence, and "Harness detection stopped" is said first,
+    // not folded into "and N more changes".
+    location.hash = "#harnesses";
+    await until(() => !byID("page-harnesses").hidden,"the Harnesses page did not reopen");
+    // As the daemon sends it (internal/harness): an earlier probe answered, the version does not match the registry's,
+    // and the fix text is Agentflow's own. "noText" is the same kind of harness from a daemon that sends no fix text.
+    // What a card says outside its closed "Detection details", which list the state's code for support.
+    const outside = key => { const copy = card(key).cloneNode(true); copy.querySelectorAll("details").forEach(node => node.remove()); return copy.textContent; };
+    const sharedFix = "`goose` is a common program name, and the program at /usr/local/bin/goose reported version 0.9, not goose's version 1.14.0, so agentflow does not start it. If it is goose, allow it with a personal harness override for goose that names the command `goose` (Harness overrides on the Settings page).";
+    const shared = harness("goose",{name:"goose",state:"incompatible",code:"ambiguous_name",version:"0.9",registry_version:"1.14.0",probe:{status:"cached",code:"ok",probed_at:at(-3600000),duration_ms:80},fix:{text:sharedFix,url:"https://github.com/block/goose"}});
+    const noText = harness("nova",{name:"Nova",state:"incompatible",code:"ambiguous_name",version:"24.1",registry_version:"0.8.2",probe:{status:"cached",code:"ok",probed_at:at(-3600000),duration_ms:80},fix:undefined});
+    await post("emit",snapshot(15,[entry(state([gemini,claude,codex,shared,noText]))]));
+    await until(() => Boolean(card("goose")) && Boolean(card("nova")) && Boolean(card("claude-acp")),"the harnesses did not come back");
+    check(part("goose","fix").querySelector(".hn-fix-text").textContent.includes("is a common program name") && part("goose","fix").querySelector(".hn-fix-text").textContent.includes("so Agentflow does not start it")
+      && shows("goose","status") === "Incompatible" && !outside("goose").includes("ambiguous_name"),"ambiguous_name shows its code outside Detection details, or no text: " + outside("goose").slice(0,700));
+    check(part("nova","fix").querySelector(".hn-fix-text").textContent.startsWith("Its command is a common program name") && !outside("nova").includes("ambiguous_name"),"ambiguous_name without fix text has no sentence of its own: " + card("nova").textContent.slice(0,500));
+    byID("live-announcer").textContent = "";
+    await post("emit",delta(16,"config.layer.changed",[entry({detector:false,registry,auto_probe:true,harnesses:[],checked_at:""})]));
+    await until(() => said() !== "","the stopped detection was not announced");
+    check(said().startsWith("Harness detection stopped. ") && said().endsWith("and 3 more changes."),"\"Harness detection stopped\" is folded away: " + said());
   } catch (error) {
     result = error.stack || error.message;
   }

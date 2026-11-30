@@ -157,6 +157,14 @@ func TestEventRuntimeOwnsStoreAndRoutesEvents(t *testing.T) {
 		return app.OpenEventStore(ctx, common, role)
 	}
 	t.Cleanup(func() { openEventStore = old })
+	// No extensions: the projector computes each state once per batch and
+	// attaches it to the batch's last event that touches it. An extension's
+	// event in the same batch after the one published below, such as the
+	// GitHub poller's gh.health.changed, would carry the activity state in
+	// its place (#162).
+	oldExts := runtimeExtensions
+	runtimeExtensions = nil
+	t.Cleanup(func() { runtimeExtensions = oldExts })
 	rt, stop, err := startEventRuntime(ctx)
 	if err != nil {
 		t.Fatal(err)

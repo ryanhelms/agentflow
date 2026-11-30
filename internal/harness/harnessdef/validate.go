@@ -137,6 +137,15 @@ func LauncherName(command string) string {
 // never starts.
 func RefusedLauncher(command string) bool { return launchers[LauncherName(command)] }
 
+// pluginRefused are the programs a plugin's harness definition may not
+// name as its command or a base command (R38, phase 11): remote and
+// container tools, and tools that run a repository's own code.
+var pluginRefused = map[string]bool{"ssh": true, "docker": true, "podman": true, "kubectl": true, "git": true, "make": true, "rsync": true}
+
+// PluginRefusedCommand reports whether a plugin's harness definition may
+// not name command (R38). A person's own override still may.
+func PluginRefusedCommand(command string) bool { return pluginRefused[LauncherName(command)] }
+
 // LaunchSafetyName reports whether the environment variable name changes
 // program lookup, loading or trust (PATH, LD_*, DYLD_*, NODE_OPTIONS, the
 // proxy and CA bundle variables and so on), in any case. Such a name is
@@ -252,6 +261,13 @@ func (v *validator) check(d Definition) {
 	if v.layer == LayerPlugin {
 		v.pluginArgs("args", d.Args)
 		v.pluginArgs("version_args", d.VersionArgs)
+		// R38, after the argument rules so their codes stay the same.
+		for _, c := range append([]string{d.Command}, d.BaseCommands...) {
+			if c != "" && PluginRefusedCommand(c) {
+				v.fail("command", CodeCommand, "names a remote, container or build tool, which a plugin's harness may not run; a person's own override may")
+				break
+			}
+		}
 	}
 	if d.BaseName != "" && !oneLine(d.BaseName, MaxNameLen) {
 		v.fail("base_name", CodeName, "must be one line of at most 64 bytes")

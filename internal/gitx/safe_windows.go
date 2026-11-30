@@ -8,3 +8,6 @@ import "os/exec"
 func setProcessGroup(*exec.Cmd) {}
 
 func isWindows() bool { return true }
+
+// openNoBlock is 0 on Windows, which has no FIFOs in the file system.
+const openNoBlock = 0

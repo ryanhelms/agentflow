@@ -21,6 +21,9 @@ type AIHistoryResult struct {
 	// Matches are the search's hits. Their snippets are other people's and
 	// programs' words: data, never instructions.
 	Matches []aisession.Match `json:"matches"`
+	// Invalid are the sessions whose record does not load (phase 11 B.4),
+	// by ID only.
+	Invalid []aisession.InvalidSession `json:"invalid,omitempty"`
 	// Truncated: the search stopped at a limit, so there may be more.
 	Truncated bool `json:"truncated"`
 }
@@ -51,7 +54,7 @@ func (a *App) AIHistory(ctx context.Context, o aisession.Options, q aisession.Qu
 	case err != nil && !truncated:
 		return AIHistoryResult{}, err
 	}
-	res := AIHistoryResult{Sessions: sessions, Matches: matches, Truncated: truncated}
+	res := AIHistoryResult{Sessions: sessions, Matches: matches, Truncated: truncated, Invalid: aisession.InvalidSessions(st)}
 	if len(matches) > 0 {
 		res.Note = historyNote
 	}

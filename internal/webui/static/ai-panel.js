@@ -134,6 +134,7 @@
   const optionKinds = ["allow_once", "allow_always", "reject_once", "reject_always"];
 
   const armAfter = 1200;      // how long a button waits after it appeared or moved
+  const retryCancelAfter = 10000; // how long "Cancel sent" stands before the page offers to send it again
   const maxDiffRows = 4000;   // the longest change a card shows in full
   const confirmWithin = 10000; // how long "Answer sent" waits for the stream to show it
 
@@ -169,9 +170,13 @@
     if (!raw || !askForm.test(id)) return null;
     const paths = list(raw.paths), names = list(raw.env_names);
     const options = [];
+    // The agent's names for its choices are part of what the reader decides on: kept whole and as they are.
+    let said = raw.title === undefined || raw.title === null || raw.title === "" || whole(raw.title);
+    if (raw.options !== undefined && raw.options !== null && !Array.isArray(raw.options)) said = false;
     for (const option of list(raw.options).map(record)) {
-      if (!option || options.length >= 8) continue;
-      options.push({name: quoted(option.name, 200), kind: pick(option.kind, optionKinds, "unknown")});
+      if (!option) { said = false; continue; }
+      if (option.name !== undefined && option.name !== null && option.name !== "" && !whole(option.name)) said = false;
+      options.push({name: exact(option.name), kind: pick(option.kind, optionKinds, "unknown")});
     }
     const kind = pick(raw.kind, askKinds, "unknown");
     const change = record(raw.diff);
@@ -190,7 +195,9 @@
     const leadsWhole = !leads || (Array.isArray(raw.resolved_paths) && leads.length === paths.length && leads.every(path => path !== "" && whole(path)));
     const ask = {
       id, kind, toolKind: pick(raw.tool_kind, toolKinds, raw.tool_kind ? "unknown" : ""),
-      title: quoted(raw.title, 600),
+      // The agent's description, whole and as it is: no cut and no replaced emoji. A request whose description
+      // the page cannot show as it is cannot be allowed here.
+      title: exact(raw.title),
       paths: paths.map(path => exact(path)).filter(Boolean), line: exact(raw.line), cwd: exact(raw.cwd),
       envNames: names.map(name => exact(name)).filter(Boolean),
       env, program: exact(raw.program),
@@ -209,7 +216,7 @@
       && (raw.line === undefined || whole(raw.line)) && (raw.cwd === undefined || whole(raw.cwd))
       && names.every(name => name !== "" && whole(name))
       && (kind !== "terminal" || ask.line !== "")
-      && envWhole && leadsWhole && (raw.program === undefined || raw.program === "" || whole(raw.program));
+      && envWhole && leadsWhole && (raw.program === undefined || raw.program === "" || whole(raw.program)) && said;
     ask.blocked = kind === "unknown" ? "kind" : !values ? "values" : !ask.fingerprint ? "fingerprint" : "";
     if (!ask.blocked && kind === "terminal") {
       // A command is allowed only with what it starts and what it sets in view.
@@ -267,7 +274,12 @@
       last = entry.seq;
       const kind = pick(entry.kind, itemKinds, "unknown");
       const toolCall = shown(entry.tool_call, 128);
-      items.push({seq: entry.seq, at: time(entry.time), kind, text: kind === "message" || kind === "thought" || kind === "prompt" ? text(entry.text) : shown(entry.text, 1000), toolCall});
+      // Phase 11: the turn an item belongs to and who asked for that turn (display only), and the record of
+      // a queued turn that never ran.
+      const gone = record(entry.dropped);
+      items.push({seq: entry.seq, at: time(entry.time), kind, text: kind === "message" || kind === "thought" || kind === "prompt" ? text(entry.text) : shown(entry.text, 1000), toolCall,
+        turn: count(entry.turn), requester: pick(entry.requester, ["person", "agent", "console"]),
+        dropped: kind === "info" && gone && count(gone.turn) ? {turn: count(gone.turn), code: plainCode.test(text(gone.code)) ? gone.code : ""} : null});
     }
     const asks = [], askIDs = new Set();
     for (const raw of list(item.asks)) {
@@ -297,7 +309,10 @@
       changed: list(item.changed_files).filter(path => typeof path === "string").slice(0, maxFiles).map(path => shown(path, 1024)).filter(Boolean),
       counters: countersState(item.counters),
       // Phase 10A: the prompt turns run so far and the follow-ups queued.
-      turns: count(item.turns), queued: count(item.queued), routed: new Map()
+      turns: count(item.turns), queued: count(item.queued), routed: new Map(),
+      // The draft feature the session was started for: its first prompt is then the request Agentflow built.
+      // The console sends it from the session's record, so it is known while the session runs and after it ends.
+      feature: plainCode.test(text(item.feature)) ? item.feature : ""
     };
   }
 
@@ -318,6 +333,8 @@
     for (const entry of list(raw.drafts).map(record)) {
       const turn = count(entry?.turn), owner = byID.get(text(entry?.session));
       if (turn > 1 && owner && record(entry.route)?.target === "session") owner.routed.set(turn, true);
+      // A session that Agentflow started for a draft (route "new"): its first prompt is the request Agentflow built.
+      else if (turn <= 1 && owner && record(entry.route)?.target === "new") owner.routed.set(1, true);
     }
     return {sessions, running: count(raw.running), maxRunning: count(raw.max_running)};
   }
@@ -490,6 +507,26 @@
     return node;
   }
 
+  // A name is data: a harness, a session, a folder. It is isolated with its
+  // own direction (dir="auto"), so a right-to-left name cannot reorder the
+  // text beside it.
+  function named(tag, content = "", klass = "") {
+    const node = element(tag, content, klass);
+    node.dir = "auto";
+    return node;
+  }
+  // The agent's own words in the stream stand in a container of their own,
+  // drawn with a dashed line that no note of Agentflow has. label, when
+  // given, says so in words at the start.
+  function agentData(tag, label, ...content) {
+    const node = element(tag, "", "ai-agent-data");
+    node.dataset.author = "agent";
+    if (label) node.append(element("span", label, "ai-agent-by"), " ");
+    node.append(...content);
+    return node;
+  }
+  const requesterText = {person: "Asked by you.", agent: "Asked by an agent.", console: "Asked from this console."};
+
   // A tag with a state mark: {label, tone}.
   function stateTag(label, tone, klass = "") {
     const tag = element("span", "", ("tag ai-state " + klass).trim());
@@ -514,13 +551,19 @@
     const now = () => options.now ? options.now() : Date.now();
     const open = () => !options.visible || options.visible();
     const armFor = Number.isFinite(options.arm) ? options.arm : armAfter;
+    const retryAfter = Number.isFinite(options.retry) ? options.retry : retryCancelAfter;
+    const cancelQuestion = "Cancel this session? The agent stops, and requests that wait for you are rejected. Files it already changed stay as they are.";
     const timers = new WeakMap();
     const rows = new Map();   // session ID -> its row in the list
     const cards = new Map();  // ask key -> its card, in the order the asks arrived
     const blocks = new Map(); // stream block key -> its node
     const known = new Set();  // asks already announced
     let current = null, live = {state: "connecting"}, selected = "", shownSession = "", ticker = 0, armTimer = 0, watching = 0;
-    let follow = true, unread = 0, confirming = false, cancel = {session: "", state: "", message: ""};
+    let follow = true, unread = 0, confirming = false;
+    // What each session's Cancel was last told, by session ID: {state, message, again}. It is kept per session, so
+    // a cancel that was sent is still known when the reader looks at another session and comes back.
+    const cancels = new Map();
+    const cancelOf = id => cancels.get(id) || {state: "", message: ""};
 
     function mark(node) {
       clearTimeout(timers.get(node));
@@ -589,6 +632,27 @@
       pre.setAttribute("aria-label", what);
       return pre;
     }
+    // A prompt is the words of whoever asked for the turn, never Agentflow's own. It stands in a box that says
+    // who wrote it. An agent's prompt has the dashed line of the agent's text; a request Agentflow built for a
+    // draft says that it carries data others wrote.
+    // author is who wrote the text, which is not always who asked for the turn: a prompt for draft work is built
+    // by Agentflow from a diff or review comments, whoever asked ("draft"; a request from the console is always
+    // one). "asked" is a person's follow-up turn that this page cannot yet tell from draft work: a routed draft is
+    // known only once its draft is written.
+    const promptBy = {
+      person: "You wrote this prompt.", agent: "An agent wrote this prompt. Agentflow did not check it.",
+      draft: "Agentflow built this prompt for a draft. It carries data that others wrote, such as a diff or review comments.",
+      asked: "You asked for this turn. If it is draft work, Agentflow built this prompt from data that others wrote.",
+      task: "You gave this task. Agentflow added the words in square brackets at its start."
+    };
+    const promptAuthor = (by, routed, later) => routed || by === "console" ? "draft" : by === "person" && later ? "asked" : by === "person" || by === "agent" ? by : "unknown";
+    function promptBox(value, what, author) {
+      const box = element("div", "", "ai-prompt-box");
+      box.dataset.author = author;
+      if (author === "agent") box.classList.add("ai-agent-data");
+      box.append(element("p", promptBy[author] || "The prompt as it was sent. The transcript does not say who wrote it.", "ai-prompt-by"), scroller(block(value, 8192), what, "ai-prompt-text"));
+      return box;
+    }
     // Details whose content is built when they are first opened, so a long
     // diff or output costs nothing while it is closed.
     function lazy(key, summary, build) {
@@ -606,6 +670,11 @@
 
     // The turn whose note says it raised the ceiling, or 0 when that note
     // is not in the items the stream still keeps.
+    // Why a queued turn never ran: the code that ended the session or its queue.
+    function droppedText(code) {
+      if (code === "cancelled") return "the session was cancelled first.";
+      return "the session or its queue ended first." + (code ? " Reason code " + code + "." : "");
+    }
     function raisedTurn(item) {
       for (const entry of item.items) {
         const found = entry.kind === "info" && raisedNote.exec(entry.text);
@@ -637,7 +706,7 @@
       button.type = "button";
       button.dataset.session = item.id;
       const head = element("span", "", "ai-row-head");
-      head.append(element("strong", "", "ai-row-name"), stateTag("", "neutral"));
+      head.append(named("strong", "", "ai-row-name"), stateTag("", "neutral"));
       const asks = element("span", "", "ai-row-asks");
       button.append(head, asks, element("span", "", "ai-row-start"), element("span", "", "ai-row-turns"), element("code", "", "ai-row-branch"), element("span", "", "ai-row-path"));
       button.addEventListener("click", () => select(item.id, true));
@@ -739,24 +808,18 @@
       watching = frame(watch);
     }
 
-    // The agent's words: one paragraph, muted, two lines until the reader
-    // asks for all of it. The label above it is the stronger text.
+    // The agent's words on a request: its description and the names of its choices. The reader decides on
+    // them, so they are shown whole and as they are, like the command line: never cut, never folded away,
+    // with each hidden character the host marked drawn as a mark.
     function quote(value) {
-      const out = [element("blockquote", value, "ai-quote")];
-      if (value.length > 140) {
-        const more = element("button", "Show all", "ai-quote-more");
-        more.type = "button";
-        more.setAttribute("aria-expanded", "false");
-        out[0].dataset.clamped = "true";
-        more.addEventListener("click", () => {
-          const all = more.getAttribute("aria-expanded") !== "true";
-          more.setAttribute("aria-expanded", String(all));
-          more.textContent = all ? "Show less" : "Show all";
-          out[0].dataset.clamped = String(!all);
-        });
-        out.push(more);
+      const words = element("blockquote", "", "ai-quote");
+      for (const part of parts(value)) {
+        if (part.code === undefined) { words.append(part.text); continue; }
+        const mark = element("span", part.text, "ai-mark");
+        mark.title = "Hidden character " + codeName(part.code) + ": " + markName(part.code);
+        words.append(mark);
       }
-      return out;
+      return [words];
     }
     // A value shown as it is. Each "<U+XXXX>" the host wrote for a hidden
     // character is drawn as a mark; its text stays, so a copy keeps it.
@@ -845,7 +908,9 @@
       const rows = element("ul", "", "ai-choices");
       for (const option of ask.options) {
         const row = element("li");
-        row.append(element("q", option.name || "no name"), " (" + optionNames[option.kind] + ")");
+        const name = element("q");
+        if (option.name) name.append(...quote(option.name)[0].childNodes); else name.append("no name");
+        row.append(name, " (" + optionNames[option.kind] + ")");
         rows.append(row);
       }
       out.push(rows);
@@ -864,7 +929,30 @@
         pre.append(line);
       }
       const count = element("p", !diff.before && !diff.after ? "The file is empty, before and after." : !added && !removed ? "No line changes." : plural(added, "line") + " put in, " + plural(removed, "line") + " taken out.", "ai-ask-count");
-      return [count, pre];
+      // How much of the change is below the box's edge. Filled by unreadChange() once the box is laid out.
+      const more = element("p", "", "ai-ask-more");
+      more.hidden = true;
+      return [count, pre, more];
+    }
+    // A change longer than its box scrolls. Allow once waits until the reader has scrolled it to its end, and
+    // the line under the box says how many lines are still below: nothing of what they allow stays unseen.
+    // Returns the lines still below; 0 once the end was reached, or when the whole change fits.
+    function unreadChange(card) {
+      const box = card.querySelector(".ai-ask-diff");
+      // changeRead is set only when the reader scrolled the box to its end (readChange).
+      if (!box || card.changeRead) return 0;
+      // A box that is not laid out (its page is closed) was not read.
+      if (!box.clientHeight) return -1;
+      const edge = box.scrollTop + box.clientHeight;
+      // The whole change is in view now. That is not remembered: at another window width the same change may
+      // scroll, so it is measured again on every render and on a resize.
+      if (box.scrollHeight - edge < 4) return 0;
+      return Math.max(1, [...box.children].filter(row => row.offsetTop - box.offsetTop >= edge - 1).length);
+    }
+    // The reader scrolled a change that does not fit its box. At its end, the change counts as read for good.
+    function readChange(card, box) {
+      if (box.scrollHeight - box.clientHeight >= 4 && box.scrollHeight - box.scrollTop - box.clientHeight < 4) card.changeRead = true;
+      renderCards();
     }
 
     function buildCard(item, ask) {
@@ -914,7 +1002,12 @@
         if (ask.program) facts.append(term("Program it starts", exactly(ask.program)));
         if (ask.paths.length) facts.append(term(ask.paths.length === 1 ? "File" : "Files", pathList(ask)));
         // A change that arrived without its new text is not drawn: it would read as "nothing changes".
-        if (ask.kind === "fs_write" && ask.diff && ask.blocked !== "nodiff") facts.append(term("Change", ...change(ask)));
+        if (ask.kind === "fs_write" && ask.diff && ask.blocked !== "nodiff") {
+          const parts = change(ask);
+          // Scrolling the change is reading it: the line under the box and Allow once follow at once.
+          parts[1].addEventListener("scroll", () => readChange(card, parts[1]), {passive: true});
+          facts.append(term("Change", ...parts));
+        }
         if (ask.kind === "terminal" || ask.cwd) facts.append(term("Runs in", ask.cwd ? exactly(ask.cwd) : "the worktree's top folder"));
         if (ask.env.length) {
           facts.append(term("Sets variables", element("p", "Set by the harness, for this command. Agentflow passes each value on as it is, and a value can change what the command runs.", "ai-ask-set"), variables(ask)));
@@ -971,6 +1064,7 @@
       settle();
       if (now() < card.armed) { options.announce("The buttons just appeared or moved. Read the request, then answer."); return; }
       if (decision === "allow" && !ask.canAllow) return;
+      if (decision === "allow" && unreadChange(card)) { options.announce("Read the change to its end first. Scroll the box under Change, then allow."); return; }
       card.pending = decision;
       card.failure = "";
       card.sent = now();
@@ -1019,9 +1113,15 @@
         status.dataset.state = card.failure && !card.pending ? "bad" : "";
         card.querySelector('[data-part="offline"]').hidden = live.state !== "offline";
         const off = expired || Boolean(card.pending) || waiting;
+        // The part of a write's change that is still below the edge of its box.
+        const below = unreadChange(card), more = card.querySelector(".ai-ask-more");
+        if (more) {
+          put(more, below > 0 ? plural(below, "more line") + " below. Scroll the change to its end; Allow once works after that." : "");
+          more.hidden = !more.textContent;
+        }
         for (const button of card.querySelectorAll(".ai-ask-actions button")) {
           // A button that waits stays in the tab order; pressing it says why.
-          if (off) button.setAttribute("aria-disabled", "true");
+          if (off || (below && button.dataset.decision === "allow")) button.setAttribute("aria-disabled", "true");
           else button.removeAttribute("aria-disabled");
         }
       }
@@ -1080,11 +1180,12 @@
           prompts++;
           const first = counted && prompts === 1;
           if (first && !many) continue;
-          const turn = counted ? prompts : 0;
+          // A stored turn number wins over counting, which stops when older output is cut.
+          const turn = entry.turn || (counted ? prompts : 0);
           const routed = turn > 1 && item.routed.has(turn);
           const own = routed && ownRules(turn);
-          out.push({key: "p" + entry.seq, kind: "turn", turn, first, routed, own, text: first ? "" : entry.text, at: entry.at,
-            sign: ["turn", entry.seq, turn, first, routed, own, entry.text.length].join(":")});
+          out.push({key: "p" + entry.seq, kind: "turn", turn, first, routed, own, by: entry.requester, text: first ? "" : entry.text, at: entry.at,
+            sign: ["turn", entry.seq, turn, first, routed, own, entry.requester, entry.text.length].join(":")});
           continue;
         }
         const last = out[out.length - 1];
@@ -1106,6 +1207,12 @@
           continue;
         }
         if (entry.kind === "plan" && last?.kind === "plan") { last.at = entry.at; last.sign = "plan" + entry.seq; continue; }
+        // A queued turn that never ran (phase 11 A.2).
+        if (entry.dropped) {
+          out.push({key: "d" + entry.seq, kind: "dropped", turn: entry.dropped.turn, code: entry.dropped.code, by: entry.requester, text: "", at: entry.at,
+            sign: ["dropped", entry.seq, entry.dropped.turn, entry.dropped.code, entry.requester].join(":")});
+          continue;
+        }
         // The session host's note that a turn raised the ceiling (R28).
         // Agentflow writes every info item; an agent cannot.
         const kind = entry.kind === "info" && raisedNote.test(entry.text) ? "ceiling" : entry.kind;
@@ -1144,11 +1251,11 @@
       node.dataset.kind = entry.kind;
       delete node.dataset.tone;
       if (entry.kind === "message") {
-        parts.push(element("p", block(entry.text, 300000), "ai-message"));
+        parts.push(agentData("div", "The agent wrote", element("p", block(entry.text, 300000), "ai-message")));
       } else if (entry.kind === "thought") {
         const details = element("details", "", "ai-more");
         details.dataset.key = "thought";
-        details.append(element("summary", "Thought"), element("p", block(entry.text, 300000), "ai-message ai-thought"));
+        details.append(element("summary", "Thought"), agentData("div", "The agent's thought", element("p", block(entry.text, 300000), "ai-message ai-thought")));
         parts.push(details);
       } else if (entry.kind === "tool" && entry.call) {
         const call = entry.call;
@@ -1160,8 +1267,10 @@
         else if (call.asked) head.append(element("span", "Asked first", "tag"));
         parts.push(head);
         if (call.title) {
-          const title = element("p", "", "ai-agent-line");
-          title.append(element("span", "The agent's description: ", "ai-said-inline"), call.title);
+          // The title is the agent's, on one line beside Agentflow's tags: an emoji in it is written out,
+          // as on a permission card, so none can pass for a mark of the console.
+          const title = agentData("p", "The agent's description:", quoted(call.title, 300));
+          title.classList.add("ai-agent-line");
           parts.push(title);
         }
         if (call.unasked) parts.push(element("p", "The harness did this with its own tools, and Agentflow's checks would not have allowed it without asking you. Agentflow could not stop it. Review the changes in the worktree.", "ai-warn"));
@@ -1176,16 +1285,24 @@
         // A turn's start: a heading, so a reader can move from turn to turn.
         const name = entry.turn ? "Turn " + entry.turn : "A new turn";
         parts.push(element("h4", name + " started", "ai-turn-title"));
+        // Who asked for the turn (phase 11 B.12). A transcript stored before phase 11 does not say.
+        if (requesterText[entry.by]) parts.push(element("p", requesterText[entry.by], "muted ai-turn-note ai-turn-by"));
         if (entry.first) {
           parts.push(element("p", "Its prompt is under Prompt.", "muted ai-turn-note"));
         } else {
-          parts.push(lazy("prompt", "What " + (entry.turn ? "turn " + entry.turn : "this turn") + " was asked", () => [scroller(block(entry.text, 8192), "Prompt of " + name.toLowerCase(), "ai-prompt-text")]));
+          parts.push(lazy("prompt", "What " + (entry.turn ? "turn " + entry.turn : "this turn") + " was asked", () => [promptBox(entry.text, "Prompt of " + name.toLowerCase(), promptAuthor(entry.by, entry.routed, true))]));
           if (entry.routed) {
             if (entry.own) node.dataset.tone = "warn";
             parts.push(element("p", "Agentflow routed draft work here. The draft this turn wrote is under Draft with AI.", "ai-turn-note"));
             if (entry.own) parts.push(element("p", "This turn ran under your allow rules. Its data was written by others and could make it write without asking.", "ai-warn"));
           }
         }
+      } else if (entry.kind === "dropped") {
+        node.dataset.tone = "warn";
+        const line = element("p", "", "ai-event");
+        line.append(element("span", "Never ran", "ai-kind"), " Turn " + entry.turn + " was queued and never ran: " + droppedText(entry.code)
+          + (requesterText[entry.by] ? " " + requesterText[entry.by] : "") + " Nothing waits for it any longer.");
+        parts.push(line);
       } else if (entry.kind === "ceiling") {
         node.dataset.tone = "warn";
         const line = element("p", "", "ai-event");
@@ -1196,7 +1313,10 @@
         if (tone) node.dataset.tone = tone;
         const line = element("p", "", "ai-event");
         const label = entry.kind === "tool" ? "Tool call" : itemLabels[entry.kind] || itemLabels.unknown;
-        line.append(element("span", label, "ai-kind"), " ", entry.text || (entry.kind === "plan" ? "The plan changed." : entry.kind === "tool" ? "Its details are no longer kept." : ""));
+        // A mode's name, a tool call whose details are gone and an update of a kind this page does not know
+        // carry the agent's words; the other kinds are Agentflow's own.
+        const agents = ["mode", "tool", "unknown"].includes(entry.kind) && entry.text;
+        line.append(element("span", label, "ai-kind"), " ", agents ? agentData("span", "", quoted(entry.text, 1000)) : entry.text || (entry.kind === "plan" ? "The plan changed." : entry.kind === "tool" ? "Its details are no longer kept." : ""));
         parts.push(line);
       }
       node.replaceChildren(...parts);
@@ -1252,10 +1372,12 @@
     function renderCancel(item) {
       const box = find("ai-cancel");
       const can = cancellable(item);
-      const mine = cancel.session === item.id ? cancel : {state: "", message: ""};
+      const mine = cancelOf(item.id);
       if (!can) confirming = false;
       box.hidden = !can && mine.state !== "failed";
       find("ai-cancel-open").hidden = !can || confirming || mine.state === "sending" || mine.state === "sent";
+      // A cancel that was sent and did not stop the session can be sent again (phase 11 P9.4).
+      put(find("ai-cancel-open"), mine.state === "late" ? "Send the cancel again" : "Cancel session");
       find("ai-cancel-confirm").hidden = !can || !confirming;
       put(queuedNote(), item.queued ? (item.queued === 1 ? "The queued turn is dropped and never runs." : "The " + item.queued + " queued turns are dropped and never run.") : "");
       queuedNote().hidden = !item.queued;
@@ -1280,16 +1402,29 @@
       const item = session();
       if (!item || !options.request || !cancellable(item)) return;
       confirming = false;
-      cancel = {session: item.id, state: "sending", message: "Asking the session to stop…"};
+      const id = item.id;
+      cancels.set(id, {state: "sending", message: "Asking the session to stop…"});
       renderCancel(item);
       find("ai-session-title").focus({preventScroll: true});
       try {
         await options.request("api/ai/cancel", {session: item.id});
-        cancel = {session: item.id, state: "sent", message: "Cancel sent. The session stops within a few seconds."};
+        const sent = {state: "sent", message: "Cancel sent. The session stops within a few seconds."};
+        cancels.set(id, sent);
         options.announce("Cancel sent.");
+        setTimeout(() => {
+          // The session is looked up by its ID: the reader may be on another session by now.
+          const still = current?.sessions.find(entry => entry.id === id);
+          if (cancels.get(id) !== sent) return;
+          if (!still || !cancellable(still)) { cancels.delete(id); return; }
+          cancels.set(id, {state: "late", message: "The session has not stopped yet. You can send the cancel again."});
+          const shown = session();
+          if (shown?.id !== id) return;
+          // The status line is a live region: it says this once. The announcer would say it again.
+          renderCancel(shown);
+        }, retryAfter);
       } catch (error) {
-        cancel = {session: item.id, state: "failed", message: "The cancel was not sent. " + (shown(error?.message, 200) || "The console did not say why.")};
-        options.announce(cancel.message);
+        cancels.set(id, {state: "failed", message: "The cancel was not sent. " + (shown(error?.message, 200) || "The console did not say why.")});
+        options.announce(cancelOf(id).message);
       }
       const after = session();
       if (after) renderCancel(after);
@@ -1319,7 +1454,7 @@
         return facts;
       });
       fill(find("ai-session-details"), [item.id, item.name, item.harness, item.home, item.created, item.ended].join("\u0000"), () => {
-        const facts = [term("Session", element("code", item.id)), term("Harness", item.name + (item.harness && item.harness !== item.name ? " (" + item.harness + ")" : ""))];
+        const facts = [term("Session", element("code", item.id)), term("Harness", named("bdi", item.name), item.harness && item.harness !== item.name ? " (" + item.harness + ")" : "")];
         if (item.home) facts.push(term("Home folder", item.home === "real" ? "Your own home folder, so the harness uses your sign-in." : "A separate, empty home folder."));
         if (item.created) facts.push(term("Started", clock(item.created, now())));
         if (item.ended) facts.push(term("Ended", clock(item.ended, now())));
@@ -1330,7 +1465,10 @@
       reconcileCards(item, flash && !fresh);
 
       find("ai-prompt").hidden = !item.prompt;
-      fill(find("ai-prompt-body"), item.id + ":" + item.prompt.length, () => [scroller(block(item.prompt, 8192), "Prompt", "ai-prompt-text")]);
+      // Who wrote the first prompt: the stored requester of turn 1, else who started the session.
+      const first = item.items.find(entry => entry.kind === "prompt" && entry.turn === 1)?.requester || (item.startedBy === "agent" ? "agent" : item.startedBy === "person" ? "person" : "");
+      const author = promptAuthor(first, item.routed.has(1) || item.feature !== "", false);
+      fill(find("ai-prompt-body"), item.id + ":" + item.prompt.length + ":" + author, () => [promptBox(item.prompt, "Prompt", author)]);
 
       find("ai-plan").hidden = !item.plan.length;
       const done = item.plan.filter(entry => entry.status === "completed").length;
@@ -1342,7 +1480,7 @@
         const shape = element("span", "", "state-mark");
         shape.setAttribute("aria-hidden", "true");
         state.append(shape, planStatus[entry.status]);
-        row.append(state, element("span", entry.content, "ai-plan-text"));
+        row.append(state, agentData("span", "", element("span", entry.content, "ai-plan-text")));
         if (entry.priority === "high") row.append(element("span", "High priority", "tag"));
         return row;
       }));
@@ -1512,7 +1650,10 @@
       const item = session();
       if (!item) return;
       confirming = true;
-      cancel = {session: "", state: "", message: ""};
+      // again: a first cancel was sent and did not stop the session.
+      const again = cancelOf(item.id).state === "late" || cancelOf(item.id).again === true;
+      put(find("ai-cancel-question"), (again ? "The first cancel has not stopped it. " : "") + cancelQuestion);
+      cancels.set(item.id, {state: "", message: "", again});
       renderCancel(item);
       // Focus lands on the choice that changes nothing.
       find("ai-cancel-no").focus({preventScroll: true});
@@ -1520,10 +1661,13 @@
     find("ai-cancel-no").addEventListener("click", () => {
       const item = session();
       confirming = false;
+      if (item && cancelOf(item.id).again) cancels.set(item.id, {state: "late", message: "The session has not stopped yet. You can send the cancel again."});
       if (item) renderCancel(item);
       find("ai-cancel-open").focus({preventScroll: true});
     });
     find("ai-cancel-yes").addEventListener("click", sendCancel);
+    // A change that fitted its box may scroll at the new width: Allow once is measured again.
+    window.addEventListener("resize", () => { if (cards.size) renderCards(); });
     find("ai-stream").addEventListener("scroll", () => {
       const box = find("ai-stream");
       follow = atEnd(box);
@@ -1540,7 +1684,7 @@
     for (const node of options.root.querySelectorAll("#page-ai pre[data-command]")) node.replaceWith(command(node.textContent, "Command"));
 
     // The helpers the other views of this page draw with, so all of them treat untrusted text the same way.
-    const kit = {text, list, record, count, time, pick, plural, number, shown, block, exact, whole, wholeBlock, bytes, parts, markName, codeName, clock, remaining, element, stateTag, setTag, put, term, plainCode, sessionForm, now, open,
+    const kit = {quoted, promptBox, promptAuthor, text, list, record, count, time, pick, plural, number, shown, block, exact, whole, wholeBlock, bytes, parts, markName, codeName, clock, remaining, element, named, agentData, stateTag, setTag, put, term, plainCode, sessionForm, now, open,
       sessionState, stateView, askHeading, reasonText, lineDiff, command, exactly, scroller, lazy,
       // Phase 10A: the draft view opens the session a routed draft ran in.
       hasSession: id => Boolean(current?.sessions.some(item => item.id === id)),

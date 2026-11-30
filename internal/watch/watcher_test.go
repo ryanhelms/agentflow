@@ -70,6 +70,13 @@ func writeFile(t *testing.T, path, content string) {
 func newRepo(t *testing.T) string {
 	t.Helper()
 	isolateGit(t)
+	return initRepo(t)
+}
+
+// initRepo is newRepo for a parallel subtest, whose parent has called
+// isolateGit.
+func initRepo(t *testing.T) string {
+	t.Helper()
 	root := filepath.Join(t.TempDir(), "repo")
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
@@ -214,9 +221,13 @@ func refsInclude(t *testing.T, ref string) func(bus.Event) bool {
 }
 
 func TestCommitCheckoutAndBranches(t *testing.T) {
+	// The modes run in parallel so that -count=200 (#165) fits the default
+	// test timeout.
+	isolateGit(t)
 	for _, mode := range modes {
 		t.Run(string(mode), func(t *testing.T) {
-			root := newRepo(t)
+			t.Parallel()
+			root := initRepo(t)
 			main := target(t, root, "main")
 			h := start(t, watch.Options{Mode: mode}, main)
 			if m, _ := h.w.Mode(testRepo, "main"); m != mode {

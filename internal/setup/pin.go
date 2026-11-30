@@ -2,7 +2,6 @@ package setup
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"regexp"
 	"slices"
@@ -88,6 +87,9 @@ type PinResult struct {
 	Changed bool   `json:"changed"`
 	// Launchers lists the launcher files found (missing ones are left out).
 	Launchers []LauncherFile `json:"launchers,omitempty"`
+	// Warning says why the caller workflow was left alone, when it is not a
+	// regular file (a link); the launcher files are refreshed all the same.
+	Warning string `json:"warning,omitempty"`
 }
 
 // Behind reports whether the workflow or a stock launcher file is older than this release.
@@ -111,6 +113,9 @@ var ErrNotRelease = errors.New("this agentflow is not a release build; install a
 // replaces stock launcher files from older releases (RefreshLaunchers). With check it
 // only reports. A missing caller workflow is an error unless a launcher file is stock.
 func Pin(repoDir string, check bool) (*PinResult, error) {
+	if err := CheckPinEnvironment(os.Getenv); err != nil {
+		return nil, err
+	}
 	if !version.Release() {
 		return nil, ErrNotRelease
 	}
@@ -124,8 +129,12 @@ func Pin(repoDir string, check bool) (*PinResult, error) {
 		return nil, err
 	}
 	file, data, err := readCallerWorkflow(root)
+	var notRegular *notRegularError
 	switch {
 	case errors.Is(err, os.ErrNotExist) && slices.ContainsFunc(res.Launchers, LauncherFile.Stock):
+	case errors.As(err, &notRegular):
+		// A linked workflow is never read or written, but the launchers are still refreshed (#141.9).
+		res.Warning = notRegular.Error() + "; pin left it alone. Replace the link with the file to pin it"
 	case err != nil:
 		return nil, err
 	default:
@@ -192,7 +201,53 @@ func readRegular(root *os.Root, rel string) ([]byte, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s: use a regular file, not a link", rel)
+		return nil, &notRegularError{rel}
 	}
 	return root.ReadFile(rel)
+}
+
+// notRegularError is a caller workflow that is a link or another non-regular file.
+type notRegularError struct{ rel string }
+
+func (e *notRegularError) Error() string { return e.rel + ": use a regular file, not a link" }
+
+// PinEnvironmentError refuses pin while a git variable can point it at another
+// checkout (restrictive reading R39).
+type PinEnvironmentError struct{ Variable string }
+
+func (e *PinEnvironmentError) Error() string {
+	return "agentflow pin: " + e.Variable + " is set, so git could point pin at another checkout than this one; " +
+		"unset GIT_DIR and GIT_WORK_TREE and run agentflow pin in the checkout to pin (env -u GIT_DIR -u GIT_WORK_TREE agentflow pin)"
+}
+
+// CheckPinEnvironment returns a PinEnvironmentError when GIT_DIR or
+// GIT_WORK_TREE is set.
+func CheckPinEnvironment(getenv func(string) string) error {
+	for _, v := range []string{"GIT_DIR", "GIT_WORK_TREE"} {
+		if getenv(v) != "" {
+			return &PinEnvironmentError{Variable: v}
+		}
+	}
+	return nil
+}
+
+// StaleLaunchers lists the launcher files in repoDir that are stock files from
+// an older release, which agentflow pin would replace. It changes nothing.
+func StaleLaunchers(repoDir string) ([]string, error) {
+	root, err := os.OpenRoot(repoDir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	files, err := RefreshLaunchers(root, true)
+	if err != nil {
+		return nil, err
+	}
+	var stale []string
+	for _, f := range files {
+		if f.State == LauncherOutdated {
+			stale = append(stale, f.Path)
+		}
+	}
+	return stale, nil
 }

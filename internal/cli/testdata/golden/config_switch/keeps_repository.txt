@@ -1,0 +1,8 @@
+$ agentflow config set --dry-run --mode worktree task_management.provider=repository
+--- stdout
+repo:task_management.provider: "github-issues" → "repository"
+Kept, because repository also uses them: repo:task_management.settings.repository
+warning reference repo:task_management.settings.repository: task_management.settings.repository keeps the value "example/console", but it means something else now. For github-issues: GitHub repository, as owner/name, that holds the issues. For repository: GitHub repository, as owner/name, that holds the task files. Check that it names the repository you mean.
+info applies repo:task_management.provider: Running agent sessions keep the old value until they restart.
+repository: worktree task-1
+status: ok

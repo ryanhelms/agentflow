@@ -7554,6 +7554,8 @@ Answered on 2026-11-29: only a person adds or changes a harness's program in the
 
 Everything in the phase 1 to 10B sections, their amendments included, still holds unless a paragraph here says it changes.
 
+**Updated on 2026-11-30** with the owner's answers ("Phase 11 owner decisions") and the coordinator's amendments ("Phase 11 amendments from the lanes").
+
 **No contract Go files in this PR.** The contract is documentation only, as in phases 6 to 10B.
 
 **No breaking change.** No item below needs a `!`. Each fix is additive or changes behaviour that no compatibility contract in `AGENTS.md` names. The breaking change to provider defaults that follows #183 is not part of phase 11: it merges after phase 11 is released. A lane that finds its fix needs a breaking change stops and reports.
@@ -7585,8 +7587,8 @@ Sources: **P5** the ledger's "Phase 11 hardening backlog" list (phases 5 and 7);
 | P5.6 | A plugin write held for approval lives in daemon memory; an approval after a restart runs nothing | fix, 11.6: the held write is marked `daemon_restarted` and the approval says it ran nothing (decision D8) |
 | P5.7 | The commit-message check may reject a valid heredoc `-m` (unverified) | fix, 11.6: reproduce first; if it does not reproduce, add the test and close |
 | P5.8 | A terminal process that leaves its process group (`setsid`, a daemon) survives the session | defer: catching it needs per-platform process tracking (cgroups, job objects) that agentflow does not have; already documented as a residual risk (phase 7 amendment 35); 11.3 checks the docs say so |
-| P5.9 | macOS and Windows ask for every non-ASCII file name (`unicode_name`) | fix, 11.6, only if the owner agrees (Q5): it loosens an ask |
-| P5.10 | The account layer leaves `keep_transcripts`, `keep_days`, `sessions.modes`, `harnesses.overrides` and `approval_window` to the session home | fix, 11.6 (Q6 for the retention keys; `harnesses.overrides` is already person-only in the account home, 10B amendment row 34) |
+| P5.9 | macOS and Windows ask for every non-ASCII file name (`unicode_name`) | fix, 11.6 (owner decision Q5): it loosens an ask |
+| P5.10 | The account layer leaves `keep_transcripts`, `keep_days`, `sessions.modes`, `harnesses.overrides` and `approval_window` to the session home | fix, 11.6 (owner decision Q6: the account's stricter settings win; `harnesses.overrides` is already person-only in the account home, 10B amendment row 34) |
 | P5.11 | A terminal's group whose leader has exited is not killed when a lost session ends | fix, 11.5 (`internal/aisession/terminal_unix.go`) |
 | P5.12 | The boundary does not treat `cd other-repo && agentflow ai cancel` (or `ai respond`) as a write to another repository | fix, 11.6 |
 | P5.13 | `DISPLAY` and `DBUS_SESSION_BUS_ADDRESS` can steer the console opener on Linux | defer: accepted by the owner on 2026-11-27 with the other same-user limits (ledger) |
@@ -7609,7 +7611,7 @@ Sources: **P5** the ledger's "Phase 11 hardening backlog" list (phases 5 and 7);
 | --- | --- | --- |
 | P8.1 | Flaky #162, #165 | fix, 11.9 (#162) and 11.1 (#165, `internal/watch`) |
 | P8.2 | An `Issue` field for criteria evidence | defer: a feature, not hardening |
-| P8.3 | `ai draft --dry-run` is refused `feature_off_account` under a temporary home although it sends nothing | fix, 11.5, if the owner agrees (Q8) |
+| P8.3 | `ai draft --dry-run` is refused `feature_off_account` under a temporary home although it sends nothing | fix, 11.5 (owner decision Q8) |
 | P8.4 | The console cannot choose a ticket template or list open review threads | defer: features |
 | P8.5 | Draft view follow-ups: left-out files scroller at narrow width; the "started without a question" note vanishes at `auto`; no named way to read the content before Send; the page jumps after Send; unmarked model words in the command box; small tap targets | fix, 11.4 |
 | P8.6 | A console started under another host name is invisible to `ui --status` and `--stop` (cause inferred) | fix, 11.7: find the cause first |
@@ -7687,14 +7689,14 @@ Sources: **P5** the ledger's "Phase 11 hardening backlog" list (phases 5 and 7);
 | B.15 | Untested: `agentflow standup` unchanged; no cost in a repository store; endless annotation and job-list reads on the `gh` command-line backend; an EOD draft against the fake agent | fix, 11.5 (tests) |
 | B.16 | `make check` skips the browser tests unless `AGENTFLOW_TEST_CHROME` is set; CI does not set it | fix, 11.8: CI sets it to the runner's Chrome; locally it stays opt-in |
 | B.17 | The CI `no_github` message blames a missing `origin` for other causes | fix, 11.5: the message names the cause; the code stays `no_github` |
-| B.18 | Open question: should the primary checkout also refuse `ai review` and `ai compare`? | owner question Q1; 11.6 builds the answer |
-| B.19 | Open question: should enabling a plugin that adds a harness require a person? | owner question Q2 |
+| B.18 | Open question: should the primary checkout also refuse `ai review` and `ai compare`? | fix, 11.6 (owner decision Q1): `ai review` is refused there; `ai compare` keeps working |
+| B.19 | Open question: should enabling a plugin that adds a harness require a person? | fix, 11.7 (owner decision Q2): yes |
 
 **Not verified in phase 10B (V)**
 
 | ID | Item | Decision |
 | --- | --- | --- |
-| V.1 | No `audit.log` rotation | owner question Q7; 11.1's session soak test reports the growth per session |
+| V.1 | No `audit.log` rotation | fix, 11.6 (owner decision Q7): `audit.log` rotates |
 
 **Open issues**
 
@@ -7712,7 +7714,7 @@ Sources: **P5** the ledger's "Phase 11 hardening backlog" list (phases 5 and 7);
 | #119.7 | Harnesses page design items: two sign-in commands for one task, sign-in method wording, agentflow casing, problem rows ending in a code, forced colours | fix, 11.4 |
 | #119.8 (comment) | A plugin-only deny list for remote and container tools (`ssh`, `docker`, `podman`, `kubectl`, `git`, `make`, `rsync`) | fix, 11.6 (R38) |
 | #141.1 | Windows PowerShell 5.1 is not tested | fix, 11.8: the Windows job also runs `scripts/test-install-ps1.ps1` under `powershell.exe` |
-| #141.2 | `hook pre-bash` and `hook stop` exit 0 when the launcher refuses or finds no binary | owner question Q3; 11.8 builds the answer |
+| #141.2 | `hook pre-bash` and `hook stop` exit 0 when the launcher refuses or finds no binary | fix, 11.8 (owner decision Q3): `hook pre-bash` fails closed; `hook stop` stays open |
 | #141.3 | Go reads only `/etc/passwd` while the shell uses NSS; the shell rejects user names with `@` | fix, 11.8 |
 | #141.4 | `LOCALAPPDATA` on a missing drive stops the PowerShell launcher | fix, 11.8: falls back as the POSIX launcher does |
 | #141.5 | Whether a repository-set `USERPROFILE` changes the account folder Windows returns | fix, 11.8: a Windows CI test settles it, and a fix if it does |
@@ -7735,10 +7737,10 @@ Sources: **P5** the ledger's "Phase 11 hardening backlog" list (phases 5 and 7);
 | 11.2 | `make e2e` coverage: every MCP tool counted, the hooks path, AI commands against the fake agent, the local flow map | S | no | no |
 | 11.3 | README, `docs/`, blueprint and skills audit; `TestEveryUIPanelIsEventDriven` | S | no | no |
 | 11.4 | Full UI review across every page, and the UI items above | F | no | yes, by a second Fable session |
-| 11.5 | AI sessions and drafts: P5.11, P5.14, P5.16, P8.3, P8.7, A.1 to A.5, A.7, B.4, B.5, B.8, B.10, B.15, B.17 | O | yes | no |
-| 11.6 | Boundary, harness, plugin, hooks, invoker and the README-visible session rules: P5.1, P5.3 to P5.7, P5.9, P5.10, P5.12, B.7 (plugin removal), #119.1, #119.3, #119.4, #119.5, #119.8, #141.11 (session hook), Q1 | O | yes | no |
-| 11.7 | Settings, console routes and projections: P5.2, P8.6, A.1 and A.2 (projection), S.1 to S.4, B.6, B.7 (settings save), B.9, Q2 | O | yes | no |
-| 11.8 | Launchers, repository workflow, release and CI: A.10, B.2, B.3, B.16, #141 (all but .11 session hook and .12), Q3; the `make soak` target; a Windows Go test job | O | yes | no |
+| 11.5 | AI sessions and drafts: P5.11, P5.14, P5.16, P8.3 (Q8), P8.7, A.1 to A.5, A.7, B.4, B.5, B.8, B.10, B.15, B.17 | O | yes | no |
+| 11.6 | Boundary, harness, plugin, hooks, invoker and the README-visible session rules: P5.1, P5.3 to P5.7, P5.9, P5.10, P5.12, B.7 (plugin removal), #119.1, #119.3, #119.4, #119.5, #119.8, #141.11 (session hook), Q1 (`ai review` in the primary checkout), V.1 (Q7: `audit.log` rotation) | O | yes | no |
+| 11.7 | Settings, console routes and projections: P5.2, P8.6, A.1 and A.2 (projection), S.1 to S.4, B.6, B.7 (settings save), B.9, Q2 (only a person enables a plugin that adds a harness) | O | yes | no |
+| 11.8 | Launchers, repository workflow, release and CI: A.10, B.2, B.3, B.16, #141 (all but .11 session hook and .12), Q3 (`hook pre-bash` fails closed); the `make soak` target; a Windows Go test job | O | yes | no |
 | 11.9 | Flaky tests: #111, #162, #193, #196, #220, CU.1, P9.20 | O | no, unless a fix changes a permission, person or boundary check | no |
 | 11.10 | Safe git, compare and discard: A.6, P9.10 to P9.12, P9.15, P9.16, P9.18 | O | yes | no |
 | 11.11 | Reserve: fixes for what the soak tests find outside 11.1's packages | O | yes | no |
@@ -7785,9 +7787,9 @@ A lane changes only the files it owns in its wave. A lane that needs another fil
 
 **No file has two owners in a wave, and a file no lane owns in a wave is not changed in it.** The coordinator alone edits this ADR, `docs/plans/acp-platform/ledger.md` and `goal.md`. Nobody edits `go.mod`, `go.sum`, `CHANGELOG.md`, any `CLAUDE.md`, the README version marker or the plugin manifest versions.
 
-**README in each wave.** `README.md` has one owner per wave: 11.8, then 11.6, then 11.3. The planned changes a README reader would notice sit in those lanes: 11.8 has `worktree.base`, Q3 and `make soak`; 11.6 has the non-ASCII asks (P5.9), the account layer (P5.10), Q1 and the harness and plugin rules (R37, R38). A lane of a wave that does not own README, and finds that its change makes the README wrong, stops and reports. The coordinator moves that item to the README owner's lane of a later wave, so that the code and its README line land in one PR.
+**README in each wave.** `README.md` has one owner per wave: 11.8, then 11.6, then 11.3. The planned changes a README reader would notice sit in those lanes: 11.8 has `worktree.base`, Q3 and `make soak`; 11.6 has the non-ASCII asks (P5.9), the account layer (P5.10), Q1, `audit.log` rotation (V.1) and the harness and plugin rules (R37, R38). A lane of a wave that does not own README, and finds that its change makes the README wrong, stops and reports. The coordinator moves that item to the README owner's lane of a later wave, so that the code and its README line land in one PR.
 
-**If Q1's answer includes `ai compare`,** 11.6 also owns `internal/command/ops/ai_compare.go` and `internal/app/ai_compare.go` in wave 2, and any change 11.10 planned in those two files moves to 11.11 in wave 3.
+**Q1 leaves `ai compare` as it is,** so 11.6 does not own its files and no compare work moves to 11.11.
 
 **Windows criteria** depend on 11.8's first PR: a `windows-go` CI job that runs `go test` on `internal/update`, `internal/setup`, `internal/harness`, `internal/aisession` and `internal/cli` on `windows-latest`. Today only `windows-commit-approvals` (a few `internal/gitx` tests) and `windows-installer` run there.
 
@@ -7822,6 +7824,7 @@ Each lane's criteria are tests or commands that pass or fail. "Test" means a Go 
 - Every user-facing CLI command has `adapters/claude-code/skills/<command>/SKILL.md`.
 - The deferred items that say "documented" (P5.8, P8.9, P9.7, P9.19, #119.6, #141.12, A.8) each have a sentence in the doc the row names.
 - The README status area is true at the gate.
+- V.1: `docs/operations.md`, `docs/events.md`, `docs/repository-console.md` and the blueprint say that old audit lines are deleted.
 
 **11.4 Full UI review**
 
@@ -7831,13 +7834,14 @@ Each lane's criteria are tests or commands that pass or fail. "Test" means a Go 
 - Each UI item above (P8.5, P9.1 to P9.6, B.11, B.12, the A.1 and A.2 views, #119.7) has a browser-test assertion.
 - Agent-written text is always inside a data container that agentflow's notes cannot be confused with (P9.1), and names render with `dir="auto"` isolation (P9.3).
 - `TestEveryUIPanelIsEventDriven` stays green.
+- V.1: the Timeline page's operation-ID hint and `docs/design/ui/live-stream.md` name `audit.log.1` and say that old lines are deleted.
 
 **11.5 AI sessions and drafts**
 
 - P5.11: a test terminal whose leader exits while a child runs: ending the lost session kills the child. A group with no member left that has the session's recorded session ID is not signalled.
 - P5.14: a name holding the literal text `<U+202E>` is shown differently from one holding U+202E.
 - P5.16: agent text that starts with a transcript marker is printed with that marker escaped; the foreground prompt flushes pending input before it reads.
-- P8.3 (after Q8): `ai draft --dry-run` under a temporary home returns the manifest with a note that a real draft would be refused `feature_off_account`, and starts nothing.
+- P8.3 (Q8): `ai draft --dry-run`, and `agentflow_ai_draft` with `dry_run: true`, under a temporary home return the manifest with a note that a real draft would be refused `feature_off_account`, and start nothing.
 - P8.7: a test per printed command form (POSIX shell, PowerShell) pastes it into the shell's own parser (`sh -n`; PowerShell only on Windows CI) and gets the same arguments back.
 - A.1: each stored transcript item carries its turn number and requester (`person`, `agent`, `console`).
 - A.2: a dropped queued turn is written to the session store with its reason.
@@ -7855,10 +7859,10 @@ Each lane's criteria are tests or commands that pass or fail. "Test" means a Go 
 **11.6 Boundary, harness, plugin, hooks and invoker**
 
 - P5.1: a table test of wrappers with value options (`nice -n 5`, `sudo -u x`, `xargs -I {}`, `timeout -s KILL 5`, `env -S`, `command -p`) followed by a cross-repository `git push`: every one is refused.
-- P5.9 (after Q5): `docs/café.md` under an allow rule does not ask; mixed-script, hidden, bidirectional and non-NFC names still ask `unicode_name` (table test).
-- P5.10 (after Q6): with an account home stricter than the session home, the effective `keep_days`, `keep_transcripts`, `approval_window` and `sessions.modes` are the account's (a table test per key).
+- P5.9 (Q5): `docs/café.md` under an allow rule does not ask; mixed-script, hidden, bidirectional and non-NFC names still ask `unicode_name`, and so do `.agentﬂow/config.yml` (U+FB02) and `id_rſa` (U+017F) (table test).
+- P5.10 (Q6): with an account home stricter than the session home, the effective `keep_days`, `keep_transcripts`, `approval_window` and `sessions.modes` are the account's (a table test per key).
 - #119.3: a probe or plugin process group whose leader was reaped is not signalled unless a member is still the launched process's descendant.
-- Q1 (after the answer): the refusal as answered, with `primary_checkout`, and the README lines on the primary checkout updated.
+- Q1: in the primary checkout `ai review` (with `--dry-run` and `--send` too) and `agentflow_ai_review` are refused `primary_checkout` before anything is sent; `ai compare` still works there (a test each). The README lines on the primary checkout are updated.
 - P5.12: `cd other && agentflow ai cancel X`, `cd other; agentflow ai respond X`, `(cd other && …)` and `pushd other && …` are writes to another repository.
 - P5.3: a declarative template whose value is a whole object is cut to the same cap as a string, with the cut note.
 - P5.4: with an unreadable personal `config.yml`, `Reload` starts no plugin, holds every plugin write and records why in the plugin host's state; when the file is readable again, the plugins return to their configured state. 11.7 shows the reason in the plugins projection, after this PR merges.
@@ -7871,6 +7875,13 @@ Each lane's criteria are tests or commands that pass or fail. "Test" means a Go 
 - #119.5 (R37): a program found under an ambiguous registry name whose `--version` output does not match the definition is `incompatible`, with a fix naming the path, and is never started for `initialize`.
 - #119.8 (R38): a plugin harness definition naming `ssh`, `docker`, `podman`, `kubectl`, `git`, `make` or `rsync` as its command is refused; a person's own override still may.
 - #141.11: the session-start hook reports stale launcher files beside a stale workflow pin.
+- V.1 (Q7): `audit.log` rotates in `appendAudit`, in every folder a gate writes it to. The limit is a constant, 10 MiB (10,485,760 bytes), with no config key and no environment variable. A writer that finds `audit.log` at or over it renames it to `audit.log.1`, replacing the older one, and appends to a new `audit.log`. The size check, the rename and the append share one cross-process lock. The tests are ordinary tests in `internal/policy`, not `TestSoak*`:
+  - one byte under the limit, an append does not rotate; the next append does, `audit.log.1` holds the old bytes exactly, and a later rotation replaces it;
+  - both files are 0600 after a rotation;
+  - several processes (the test binary re-run) append across one rotation: every line is whole and is exactly once in `audit.log` or `audit.log.1`;
+  - a link, named pipe or folder at either name is not followed: a link's target is unchanged and a pipe does not block the operation. With one at `audit.log`, no line is written;
+  - a failed rotation or lock never fails the audited operation or changes its result; the line is still appended when `audit.log` is a regular file.
+- V.1: `README.md` and `docs/ai-sessions.md` say that old audit lines are deleted, in the rotation's PR. The lane's security review covers the rotation.
 
 **11.7 Settings, console routes and projections**
 
@@ -7885,7 +7896,7 @@ Each lane's criteria are tests or commands that pass or fail. "Test" means a Go 
 - B.6 (R34, R35): the person-only rule for harness programs covers the homes R34 names, with a test that a `TMPDIR` set inside the repository does not exempt a home; an agent's new harness ID that a later layer also defines is refused `id_taken` at save and at load.
 - B.7 (settings): a folder swapped for a link between the check and the write is not followed.
 - B.9: a repeated draft request before confirming gets 409 with the code `draft_pending` and a message naming the pending draft.
-- Q2 (after the answer): an agent's save that enables a plugin whose manifest adds a harness is refused `needs_person`. If a plugin can be enabled other than through `settings.Save`, the lane stops and reports.
+- Q2: an agent's save that enables a plugin whose manifest adds a harness is refused `needs_person`. If a plugin can be enabled other than through `settings.Save`, the lane stops and reports.
 
 **11.8 Launchers, repository workflow, release and CI**
 
@@ -7904,7 +7915,7 @@ Each lane's criteria are tests or commands that pass or fail. "Test" means a Go 
 - #141.9: `pin` with a linked caller workflow warns and refreshes the launchers.
 - #141.10: `.gitattributes` marks the launchers and hooks `eol=lf`; the hash tests pass with `core.autocrlf=true` (Windows CI).
 - #141.11: `agentflow doctor` reports stale launcher files.
-- Q3 (after the answer): the launcher's `hook pre-bash` behaviour as answered, with a test for "no binary" and "refused binary".
+- Q3: when the launcher finds no binary or refuses one, `hook pre-bash` exits 2, blocking the tool call, and prints the fix; `hook stop` still exits 0. A test each for "no binary" and "refused binary".
 
 **11.9 Flaky tests**
 
@@ -7947,7 +7958,7 @@ Limits come from seams that already exist: the store's `options` (clock, segment
 | `TestSoakManyWorktrees` | `internal/watch` | Real git: 20 repositories, one with 200 linked worktrees. Notify mode. Random commits, checkouts and index changes in random worktrees; 50 worktrees added and 50 removed during the run | each change gives exactly one event for the right worktree within `MaxDelay` + 1 s; removed worktrees give no event and release their watches (open descriptors back to the baseline, counted in `/dev/fd` on Linux and macOS); no `ErrOverflow` left unreported | 4 min |
 | `TestSoakWatchLimitsFallback` | `internal/watch` | `NewNotify` returns a source whose `Add` fails with `ENOSPC` after 50 folders and `EMFILE` after 80, and which reports `ErrOverflow` every 1,000 changes; then `AGENTFLOW_WATCH=poll` | folders past the limit poll; a HEAD change in a polled folder arrives within `PollInterval` + `MaxDelay`; each `ErrOverflow` leads to a rescan, and no HEAD change is lost; forced poll mode polls every target | 1 min |
 | `TestSoakConcurrentWriters` | `internal/bus/store` with `internal/notifysock` | Re-runs the test binary as 8 child processes. Round 1: no daemon, each child appends 5,000 events under `filelock`. Round 2: the parent is the owner and the children deliver over the local socket. Round 3: the owner is stopped and restarted mid-run | every event is stored exactly once (by ID); seq has no gap or repeat; no partial line; a child sees only the documented fallback, never an error; no lock is left held | 3 min |
-| `TestSoakSessionRetention` | `internal/aisession` | Fake clock; 500 ended sessions, 200 drafts and 10 running sessions over 30 simulated days, with transcripts of 1 KiB to 2 MiB; usage records for each | after each prune: at most 50 ended sessions, 200 MiB, 7 days; drafts gone after 24 h; a running session never pruned; the usage ledger within 90 days and 4 MiB; it logs `audit.log` bytes per session for Q7 | 1 min |
+| `TestSoakSessionRetention` | `internal/aisession` | Fake clock; 500 ended sessions, 200 drafts and 10 running sessions over 30 simulated days, with transcripts of 1 KiB to 2 MiB; usage records for each | after each prune: at most 50 ended sessions, 200 MiB, 7 days; drafts gone after 24 h; a running session never pruned; the usage ledger within 90 days and 4 MiB | 1 min |
 
 ### `TestEveryUIPanelIsEventDriven`
 
@@ -8003,15 +8014,16 @@ These change what agents may do, but only toward less. The contract takes them; 
 
 **Security review checklist** (each lane marked "yes" above, before merge; the coordinator checks it at the gate).
 
-- [ ] No fix loosens a check without an owner answer (Q5, Q8 and any other loosening).
+- [ ] No fix loosens a check without an owner answer. Q5 and Q8 loosen only what the owner agreed to.
 - [ ] The boundary refuses every wrapper and directory-change form in the 11.6 tables; nothing that was refused before is allowed now.
 - [ ] Every new file read in 11.5, 11.7 and 11.10 refuses links, pipes and folders where a file is expected, and does not follow a swapped folder.
 - [ ] Redaction and search never show a secret split across chunks (B.5), and markings replace hidden characters rather than dropping them (B.8).
 - [ ] A panic, a restart or an unreadable configuration fails closed: no write runs without its gate (P5.4 to P5.6).
 - [ ] Launchers: no repository-set variable chooses the binary, the cache folder or the account home (#141).
+- [ ] `audit.log` rotation (Q7): no line is lost or doubled between processes except by replacing `audit.log.1`, no link or pipe is followed, both files are 0600, and no failure changes an operation's result.
 - [ ] No test, soak test, `make e2e` step or demo step starts a real harness, reaches GitHub, Jira or Confluence, or installs anything. `make e2e` uses only the owner's Claude account, as before.
 
-**Residual risks, stated.** Those of phases 7 to 10B, plus the deferred items above. 11.3 makes sure each is named in the docs.
+**Residual risks, stated.** Those of phases 7 to 10B, plus the deferred items above. Since Q7, rotation deletes old audit lines, so enough audited calls, an agent's included, push earlier lines out of both files. 11.3 makes sure each is named in the docs.
 
 ### Phase 11 demo and gate
 
@@ -8033,9 +8045,9 @@ git add .agentflow && git commit -q -m "chore: add config" && git push -q origin
 
 | Step | Expected | Live |
 | --- | --- | --- |
-| 1. `make soak` (in the agentflow checkout) | every soak test passes; the timings and the `audit.log` bytes per session | yes |
+| 1. `make soak` (in the agentflow checkout) | every soak test passes; the timings | yes |
 | 2. `"$AF" start demo-1 --worktree --json` | its confirmation summary (or, when the account lets it apply, its result) names `origin/develop` as the start point; a new worktree, if any, is under `$T/worktrees` | yes |
-| 3. The launcher's `hook pre-bash` with no binary | as Q3 was answered | no: a launcher with no binary downloads one from GitHub. Covered by the launcher tests in `internal/setup` |
+| 3. The launcher's `hook pre-bash` with no binary | exit 2 with the fix (Q3) | no: a launcher with no binary downloads one from GitHub. Covered by the launcher tests in `internal/setup` |
 | 4. The pre-bash hook fed `nice -n 5 git -C ../other push` and `cd ../other && agentflow ai cancel X` | both refused as writes to another repository | yes |
 | 5. `config set` with the fake harness, then `ai run --harness runner --yes "Say hello"` and `ai history --grep hello --json` | `end_turn`; one match; each item carries its turn and requester | yes, under the account's start cap |
 | 6. A named pipe at a copied session's `session.json`; `ai status --json` | returns within 2 s; the session `invalid` | yes |
@@ -8044,13 +8056,13 @@ git add .agentflow && git commit -q -m "chore: add config" && git push -q origin
 | 9. `make snapshot` | no warning about the `develop-p*` tags | yes |
 | 10. `make e2e` | passes; no `flowmap-*` cache file | yes |
 
-**Go tests only:** the launcher with no binary (step 3), the panic outcome, the daemon restart of a held plugin write, the account-layer retention, the swap races, the PowerShell and Windows cases (Windows CI), the console views, the 409 code. **Person-only steps** (the owner may run them; the coordinator does not): the console against a live daemon, Allow once in a live console, a real harness.
+**Go tests only:** the launcher with no binary (step 3), the panic outcome, the daemon restart of a held plugin write, the account-layer retention, `audit.log` rotation, the swap races, the PowerShell and Windows cases (Windows CI), the console views, the 409 code. **Person-only steps** (the owner may run them; the coordinator does not): the console against a live daemon, Allow once in a live console, a real harness.
 
 **Gate.**
 
 1. Phase 10B's gate is passed (`develop-p10b`), and PR #232 is merged.
 2. Every lane is merged; lane 11.11 merged or not started (said in the report).
-3. The owner questions are answered, and each answer is built or recorded.
+3. Each owner answer is built or recorded.
 4. `make check` is green on `develop` with `AGENTFLOW_TEST_CHROME` set, and again in CI, with `TestEveryMCPToolHasCLICommand`, `TestEveryConfigFieldHasControl`, `TestEveryWriteOperationEmitsEvents` and `TestEveryUIPanelIsEventDriven`. Run three times in a row with no failure.
 5. `make soak` passes at full scale.
 6. `make e2e` passes.
@@ -8070,14 +8082,14 @@ git add .agentflow && git commit -q -m "chore: add config" && git push -q origin
 Then:
 
 - The owner answers and what they changed.
-- The soak timings, and the `audit.log` growth per session.
+- The soak timings.
 - What ran live, what ran only in tests, and what was not run: a real harness, Windows outside CI, fish, a live console.
 - The residual risks.
 - What comes next: the breaking change to provider defaults, waiting since phase 10A to merge after this release.
 
 ### Phase 11 owner questions
 
-*Each changes what agents may do, what leaves the owner's machine or what is deleted. Asked in one round before wave 1. A lane builds only the answered option. Until an answer arrives, a lane builds everything else and leaves that item last.*
+*Each changes what agents may do, what leaves the owner's machine or what is deleted. Asked in one round before wave 1. All are answered ("Phase 11 owner decisions"). None is open.*
 
 | | Question | Recommended | Why |
 | --- | --- | --- | --- |
@@ -8090,9 +8102,40 @@ Then:
 | Q7 | Should `audit.log` rotate? (V.1) | No, not in phase 11 | Rotation deletes audit lines. One line per session is small; the soak test measures it, and the gate report gives the number for a later decision |
 | Q8 | May `ai draft --dry-run` show its manifest under a temporary home that the account layer would refuse? (P8.3) | Yes | It sends nothing and starts nothing; the agent already can read the files the manifest names. It changes what an agent may see, so it waits for a yes |
 
+### Phase 11 owner decisions
+
+*Answered by the owner on 2026-11-30, relayed by the coordinator. The numbers are those of "Phase 11 owner questions". Q7 differs from the recommendation; the others are as recommended.*
+
+| # | Decision |
+| --- | --- |
+| Q1 | Refuse `ai review` in the primary checkout. `ai compare` keeps working there. |
+| Q2 | Yes: only a person enables a plugin that adds a harness. |
+| Q3 | Yes: `hook pre-bash` fails closed. `hook stop` stays open. |
+| Q4 | Yes: keep phase 9's R1 to R9. No lane changes anything for them. |
+| Q5 | Yes: narrow `unicode_name` as the question describes. |
+| Q6 | Yes: the account layer's stricter retention and approval settings win. |
+| Q7 | **Not as recommended: rotate `audit.log`.** When it reaches 10 MB it is renamed to `audit.log.1`, replacing the older one. The limit is fixed, with no setting. Lane 11.6 builds it. |
+| Q8 | Yes: `ai draft --dry-run` shows its manifest under a temporary home. Lane 11.5 builds it. |
+
+**Readings the contract takes** (not the owner's words):
+
+- **Q1.** The refusal covers what the phase 10A draft refusal covers: `--dry-run` and the MCP tool too, and `ai review --send`.
+- **Q5.** One script and NFC are not enough. macOS opens `.agentﬂow` (the fl ligature) as `.agentflow` and `id_rſa` (long s) as `id_rsa`, and both spellings are Latin and in NFC (phase 7 integration amendment 27). A name the file system could read as another name still asks.
+- **Q8.** It covers `agentflow_ai_draft` with `dry_run: true` too (CLI and MCP parity). It does not cover `ai review`: Q4 keeps phase 9's R2.
+- **Q7.** 10 MB means 10 MiB, as this contract counts its other byte limits. The check comes before each append. A link or non-regular file at `audit.log` gets no line, where today a link is written through. When rotation fails, keeping the line comes before keeping the size.
+
+**Who reads `audit.log`** (searched on `develop` at `7582658`). No production code reads it: `appendAudit` in `internal/policy` writes it, and tests read it. `internal/watch` ignores `audit.log.1` as it ignores `audit.log`. People read it, to find the line of an operation ID. After a rotation that line may be in `audit.log.1`, or gone.
+
+| File that describes `audit.log` | Updated by |
+| --- | --- |
+| `README.md`, `docs/ai-sessions.md` | 11.6 (wave 2) |
+| `docs/operations.md`, `docs/events.md`, `docs/repository-console.md`, `docs/artifact/**` with `docs/blueprint.html` | 11.3 (wave 3) |
+| `docs/design/ui/live-stream.md`, the Timeline hint in `internal/webui/static/index.html` | 11.4 (wave 3) |
+| `SECURITY.md` | no lane owns it; the coordinator assigns it |
+
 ### Phase 11 amendments to earlier contracts
 
-All additive.
+Rows 1 to 11 are additive. Rows 12 to 18 come from the owner's answers: 13 and 18 loosen a check, 12 deletes old lines, 17 deletes sooner, and 14 to 16 refuse what ran before.
 
 | # | Contract | Change | Lane |
 | --- | --- | --- | --- |
@@ -8107,8 +8150,30 @@ All additive.
 | 9 | Phase 10B rows 11 and 34 | every home not under a fixed temporary folder (R34); `id_taken` at load (R35) | 11.7 |
 | 10 | Phase 6 detection | `incompatible` for an ambiguous name whose version does not match (R37) | 11.6 |
 | 11 | Plugin harness rules | the remote and container deny list (R38) | 11.6 |
+| 12 | `audit.log`, every phase that writes it (the line count per call is unchanged) | rotated at 10 MiB to `audit.log.1`; older lines are deleted; a link or non-regular file is not written to (Q7) | 11.6 |
+| 13 | Phase 7 integration amendment 27, `unicode_name` | a single-script NFC name passes under an allow rule, unless the file system could read it as another name (Q5) | 11.6 |
+| 14 | Phase 9 second opinion; "Phase 10A every AI operation", its `Second` row and 10A amendment 8 | `ai review` is refused `primary_checkout`; `ai compare` stays as released, whatever those texts say of it (Q1) | 11.6 |
+| 15 | Phase 5 install step 6 and decision 2; phase 10B R32 | only a person enables a plugin that adds a harness, else `needs_person` (Q2) | 11.7 |
+| 16 | `hook pre-bash` through the launchers | exit 2 when the launcher cannot run agentflow (Q3) | 11.8 |
+| 17 | Phase 7 integration amendment 39 (the account layer) | the account's stricter `keep_days`, `keep_transcripts`, `approval_window` and `sessions.modes` win, so sessions and transcripts can be deleted sooner (Q6) | 11.6 |
+| 18 | "Phase 8 configuration keys" (account layer) and Phase 8 integration amendment 12 | `ai draft --dry-run`, and `agentflow_ai_draft` with `dry_run: true`, are not refused `feature_off_account`; a real draft still is, and `ai review` (phase 9 R2) is unchanged (Q8) | 11.5 |
 
-No existing MCP tool, tool input, CLI flag or output field changes meaning or goes away. No compatibility contract in `AGENTS.md` changes, provided Q3's answer changes only the exit code of `hook pre-bash` when the launcher cannot run agentflow. No new dependency.
+No existing MCP tool, tool input, CLI flag or output field changes meaning or goes away. No compatibility contract in `AGENTS.md` changes. Q3 changes only what `hook pre-bash` does when the launcher cannot run agentflow. Q1 takes away a released use without changing a listed contract, so by the reasoning of "Phase 10A compatibility" (answer 9) it needs no `!`. `audit.log` is on no list. No new dependency.
+
+### Phase 11 amendments from the lanes
+
+*Coordinator, 2026-11-30, from lane 11.8. Where a row differs from the text above, the row wins.*
+
+| # | Amends | Change |
+| --- | --- | --- |
+| 1 | "Phase 11 file ownership", wave 1, 11.8 | Also `adapters/claude-code/bin/launch`, `adapters/claude-code/hooks/hooks.json`, `install.sh`, `install.ps1` and this repository's `.agentflow/bin/agentflow`. |
+| 2 | The same | Also `internal/app/provider_tasks.go`: GitHub Issues starts go through it (B.2). |
+| 3 | The same | Also `internal/goldentest`. |
+| 4 | The same | Also `runBrowserFixture` in `internal/webui/typed_editor_browser_test.go`, and nothing else in that file. |
+| 5 | "Windows criteria" and 11.8's `windows-go` criterion | The job added by #239 runs only the packages that pass on Windows today: `internal/aisession/...`, `internal/setup/initproviders`, `internal/harness/acpregistry` and `internal/harness/harnesstest`. Left out: `internal/harness` and `internal/harness/harnessdef` (#242, to lane 11.6), `internal/cli` (#243), and `internal/update` and `internal/setup` (#244). |
+| 6 | B.2 and A.10 | With `worktree.base` set, other callers of `Repo.BaseRef` still compare against the default branch: `internal/app/commitops.go` (`LintBranch`, which `pr --check` calls), `internal/app/issue_refs.go`, `internal/app/team.go` and `internal/aisession/manager.go` (changed control files). A follow-up. Read from #246 at `48fb01a`, not merged when this was written. |
+| 7 | B.16 | Depends on #245: Chrome writes to its profile after the test stops it, so CI cannot run the browser tests until that is fixed (row 4). |
+| 8 | #257 (a request is never shortened) | Also the description of a request for one of the harness's own tools (the ACP tool call title) and each option name (#294). The ask file keeps them as the harness sent them, marked with `VisibleRaw`: no cut, nothing removed or redacted, no newline folded. `ai status`, `ai respond`, the foreground prompt, the MCP tools and the console projection show them whole with marks, and `longAskNote` counts them. The transcript's ask item keeps today's copy: `SanitizeLine`, 512 bytes for the description and 128 for an option name. Not done: `rawInput` is still neither read nor shown; at most 8 options are kept. |
 
 ### Phase 11 what was not verified
 
@@ -8120,3 +8185,5 @@ The contract rests on reading the code on `develop` at `40657f7`. Nothing was ru
 - That P5.7 reproduces (11.6, first step).
 - That `/usr/bin/getent` exists wherever NSS accounts are used (11.8, #141.3). Without it the Go side keeps today's behaviour and warns.
 - That the full-scale soak budgets hold on CI-class machines; they are set for a laptop.
+- That `audit.log` rotation behaves on Windows (11.6): renaming a file another process holds open can fail there, 0600 has no meaning there, and `windows-go` does not run `internal/policy`.
+- That 11.6 can tell NFC and folded names apart (Q5) with no new dependency: Go's standard library has no normalization, and `golang.org/x/text` is in neither `go.mod` nor `go.sum`. If it cannot, it stops and reports, and every non-ASCII name keeps asking.

@@ -25,7 +25,12 @@ const MaxPluginLetters = 20
 type PluginsState struct {
 	// Host is false when the daemon runs no plugin host (it failed to
 	// start); Plugins then lists the registry with state "".
-	Host    bool         `json:"host"`
+	Host bool `json:"host"`
+	// Held says why every plugin write is held and no plugin starts: the
+	// personal config.yml cannot be read (decision D7). Empty when nothing
+	// is held. Each plugin then shows its host state, and Enabled false
+	// because the layer cannot be read.
+	Held    string       `json:"held,omitempty"`
 	Plugins []PluginItem `json:"plugins"`
 	// DeadLetters are the newest letters of every plugin, newest first,
 	// at most MaxPluginLetters.

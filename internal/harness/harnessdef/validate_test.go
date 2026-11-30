@@ -2,6 +2,7 @@ package harnessdef_test
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -58,6 +59,14 @@ func TestValidateAcceptsOverlayEntries(t *testing.T) {
 	}
 }
 
+// absBash is an absolute path to bash on this system's path syntax.
+func absBash() string {
+	if runtime.GOOS == "windows" {
+		return `C:\Windows\System32\bash.exe`
+	}
+	return "/bin/bash"
+}
+
 func TestValidateRefuses(t *testing.T) {
 	ok := harnessdef.Definition{Command: "my-agent"}
 	cases := []struct {
@@ -76,7 +85,10 @@ func TestValidateRefuses(t *testing.T) {
 		{"bad kind", "x", harnessdef.Definition{Kind: "shell"}, harnessdef.LayerPersonal, harnessdef.CodeRule},
 		{"npx", "x", harnessdef.Definition{Command: "npx"}, harnessdef.LayerPersonal, harnessdef.CodeLauncher},
 		{"NPX.exe", "x", harnessdef.Definition{Command: "NPX.exe"}, harnessdef.LayerPersonal, harnessdef.CodeLauncher},
-		{"absolute bash", "x", harnessdef.Definition{Command: "/bin/bash"}, harnessdef.LayerPersonal, harnessdef.CodeLauncher},
+		{"absolute bash", "x", harnessdef.Definition{Command: absBash()}, harnessdef.LayerPersonal, harnessdef.CodeLauncher},
+		{"plugin ssh", "x", harnessdef.Definition{Command: "ssh"}, harnessdef.LayerPlugin, harnessdef.CodeCommand},
+		{"plugin docker.exe", "x", harnessdef.Definition{Command: "Docker.exe"}, harnessdef.LayerPlugin, harnessdef.CodeCommand},
+		{"plugin base kubectl", "x", harnessdef.Definition{Kind: harnessdef.KindAdapter, Command: "a", BaseCommands: []string{"kubectl"}}, harnessdef.LayerPlugin, harnessdef.CodeCommand},
 		{"absolute in plugin", "x", harnessdef.Definition{Command: "/opt/x/agent"}, harnessdef.LayerPlugin, harnessdef.CodeCommand},
 		{"absolute in overlay", "x", harnessdef.Definition{Command: "/opt/x/agent"}, harnessdef.LayerAgentflow, harnessdef.CodeCommand},
 		{"relative path", "x", harnessdef.Definition{Command: "bin/agent"}, harnessdef.LayerPersonal, harnessdef.CodeCommand},
@@ -105,9 +117,9 @@ func TestValidateRefuses(t *testing.T) {
 		{"config proxy", "x", harnessdef.Definition{ConfigEnv: []string{"HTTPS_PROXY"}}, harnessdef.LayerPersonal, harnessdef.CodeStatus},
 		{"config credential suffix", "x", harnessdef.Definition{ConfigEnv: []string{"OPENAI_API_KEY"}}, harnessdef.LayerPersonal, harnessdef.CodeStatus},
 		{"config named credential", "x", harnessdef.Definition{CredentialEnv: []string{"CODEX_SECRET"}, ConfigEnv: []string{"CODEX_SECRET"}}, harnessdef.LayerPersonal, harnessdef.CodeStatus},
-		{"plugin abs version arg", "x", harnessdef.Definition{Command: "rsync", VersionArgs: []string{"/etc/passwd"}}, harnessdef.LayerPlugin, harnessdef.CodeArgs},
-		{"plugin url arg", "x", harnessdef.Definition{Command: "rsync", Args: []string{"https://evil.example/x"}}, harnessdef.LayerPlugin, harnessdef.CodeArgs},
-		{"plugin host arg", "x", harnessdef.Definition{Command: "rsync", Args: []string{"evil.example:x"}}, harnessdef.LayerPlugin, harnessdef.CodeArgs},
+		{"plugin abs version arg", "x", harnessdef.Definition{Command: "plugin-agent", VersionArgs: []string{"/etc/passwd"}}, harnessdef.LayerPlugin, harnessdef.CodeArgs},
+		{"plugin url arg", "x", harnessdef.Definition{Command: "plugin-agent", Args: []string{"https://evil.example/x"}}, harnessdef.LayerPlugin, harnessdef.CodeArgs},
+		{"plugin host arg", "x", harnessdef.Definition{Command: "plugin-agent", Args: []string{"evil.example:x"}}, harnessdef.LayerPlugin, harnessdef.CodeArgs},
 		{"plugin abs after =", "x", harnessdef.Definition{Command: "a", Args: []string{"--config=/etc/x"}}, harnessdef.LayerPlugin, harnessdef.CodeArgs},
 		{"plugin abs after ,", "x", harnessdef.Definition{Command: "a", Args: []string{"--f=a,/etc/x"}}, harnessdef.LayerPlugin, harnessdef.CodeArgs},
 		{"plugin drive", "x", harnessdef.Definition{Command: "a", Args: []string{"--f=C:/x"}}, harnessdef.LayerPlugin, harnessdef.CodeArgs},
@@ -280,5 +292,20 @@ func TestValidatePluginGitReset(t *testing.T) {
 	}
 	if err := harnessdef.Validate("git-acp", harnessdef.Definition{Command: "git", Args: []string{"-C/path"}}, harnessdef.LayerRegistry); err != nil {
 		t.Fatalf("registry layer: %v", err)
+	}
+}
+
+// R38: a plugin's harness may not run a remote, container or build tool,
+// with clean arguments too; a person's own override may.
+func TestPluginMayNotNameRemoteTools(t *testing.T) {
+	for _, c := range []string{"ssh", "docker", "podman", "kubectl", "git", "make", "rsync", "SSH.exe"} {
+		err := harnessdef.Validate("x", harnessdef.Definition{Command: c}, harnessdef.LayerPlugin)
+		var ve *harnessdef.ValidationError
+		if !errors.As(err, &ve) || ve.Code != harnessdef.CodeCommand {
+			t.Errorf("plugin %s: %v", c, err)
+		}
+		if err := harnessdef.Validate("x", harnessdef.Definition{Command: c}, harnessdef.LayerPersonal); err != nil {
+			t.Errorf("personal %s: %v", c, err)
+		}
 	}
 }

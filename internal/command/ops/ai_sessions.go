@@ -615,7 +615,7 @@ func printAIStatus(w io.Writer, list app.AIStatusList, now time.Time) {
 		}
 		fmt.Fprintf(w, "%s  %s  %s  %s  %s  %s\n", s.ID, harness, s.State, printable(code), age(now.Sub(s.CreatedAt)), printable(tilde(s.Worktree)))
 		for _, ask := range s.Asks {
-			fmt.Fprintf(w, "    waiting: %s %s %s (%s)\n", printable(ask.ID), printable(string(ask.Kind)), printable(askSubject(ask.Line, ask.Paths, ask.Title)), printable(ask.Reason))
+			fmt.Fprintf(w, "    waiting: %s %s %s (%s)\n", printable(ask.ID), printable(string(ask.Kind)), visible(askSubject(ask.Line, ask.Paths, ask.Title)), printable(ask.Reason))
 			if ask.CanAllow {
 				fmt.Fprintf(w, "      agentflow ai respond %s %s --allow\n", s.ID, ask.ID)
 			}
@@ -871,6 +871,10 @@ func longAskNote(printed string, ask aisession.AskRecord) string {
 		add(fmt.Sprintf("the name of variable %d", i+1), e.Name)
 		add(fmt.Sprintf("the value of variable %d", i+1), e.Value)
 	}
+	add("the harness's description", ask.Title)
+	for i, o := range ask.Options {
+		add(fmt.Sprintf("the name of option %d", i+1), o.Name)
+	}
 	var long []string
 	for _, v := range values {
 		if v.n > longAskChars {
@@ -922,11 +926,14 @@ func printAsk(w io.Writer, ask aisession.AskRecord) {
 	if ask.Size > 0 {
 		fmt.Fprintf(w, "  size:    %d bytes\n", ask.Size)
 	}
+	// The harness's description and option names are shown whole, each
+	// hidden character marked as in the command line: a newline in them
+	// is <U+000A>, so it never starts a line that looks like agentflow's.
 	if ask.Title != "" {
-		fmt.Fprintf(w, "  the harness says: %s\n", printable(ask.Title))
+		fmt.Fprintf(w, "  the harness says: %s\n", visible(ask.Title))
 	}
 	for _, o := range ask.Options {
-		fmt.Fprintf(w, "  option (the harness's words): %s [%s]\n", printable(o.Name), printable(string(o.Kind)))
+		fmt.Fprintf(w, "  option (the harness's words): %s [%s]\n", visible(o.Name), printable(string(o.Kind)))
 	}
 	printDiff(w, ask.Diff)
 	if !ask.CanAllow {
@@ -1155,6 +1162,12 @@ func (p *aiPrinter) item(it aisession.Item) {
 	}
 	text := aiText(it.Text)
 	switch it.Kind {
+	case aisession.ItemMessage, aisession.ItemThought:
+		// Agent text: a line that starts like one agentflow prints is
+		// escaped (phase 11 P5.16).
+		text = escapeMarkers(text)
+	}
+	switch it.Kind {
 	case aisession.ItemMessage:
 		fmt.Fprint(p.w, text)
 		if !strings.HasSuffix(text, "\n") {
@@ -1167,6 +1180,28 @@ func (p *aiPrinter) item(it aisession.Item) {
 	default:
 		fmt.Fprintf(p.w, "[%s] %s\n", printable(it.Kind), itemDetail(it))
 	}
+}
+
+// transcriptMarkers start the lines a foreground run prints itself: the
+// prompt (">"), other items ("[kind]"), a request and its prompt, the
+// session's end, and the escape itself.
+var transcriptMarkers = []string{">", "[", `\`, "Request ", "Allow once?", "Press Enter", "Session "}
+
+// escapeMarkers prefixes with a backslash every line of agent text that
+// starts with a transcript marker, after any leading spaces and tabs, so
+// agent text never looks like a line agentflow printed. Every message and
+// thought starts a line when printed.
+func escapeMarkers(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		for _, m := range transcriptMarkers {
+			if strings.HasPrefix(strings.TrimLeft(l, " \t"), m) {
+				lines[i] = `\` + l
+				break
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func printEnd(w io.Writer, s aisession.Session) {

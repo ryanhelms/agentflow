@@ -197,6 +197,8 @@
       case "incompatible":
         if (harness.code === "protocol_version") return "It speaks another version of ACP. Agentflow needs version 1.";
         if (harness.code === "version_too_old") return "This version is too old for Agentflow.";
+        // R37: a registry name that other programs share, and the program found did not prove it is this harness.
+        if (harness.code === "ambiguous_name") return "Its command is a common program name, and the program found there did not report this harness's version. Agentflow does not start it. If it is this harness, name its file in a harness override on the Settings page.";
         return "It did not answer like an ACP agent.";
       case "unknown": return "Agentflow reported a state this console does not know.";
     }
@@ -408,6 +410,8 @@
       title.id = "harness-" + number + "-name";
       title.tabIndex = -1;
       title.append(slot("name", {marked: true, klass: "fact"}));
+      // The name is data: its text is isolated with its own direction. The heading itself keeps the page's.
+      title.querySelector(".fact-text").dir = "auto";
       const head = element("div", "", "hn-head");
       const tags = element("span", "", "hn-tags");
       tags.append(slot("probing", {klass: "tag hn-probing", marked: true}), slot("status", {klass: "tag"}));
@@ -490,11 +494,14 @@
       return line;
     }
 
+    // The fix text is Agentflow's own, written once for the command line and this page. On this page the
+    // product's name starts a clause with a capital, as in every other sentence here; a command keeps its case.
+    const cased = words => words.replace(/\bagentflow(?= (?:cannot|could|needs|never|does|did|ignores|refuses|reads|runs|starts|finds|checks|shows|is|has|asks|uses|keeps|will|can)\b)/g, "Agentflow");
     function fixParts(harness) {
       const fix = harness.fix;
       const out = [];
       const sentence = element("p", "", "hn-fix-text");
-      const words = fix?.text || meaning(harness);
+      const words = cased(fix?.text || meaning(harness));
       const phrase = "turn them on";
       const cut = harness.probe.code === "needs_person" ? words.indexOf(phrase) : -1;
       if (cut >= 0) {
@@ -518,18 +525,26 @@
       return out;
     }
 
+    // The card's fix is a sign-in command: only the state needs_auth has one (internal/harness/fix.go). A harness
+    // that is signed out in another state has a fix for that state, such as a probe timeout, which is no sign-in.
+    const signsIn = harness => harness.state === "needs_auth" && Boolean(harness.fix?.command) && !probeIsFix(harness);
     function methodRow(method, harness) {
       const item = element("li");
       const head = element("p", "", "hn-method-head");
-      head.append(element("strong", method.name), " ", element("span", method.type === "terminal" ? "in your terminal" : "in the harness", "hn-kind"));
+      head.append(element("strong", method.name), " ", element("span", method.type === "terminal" ? "A terminal command" : "Inside the harness", "hn-kind"));
       item.append(head);
       if (method.description) item.append(element("p", method.description, "hn-method-description"));
-      if (method.command) {
+      // One command for one task: when the card's fix already gives the sign-in command that Agentflow checked,
+      // a terminal method points to it and shows no second command.
+      const above = signsIn(harness) ? harness.fix.command : "";
+      if (method.type === "terminal" && above) {
+        item.append(element("p", (method.unsafe ? "Agentflow does not show the command for this method: it broke a rule for commands you copy. " : "") + "Use the sign-in command above. It is the one Agentflow checked for this harness.", "muted"));
+      } else if (method.command) {
         item.append(element("p", "Run this in your own terminal, then probe again.", "muted"), command(method.command, "Sign-in command"));
       } else if (method.unsafe) {
-        item.append(element("p", "Agentflow does not show this method's command, because it did not pass the rules for a command you copy. Start " + harness.name + " yourself and use its own sign-in.", "muted"));
+        item.append(element("p", "Agentflow does not show the command for this method: it broke a rule for commands you copy. Start " + harness.name + " in your terminal, sign in there, then probe again.", "muted"));
       } else {
-        item.append(element("p", "Start " + harness.name + " in your terminal and sign in with its own login, then probe again.", "muted"));
+        item.append(element("p", "Start " + harness.name + " in your terminal, sign in there, then probe again.", "muted"));
       }
       return item;
     }
@@ -609,7 +624,7 @@
       const methods = card.querySelector('[data-part="methods"]');
       methods.hidden = !harness.signIn.length;
       fact(card, "methods-title", harness.signIn.length === 1 ? "How to sign in" : "How to sign in (" + harness.signIn.length + " ways)");
-      fill(card.querySelector(".hn-method-list"), JSON.stringify([harness.signIn, harness.name]), () => harness.signIn.map(method => methodRow(method, harness)));
+      fill(card.querySelector(".hn-method-list"), JSON.stringify([harness.signIn, harness.name, signsIn(harness) ? harness.fix.command : ""]), () => harness.signIn.map(method => methodRow(method, harness)));
       // Open when the harness needs a sign-in, closed otherwise. The
       // reader's own toggle stays until that changes.
       const needed = String(harness.state === "needs_auth" || harness.auth.status === "signed_out");
@@ -856,8 +871,10 @@
         const row = element("li");
         const from = [item.id, item.layer ? "from " + sourceName(item.layer) : ""].filter(Boolean).join(" ");
         if (from) row.append(element("strong", from), " ");
-        row.append(item.message || "No message.");
-        if (item.code) row.append(" ", element("code", item.code));
+        // The message ends the sentence; the code follows in words, so the row does not end in a bare code.
+        const message = item.message || "No message.";
+        row.append(/[.!?]$/.test(message) ? message : message + ".");
+        if (item.code) row.append(" ", element("span", "Reason code ", "muted"), element("code", item.code), ".");
         return row;
       }));
 
@@ -900,7 +917,8 @@
       }
       for (const gone of old.values()) out.push("Harness " + gone.name + " is no longer found");
       if (before.probing.length && !after.probing.length) out.push("Probe finished");
-      if (before.detector && !after.detector) out.push("Harness detection stopped");
+      // Said first: with three or more other changes it would be folded into "and N more changes".
+      if (before.detector && !after.detector) out.unshift("Harness detection stopped");
       return out;
     }
 

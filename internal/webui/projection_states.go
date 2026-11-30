@@ -112,6 +112,10 @@ type ApprovalItem struct {
 	// Expired is true for a pending or approved record past ExpiresAt that
 	// the journal has not marked yet (watch.ObservedExpiry).
 	Expired bool `json:"expired,omitempty"`
+	// DaemonRestarted is true for a plugin's pending request whose plugin
+	// host is gone: approving it would run nothing, so plugin approve
+	// refuses it with daemon_restarted and cancels it (R40).
+	DaemonRestarted bool `json:"daemon_restarted,omitempty"`
 }
 
 // ApprovalSource lists the approval records of one served repository.

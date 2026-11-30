@@ -37,9 +37,16 @@ type terminals struct {
 	mu      sync.Mutex
 	byID    map[string]*terminal
 	started int
+	// procs is terminals.json: each terminal is listed from its start
+	// until it is released (phase 11 P5.11), so a reader that ends a lost
+	// session can still reach a group whose leader exited while its
+	// children run. "" lists none.
+	procs string
 }
 
-func newTerminals() *terminals { return &terminals{byID: map[string]*terminal{}} }
+func newTerminals(procs string) *terminals {
+	return &terminals{byID: map[string]*terminal{}, procs: procs}
+}
 
 var errTooManyTerminals = errors.New("too many terminals")
 
@@ -83,6 +90,10 @@ func (ts *terminals) start(c *Command, env []string, limit uint64) (*terminal, e
 	t.cmd = cmd
 	if err := cmd.Start(); err != nil {
 		return nil, err
+	}
+	pid := cmd.Process.Pid
+	if ts.procs != "" {
+		addTerminalProc(ts.procs, pid)
 	}
 	go func() {
 		err := cmd.Wait()
@@ -141,7 +152,8 @@ func (ts *terminals) release(id string) bool {
 	return ok
 }
 
-// killAll kills every terminal's process group (session end).
+// killAll kills every terminal's process group (the end of a turn or of
+// the session), a group whose leader has exited included.
 func (ts *terminals) killAll() {
 	ts.mu.Lock()
 	list := make([]*terminal, 0, len(ts.byID))
@@ -150,7 +162,18 @@ func (ts *terminals) killAll() {
 	}
 	ts.mu.Unlock()
 	for _, t := range list {
-		t.kill()
+		select {
+		case <-t.done:
+			// The leader has exited; children it left may still run in
+			// its group. They are killed only when the group's identity is
+			// proven, as a lost session's are (phase 11 P5.11); otherwise
+			// nothing is signalled.
+			if ts.procs != "" && t.cmd.Process != nil {
+				releaseTerminalProc(ts.procs, t.cmd.Process.Pid)
+			}
+		default:
+			t.kill()
+		}
 	}
 	for _, t := range list {
 		select {

@@ -394,11 +394,26 @@ func TestCoreHooksIgnoreHomeInsideRepository(t *testing.T) {
 	}
 }
 
+// ignoredHomeChild names the account folder when the test binary runs
+// TestSessionStartReportsIgnoredHome's hook as a child process.
+const ignoredHomeChild = "AGENTFLOW_TEST_IGNORED_HOME_ACCOUNT"
+
 // session-start repeats an ignored-home warning on stdout, which the agent
 // reads; stderr is not shown to it.
+//
+// config keeps each warning for the rest of the process (HomeNotices), and
+// session-start repeats every one, as it should in its own one-hook process.
+// So the hook runs in a child test process: in this one, the warning would
+// reach every session-start test that runs after it (-count, -shuffle).
 func TestSessionStartReportsIgnoredHome(t *testing.T) {
+	if account := os.Getenv(ignoredHomeChild); account != "" {
+		t.Cleanup(config.OverrideAccountHome(account))
+		if err := SessionStart(t.Context(), "claude", "", os.Stdout); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 	account := t.TempDir()
-	t.Cleanup(config.OverrideAccountHome(account))
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	dir := t.TempDir()
@@ -414,9 +429,13 @@ func TestSessionStartReportsIgnoredHome(t *testing.T) {
 	}
 	home := filepath.Join(dir, "personal")
 	t.Setenv("AGENTFLOW_HOME", home)
-	var out bytes.Buffer
-	if err := SessionStart(t.Context(), "claude", "", &out); err != nil {
-		t.Fatal(err)
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestSessionStartReportsIgnoredHome$", "-test.count=1")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), ignoredHomeChild+"="+account)
+	var out, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("hook process: %v\n%s%s", err, out.String(), stderr.String())
 	}
 	if !strings.Contains(out.String(), "ignoring the agentflow home "+home) || !strings.Contains(out.String(), "AGENTFLOW_HOME") {
 		t.Fatalf("session-start did not report the ignored home:\n%s", out.String())

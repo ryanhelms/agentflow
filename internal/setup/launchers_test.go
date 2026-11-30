@@ -358,7 +358,7 @@ func TestPinReportsAPartialFailure(t *testing.T) {
 	}
 }
 
-// A caller workflow that links out of the repository is never read or written.
+// A caller workflow that links out of the repository is never read or written; pin warns.
 func TestPinNeverWritesTheWorkflowThroughALink(t *testing.T) {
 	setRelease(t, "0.61.0")
 	dir := t.TempDir()
@@ -373,8 +373,13 @@ func TestPinNeverWritesTheWorkflowThroughALink(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(dir, filepath.FromSlash(CallerWorkflow))); err != nil {
 		t.Skip("symlinks unavailable:", err)
 	}
-	if _, err := Pin(dir, false); err == nil {
-		t.Fatal("Pin followed a workflow link out of the repository")
+	// Pin warns and goes on to the launcher files (#141.9), but never reads or writes the link.
+	res, err := Pin(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.File != "" || res.Changed || !strings.Contains(res.Warning, "not a link") {
+		t.Fatalf("Pin = %+v, want the linked workflow left alone with a warning", res)
 	}
 	if data, _ := os.ReadFile(outside); !bytes.Equal(data, body) {
 		t.Fatal("Pin wrote through the workflow link")

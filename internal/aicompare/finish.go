@@ -30,7 +30,7 @@ func Finish(ctx context.Context, d Deps, s aisession.Session) {
 		return
 	}
 	c, err := Load(d.Home, id)
-	if err != nil {
+	if err != nil || d.checkRoot(c) != nil {
 		return
 	}
 	i := runIndex(c, s)
