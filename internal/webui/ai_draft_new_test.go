@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ryanhelms/agentflow/internal/acp/acptest"
 	"github.com/ryanhelms/agentflow/internal/aisession"
@@ -25,10 +26,16 @@ import (
 
 // TestConsoleNewRouteCarriesStart: the console's confirmation of ci work
 // routed to a new session carries the session's plan as start, with the
-// confirm ceiling, every time; nothing starts before the person confirms.
+// confirm ceiling, every time; nothing starts before the person confirms,
+// and the confirmation starts the session at that ceiling.
 func TestConsoleNewRouteCarriesStart(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake agent is a /bin/sh wrapper")
+	}
+	// The gate's prompt owner as on a runner: no agent session in the
+	// environment, so each request the console handles owns its own.
+	for _, name := range []string{"CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CLAUDECODE"} {
+		t.Setenv(name, "")
 	}
 	bin, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -46,7 +53,7 @@ func TestConsoleNewRouteCarriesStart(t *testing.T) {
 	oldManager := app.NewAIManager
 	app.NewAIManager = aisession.NewManager
 	t.Cleanup(func() { app.NewAIManager = oldManager })
-	detach, _ := aisessiontest.InProcessDetach(t)
+	detach, d := aisessiontest.InProcessDetach(t)
 	oldOptions := ops.AIOptions
 	ops.AIOptions = func(a *app.App) aisession.Options {
 		o := ops.AISessionOptions(a)
@@ -54,6 +61,11 @@ func TestConsoleNewRouteCarriesStart(t *testing.T) {
 		return o
 	}
 	t.Cleanup(func() { ops.AIOptions = oldOptions })
+	a, err := app.Open(t.Context(), wt, "cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Use(aisession.NewManager(ops.AIOptions(a)))
 
 	git := func(args ...string) string {
 		out, err := exec.Command("git", append([]string{"-C", wt}, args...)...).CombinedOutput()
@@ -68,11 +80,15 @@ func TestConsoleNewRouteCarriesStart(t *testing.T) {
 	t.Setenv("GH_TOKEN", "fixture-token")
 	previous := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = previous })
+	// Each request reads a new check summary, so each is its own
+	// confirmation: an identical request while the first one's prompt is
+	// open is awaiting_approval, for every console draft.
+	run := 0 // the check's run: set per request, read again by its confirmation
 	http.DefaultTransport = transportFunc(func(req *http.Request) (*http.Response, error) {
 		status, body := http.StatusOK, "[]"
 		switch req.URL.Path {
 		case "/repos/o/r/commits/" + head + "/check-runs":
-			body = fmt.Sprintf(`{"total_count":1,"check_runs":[{"id":77,"name":"test","head_sha":%q,"conclusion":"failure","app":{"slug":"github-actions"},"check_suite":{"id":9},"output":{"title":"1 failed","summary":"TestQuota failed"}}]}`, head)
+			body = fmt.Sprintf(`{"total_count":1,"check_runs":[{"id":77,"name":"test","head_sha":%q,"conclusion":"failure","app":{"slug":"github-actions"},"check_suite":{"id":9},"output":{"title":"1 failed","summary":"TestQuota failed on run %d"}}]}`, head, run)
 		case "/repos/o/r/check-runs/77/annotations":
 		default:
 			status, body = http.StatusNotFound, "{}"
@@ -81,7 +97,9 @@ func TestConsoleNewRouteCarriesStart(t *testing.T) {
 	})
 
 	console := webui.NewAIConsoleForTest(wt)
+	confirm := ""
 	for i := range 2 {
+		run = i
 		webui.ResetAIDraftRateForTest()
 		rec := console.Post(t, "/api/ai/draft", `{"feature":"ci","input":{}}`, nil)
 		var got struct {
@@ -96,14 +114,25 @@ func TestConsoleNewRouteCarriesStart(t *testing.T) {
 			got.Start.StartedBy.Surface != aisession.SurfaceConsole {
 			t.Fatalf("request %d: route %+v, start %+v", i, got.Route, got.Start)
 		}
+		confirm = got.Confirm
 	}
 	st, err := aisession.OpenStore(home)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if list, _ := st.List(); len(list) != 0 {
-		t.Errorf("%d sessions started before a confirmation", len(list))
+		t.Fatalf("%d sessions started before a confirmation", len(list))
 	}
+	webui.ResetAIDraftRateForTest()
+	if rec := console.Post(t, "/api/ai/draft/confirm", `{"confirm":"`+confirm+`"}`, nil); rec.Code != 202 {
+		t.Fatalf("confirm: %d %s", rec.Code, rec.Body)
+	}
+	list, _ := st.List()
+	if len(list) != 1 || list[0].Kind != "" || list[0].Feature != "ci" || list[0].Ceiling != aisession.CeilingConfirm ||
+		list[0].StartedBy.Surface != aisession.SurfaceConsole {
+		t.Fatalf("sessions after the confirmation %+v", list)
+	}
+	d.Wait(t, list[0].ID, 60*time.Second)
 }
 
 type transportFunc func(*http.Request) (*http.Response, error)
