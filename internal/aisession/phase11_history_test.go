@@ -46,6 +46,10 @@ func testSplitKey(t *testing.T, form string, body []string, text, noEnd string) 
 	for _, n := range []int{2, 3, 10} {
 		for _, withEnd := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, %d chunks, end line %v", form, n, withEnd), func(t *testing.T) {
+				// Each case has its own store and changes no package
+				// variable. The parent is not parallel, so every case ends
+				// before a test that changes historyMax* or historyNow runs.
+				t.Parallel()
 				full := text
 				if !withEnd {
 					full = "Here is the key:\n" + noEnd

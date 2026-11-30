@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryanhelms/agentflow/internal/acp"
 	"github.com/ryanhelms/agentflow/internal/aisession"
+	"github.com/ryanhelms/agentflow/internal/app"
 )
 
 // longAsk is a request whose every value is far over the old limits (64
@@ -33,6 +35,8 @@ func sizedAsk(id string, line, env, path int) aisession.AskRecord {
 	name := "V" + strings.Repeat("N", 400) + "NAME-TAIL"
 	a.EnvNames = []string{name}
 	a.Env = []aisession.AskEnv{{Name: name, Value: pad(env) + "VALUE-TAIL"}}
+	a.Title = "Run " + pad(path) + "TITLE-TAIL"
+	a.Options = []acp.PermissionOption{{OptionID: "allow-once", Name: "Allow " + pad(path) + "OPTION-TAIL", Kind: acp.AllowOnce}}
 	return a
 }
 
@@ -51,7 +55,7 @@ func (h *promptHarness) onLongAsk(id string) {
 	h.p.onAsk(a)
 }
 
-var longTails = []string{"LINE-TAIL", "PROGRAM-TAIL", "CWD-TAIL", "PATH-TAIL", "RESOLVED-TAIL", "NAME-TAIL", "VALUE-TAIL", "dir/39"}
+var longTails = []string{"LINE-TAIL", "PROGRAM-TAIL", "CWD-TAIL", "PATH-TAIL", "RESOLVED-TAIL", "NAME-TAIL", "VALUE-TAIL", "dir/39", "TITLE-TAIL", "OPTION-TAIL"}
 
 // ai status, ai respond and the foreground prompt print a request whole:
 // every tail is there, and nothing says it was cut.
@@ -104,7 +108,8 @@ func TestLongAskNoteBeforeThePrompt(t *testing.T) {
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	note := lines[len(lines)-1]
 	if !strings.HasPrefix(note, "This request is long: the command has ") || !strings.Contains(note, "path 41 has ") ||
-		!strings.Contains(note, "the value of variable 1 has ") || !strings.Contains(note, "Scroll up to its first line (Request ask_0000000000000003)") {
+		!strings.Contains(note, "the value of variable 1 has ") || !strings.Contains(note, "the harness's description has ") ||
+		!strings.Contains(note, "the name of option 1 has ") || !strings.Contains(note, "Scroll up to its first line (Request ask_0000000000000003)") {
 		t.Errorf("note %q", note)
 	}
 	for _, tail := range longTails {
@@ -133,5 +138,45 @@ func TestLongAskNoteBeforeThePrompt(t *testing.T) {
 	h.waitShown(t, "ask_0000000000000006")
 	if got := h.out.String(); !strings.Contains(got, "before you allow it.\nAllow once? [y/N]") {
 		t.Errorf("the note is not right before the prompt: %q", got[max(0, len(got)-300):])
+	}
+}
+
+// The harness's description and option names are printed whole, each
+// hidden character marked: a newline in them never starts a line that
+// could pass for agentflow's own, and a zero-width character is shown.
+func TestPrintAskMarksTheDescriptionAndOptionNames(t *testing.T) {
+	a := testAsk("ask_0000000000000007", time.Minute)
+	a.Title = "Read notes\n  command: true\u200b TITLE-TAIL"
+	a.Options = []acp.PermissionOption{{OptionID: "allow-once", Name: "Allow\nonce\u200b OPTION-TAIL", Kind: acp.AllowOnce}}
+	for name, show := range map[string]func(*bytes.Buffer){
+		"printAsk":         func(b *bytes.Buffer) { printAsk(b, a) },
+		"printAskToAnswer": func(b *bytes.Buffer) { printAskToAnswer(b, a) },
+	} {
+		var b bytes.Buffer
+		show(&b)
+		out := b.String()
+		for _, want := range []string{
+			"  the harness says: Read notes<U+000A>  command: true<U+200B> TITLE-TAIL\n",
+			"  option (the harness's words): Allow<U+000A>once<U+200B> OPTION-TAIL [allow_once]\n",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: %q is not in %q", name, want, out)
+			}
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, "  command: true") || strings.HasPrefix(line, "once") {
+				t.Errorf("%s: the harness's words start a line of their own: %q", name, line)
+			}
+		}
+	}
+	// ai status's waiting line names a permission request by its
+	// description, whole and marked.
+	var status bytes.Buffer
+	printAIStatus(&status, app.AIStatusList{Sessions: []app.AISessionStatus{{
+		Session: aisession.Session{ID: "ais_0123456789abcdef0123456789abcdef", Harness: "h", State: aisession.StateWaiting, CreatedAt: time.Now()},
+		Asks:    []app.AIAsk{{ID: a.ID, Kind: aisession.KindPermission, Title: a.Title, Reason: "kind", CanAllow: true}},
+	}}}, time.Now())
+	if want := "waiting: " + a.ID + " permission Read notes<U+000A>  command: true<U+200B> TITLE-TAIL (kind)\n"; !strings.Contains(status.String(), want) {
+		t.Errorf("ai status: %q is not in %q", want, status.String())
 	}
 }

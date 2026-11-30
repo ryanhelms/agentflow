@@ -435,6 +435,14 @@ after it is always on screen. The same holds for the program, folder, paths and
 environment values of every request, and for the paths and command lines in the
 transcript.
 
+A request for one of the harness's own tools shows the harness's description of
+the call and the name of each option it offers. Agentflow does not see what the
+tool will do, so the description may be all you read of it. Both are shown as
+the harness sent them, with the same marks: nothing is removed or redacted, and a
+newline is shown as `<U+000A>`, so the harness's words never start a line that
+looks like agentflow's own. They are the harness's words, not something
+agentflow checked. Agentflow does not show the tool's input (`rawInput`).
+
 A request is never shortened. Every value is stored and shown whole, however
 long, and every path and variable is listed, however many. `ai status`,
 `ai respond`, the prompt of a foreground run, the MCP tools and the console all
@@ -454,7 +462,12 @@ What limits remain:
   and can be allowed, but then fails to start and is denied.
 - The transcript keeps a shortened copy: a value over 4 KiB in a transcript item
   ends in `[cut: N more bytes]`, and an item over 1 MiB keeps only
-  `{"cut":true}`. The request itself is never shortened.
+  `{"cut":true}`. Its copy of a request's description keeps the first 512 bytes
+  and of each option name the first 128, on one line, with hidden characters
+  removed and tokens redacted, as the tool call's own title is. The request
+  itself is never shortened.
+- A request for one of the harness's own tools lists at most its first 8
+  options.
 
 After you allow it,
 agentflow resolves the folder and the program again; if either changed, the

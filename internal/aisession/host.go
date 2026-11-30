@@ -1079,9 +1079,13 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 	h.askTimes = append(h.askTimes, now)
 	h.sess.Counters.Asks++
 	rec := AskRecord{
-		ID: newAskID(), Session: h.id, Kind: r.Kind, ToolCallID: r.ToolCallID, ToolKind: r.ToolKind, Title: r.Title,
-		Options: r.Options, Size: r.Size, Reason: r.Reason, CanAllow: canAllow(r),
+		ID: newAskID(), Session: h.id, Kind: r.Kind, ToolCallID: r.ToolCallID, ToolKind: r.ToolKind, Title: VisibleRaw(r.Title, 0),
+		Size: r.Size, Reason: r.Reason, CanAllow: canAllow(r),
 		CreatedAt: now.UTC(), ExpiresAt: now.Add(h.limits.AskTimeout).UTC(),
+	}
+	for _, o := range r.Options {
+		o.Name = VisibleRaw(o.Name, 0)
+		rec.Options = append(rec.Options, o)
 	}
 	moved := false
 	for _, p := range r.Paths {
@@ -1145,7 +1149,7 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 	// The transcript never holds the write preview or env values, and
 	// its copy may be shortened, with a cut mark; the ask file, which
 	// every surface shows and answers from, holds every value whole.
-	shown := transcriptAsk(rec)
+	shown := transcriptAsk(rec, r)
 	h.record(ctx, Item{Kind: ItemAsk, ToolCall: rec.ToolCallID, Data: dataOf(shown)})
 	if h.o.OnAsk != nil {
 		h.o.OnAsk(rec)
@@ -1162,10 +1166,18 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 
 // transcriptAsk is the copy of an ask the transcript keeps: no write
 // preview and no env values, and each value at most maxShownValue bytes,
-// ending in a cut mark when it is longer.
-func transcriptAsk(rec AskRecord) AskRecord {
+// ending in a cut mark when it is longer. The harness's description and
+// option names are copied from r as they were before the ask kept them
+// whole: sanitized, redacted, on one line and at most 512 and 128 bytes.
+func transcriptAsk(rec AskRecord, r *Request) AskRecord {
 	shown := rec
 	shown.Diff, shown.Env = nil, nil
+	shown.Title = SanitizeLine(r.Title, 512)
+	shown.Options = nil
+	for _, o := range r.Options {
+		o.Name = SanitizeLine(o.Name, 128)
+		shown.Options = append(shown.Options, o)
+	}
 	cut := func(list []string) []string {
 		if list == nil {
 			return nil
