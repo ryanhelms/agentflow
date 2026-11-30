@@ -164,6 +164,14 @@ func readGuarded(path string, max int64) ([]byte, error) {
 	return b, nil
 }
 
+// maxStoredFile bounds a JSON file agentflow wrote for a session (a
+// draft, its targets, a delegation or compare record), and maxUsageLedger
+// the usage ledger, when they are read back with readGuarded (phase 11 B.4).
+const (
+	maxStoredFile  = 8 << 20
+	maxUsageLedger = 64 << 20
+)
+
 // errNotRegularFile: something other than a regular file sits where a
 // file is expected.
 var errNotRegularFile = errors.New("aisession: not a regular file")

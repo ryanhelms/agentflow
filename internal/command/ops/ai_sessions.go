@@ -1120,13 +1120,14 @@ func (p *aiPrinter) item(it aisession.Item) {
 var transcriptMarkers = []string{">", "[", `\`, "Request ", "Allow once?", "Press Enter", "Session "}
 
 // escapeMarkers prefixes with a backslash every line of agent text that
-// starts with a transcript marker, so agent text never looks like a line
-// agentflow printed. Every message and thought starts a line when printed.
+// starts with a transcript marker, after any leading spaces and tabs, so
+// agent text never looks like a line agentflow printed. Every message and
+// thought starts a line when printed.
 func escapeMarkers(text string) string {
 	lines := strings.Split(text, "\n")
 	for i, l := range lines {
 		for _, m := range transcriptMarkers {
-			if strings.HasPrefix(l, m) {
+			if strings.HasPrefix(strings.TrimLeft(l, " \t"), m) {
 				lines[i] = `\` + l
 				break
 			}

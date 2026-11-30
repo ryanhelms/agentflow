@@ -446,11 +446,16 @@ func (h *historySearch) unit(id ID, kind, text string, marks []seqMark) bool {
 // its end, but the chunks after it hold the rest of the key in the clear.
 // After a [redacted], the search also replaces key body lines up to and
 // including an END line, or, with no END line in the run, every following
-// line of 16 or more base64 characters and a short last one. It errs
-// toward hiding text that is not a key.
+// line of 16 or more base64 characters and a short last one. A line may
+// be indented or end in spaces, and a line break may be written as the
+// JSON escape \n. It errs toward hiding text that is not a key.
 var searchRedactRe = regexp.MustCompile(redactRe.String() +
-	`|\[redacted\][A-Za-z0-9+/=\s:,_-]*?-----END [A-Z ]*PRIVATE KEY-----` +
-	`|\[redacted\][A-Za-z0-9+/=_-]*(?:\r?\n[A-Za-z0-9+/=]{16,})+(?:\r?\n[A-Za-z0-9+/=]{1,15}(?:\r?\n|$))?`)
+	`|\[redacted\][A-Za-z0-9+/=\s:,_\\-]*?-----END [A-Z ]*PRIVATE KEY-----` +
+	`|\[redacted\][A-Za-z0-9+/=_-]*[ \t]*(?:` + keyBreak + `[ \t]*[A-Za-z0-9+/=]{16,}[ \t]*)+` +
+	`(?:` + keyBreak + `[ \t]*[A-Za-z0-9+/=]{1,15}[ \t]*(?:` + keyBreak + `|$))?`)
+
+// keyBreak is a line break in a key body: a newline, or its JSON escape.
+const keyBreak = `(?:\r?\n|(?:\\r)?\\n)`
 
 // redactMarked is Redact that moves marks with the text they point at.
 func redactMarked(text string, marks []seqMark) (string, []seqMark) {

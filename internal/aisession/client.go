@@ -712,9 +712,6 @@ func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) 
 		}
 		return acp.CreateTerminalResponse{}, denied(VerdictProgram)
 	}
-	if t.cmd.Process != nil {
-		addTerminalProc(h.st.path(h.id, terminalsFile), t.cmd.Process.Pid)
-	}
 	h.mu.Lock()
 	h.sess.Counters.Terminals++
 	h.mu.Unlock()
@@ -798,6 +795,9 @@ func (h *host) ReleaseTerminal(ctx context.Context, p acp.TerminalRequest) error
 		return err
 	}
 	h.terms.release(t.id)
+	if t.cmd.Process != nil {
+		removeTerminalProc(h.terms.procs, t.cmd.Process.Pid)
+	}
 	h.recordTerminal(ctx, t)
 	return nil
 }

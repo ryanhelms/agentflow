@@ -158,7 +158,7 @@ func newHost(m *manager, st *fileStore, id ID, o HostOptions) (*host, error) {
 	fmt.Fprintf(f, "%d\n", os.Getpid())
 	_ = f.Close()
 	h := &host{m: m, st: st, o: o, id: id, sess: sess, waiting: map[string]chan struct{}{}, tools: map[string]*toolState{},
-		terms: newTerminals(), cancelCh: make(chan struct{}), activity: m.o.Now(), draft: sess.IsDraft()}
+		terms: newTerminals(st.path(id, terminalsFile)), cancelCh: make(chan struct{}), activity: m.o.Now(), draft: sess.IsDraft()}
 	h.ev = newEvents(m.o, sess)
 	return h, nil
 }
@@ -622,7 +622,7 @@ func (h *host) firstPrompt() (string, string) {
 		text = items[0].Text
 	}
 	if h.draft || h.isWork() {
-		b, err := os.ReadFile(h.st.path(h.id, draftPromptFile))
+		b, err := readGuarded(h.st.path(h.id, draftPromptFile), MaxDraftPrompt)
 		if err != nil || len(b) > MaxDraftPrompt {
 			return "", CodeLaunch
 		}

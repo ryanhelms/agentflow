@@ -37,9 +37,14 @@ type terminals struct {
 	mu      sync.Mutex
 	byID    map[string]*terminal
 	started int
+	// procs is terminals.json: each terminal is listed while it runs
+	// and dropped once it has exited (phase 11 P5.11). "" lists none.
+	procs string
 }
 
-func newTerminals() *terminals { return &terminals{byID: map[string]*terminal{}} }
+func newTerminals(procs string) *terminals {
+	return &terminals{byID: map[string]*terminal{}, procs: procs}
+}
 
 var errTooManyTerminals = errors.New("too many terminals")
 
@@ -84,8 +89,15 @@ func (ts *terminals) start(c *Command, env []string, limit uint64) (*terminal, e
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
+	pid := cmd.Process.Pid
+	if ts.procs != "" {
+		addTerminalProc(ts.procs, pid)
+	}
 	go func() {
 		err := cmd.Wait()
+		if ts.procs != "" {
+			removeTerminalProc(ts.procs, pid)
+		}
 		st := &acp.TerminalExitStatus{}
 		if cmd.ProcessState != nil {
 			if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {

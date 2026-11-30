@@ -2,6 +2,7 @@ package aisession
 
 import (
 	"encoding/json"
+	"math"
 	"sync"
 )
 
@@ -35,7 +36,7 @@ func killLostHarness(path string) {
 		return
 	}
 	var p harnessProc
-	if json.Unmarshal(b, &p) != nil || p.PID <= 1 || p.Start == "" {
+	if json.Unmarshal(b, &p) != nil || !validProcID(p.PID) || p.Start == "" {
 		return
 	}
 	if start, ok := processStart(p.PID); ok && start == p.Start {
@@ -62,13 +63,50 @@ func addTerminalProc(path string, pid int) {
 
 var terminalProcsMu sync.Mutex
 
+// removeTerminalProc drops pid's entry from terminals.json once its
+// terminal is released or has exited (phase 11 P5.11), so a later reader
+// never signals a PID the OS may since have given to someone else.
+func removeTerminalProc(path string, pid int) {
+	terminalProcsMu.Lock()
+	defer terminalProcsMu.Unlock()
+	b, err := readGuarded(path, 1<<20)
+	if err != nil {
+		return
+	}
+	var list []harnessProc
+	if json.Unmarshal(b, &list) != nil {
+		return
+	}
+	kept := list[:0]
+	for _, p := range list {
+		if p.PID != pid {
+			kept = append(kept, p)
+		}
+	}
+	if len(kept) == len(list) {
+		return
+	}
+	b, _ = json.Marshal(kept)
+	_ = writePrivate(path, b)
+}
+
+// validProcID reports whether n can be a process, group or session ID:
+// above 1 and at most 2^31-1, so a negative or wrapped value never
+// becomes kill(-1) or a group outside the session.
+func validProcID(n int) bool { return n > 1 && n <= math.MaxInt32 }
+
 // killLostTerminals kills each recorded terminal's process group whose
-// process still has the recorded start time; a reused PID is left alone.
-// A group whose leader has exited is killed when one of its members is
-// still in the terminal's recorded POSIX session (phase 11 P5.11): while
-// any member lives, the group's ID cannot be reused, and a group that
-// someone else made under the same number would be in their session. A
-// group with no such member is not signalled.
+// process still has the recorded start time. When the identity cannot be
+// proven it signals nothing (phase 11 P5.11):
+//
+//   - a process at the PID with another start time is someone else's, so
+//     it is left alone;
+//   - with no process at the PID, the group is killed only when one of
+//     its members is still in the terminal's recorded POSIX session. While
+//     any member lives the group's ID cannot be reused.
+//
+// Entries are dropped when a terminal is released or exits, so only the
+// terminals still running when the host was lost are listed here.
 func killLostTerminals(path string) {
 	b, err := readGuarded(path, 1<<20)
 	if err != nil {
@@ -79,14 +117,19 @@ func killLostTerminals(path string) {
 		return
 	}
 	for _, p := range list {
-		if p.PID <= 1 || p.Start == "" {
+		if !validProcID(p.PID) || p.Start == "" {
 			continue
 		}
-		if start, ok := processStart(p.PID); ok && start == p.Start {
-			killGroup(p.PID)
+		if start, ok := processStart(p.PID); ok {
+			if start == p.Start {
+				killGroup(p.PID)
+			}
 			continue
 		}
-		if p.Sid > 1 && groupInSession(p.PID, p.Sid) {
+		if processExists(p.PID) {
+			continue
+		}
+		if validProcID(p.Sid) && groupInSession(p.PID, p.Sid) {
 			killGroup(p.PID)
 		}
 	}

@@ -45,7 +45,10 @@ func randomHex(n int) string {
 // character (ESC A before AKIA...), so the second pass alone would see
 // only the rest of the token (phase 11 B.8). The first pass's marker
 // starts with a NUL, which a two-byte escape takes instead and the
-// control filter then drops, so "[redacted]" stays.
+// control filter then drops, so "[redacted]" stays. A token split by a
+// sequence or a hidden character (sk-ant-...AAAA ESC[0m BBBB) matches the
+// first pass only up to the split, so the token characters that follow a
+// marker once the sequences are gone are redacted with it.
 func Sanitize(s string, max int) string {
 	s = redactRe.ReplaceAllString(s, "\x00"+Redacted)
 	s = StripTerminal(s)
@@ -61,8 +64,12 @@ func Sanitize(s string, max int) string {
 		return r
 	}, s)
 	s = Redact(s)
+	s = redactTailRe.ReplaceAllString(s, Redacted)
 	return Clamp(s, max)
 }
+
+// redactTailRe is a marker and the token characters right after it.
+var redactTailRe = regexp.MustCompile(`\[redacted\][A-Za-z0-9_\-]+`)
 
 // SanitizeLine is Sanitize for one-line text (titles, names, IDs): newlines
 // and tabs become spaces.

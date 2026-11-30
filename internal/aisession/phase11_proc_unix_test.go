@@ -88,3 +88,89 @@ func TestPhase11LostTerminalGroupWithoutLeader(t *testing.T) {
 		t.Error("groupInSession does not tell the sessions apart")
 	}
 }
+
+// startGroupLeader starts a live process that leads its own group, as a
+// terminal does.
+func startGroupLeader(t *testing.T) int {
+	t.Helper()
+	cmd := exec.Command("/bin/sleep", "30")
+	setTerminalGroup(cmd)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); _ = cmd.Wait() })
+	return cmd.Process.Pid
+}
+
+func writeTerminalProcs(t *testing.T, list []harnessProc) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "terminals.json")
+	b, _ := json.Marshal(list)
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// P5.11: a process at the recorded PID with another start time is someone
+// else's (a reused PID in the same terminal session), so nothing is
+// signalled, even though its group is in the recorded session.
+func TestPhase11LostTerminalReusedPIDIsLeft(t *testing.T) {
+	pid := startGroupLeader(t)
+	sid, ok := processSID(pid)
+	if !ok {
+		t.Fatal("no session ID")
+	}
+	killLostTerminals(writeTerminalProcs(t, []harnessProc{{PID: pid, Start: "not its start time", Sid: sid}}))
+	time.Sleep(200 * time.Millisecond)
+	if !alive(pid) {
+		t.Fatal("a process with another start time was killed")
+	}
+}
+
+// P5.11: a PID or session ID above 2^31-1 is refused, never truncated to
+// a real group.
+func TestPhase11LostTerminalOutOfRangeIDs(t *testing.T) {
+	pid := startGroupLeader(t)
+	start, _ := processStart(pid)
+	sid, _ := processSID(pid)
+	path := writeTerminalProcs(t, []harnessProc{
+		{PID: pid + 1<<32, Start: start, Sid: sid},
+		{PID: -pid, Start: start, Sid: sid},
+	})
+	killLostTerminals(path)
+	time.Sleep(200 * time.Millisecond)
+	if !alive(pid) {
+		t.Fatal("an out-of-range PID reached a real group")
+	}
+	if validProcID(1<<31) || validProcID(1) || validProcID(-5) || !validProcID(1<<31-1) {
+		t.Error("validProcID bounds")
+	}
+
+	path2, _, child := startOrphanGroup(t)
+	var list []harnessProc
+	b, _ := os.ReadFile(path2)
+	_ = json.Unmarshal(b, &list)
+	list[0].Sid += 1 << 32
+	killLostTerminals(writeTerminalProcs(t, list))
+	time.Sleep(200 * time.Millisecond)
+	if !alive(child) {
+		t.Fatal("an out-of-range session ID was used")
+	}
+}
+
+// P5.11: a released or exited terminal's entry is dropped; the others stay.
+func TestPhase11TerminalProcRemoved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "terminals.json")
+	a, b := startGroupLeader(t), startGroupLeader(t)
+	addTerminalProc(path, a)
+	addTerminalProc(path, b)
+	removeTerminalProc(path, a)
+	var list []harnessProc
+	raw, _ := os.ReadFile(path)
+	if err := json.Unmarshal(raw, &list); err != nil || len(list) != 1 || list[0].PID != b {
+		t.Fatalf("after removing %d: %s", a, raw)
+	}
+	removeTerminalProc(path, a) // already gone: no change, no error
+	removeTerminalProc(filepath.Join(t.TempDir(), "missing.json"), a)
+}

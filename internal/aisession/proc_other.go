@@ -11,3 +11,5 @@ func killGroup(int) {}
 func processSID(int) (int, bool) { return 0, false }
 
 func groupInSession(int, int) bool { return false }
+
+func processExists(int) bool { return true }

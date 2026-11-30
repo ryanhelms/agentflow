@@ -115,7 +115,7 @@ func (s *fileStore) readDraft(id ID) ([]byte, error) {
 	if !ValidID(string(id)) {
 		return nil, ErrNoSession
 	}
-	b, err := os.ReadFile(s.path(id, draftFile))
+	b, err := readGuarded(s.path(id, draftFile), maxStoredFile)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -250,7 +250,7 @@ type draftCounts struct {
 // and the collected answer, adds the worktree_changed warning, and writes
 // draft.json and ai.draft.finished. It runs before the session ends.
 func (h *host) finishDraft(ctx context.Context, code string, before, after map[string]string) {
-	targets, _ := os.ReadFile(h.st.path(h.id, draftTargetsFile))
+	targets, _ := readGuarded(h.st.path(h.id, draftTargetsFile), maxStoredFile)
 	h.mu.Lock()
 	answer := h.answer.String()
 	h.mu.Unlock()
@@ -366,7 +366,7 @@ func ReadDraft(st Store, id ID) ([]byte, error) {
 	if st == nil || !ValidID(string(id)) {
 		return nil, ErrNoSession
 	}
-	b, err := os.ReadFile(filepath.Join(st.Dir(id), draftFile))
+	b, err := readGuarded(filepath.Join(st.Dir(id), draftFile), maxStoredFile)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
