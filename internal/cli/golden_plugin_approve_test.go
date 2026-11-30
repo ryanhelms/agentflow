@@ -27,10 +27,25 @@ func goldenPluginRequest(t *testing.T, signal string) string {
 		"notification": map[string]string{"signal": signal, "title": "CI failed on feat", "body": "Failed checks: lint\nSee the run."},
 		"deliveries":   []map[string]string{{"provider": "webhook", "destination": "audit", "status": "planned"}},
 	})
-	if err := a.Gate.DescribePluginRequest(d.Approval.OperationID, policy.PluginRequest{Command: "notify", Subject: "notify " + signal, Summary: summary}); err != nil {
+	host := goldenPluginHost(t, a.Gate.Dir())
+	if err := a.Gate.DescribePluginRequest(d.Approval.OperationID, policy.PluginRequest{Command: "notify", Subject: "notify " + signal, Summary: summary, Host: host}); err != nil {
 		t.Fatal(err)
 	}
 	return d.Approval.OperationID
+}
+
+// goldenPluginHost records a running plugin host in home, as the console
+// does, and returns its ID: a request from no running host is refused
+// daemon_restarted.
+func goldenPluginHost(t *testing.T, home string) string {
+	t.Helper()
+	id := policy.NewPluginHostID()
+	stop, err := policy.RegisterPluginHost(home, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	return id
 }
 
 // goldenBarePluginRequest holds a plugin's write with req as its stored
@@ -47,7 +62,9 @@ func goldenBarePluginRequest(t *testing.T, action string, req *policy.PluginRequ
 		t.Fatalf("plugin request: %+v %v", d, err)
 	}
 	if req != nil {
-		if err := a.Gate.DescribePluginRequest(d.Approval.OperationID, *req); err != nil {
+		described := *req
+		described.Host = goldenPluginHost(t, a.Gate.Dir())
+		if err := a.Gate.DescribePluginRequest(d.Approval.OperationID, described); err != nil {
 			t.Fatal(err)
 		}
 	}

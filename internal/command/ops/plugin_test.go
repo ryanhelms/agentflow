@@ -326,7 +326,10 @@ func wantRefused(t *testing.T, r *opsRepo, src, want string) {
 			t.Errorf("%v: %v, want %q and to run it in your own terminal", args, err, want)
 		}
 		wantOpTypes(t, em)
-		if lines := r.auditLines(t)[audit:]; len(lines) != 1 || lines[0]["result"] != "failed" || lines[0]["action"] != "plugin.install" {
+		if !errors.Is(err, policy.ErrNeedsPerson) || command.ErrorCode(err) != "needs_person" {
+			t.Errorf("%v: code %q, want needs_person", args, command.ErrorCode(err))
+		}
+		if lines := r.auditLines(t)[audit:]; len(lines) != 1 || lines[0]["result"] != "failed" || lines[0]["action"] != "plugin.install" || lines[0]["code"] != "needs_person" {
 			t.Errorf("%v: audit lines %v", args, lines)
 		}
 	}
@@ -700,7 +703,13 @@ func TestPluginApproveApprovesOnlyAPluginRequestAndAuditsOnce(t *testing.T) {
 		t.Fatalf("plugin request: %+v %v", d, err)
 	}
 	id := d.Approval.OperationID
-	if err := pg.DescribePluginRequest(id, policy.PluginRequest{Command: "notify", Subject: "notify ci.failed", Summary: json.RawMessage(`{"signal":"ci.failed"}`)}); err != nil {
+	host := policy.NewPluginHostID()
+	stop, err := policy.RegisterPluginHost(pg.Dir(), host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	if err := pg.DescribePluginRequest(id, policy.PluginRequest{Command: "notify", Subject: "notify ci.failed", Summary: json.RawMessage(`{"signal":"ci.failed"}`), Host: host}); err != nil {
 		t.Fatal(err)
 	}
 	// An agent's own approval is refused.
@@ -756,7 +765,13 @@ func heldByPlugin(t *testing.T, dir, name, input string) string {
 	if res.Err != nil || id == "" {
 		t.Fatalf("%s did not wait for a person: %+v", name, res)
 	}
-	if err := plugin.DescribeHeld(a.Gate, id, name, res); err != nil {
+	host := policy.NewPluginHostID()
+	stop, err := policy.RegisterPluginHost(a.Gate.Dir(), host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	if err := plugin.DescribeHeld(a.Gate, id, name, res, host); err != nil {
 		t.Fatal(err)
 	}
 	return id

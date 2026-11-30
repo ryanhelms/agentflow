@@ -187,23 +187,47 @@ func lockModes(dir string, files []manifest.TreeFile) error {
 
 // removeTree deletes dir and everything below it, including a read-only copy.
 // It never follows a symbolic link, and a path that does not exist is not an
-// error.
+// error. It first renames dir to a fresh name beside it (a rename moves a
+// link, never its target), so a folder swapped for a link after the check
+// is not followed (B.7); each folder is made writable through a handle that
+// refuses a link (chmodDir).
 func removeTree(dir string) error {
-	info, err := os.Lstat(dir)
+	_, err := os.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	if testHookRemove != nil {
+		testHookRemove(dir)
+	}
+	gone := fmt.Sprintf("%s.removing-%d", dir, time.Now().UnixNano())
+	if err := os.Rename(dir, gone); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	info, err := os.Lstat(gone)
+	if err != nil {
+		return err
+	}
 	if info.IsDir() {
 		// A read-only directory cannot be emptied: make each writable first.
-		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		_ = filepath.WalkDir(gone, func(p string, d fs.DirEntry, err error) error {
 			if err == nil && d.IsDir() {
-				_ = os.Chmod(p, 0o700) //nolint:gosec // a directory needs its search bit, and this makes a read-only copy deletable
+				if testHookRemove != nil {
+					testHookRemove(p)
+				}
+				chmodDir(p)
 			}
 			return nil
 		})
 	}
-	return os.RemoveAll(dir)
+	return os.RemoveAll(gone)
 }
+
+// testHookRemove runs between removeTree's check and each step that acts
+// on a folder; tests swap a folder for a link there.
+var testHookRemove func(dir string)

@@ -226,3 +226,28 @@ func TestNewInvokerGatesByInvoker(t *testing.T) {
 		t.Fatal("audit line carries the token")
 	}
 }
+
+// P5.5: a run that panics publishes op.failed with code panic after its
+// op.requested, writes the audit line and returns an error; the process
+// keeps running.
+func TestNewInvokerRecoversAPanic(t *testing.T) {
+	em, au := &commandtest.Emitter{}, &commandtest.Auditor{}
+	inv := command.NewInvoker(command.Options{Emitters: em.Source(), Auditor: au})
+	s := command.Spec[fakeIn, fakeOut]{Name: "push", Policy: command.Policy{Class: policy.Remote, Action: "push", AuditByInvoker: true},
+		Run: func(context.Context, *app.App, fakeIn) (any, error) { panic("secret /path in a panic") }}
+	_, err := command.Invoke(context.Background(), inv, nil, s, fakeIn{}, command.Origin{Source: "cli", Client: "cli"})
+	if !errors.Is(err, command.ErrPanic) || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("err %v", err)
+	}
+	if !slices.Equal(em.Types(), []bus.Type{bus.TypeOpRequested, bus.TypeOpFailed}) {
+		t.Fatalf("events %v", em.Types())
+	}
+	evs := em.Events()
+	if evs[0].CorrelationID != evs[1].CorrelationID || !strings.Contains(string(evs[1].Payload), `"panic"`) || strings.Contains(string(evs[1].Payload), "secret") {
+		t.Fatalf("op.failed %s", evs[1].Payload)
+	}
+	lines := au.Lines()
+	if len(lines) != 1 || lines[0].Outcome.Kind != command.OutcomeFailed || lines[0].Outcome.Code != command.CodePanic {
+		t.Fatalf("audit %+v", lines)
+	}
+}
