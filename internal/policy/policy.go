@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -181,16 +180,12 @@ func (g *Gate) Audit(class Class, action string, payload any, result string) {
 	g.appendAudit(entry)
 }
 
-// appendAudit writes one JSON line to audit.log. Audit lines are best
-// effort: a write error never changes the operation's result.
+// appendAudit writes one JSON line to audit.log, rotating it at
+// AuditLogLimit (appendAuditLine). Audit lines are best effort: a write
+// error never changes the operation's result.
 func (g *Gate) appendAudit(entry map[string]any) {
 	line, _ := json.Marshal(entry)
-	f, err := os.OpenFile(filepath.Join(g.auditDir, "audit.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	_, _ = f.Write(append(line, '\n'))
+	appendAuditLine(g.auditDir, append(line, '\n'))
 }
 
 // ---- never list ----
