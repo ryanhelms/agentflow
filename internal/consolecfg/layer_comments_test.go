@@ -74,5 +74,5 @@ func TestRemovingAKeyKeepsOtherComments(t *testing.T) {
 			}
 		}
 	}
-	goldentest.Check(t, "layer/remove_comments.yml", golden.String())
+	goldentest.Check(t, "layer/remove_comments.txt", golden.String())
 }
