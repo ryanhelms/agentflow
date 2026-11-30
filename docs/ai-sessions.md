@@ -67,7 +67,7 @@ allow can still reach it.
 
 | Started by | Runs | Output |
 | --- | --- | --- |
-| You, `ai run` in a terminal | in that terminal | the agent's messages, tool calls and plan as they arrive; requests are asked as `Allow once? [y/N]`, and only an answer typed after that prompt appears counts (input from before it, or in the first moment after it, is dropped); while it waits, new output is held until it ends; when the prompt is armed, anything typed and not yet entered is discarded (Linux and macOS); a line of the agent's text that starts like one agentflow prints (`>`, `[`, `\`, `Request `, `Allow once?`, `Press Enter`, `Session `) is shown with a `\` before it; Ctrl-C cancels, a second Ctrl-C stops it |
+| You, `ai run` in a terminal | in that terminal | the agent's messages, tool calls and plan as they arrive; requests are asked as `Allow once? [y/N]` only when standard output is the terminal you type at, at least 20 columns wide ([how a long line is shown](#how-a-long-line-is-shown)), and only an answer typed after that prompt appears counts (input from before it, or in the first moment after it, is dropped); while it waits, new output is held until it ends; when the prompt is armed, anything typed and not yet entered is discarded (Linux and macOS); a line of the agent's text that starts like one agentflow prints (`>`, `[`, `\`, `Request `, `Allow once?`, `Press Enter`, `Session `, `more+ `, `old+ `, `new+ `, `(rows starting`, `Note: `, `The terminal's width changed`, `This request`, `agentflow: `) is shown with a `\` before it; Ctrl-C cancels, a second Ctrl-C stops it |
 | `ai run --detach`, `agentflow_ai_run`, or `ai run` inside an AI agent | in the background | the session ID; follow it with `ai status SESSION --follow` or the console's AI panel |
 
 `ai status --follow` reads the session store directly, so it needs no console.
@@ -444,7 +444,10 @@ shown as `<U+XXXX>`, and a byte that is not valid UTF-8 as `<0xNN>`; the text
 `<U+` or `<0x` itself is shown with its `<` as `<U+003C>`, so it never looks
 like a mark. Nothing is removed: a terminal escape sequence is shown character by character, so the text
 after it is always on screen. The same holds for the program, folder, paths and
-environment values of every request, and for the command lines in the transcript.
+environment values of every request, for a file's text in a write's change, and for
+the command lines in the transcript. In a terminal, a variable name that is not an
+ordinary one (letters, digits and `_`) is shown in quotes, so it cannot start its
+line like one of agentflow's labels.
 
 The transcript treats paths differently. In its records of tool calls and of file
 reads and writes, a path has known token shapes redacted, and a path that holds an
@@ -459,18 +462,19 @@ newline is shown as `<U+000A>`, so no newline in them starts a new line. They ar
 the harness's words, not something agentflow checked. Agentflow does not show the
 tool's input (`rawInput`).
 
-**Read the whole request, and distrust large gaps.** Ordinary spaces are shown as
-they are, and a terminal wraps a long line. A value padded with spaces can therefore
-wrap onto rows that look like agentflow's own lines. This holds for the harness's
-words, for a command line, a path or any other value in a request, and for a write's
-file text.
+**Read the whole request.** Agentflow shows each value as it is, so a long value takes
+many rows. The console shows the same request in its own boxes. In a terminal,
+read [how a long line is shown](#how-a-long-line-is-shown) first.
 
-A request is never shortened. Every value is stored and shown whole, however
-long, and every path and variable is listed, however many. `ai status`,
-`ai respond`, the prompt of a foreground run, the MCP tools and the console all
-show the whole request; in the console a long value makes the card longer,
-and no value scrolls or is clipped on its own. A write's change is the exception:
-it scrolls in its box ([What a write request shows](#what-a-write-request-shows)).
+A request is never shortened. Every value is stored whole, however long, and
+every path and variable is listed, however many. `ai respond`, the prompt of a
+foreground run and the console show the whole request; in the console a long
+value makes the card longer, and no value scrolls or is clipped on its own. A
+write's change is the exception: it scrolls in its box
+([What a write request shows](#what-a-write-request-shows)). `ai status` lists
+each waiting request on one line: its command, else its paths, else its
+description. `ai status --json` and the MCP tools give more of a request, but
+never its variables' values or a write's file text.
 **Allow once** is offered only where the whole request is shown. When the
 console cannot show a value as it is, it says so and points to `agentflow ai
 status`, where you can answer it with `agentflow ai respond`.
@@ -497,13 +501,82 @@ agentflow resolves the folder and the program again; if either changed, the
 command is denied (`changed`). The values are kept only in the request's own
 file, as a write's change is (below).
 
+### How a long line is shown
+
+In a terminal, agentflow wraps what it prints of a request itself, before the
+terminal would, and every row it adds starts with a mark:
+
+| Row starts with | It continues |
+| --- | --- |
+| `more+ ` | the line above: a path, command, folder, variable, description, option, `[ask]` line or row of `ai status` |
+| `old+ ` or `new+ ` | an `old\| ` or `new\| ` line of a write's change |
+
+A line below the request's first line says this once. A long request says it again
+right before its note, because the first one has scrolled away.
+
+- **A mark says a row continues the line above.** A row without a mark starts a line
+  agentflow prints. Agentflow's own fixed lines, such as its prompts and the
+  `agentflow ai respond ... --allow` and `--reject` commands, are the exception: a
+  narrow terminal continues them on rows without a mark. The commands are never
+  wrapped by agentflow, so they copy as one line.
+- **Wrapping cuts and changes nothing.** Take out each line break and mark that
+  agentflow added and you have the line as it prints on a wide screen. Rows break
+  between characters. Where a break would leave spaces at the end of a row, where
+  they cannot be seen, they move to the start of the next one. A `<U+XXXX>` mark is
+  not split on a terminal 20 columns wide or more.
+- **Some gaps can be read only as gaps.** When spaces and the character or
+  `<U+XXXX>` mark after them do not fit on one row together, the spaces get a row
+  holding only its mark and them, and you cannot count them. On a narrow terminal two
+  spaces can be enough. Printed again in a wider window, they may show.
+- **The width is the terminal's.** A row is at least one column narrower than the
+  terminal the output prints to. When that is not a terminal, agentflow uses the
+  width of the terminal you type at, or 80 columns. Any character that is not
+  printable ASCII counts as two columns, so a row can only break early. Under 11
+  columns the terminal wraps the rows again, with no mark.
+- **Allow once needs the terminal you type at.** A request and its question print to
+  the same stream: standard error for `ai respond --allow`, standard output for a
+  foreground run. Allow is offered only when that stream and standard input are both
+  the terminal agentflow runs in (its controlling terminal), at least 20 columns
+  wide. Otherwise, as when the stream is redirected or piped (`2>`, `2>&1 | tee`,
+  `> log`), the request is still printed and can only be rejected there. Agentflow says what to do: run it without redirecting standard
+  input or that stream, or allow the request in the console or from another
+  terminal. If the width changes before you answer yes, the request is shown again
+  and asked again. Windows cannot tell two terminals apart, so there only the
+  stream must be a terminal.
+- **The `[ask]` lines of a transcript are wrapped and marked too**, in a foreground
+  run and in `ai status SESSION`, because they repeat the request's own command or
+  description.
+- **`ai status` wraps its listing the same way**, also when you pipe it into a
+  pager or another program. For a program, use `ai status --json`.
+
+What remains:
+
+- If you make the window narrower after a request is printed, the terminal wraps its
+  rows again with no mark. Agentflow cannot see that until you answer. Read the
+  request at the width you will answer at.
+- Copying a wrapped value out of the terminal copies the marks. `ai status --json`
+  and the MCP tools give a request's command, paths, folder, description and option
+  names without the row marks, though not its variables' values or a write's file
+  text.
+- The other transcript lines (the agent's messages and thoughts, tool calls, plans,
+  `[terminal]` and `[file]` lines) are not wrapped or marked: the terminal wraps them
+  onto rows without a mark. Read a request from its last `Request ask_...` line
+  without a mark down to the question.
+- Some characters that show as blank, such as U+2800, are not marked as hidden.
+- A combining character can move to the next row, away from the character it changes.
+- In a write's change a tab looks like four spaces, and a file that ends without a
+  newline looks like one that ends with it.
+- Windows does not drop input typed before the question of `ai respond`.
+
 ### What a write request shows
 
 A write request shows the change: the path (and where it leads, when a link
 moves it), the file's current text and the new text. In a terminal, every line
 of the file's text starts with `old| ` or `new| `, so no line of the file can
-pass for agentflow's own markers, except where a long line wraps: only its first row
-has the prefix. **Allow once** is offered only when you can see the whole change:
+pass for agentflow's own markers. A line longer than your terminal continues on rows
+that start with `old+ ` or `new+ `, so a row that starts with `old| ` or `new| ` is
+always a new line of the file. A tab is shown as four spaces. **Allow once** is offered
+only when you can see the whole change:
 
 - The request holds at most 256 KiB of each side. A larger or binary change
   shows only **Reject** (`preview_too_large`).
@@ -542,8 +615,11 @@ who may answer: the rules above do (there is no `ai.respond` action). If the ses
 has not stopped 10 seconds after the console says the cancel was sent, it offers to
 send the cancel again.
 
-`ai respond --allow` shows the whole request and asks y/N. It refuses inside an
-AI agent and without a terminal, and it ignores `--yes`. The pre-bash hook blocks
+`ai respond --allow` shows the whole request on standard error and asks y/N there.
+Input typed before the question appears is dropped (Linux and macOS). It refuses
+inside an AI agent and without a terminal, and it ignores `--yes`. It also refuses
+unless standard error is the terminal you type at, at least 20 columns wide
+([how a long line is shown](#how-a-long-line-is-shown)). The pre-bash hook blocks
 agents from running it. `agentflow_ai_respond` accepts only `reject`. Agentflow
 only ever chooses an "allow once" option for a harness, never "allow always".
 
