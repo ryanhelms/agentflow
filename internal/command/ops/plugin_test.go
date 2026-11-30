@@ -23,7 +23,7 @@ import (
 // agent runs it. goldentest.Isolate gives each test a fixed agent session.
 func unsetAgentEnvironment(t *testing.T) {
 	t.Helper()
-	names := []string{"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "AGENTFLOW_CODEX_HOST_ACTIVE"}
+	names := []string{"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "AGENTFLOW_CODEX_HOST_ACTIVE", app.SessionEnv}
 	for _, kv := range os.Environ() {
 		if name, _, _ := strings.Cut(kv, "="); strings.HasPrefix(name, "CODEX_") && name != "CODEX_HOME" {
 			names = append(names, name)

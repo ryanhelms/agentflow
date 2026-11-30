@@ -148,8 +148,41 @@ Run the command without `--dry-run` from a standalone terminal to open the PR. E
 command typed by hand can be refused in an integrated terminal if it inherits an agent
 marker. Agentflow checks `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`,
 `AGENTFLOW_CODEX_HOST_ACTIVE`, `AGENTFLOW_ACP_SESSION`, and any `CODEX_*` variable other
-than `CODEX_HOME`. `AGENTFLOW_ALLOW_PROMOTE=1` is the existing override for a developer
-running the command themselves.
+than `CODEX_HOME`.
+
+### Agent-requested promotion PRs
+
+The repository policy `allow_agent_promotion` is off by default. Enable it in
+`.agentflow/config.yml` in both the checkout and the target release branch.
+
+```yaml
+policy:
+  allow_agent_promotion: true
+```
+
+This route is available for same-repository promotions into `main` or `master`.
+Both branches must be protected by the checkout and release policies. Any applicable
+`suggest` ceiling still stops the write, and an `auto` ceiling still requires a
+developer's approval for this operation.
+
+1. The agent runs `agentflow promote --from develop --to main` and gets an operation ID
+   and a command for the developer.
+2. The developer runs `agentflow promote --from develop --to main --approve OP_ID` in a
+   standalone terminal. Agentflow displays the repository, branches, commit IDs, title,
+   and body. Answer `y` to approve, or `n` to decline. Agent input and `--yes` cannot
+   supply this decision.
+3. The agent runs `agentflow promote --from develop --to main --confirm-token OP_ID`
+   before the approval expires. The ID can authorize one creation request. If either
+   branch changed, request a fresh approval. The developer still reviews and merges
+   the release PR.
+
+GitHub creates a PR using branch names. Agentflow checks both revisions immediately
+before creation and checks the response. If a branch moves during creation and the
+response differs from the approved revisions, Agentflow reports the PR URL for manual
+review.
+
+`AGENTFLOW_ALLOW_PROMOTE` is no longer a CLI override for opening a release PR from an
+agent environment.
 
 ## Enforcement with local hooks
 

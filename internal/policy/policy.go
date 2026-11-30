@@ -124,6 +124,10 @@ func (g *Gate) CheckActions(class Class, action string, related []string, payloa
 
 // CheckActionsUntil also enforces the expiry of an already-bound provider session.
 func (g *Gate) CheckActionsUntil(class Class, action string, related []string, payload any, token string, force, prepareOnly bool, deadline time.Time) (Decision, error) {
+	return g.checkActionsUntil(class, action, related, payload, token, force, prepareOnly, false, deadline)
+}
+
+func (g *Gate) checkActionsUntil(class Class, action string, related []string, payload any, token string, force, prepareOnly, humanReview bool, deadline time.Time) (Decision, error) {
 	rule := g.Explain(class, action, related, force)
 	d := Decision{Policy: &rule, Outcome: Proceed}
 	if !deadline.IsZero() && !g.now().Before(deadline) {
@@ -158,7 +162,7 @@ func (g *Gate) CheckActionsUntil(class Class, action string, related []string, p
 			}
 			return g.consume(&d, token, digest)
 		}
-		if err := g.prepare(&d, class, action, related, digest, force, deadline); err != nil || !directAuto {
+		if err := g.prepare(&d, class, action, related, digest, force, humanReview, deadline); err != nil || !directAuto {
 			return err
 		}
 		// A direct automatic PR can race another agent's preview. Redeem the
@@ -255,6 +259,9 @@ func ForbiddenWith(cmd string, protected []string, currentBranch string, opt Nev
 func ForbiddenAlways(cmd string) string {
 	if changesPlugins(cmd) {
 		return "adding, removing and approving plugins is a human decision; ask the user to run agentflow plugin add, remove or approve in their own terminal"
+	}
+	if reviewsPromotion(cmd) {
+		return "approving a release pull request is a human decision; ask the developer to run agentflow promote --approve in their own terminal"
 	}
 	if allowsSessionAsk(cmd) {
 		return "allowing what an AI session asks for is a human decision; ask the user to answer in the console's AI panel, or to run agentflow ai respond --allow in their own terminal"

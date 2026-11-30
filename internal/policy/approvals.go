@@ -72,6 +72,7 @@ type Approval struct {
 
 type approvalRecord struct {
 	Approval
+	HumanReview       bool      `json:"human_review,omitempty"`
 	InteractivePrompt bool      `json:"interactive_prompt,omitempty"`
 	ProposalKey       string    `json:"proposal_key,omitempty"`
 	ProposalNonce     string    `json:"proposal_nonce,omitempty"`
@@ -425,13 +426,16 @@ func (g *Gate) refresh(r *approvalRecord) error {
 	return nil
 }
 
-func (g *Gate) prepare(d *Decision, class Class, action string, related []string, digest string, force bool, deadline time.Time) error {
+func (g *Gate) prepare(d *Decision, class Class, action string, related []string, digest string, force, humanReview bool, deadline time.Time) error {
 	index := filepath.Join(g.directory(), "request-"+digest)
 	ref, err := os.ReadFile(index)
 	if err == nil {
 		r, err := g.load(string(ref))
 		if err != nil {
 			return err
+		}
+		if r.HumanReview != humanReview {
+			return ErrChanged
 		}
 		if err = g.refresh(&r); err != nil {
 			return err
@@ -464,7 +468,7 @@ func (g *Gate) prepare(d *Decision, class Class, action string, related []string
 	}
 	now := g.now().UTC()
 	r := approvalRecord{Approval: Approval{OperationID: "op_" + hex.EncodeToString(uid[:]), Class: class, Action: action, ExpiresAt: now.Add(d.Policy.Window)},
-		IssuedAt: now, Fingerprint: digest, Related: related, Forced: force, Source: d.Policy.Source, RequestedBy: g.Client}
+		IssuedAt: now, Fingerprint: digest, Related: related, Forced: force, HumanReview: humanReview, Source: d.Policy.Source, RequestedBy: g.Client}
 	if !deadline.IsZero() && deadline.Before(r.ExpiresAt) {
 		r.ExpiresAt = deadline.UTC()
 	}
@@ -501,6 +505,9 @@ func (g *Gate) describe(d *Decision, r *approvalRecord, existing bool) {
 	case r.State == approved:
 		d.Outcome = AwaitingApproval
 		d.Reason = fmt.Sprintf("approved. Resume the original operation with its operation ID before %s", expiry)
+	case r.HumanReview:
+		d.Outcome = AwaitingApproval
+		d.Reason = fmt.Sprintf("%s. A developer must review the request in a standalone terminal before %s", reason, expiry)
 	case r.PromptOwner == g.owner:
 		d.Outcome, d.Token = NeedsConfirmation, g.token(r.OperationID)
 		d.Reason = fmt.Sprintf("%s. %s owns this prompt until %s. Show the summary and wait for approval before applying it", reason, r.PromptOwner, expiry)
@@ -548,6 +555,9 @@ func (g *Gate) consume(d *Decision, credential, digest string) error {
 	if r.Fingerprint != digest || r.State == prepared && d.Policy.Level != config.Auto {
 		g.logEvent(&r, "operation_changed")
 		return ErrChanged
+	}
+	if r.HumanReview && bearer {
+		return ErrToken
 	}
 	if !bearer && r.State != approved {
 		return ErrNotApproved
@@ -607,6 +617,9 @@ func (g *Gate) updatePending(id, token, state string) (Approval, error) {
 		}
 		if err = stateError(r.State); err != nil {
 			return err
+		}
+		if r.HumanReview {
+			return ErrToken
 		}
 		if r.State == approved && state == approved {
 			return nil

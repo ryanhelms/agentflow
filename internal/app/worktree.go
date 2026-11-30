@@ -175,17 +175,7 @@ const promoteBody = "Promotes the integration branch to the release branch.\n\n"
 	"**Merge with a merge commit** (not squash or rebase) so the release branch keeps the history " +
 	"of the integration branch and later promotions apply cleanly.\n\nOpened by `agentflow promote`."
 
-// Promote previews or opens a pull request from the integration branch into main.
-// Opening a PR from an agent environment requires AGENTFLOW_ALLOW_PROMOTE=1.
-func (a *App) Promote(ctx context.Context, from, to string, dryRun bool, token string, gh worktree.GH) (any, error) {
-	if !dryRun && os.Getenv("AGENTFLOW_ALLOW_PROMOTE") != "1" {
-		if name := AgentEnvironment(); name != "" {
-			return nil, fmt.Errorf("promote is for the developer, not an AI agent (%s is set); ask the user to run `agentflow promote`", name)
-		}
-	}
-	if gh == nil {
-		gh = worktree.ExecGH
-	}
+func (a *App) promotionResult(ctx context.Context, from, to string, dryRun bool) (PromoteResult, error) {
 	if to == "" {
 		to = "main"
 	}
@@ -196,9 +186,28 @@ func (a *App) Promote(ctx context.Context, from, to string, dryRun bool, token s
 		}
 	}
 	if from == to {
-		return nil, fmt.Errorf("cannot promote %s into itself", from)
+		return PromoteResult{}, fmt.Errorf("cannot promote %s into itself", from)
 	}
-	res := PromoteResult{Base: to, Head: from, Title: fmt.Sprintf("chore(release): promote %s to %s", from, to), DryRun: dryRun}
+	return PromoteResult{Base: to, Head: from, Title: fmt.Sprintf("chore(release): promote %s to %s", from, to), DryRun: dryRun}, nil
+}
+
+// Promote previews or opens a release pull request. An agent uses the
+// repository's opt-in and a separately approved operation ID.
+func (a *App) Promote(ctx context.Context, from, to string, dryRun bool, token string, gh worktree.GH) (any, error) {
+	res, err := a.promotionResult(ctx, from, to, dryRun)
+	if err != nil {
+		return nil, err
+	}
+	if name := AgentEnvironment(); !dryRun && name != "" {
+		if !a.Cfg.Policy.AllowAgentPromotion {
+			return nil, fmt.Errorf("promote is for the developer, not an AI agent (%s is set); ask the user to run `agentflow promote`", name)
+		}
+		return a.agentPromotion(ctx, res, token)
+	}
+	if gh == nil {
+		gh = worktree.ExecGH
+	}
+	from, to = res.Head, res.Base
 	if out, err := gh(ctx, a.Repo.Dir, "pr", "list", "--base", to, "--head", from, "--state", "open", "--json", "url", "--jq", ".[0].url // empty"); err == nil && strings.TrimSpace(out) != "" {
 		res.URL, res.Exists = strings.TrimSpace(out), true
 		return res, nil
