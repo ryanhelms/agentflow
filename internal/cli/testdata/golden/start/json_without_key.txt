@@ -1,0 +1,4 @@
+$ agentflow start --json
+--- stdout
+--- error
+usage: agentflow start KEY --json [--worktree] [--yes]

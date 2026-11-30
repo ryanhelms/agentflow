@@ -14,4 +14,6 @@ Start work on a task with agentflow.
 The branch starts at `origin/<worktree.base>` when the repository sets `worktree.base`
 (the summary's `start_point` and `start_commit`), otherwise at the remote's default branch.
 
-Use `agentflow start KEY [--worktree]` from the CLI. For the Desktop Jira enrollment, use `agentflow --native-client claude-desktop start KEY [--worktree]`.
+Use `agentflow start KEY [--worktree] [--json]` from the CLI. `--json` prints only the result
+`agentflow_start` returns on standard output; the confirmation goes to standard error. For the
+Desktop Jira enrollment, use `agentflow --native-client claude-desktop start KEY [--worktree]`.

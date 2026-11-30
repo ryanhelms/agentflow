@@ -481,6 +481,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Add a web link to a Jira issue | `agentflow task link KEY --url URL` | `agentflow_jira_remote_link` |
 | Pick up a ticket | `agentflow start` | `/agentflow:start` or "start PLAT-123" |
 | Work in a task worktree | `agentflow start KEY --worktree` | `agentflow_start` with `worktree: true` |
+| Start a task from a script | `agentflow start KEY [--worktree] --json`: standard output holds only the `agentflow_start` result; the confirmation goes to standard error | `agentflow_start` |
 | Branch from and open PRs into an integration branch such as `develop` | `worktree.base: develop` in `.agentflow/config.yml` ([Task worktrees](docs/worktrees.md#the-integration-branch)) | the same key, through `agentflow_config` |
 | Regenerate the worktree's `go.work` | `agentflow worktree go-work` | `agentflow_worktree_go_work` |
 | Clean up after the PR merges | `agentflow finish [BRANCH]` | `/agentflow:finish` |

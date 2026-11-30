@@ -277,7 +277,7 @@ func (a *App) startProviderTask(ctx context.Context, key string, worktree bool, 
 		ref, commit := a.baseStart(ctx)
 		s["start_point"] = ref
 		s["start_commit"] = commit
-		res.startCommit = commit
+		res.confirmedRef, res.confirmedCommit = ref, commit
 	}
 	class := policy.Local
 	var plan TransitionResult
@@ -360,8 +360,8 @@ func (a *App) ensureTaskBranch(ctx context.Context, ref provider.Ref, res *Start
 	}
 	base := a.baseRef(ctx)
 	start := base
-	if res.startCommit != "" {
-		start = res.startCommit
+	if res.confirmedCommit != "" {
+		start = res.confirmedCommit
 	}
 	if res.Worktree != "" {
 		err = a.Repo.AddWorktree(ctx, res.Worktree, res.Branch, start)
@@ -370,6 +370,9 @@ func (a *App) ensureTaskBranch(ctx context.Context, ref provider.Ref, res *Start
 	}
 	if err != nil {
 		return err
+	}
+	if res.confirmedCommit != "" {
+		res.StartPoint, res.StartCommit = res.confirmedRef, res.confirmedCommit
 	}
 	if res.Worktree != "" {
 		if err := a.prepareWorktree(ctx, res, ref.String(), base); err != nil {
