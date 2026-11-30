@@ -198,9 +198,31 @@ func cutMarked(full string, max int) string {
 
 // transcriptValue is a path in a transcript-only item (a tool call's
 // locations and diff, a file item): known token shapes redacted, then
-// VisibleRawCut. A permission request's values are never redacted, so the
+// VisibleRawCut. A token split by a terminal sequence or a hidden
+// character is matched on a copy without them; when redacting the value
+// as it is does not remove every such match, the whole value is replaced
+// by [redacted]. A permission request's values are never redacted, so the
 // person sees what runs.
-func transcriptValue(s string) string { return VisibleRawCut(Redact(s), maxTranscriptPath) }
+func transcriptValue(s string) string {
+	r := Redact(s)
+	if leaksToken(r) {
+		return Redacted
+	}
+	return VisibleRawCut(r, maxTranscriptPath)
+}
+
+// leaksToken reports whether s, with terminal sequences and hidden
+// characters removed, still holds a token shape or token characters right
+// after a [redacted] marker (the tail of a token split in the middle).
+func leaksToken(s string) bool {
+	clean := strings.Map(func(r rune) rune {
+		if Hazard(r) {
+			return -1
+		}
+		return r
+	}, StripTerminal(s))
+	return redactRe.MatchString(clean) || redactTailRe.MatchString(clean)
+}
 
 // maxTranscriptPath bounds a path in a transcript-only item.
 const maxTranscriptPath = 1024

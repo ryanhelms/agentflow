@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ryanhelms/agentflow/internal/acp"
 	"github.com/ryanhelms/agentflow/internal/filelock"
 )
 
@@ -168,14 +169,23 @@ func readGuarded(path string, max int64) ([]byte, error) {
 // draft, its targets, a delegation or compare record), and maxUsageLedger
 // the usage ledger, when they are read back with readGuarded (phase 11 B.4).
 const (
-	// maxAskFile bounds an ask or answer file read back. A request is
-	// never shortened, and the largest one an 8 MiB ACP frame can carry
-	// grows when marked (a literal "<U+" takes 10 bytes), so the bound is
-	// well above that.
-	maxAskFile     = 64 << 20
 	maxStoredFile  = 8 << 20
 	maxUsageLedger = 64 << 20
 )
+
+// askGrowth bounds how many bytes of an ask file one byte of the ACP
+// frame that carried the request can become. A request is never
+// shortened: each value is marked (U+0085, two bytes, is written
+// "<U+0085>", 4 times as long; a "'" in a command line is quoted as
+// '\” and JSON-escaped, 5 times), and a write's path is kept three times
+// (paths, resolved paths, the diff header): at most 12. The file is
+// written without HTML escaping, which would make a mark 17 bytes.
+const askGrowth = 16
+
+// maxAskFile bounds an ask or answer file read back: the largest request
+// the transport carries, grown by askGrowth, so every ask agentflow writes
+// can be read, shown and answered.
+func maxAskFile() int64 { return int64(acp.SessionLimits.MaxFrame) * askGrowth }
 
 // errNotRegularFile: something other than a regular file sits where a
 // file is expected.
@@ -773,11 +783,23 @@ func (s *fileStore) PutAsk(a AskRecord) error {
 	if err != nil {
 		return err
 	}
-	b, err := json.Marshal(a)
+	b, err := marshalAsk(a)
 	if err != nil {
 		return err
 	}
 	return writePrivate(p, b)
+}
+
+// marshalAsk is a's JSON without HTML escaping: a "<U+XXXX>" mark stays
+// 8 bytes instead of 17 (see askGrowth).
+func marshalAsk(a AskRecord) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(a); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }
 
 func (s *fileStore) GetAsk(id ID, ask string) (AskRecord, error) {
@@ -785,7 +807,7 @@ func (s *fileStore) GetAsk(id ID, ask string) (AskRecord, error) {
 	if err != nil {
 		return AskRecord{}, err
 	}
-	b, err := readGuarded(p, maxAskFile)
+	b, err := readGuarded(p, maxAskFile())
 	if err != nil {
 		return AskRecord{}, err
 	}
@@ -869,7 +891,7 @@ func (s *fileStore) ReadAnswer(id ID, ask string) (AnswerRecord, bool, error) {
 	if err != nil {
 		return AnswerRecord{}, false, err
 	}
-	b, err := readGuarded(p, maxAskFile)
+	b, err := readGuarded(p, maxAskFile())
 	if errors.Is(err, fs.ErrNotExist) {
 		return AnswerRecord{}, false, nil
 	}
