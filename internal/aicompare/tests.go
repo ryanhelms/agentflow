@@ -167,7 +167,8 @@ func RunTests(ctx context.Context, d Deps, id ID, progress io.Writer) (Compare, 
 	}
 	by, _ := aisession.RequesterFrom(ctx)
 	// The testing lock is held until the tests end; a crash frees it, and
-	// load then ends the compare again (settle).
+	// load then ends the compare again (settle). The record also names this
+	// process, so a removed lock file does not end it early.
 	release, ok, err := holdTesting(d.Home, id)
 	if err != nil {
 		return Compare{}, err
@@ -181,6 +182,10 @@ func RunTests(ctx context.Context, d Deps, id ID, progress io.Writer) (Compare, 
 			return refuse(CodeNotEnded, "Compare "+string(id)+" is "+string(c.State)+".", "")
 		}
 		c.State = StateTesting
+		// The tests end by every run's time limit; the WaitDelay and a
+		// minute's margin cover the kills and the record writes.
+		until := d.now().Add(time.Duration(len(c.Runs)) * (t.timeout + time.Minute))
+		c.TestingPID, c.TestingUntil = os.Getpid(), &until
 		for i := range c.Runs {
 			c.Runs[i].Test = nil
 		}
@@ -220,7 +225,10 @@ func RunTests(ctx context.Context, d Deps, id ID, progress io.Writer) (Compare, 
 	if ctx.Err() != nil {
 		final = StateEnded
 	}
-	c, err = update(d.Home, id, func(c *Compare) error { c.State = final; return nil })
+	c, err = update(d.Home, id, func(c *Compare) error {
+		c.State, c.TestingPID, c.TestingUntil = final, 0, nil
+		return nil
+	})
 	if err != nil {
 		return Compare{}, err
 	}
@@ -305,6 +313,9 @@ func (d Deps) testEnv(ctx context.Context, id ID, harness, common string) ([]str
 	// every run's worktree, which a harness could have written.
 	c, err := Load(d.Home, id)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := d.checkRoot(c); err != nil {
 		return nil, nil, err
 	}
 	dirs = append(dirs, filepath.Dir(c.Common))

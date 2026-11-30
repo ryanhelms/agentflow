@@ -61,6 +61,12 @@ type Compare struct {
 	Runs      []Run               `json:"runs"`
 	CreatedAt time.Time           `json:"created_at"`
 	EndedAt   *time.Time          `json:"ended_at,omitempty"`
+	// TestingPID and TestingUntil name the process running the tests while
+	// the state is testing, and when its tests end at the latest (every
+	// run's time limit), so a removed testing.lock does not end a compare
+	// whose tests still run (phase 11 P9.10).
+	TestingPID   int        `json:"testing_pid,omitempty"`
+	TestingUntil *time.Time `json:"testing_until,omitempty"`
 }
 
 type Run struct {

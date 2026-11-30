@@ -26,3 +26,6 @@ func RunCompareTests(ctx context.Context, env command.CLIEnv, a *app.App, id aic
 
 // PrintCompareView prints one compare as agentflow ai compare status does.
 func PrintCompareView(w io.Writer, v aicompare.View) { printCompareView(w, v) }
+
+// PrintCompareList is printCompareList.
+func PrintCompareList(w io.Writer, l app.AICompareList) { printCompareList(w, l) }

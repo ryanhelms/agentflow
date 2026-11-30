@@ -23,6 +23,10 @@ const (
 	StateFailed    State = "failed"
 	StateCancelled State = "cancelled"
 	StateDiscarded State = "discarded"
+	// StateInvalid is never stored: ai compare status lists a record it
+	// cannot trust with this state, its ID and a code, and nothing else
+	// (phase 11 P9.11, P9.12). Nothing acts on it.
+	StateInvalid State = "invalid"
 )
 
 // Test codes (Test.Code).
@@ -53,6 +57,10 @@ const (
 	// CodeRecord: compare.json names a worktree, branch or harness that is
 	// not the compare's own; nothing acts on it.
 	CodeRecord = "record_changed"
+	// CodeOutsideRoot: a run's worktree is not where a compare of this
+	// repository puts it under the person's worktree.root (phase 11 P9.12),
+	// for example after worktree.root changed. Nothing acts on it.
+	CodeOutsideRoot = "outside_worktree_root"
 	// CodeAgentCompare: tests run only for a compare a person started.
 	CodeAgentCompare = "agent_compare"
 	// CodeTestCommand: the test command is refused (shell characters,
