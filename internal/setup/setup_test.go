@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -32,8 +33,14 @@ func TestInitAndInstall(t *testing.T) {
 		t.Fatalf("written = %v", res.Written)
 	}
 	st, err := os.Stat(filepath.Join(dir, ".agentflow", "bin", "agentflow"))
-	if err != nil || st.Mode()&0o111 == 0 {
-		t.Fatalf("launcher not executable: %v", err)
+	switch {
+	case err != nil:
+		t.Fatalf("launcher not written: %v", err)
+	case runtime.GOOS == "windows":
+		// Windows has no execute bit (#244); the file's git mode is not set by init either.
+		t.Log("launcher mode not checked on Windows")
+	case st.Mode()&0o111 == 0:
+		t.Fatal("launcher not executable")
 	}
 	agents, _ := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
 	if !strings.Contains(string(agents), "Be nice.") || strings.Count(string(agents), blockStart) != 1 {

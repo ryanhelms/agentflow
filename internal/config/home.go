@@ -1,10 +1,12 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	osuser "os/user"
 	"path/filepath"
 	"runtime"
@@ -13,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // The agentflow home holds the personal layer: config.yml (autonomy and the
@@ -78,7 +81,18 @@ func lookupAccountHome() (string, error) {
 	if runtime.GOOS == "windows" {
 		u, err = osuser.Current()
 	} else {
-		u, err = osuser.LookupId(strconv.Itoa(os.Getuid()))
+		uid := strconv.Itoa(os.Getuid())
+		u, err = osuser.LookupId(uid)
+		var unknown osuser.UnknownUserIdError
+		if errors.As(err, &unknown) {
+			// Without cgo, os/user reads only /etc/passwd, while the launchers'
+			// shell asks NSS (LDAP, SSSD). Ask NSS too, as the shell does (#141.3).
+			home, gerr := getentHome(getentPath, uid)
+			if gerr == nil {
+				return home, nil
+			}
+			fmt.Fprintf(HomeWarnings, "agentflow: the account %s is not in /etc/passwd and %v\n", uid, gerr)
+		}
 	}
 	if err != nil {
 		return "", err
@@ -347,4 +361,29 @@ func isGitDir(d string) bool {
 		}
 	}
 	return true
+}
+
+// getentPath is getent, by absolute path, so PATH cannot choose it. Tests change it.
+var getentPath = "/usr/bin/getent"
+
+// getentHome returns the home directory that `getent passwd uid` names, for
+// an account that NSS knows but /etc/passwd does not.
+func getentHome(getent, uid string) (string, error) {
+	if _, err := os.Stat(getent); err != nil {
+		return "", fmt.Errorf("%s cannot be run to ask NSS: %w", getent, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, getent, "passwd", uid)
+	cmd.Env = []string{}
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("%s passwd %s failed: %w", getent, uid, err)
+	}
+	line, _, _ := strings.Cut(string(out), "\n")
+	fields := strings.Split(line, ":")
+	if len(fields) != 7 || fields[2] != uid || !filepath.IsAbs(fields[5]) {
+		return "", fmt.Errorf("%s passwd %s gave no entry with an absolute home", getent, uid)
+	}
+	return filepath.Clean(fields[5]), nil
 }

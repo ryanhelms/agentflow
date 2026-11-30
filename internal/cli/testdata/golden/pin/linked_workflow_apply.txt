@@ -1,0 +1,6 @@
+$ agentflow pin
+--- stdout
+.agentflow/bin/agentflow: replaced the stock file with the one from v0.61.0.
+Commit the launcher files on a branch as `chore: update agentflow launchers to v0.61.0` and open a PR.
+--- stderr
+agentflow: .github/workflows/agentflow.yml: use a regular file, not a link; pin left it alone. Replace the link with the file to pin it
