@@ -87,6 +87,10 @@ Work
                                  run it yourself at a terminal: it always asks; --yes is ignored
   ai harnesses [--probe] [--all] [--id ID]... [--json]
                                  the ACP harnesses on your PATH, each with its state and fix
+  ai harnesses add FILE [--dry-run] [--yes] [--json]
+                                 add a harness from a shared file (- is stdin); it starts switched off
+  ai harnesses export ID [--json]
+                                 print a harness as a file to share, with no sign-in field
   ai doctor [--probe] [--json]   check harness detection; exits 1 when a check fails
   ai run --harness ID [--detach] [--yes] [--json] PROMPT
                                  run one prompt through a harness in this worktree; always asks first

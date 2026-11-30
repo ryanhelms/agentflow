@@ -1,0 +1,127 @@
+{
+  "status": "saved",
+  "id": "shared-one",
+  "definition": {
+    "name": "Shared",
+    "command": "shared-acp",
+    "args": [
+      "--acp"
+    ]
+  },
+  "problems": [],
+  "change_set": {
+    "edits": [
+      {
+        "id": "personal:ai.harnesses.overrides.shared-one",
+        "op": "set",
+        "value": {
+          "name": "Shared",
+          "command": "shared-acp",
+          "args": [
+            "--acp"
+          ]
+        },
+        "expect": null
+      },
+      {
+        "id": "personal:ai.harnesses.disabled",
+        "op": "set",
+        "value": [
+          "kimi",
+          "shared-one"
+        ],
+        "expect": [
+          "kimi"
+        ]
+      }
+    ]
+  },
+  "saved": {
+    "status": "saved",
+    "operation_id": "<operation-id>",
+    "changes": [
+      {
+        "id": "personal:ai.harnesses.overrides",
+        "edit": 0,
+        "before": {
+          "set": false
+        },
+        "after": {
+          "json": {
+            "shared-one": {
+              "args": [
+                "--acp"
+              ],
+              "command": "shared-acp",
+              "name": "Shared"
+            }
+          },
+          "set": true
+        },
+        "applies": "live",
+        "loosens": true,
+        "effective": {
+          "id": "personal:ai.harnesses.overrides",
+          "before": {
+            "set": false
+          },
+          "after": {
+            "json": {
+              "shared-one": {
+                "args": [
+                  "--acp"
+                ],
+                "command": "shared-acp",
+                "name": "Shared"
+              }
+            },
+            "set": true
+          },
+          "source_before": "default",
+          "source_after": "personal"
+        }
+      },
+      {
+        "id": "personal:ai.harnesses.disabled",
+        "edit": 1,
+        "before": {
+          "json": [
+            "kimi"
+          ],
+          "set": true
+        },
+        "after": {
+          "json": [
+            "kimi",
+            "shared-one"
+          ],
+          "set": true
+        },
+        "applies": "live",
+        "effective": {
+          "id": "personal:ai.harnesses.disabled",
+          "before": {
+            "json": [
+              "kimi"
+            ],
+            "set": true
+          },
+          "after": {
+            "json": [
+              "kimi",
+              "shared-one"
+            ],
+            "set": true
+          },
+          "source_before": "personal",
+          "source_after": "personal"
+        }
+      }
+    ],
+    "revisions": {
+      "personal": "sha256:<digest-3>",
+      "repo": "sha256:<digest-2>"
+    },
+    "undo": true
+  }
+}

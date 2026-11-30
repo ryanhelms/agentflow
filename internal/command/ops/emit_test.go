@@ -44,9 +44,10 @@ var laneWrites = []string{
 	"docs.publish", "adr.draft", "release.publish", "notify", "setup.apply", "worktree.go-work",
 	"finish", "sweep", "delegate", "promote", "secops.triage",
 	"ai.run", "ai.respond", "ai.cancel", "ai.draft", "ai.review", "ai.compare", "ai.compare.test",
-	"ai.discard", // phase 9 (lane 9.1): CLI only, a person's
-	"ai.send",    // phase 10A (lane 10A.1)
-	"ai.resume",  // phase 10A (lane 10A.3)
+	"ai.discard",       // phase 9 (lane 9.1): CLI only, a person's
+	"ai.send",          // phase 10A (lane 10A.1)
+	"ai.resume",        // phase 10A (lane 10A.3)
+	"ai.harnesses.add", // phase 10B (lane 10B.4)
 }
 
 // unregisteredWrites lists the CLI commands of this lane that write and are
