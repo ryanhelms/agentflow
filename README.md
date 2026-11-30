@@ -970,6 +970,12 @@ agentflow config set plugins.ci-notify.enabled=true
 asks under every approval setting, installs the plugin turned off, and checks the
 installed files against their hash before each start.
 
+**Turn on a plugin that adds an AI harness yourself.** Agentflow refuses it
+(`needs_person`) from agent sessions and AI sessions, in every agentflow home. The
+same holds for a plugin that is neither installed nor built in, and for any plugin
+while the plugin registry cannot be read.
+[Harnesses](docs/harnesses.md#only-a-person-turns-on-a-plugin-that-adds-a-harness)
+
 **Run `plugin add`, `plugin remove` and `plugin approve` yourself.** Agentflow
 refuses them from agent sessions and non-interactive shells, its Claude Code hook
 blocks agents from running them, and `--yes` does not skip their question. A process that runs as you
@@ -1461,7 +1467,8 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   A process running as you could still get around this on purpose. Turning off a
   plugin with a deny rule counts as loosening. A plugin starts turned off,
   its files are checked against their hash before every start, and a repository can
-  turn it off but never install or enable it. A plugin never holds a confirmation
+  turn it off but never install or enable it. Only you can turn on a plugin that adds
+  an AI harness. A plugin never holds a confirmation
   token: its writes wait for you. A program plugin gets a clean environment, which is
   not a sandbox: it runs as you. [Plugins](docs/plugins.md)
 - **AI harnesses.** Agentflow starts only a harness program that you put on your PATH

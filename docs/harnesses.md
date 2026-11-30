@@ -291,11 +291,32 @@ Limits of the rule:
 - **Another agentflow home.** A home set with `AGENTFLOW_HOME`, such as the temporary
   one of a test, is not covered, unless its `config.yml` is or links to the file in
   your own home. This includes a home of your own that you moved there for good.
-- **Plugins.** The rule covers `ai.harnesses.overrides` only. An enabled plugin can
-  also add a harness under a new ID.
+- **Plugins.** The rule covers `ai.harnesses.overrides` only. Turning on a plugin
+  that adds a harness has
+  [its own rule](#only-a-person-turns-on-a-plugin-that-adds-a-harness).
 
 Both rules stop ordinary agent behaviour, not a program running as you that fakes a
 terminal or edits `config.yml` itself.
+
+## Only a person turns on a plugin that adds a harness
+
+A plugin whose manifest adds a harness puts a program on your harness list that you
+did not pick. Only a person can turn on such a plugin (`plugins.<id>.enabled: true`):
+on the **Settings** page, or with `config set` or `config undo` in a terminal outside
+an AI agent and outside an AI session. Anyone else is refused (`needs_person`), and a
+`confirm_token` or an approval does not change this. The rule holds in every agentflow
+home, temporary ones included.
+
+For the same reason, only a person can turn on:
+
+- a plugin that is neither installed nor built into agentflow, because it could add a
+  harness once it is installed;
+- any plugin while the plugin registry cannot be read, because agentflow cannot tell
+  whether it adds a harness.
+
+Anyone who may save settings can still turn a plugin off, or turn on an installed
+plugin that adds no harness. Like the rules above, this one stops ordinary agent
+behaviour, not a program running as you that edits `config.yml` itself.
 
 ## Settings that would not load are never saved
 
