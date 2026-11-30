@@ -39,10 +39,9 @@ func terminalEntries(t *testing.T, home string) []int {
 	return out
 }
 
-// P5.11: a terminal whose leader exited stays listed in terminals.json, so
-// a reader that ends a lost session can still kill the children it left
-// running. A released terminal's group is killed, children included, and
-// only then is its entry dropped.
+// P5.11: a terminal whose leader exited while its children run has its
+// group killed, children included, when it is released and when the turn
+// or session ends; only then is its entry dropped from terminals.json.
 func TestPhase11TerminalListedUntilReleased(t *testing.T) {
 	skipNotUnix(t)
 	pidFile := filepath.Join(t.TempDir(), "child")
@@ -70,20 +69,15 @@ func TestPhase11TerminalListedUntilReleased(t *testing.T) {
 			}
 			child, _ := strconv.Atoi(strings.TrimSpace(string(b)))
 			t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
-			got := terminalEntries(t, r.home)
-			want := 1
-			if release {
-				want = 0
-				deadline := time.Now().Add(5 * time.Second)
-				for syscall.Kill(child, 0) == nil && time.Now().Before(deadline) {
-					time.Sleep(20 * time.Millisecond)
-				}
-				if syscall.Kill(child, 0) == nil {
-					t.Error("the released terminal's child still runs")
-				}
+			deadline := time.Now().Add(5 * time.Second)
+			for syscall.Kill(child, 0) == nil && time.Now().Before(deadline) {
+				time.Sleep(20 * time.Millisecond)
 			}
-			if len(got) != 1 || got[0] != want {
-				t.Errorf("terminals.json lists %v, want [%d]", got, want)
+			if syscall.Kill(child, 0) == nil {
+				t.Error("the child of an exited leader still runs after the session")
+			}
+			if got := terminalEntries(t, r.home); len(got) != 1 || got[0] != 0 {
+				t.Errorf("terminals.json lists %v, want [0]", got)
 			}
 		})
 	}
