@@ -502,6 +502,9 @@ func (b *tableBuilder) repository() {
 	b.add(l, "worktree.root", "", ctl(groupWorktrees, WidgetFilePicker, "Repository worktree root",
 		"Directory that holds new task worktrees, as root/repository/branch, for everyone who works in this repository.",
 		withApplies(AppliesNewWorktrees), dir("home")))
+	b.add(l, "worktree.base", "", ctl(groupWorktrees, WidgetBranchPicker, "Integration branch",
+		"Branch that agentflow start branches new work from and agentflow pr proposes as the pull request base. Empty uses the remote's default branch.",
+		withApplies(AppliesNewWorktrees), withPlaceholder("develop")))
 	b.add(l, "worktree.go_work.use", "", ctl(groupWorktrees, WidgetChips, "go.work modules",
 		"Module directories, relative to the worktree root, that the go.work file in each new worktree uses.",
 		withApplies(AppliesNewWorktrees), withAdvanced()))
@@ -550,9 +553,14 @@ func (b *tableBuilder) providerSelections() {
 		{"secops", "SecOps provider", "Where security findings come from for triage."},
 		{"notifications", "Notification provider", "How agentflow sends notifications: Slack, a webhook, or a router that sends each signal to several destinations."},
 	} {
+		opts := []metaOption{withApplies(AppliesRestart), withPicker(Picker{Role: role.role})}
+		if role.role == "secops" {
+			// Turning security findings off is a loosening edit (ADR "Phase
+			// 11 restrictive readings", R36).
+			opts = append(opts, withLoosens(LoosensOff))
+		}
 		b.add(FieldRepo, role.role+".provider", "", ctl(groupProviders, WidgetProviderPicker, role.label,
-			role.description+" A running AI session keeps its old provider until it restarts.",
-			withApplies(AppliesRestart), withPicker(Picker{Role: role.role})))
+			role.description+" A running AI session keeps its old provider until it restarts.", opts...))
 	}
 }
 

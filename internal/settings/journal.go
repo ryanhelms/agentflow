@@ -56,44 +56,58 @@ func (s *Service) Journal(ctx context.Context) (*JournalRecord, error) {
 	return &rec, nil
 }
 
-// writeJournal replaces the scope's record: directory 0700, file 0600.
+// writeJournal replaces the scope's record: directory 0700, file 0600. The
+// journal folder is made and checked first, then written through (writeIn).
 func (s *Service) writeJournal(ctx context.Context, rec JournalRecord) error {
-	if err := s.homeErr(); err != nil {
+	dir, err := s.journalWritable()
+	if err != nil {
 		return err
 	}
-	dir := filepath.Join(s.Home, JournalDir)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // G302: a directory needs its search bit; 0700 keeps it to the user
-		return err
-	}
+	return s.writeJournalIn(ctx, rec, dir)
+}
+
+// writeJournalIn writes the record into the journal folder dir, as
+// journalWritable found it.
+func (s *Service) writeJournalIn(ctx context.Context, rec JournalRecord, dir os.FileInfo) error {
 	data, err := json.MarshalIndent(rec, "", "  ")
 	if err != nil {
 		return err
 	}
-	return writeJournalFile(s.JournalPath(ctx), string(data)+"\n")
+	return writeJournalFile(s.JournalPath(ctx), string(data)+"\n", dir)
 }
 
-// writeJournalFile writes a journal file; tests replace it to fail.
-var writeJournalFile = func(path, content string) error { return writeAtomic(path, content, 0o600) }
+// writeJournalFile writes a journal file into the folder dir; tests replace
+// it to fail.
+var writeJournalFile = func(path, content string, dir os.FileInfo) error { return writeIn(dir, path, content, 0o600) }
 
-// journalWritable checks that a new journal record can be written.
-func (s *Service) journalWritable() error {
+// journalWritable makes the journal folder, 0700, checks that a new record
+// can be written there and returns the folder, which is not a link.
+func (s *Service) journalWritable() (os.FileInfo, error) {
 	if err := s.homeErr(); err != nil {
-		return err
+		return nil, err
 	}
 	dir := filepath.Join(s.Home, JournalDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+		return nil, err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() {
+		return nil, errors.New("the settings journal folder is not a folder")
+	}
+	// Others lose their access; the owner's own bits stay, so a folder the
+	// owner made read-only still refuses the save.
+	if info.Mode().Perm()&0o077 != 0 {
+		if err := narrowFolder(dir, info); err != nil {
+			return nil, err
+		}
 	}
 	f, err := os.CreateTemp(dir, ".agentflow-settings-*")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	name := f.Name()
 	_ = f.Close()
-	return os.Remove(name)
+	return info, os.Remove(name)
 }
 
 // openStates are publication states whose pull request may still be open.

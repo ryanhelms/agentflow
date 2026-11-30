@@ -30,7 +30,7 @@ In Claude Code, use `/agentflow:ai`.
 | `adapter_installed` | Found. A separate ACP adapter for a CLI. |
 | `adapter_available` | The CLI is installed, but its ACP adapter is not. |
 | `needs_auth` | Found, and it needs sign-in. |
-| `incompatible` | Found, but it does not speak ACP version 1, or it is too old. |
+| `incompatible` | Found, but it does not speak ACP version 1, it is too old, or it is a program with a [common name](#a-common-name-needs-a-matching-version) that is not shown to be the registry's. |
 | `not_installed` | Nothing found. Listed only with `--all`. |
 
 Finding a harness does not prove it works. The probe status says that:
@@ -56,7 +56,9 @@ settings:
 3. Its own sign-in status command, only where agentflow has a verified one.
 
 The first two run with a scrubbed environment: no tokens, no keys, no session IDs,
-and an empty `HOME` under the agentflow home.
+and an empty `HOME` under the agentflow home. On macOS an empty `HOME` may not hide
+credentials a program keeps in the Keychain, so those two commands may still be able
+to read them. This was not tested with a real harness.
 
 ### The sign-in check uses your real home folder
 
@@ -70,6 +72,12 @@ directory, without credential variables. Agentflow keeps only the answer (signed
 in, signed out or unknown) and the time, never the command's output. You can add a
 status command for another harness in your own overrides; a repository, a plugin
 and the registry cannot.
+
+`claude auth status` exiting 1 counts as signed out only when its output has the
+line `"authMethod": "none",`. Agentflow takes that line from the field values the
+Claude Code CLI reference documents; it was never checked against the real CLI. If
+the CLI prints its JSON in another format, or prints anything else, the answer is
+`unknown`, not signed out.
 
 Other harnesses show sign-in `unknown` with their own ways to sign in. `unknown`
 does not mean signed out. If a variable such as `ANTHROPIC_API_KEY` is set,
@@ -146,6 +154,33 @@ compares the file name without case, without a Windows extension and without a
 version suffix, so `python3.12`, `PIP3.12.EXE` and `node22` are refused too. It checks
 the command, the base commands, and the file a found command resolves to.
 
+### A common name needs a matching version
+
+Some registry commands are common words or the names of other programs: `bob`,
+`cline`, `cortex`, `goose`, `muse` and `nova`. Agentflow compares the name as it does
+for the programs it never runs, so `Goose.BAT`, `goose2` and `cline-1.2` count too. A
+program found under one of them may be something else. Agentflow runs its version command first, and starts it for
+`initialize` (or the sign-in check) only when that version is on the same release
+line as the pinned registry entry: the same major version, or the same major and
+minor version while the major is 0. With another version, or none, the harness is
+`incompatible` with code `ambiguous_name`, an earlier `ok` probe is not used, and the
+fix names the file found.
+
+If the program is the harness, name the command in your own override, on the
+**Settings** page or in your personal `config.yml`:
+
+```yaml
+ai:
+  harnesses:
+    overrides:
+      goose:
+        command: goose
+```
+
+Only your own override does this. A repository, a plugin or a registry update never
+does. The list and the match rule are a judgement (R37), recorded in the program
+ledger.
+
 ## Where definitions come from
 
 Later layers win, field by field:
@@ -153,9 +188,15 @@ Later layers win, field by field:
 1. A pinned copy of the official ACP registry, built into agentflow. It is never
    fetched while agentflow runs.
 2. Agentflow's own corrections to it.
-3. Enabled declarative plugins, which can only add new harnesses.
-4. Your personal settings, which can change any harness or add one. In your own
-   agentflow home, [only you can do that](#only-a-person-adds-or-changes-a-harness).
+3. Enabled declarative plugins, which can only add new harnesses. A plugin's harness
+   may not name `ssh`, `docker`, `podman`, `kubectl`, `git`, `make` or `rsync` as its
+   command or a base command (code `command`); your own override may. The list holds
+   only these seven names: another remote or container tool is not refused by it.
+4. Your personal settings, which can change any harness or add one. Outside a
+   temporary folder, [only you can do that](#only-a-person-adds-or-changes-a-harness).
+   An override that is turned off (in `ai.harnesses.disabled`) and whose ID the
+   registry, agentflow or a plugin also defines is left out with `id_taken`, so it
+   never merges over that definition.
 
 A repository cannot add or change a harness. An `ai` section in a repository's
 `.agentflow/config.yml` is ignored.
@@ -213,12 +254,18 @@ then refuses every `config set` and `config undo` save that is not a person's.
 ## Only a person adds or changes a harness
 
 An entry of `ai.harnesses.overrides` chooses the program agentflow runs for a harness
-and what that program receives. In your account's own agentflow home (`~/.agentflow`,
-or the older `~/.devflow`), only a person can add, change or remove one: on the
+and what that program receives. In every agentflow home that is not under a fixed
+temporary folder, only a person can add, change or remove one: on the
 **Settings** page, or with
 `config set` or `config undo` in a terminal outside an AI agent and outside an AI
 session. Anyone else is refused (`needs_person`), and a `confirm_token` or an approval
 does not change this.
+
+The fixed temporary folders are `/tmp`, `/private/tmp` and `/var/folders` (macOS),
+and your account's own `AppData\Local\Temp` on Windows. Agentflow does not read
+`TMPDIR` or `TEMP` for this, because a repository's environment can set them. So a
+home you moved for good (`AGENTFLOW_HOME`) counts as yours, and a test's `mktemp`
+home does not.
 
 The rule compares the file before and after the save, so it also covers
 `config set --unset` and `config undo`.
@@ -248,11 +295,32 @@ Limits of the rule:
 - **Another agentflow home.** A home set with `AGENTFLOW_HOME`, such as the temporary
   one of a test, is not covered, unless its `config.yml` is or links to the file in
   your own home. This includes a home of your own that you moved there for good.
-- **Plugins.** The rule covers `ai.harnesses.overrides` only. An enabled plugin can
-  also add a harness under a new ID.
+- **Plugins.** The rule covers `ai.harnesses.overrides` only. Turning on a plugin
+  that adds a harness has
+  [its own rule](#only-a-person-turns-on-a-plugin-that-adds-a-harness).
 
 Both rules stop ordinary agent behaviour, not a program running as you that fakes a
 terminal or edits `config.yml` itself.
+
+## Only a person turns on a plugin that adds a harness
+
+A plugin whose manifest adds a harness puts a program on your harness list that you
+did not pick. Only a person can turn on such a plugin (`plugins.<id>.enabled: true`):
+on the **Settings** page, or with `config set` or `config undo` in a terminal outside
+an AI agent and outside an AI session. Anyone else is refused (`needs_person`), and a
+`confirm_token` or an approval does not change this. The rule holds in every agentflow
+home, temporary ones included.
+
+For the same reason, only a person can turn on:
+
+- a plugin that is neither installed nor built into agentflow, because it could add a
+  harness once it is installed;
+- any plugin while the plugin registry cannot be read, because agentflow cannot tell
+  whether it adds a harness.
+
+Anyone who may save settings can still turn a plugin off, or turn on an installed
+plugin that adds no harness. Like the rules above, this one stops ordinary agent
+behaviour, not a program running as you that edits `config.yml` itself.
 
 ## Settings that would not load are never saved
 
@@ -378,7 +446,9 @@ the report either way.
 Registry text, a plugin's definitions and everything a harness answers are data.
 Agentflow shortens them, removes control characters and shows them as text. Fix
 text comes only from agentflow's own templates. A sign-in command that would be
-unsafe to paste into a shell is not shown. Events carry no paths, arguments or
+unsafe to paste into a shell is not shown. A sign-in command keeps only the
+variables the harness's `config_env` names, and is also shown in a PowerShell form
+(`$env:NAME = 'value'; & 'program' 'arg'`) for Windows. Events carry no paths, arguments or
 harness text.
 
 The full contract is the "Phase 6" section of the

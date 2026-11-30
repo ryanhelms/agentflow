@@ -61,6 +61,10 @@ type Request struct {
 	With  string
 	Since time.Duration // standup, eod: 0 means since the last working day (standup), since local midnight (eod)
 	Check string        // ci: one check run name; empty means every failed one, at most MaxCIChecks
+	// DryRun asks only for the manifest (phase 11 P8.3): an account layer
+	// that routes the feature elsewhere is then named in
+	// Manifest.WouldRefuse instead of refusing. Nothing is sent or started.
+	DryRun bool
 }
 
 // PartKind is what a context part holds.
@@ -183,6 +187,10 @@ type Manifest struct {
 	PromptSHA256 string              `json:"prompt_sha256"`
 	MaxDuration  time.Duration       `json:"max_duration"`
 	NeverSent    []string            `json:"never_sent"` // fixed list, "Phase 8 prompt context"
+	// WouldRefuse, on a dry run only, is the refusal a real draft would
+	// get (feature_off_account: the account's own home routes the feature
+	// to another harness, as under a temporary AGENTFLOW_HOME).
+	WouldRefuse *aisession.Refusal `json:"would_refuse,omitempty"`
 }
 
 // DraftState is a finished draft's state.

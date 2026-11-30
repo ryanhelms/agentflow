@@ -36,6 +36,27 @@ type workspace struct {
 	server  *server
 	handler http.Handler
 	clone   *cloneConsole
+	// eventsTried is when the daemon last tried to attach this console's
+	// live events; read and written under daemon.mu.
+	eventsTried time.Time
+}
+
+// eventsRetry is how long a console without live events waits before the
+// daemon tries to attach them again.
+const eventsRetry = 5 * time.Second
+
+// retryEvents tries again to attach the live events of a console whose
+// store could not be opened, at most once per eventsRetry. The console
+// keeps its server and session; the stream works from the next request.
+// d.mu is held.
+func (d *daemon) retryEvents(ws *workspace, r registeredWorktree) {
+	if d.events == nil || ws.server.liveEvents() != nil || time.Since(ws.eventsTried) < eventsRetry {
+		return
+	}
+	ws.eventsTried = time.Now()
+	if events, err := d.events.attach(r); err == nil {
+		ws.server.setLateEvents(events)
+	}
 }
 
 type cloneConsole struct {
@@ -299,6 +320,7 @@ func (d *daemon) record(r registeredWorktree, base string) (registeredWorktree, 
 func (d *daemon) activate(r registeredWorktree) *workspace {
 	key := r.Host + "/" + r.ID
 	if active := d.live[key]; active != nil {
+		d.retryEvents(active, r)
 		return active
 	}
 	clone := d.clones[r.Host]
@@ -318,7 +340,7 @@ func (d *daemon) activate(r registeredWorktree) *workspace {
 			fmt.Fprintf(os.Stderr, "agentflow: live events unavailable for %s: %v\n", r.ID, err)
 		}
 	}
-	ws := &workspace{server: s, clone: clone, handler: http.StripPrefix("/w/"+r.ID, s.handler())}
+	ws := &workspace{server: s, clone: clone, handler: http.StripPrefix("/w/"+r.ID, s.handler()), eventsTried: time.Now()}
 	d.live[key] = ws
 	return ws
 }
@@ -478,6 +500,8 @@ func (d *daemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		ws = d.activate(*selected)
+	} else {
+		d.retryEvents(ws, *selected)
 	}
 	entry := *selected
 	d.mu.Unlock()

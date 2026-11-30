@@ -14,10 +14,27 @@ set -eu
 # one used. A dangling link cannot be checked. Only the file system is read, never git,
 # so GIT_DIR and the other git variables cannot change the answer. Messages go to stderr.
 af_account_home() { # the account's home from the user database, never $HOME
-  af_u=$(id -un 2>/dev/null) || return 1
-  case $af_u in '' | -* | *[!A-Za-z0-9._-]*) return 1 ;; esac
-  af_h=
-  eval "af_h=~$af_u"
+  af_u=$(id -un 2>/dev/null) || af_u=
+  case $af_u in
+    '' | -* | *[!A-Za-z0-9._-]*) ;;
+    *)
+      af_h=
+      eval "af_h=~$af_u"
+      case $af_h in /*) printf '%s\n' "$af_h"; return 0 ;; esac
+      ;;
+  esac
+  # A name ~ cannot expand safely (an SSSD or AD name with an @), or an account the shell
+  # does not find: ask NSS by user ID, by absolute path, as the Go side does.
+  af_i=$(id -u 2>/dev/null) || return 1
+  case $af_i in '' | *[!0-9]*) return 1 ;; esac
+  if [ ! -x /usr/bin/getent ]; then return 1; fi
+  af_h=$(/usr/bin/getent passwd "$af_i" 2>/dev/null) || return 1
+  af_h=${af_h%%"
+"*}
+  af_e=${af_h#*:*:}
+  if [ "${af_e%%:*}" != "$af_i" ]; then return 1; fi
+  af_e=${af_e#*:*:*:}
+  af_h=${af_e%%:*}
   case $af_h in /*) printf '%s\n' "$af_h" ;; *) return 1 ;; esac
 }
 af_physical() { # the absolute, physical form of $1, which need not exist
@@ -99,6 +116,10 @@ af_installed() { # prints the checked binary under the cache root $1 (from af_ca
   af_a=$(af_account_home) || af_a=
   af_k=$(af_physical "$1") || af_k=-
   af_v=$(af_physical "$1/current") || af_v=
+  if [ -n "$af_v" ] && { [ -e "$af_v/.git" ] || [ -L "$af_v/.git" ]; }; then
+    printf 'agentflow: not running %s: its version folder %s holds a .git\n' "$1/current/agentflow" "$af_v" >&2
+    return 1
+  fi
   af_n=${af_v##*/}
   case $af_n in
     *[!0-9A-Za-z.+-]* | '') af_n= ;;
@@ -120,17 +141,35 @@ af_installed() { # prints the checked binary under the cache root $1 (from af_ca
   printf '%s\n' "$af_r/agentflow"
 }
 # <<< agentflow cache root
+# Shell built-ins only up to the pre-bash block below, so that a missing command (dirname,
+# for one) cannot stop the script under set -e before it gets there.
+case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
+here=$(cd -- "${here:-/}" 2>/dev/null && pwd) || here=${0%/*}
+# pre-bash and stop run on every tool call and turn: never download there. stop never
+# breaks a session. pre-bash fails closed (exit 2 blocks the tool call): a guard that
+# cannot run cannot check the command, so the command does not run unchecked.
 if home=$(af_cache_root) && installed=$(af_installed "$home"); then
+  if [ "${1:-} ${2:-}" = "hook pre-bash" ]; then
+    # Not exec: Claude Code treats any exit but 2 as "let the command run", so an
+    # installed binary that cannot run (exit 126 or 127) or fails must still block it.
+    # stdin, stdout and stderr pass through unchanged.
+    af_s=0
+    "$installed" "$@" || af_s=$?
+    case $af_s in 0 | 2) exit "$af_s" ;; esac
+    printf '%s\n' "agentflow: blocked: the pre-bash guard $installed exited with status $af_s, so it could not check the command. Ask the person to reinstall agentflow (remove $home/current and run \"$here/agentflow\" version in their own terminal), then try again." >&2
+    exit 2
+  fi
   exec "$installed" "$@"
 fi
 
-# pre-bash and stop run on every tool call and turn: never download there, and never
-# break a session.
 case "${1:-} ${2:-}" in
-  "hook pre-bash" | "hook stop") exit 0 ;;
+  "hook stop") exit 0 ;;
+  "hook pre-bash")
+    printf '%s\n' "agentflow: blocked: the pre-bash guard cannot run, because no verified agentflow binary is installed or the launcher refused the installed one (see above). Ask the person to run \"$here/agentflow\" version in their own terminal, which installs the latest verified release, then try again." >&2
+    exit 2
+    ;;
 esac
 
-here=$(cd "$(dirname "$0")" && pwd)
 if [ "${1:-}" = hook ]; then
   # session-start may bootstrap, but must not fail the session if that fails
   "$here/agentflow" "$@" || true

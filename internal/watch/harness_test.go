@@ -210,12 +210,16 @@ func TestHarnessSourceAutoProbe(t *testing.T) {
 }
 
 func TestHarnessSourceRunTriggers(t *testing.T) {
-	det := &fakeHarnessDetector{reports: []harness.Report{harnessReport(harnessFound("gemini", harness.StateNative, "none", "1.0.0"))}, delay: 100 * time.Millisecond}
+	// The timings are short so that -count=200 (#201) fits the default
+	// test timeout; each step waits for what it checks.
+	const join = 100 * time.Millisecond
+	det := &fakeHarnessDetector{reports: []harness.Report{harnessReport(harnessFound("gemini", harness.StateNative, "none", "1.0.0"))}, delay: 20 * time.Millisecond}
 	rec := &harnessRecorder{}
-	src := &HarnessSource{Detector: det, Bus: rec, Join: 300 * time.Millisecond, PollInterval: func() time.Duration { return time.Hour }}
+	src := &HarnessSource{Detector: det, Bus: rec, Join: join, PollInterval: func() time.Duration { return time.Hour }}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- src.Run(ctx) }()
+	// A pass counts once its events are published (#201).
 	harnessWait(t, func() bool { return src.Passes() == 1 })
 	if ev := rec.take(); len(ev) != 1 {
 		t.Fatalf("start: %v", harnessTypes(ev))
@@ -234,7 +238,7 @@ func TestHarnessSourceRunTriggers(t *testing.T) {
 	src.Trigger(HarnessTriggerFocus)
 	src.Trigger(HarnessTriggerProbe)
 	harnessWait(t, func() bool { return src.Passes() >= 2 })
-	time.Sleep(600 * time.Millisecond)
+	time.Sleep(2 * join) // long enough for a wrong extra pass to show
 	if n := src.Passes(); n != 2 {
 		t.Errorf("passes = %d, want 2", n)
 	}
@@ -247,12 +251,16 @@ func TestHarnessSourceRunTriggers(t *testing.T) {
 	if p.Trigger != HarnessTriggerProbe {
 		t.Errorf("trigger %q", p.Trigger)
 	}
-	// A trigger during a pass runs one more pass after it.
+	// A trigger during a pass runs one more pass after it. The last pass
+	// ended more than the join window ago, so this one starts at once.
 	det.mu.Lock()
-	det.delay = 400 * time.Millisecond
+	det.delay = 2 * join
 	det.mu.Unlock()
 	src.Trigger(HarnessTriggerConfig)
-	time.Sleep(450 * time.Millisecond) // the pass starts after the join window
+	harnessWait(t, func() bool { return len(det.calls()) >= 3 })
+	det.mu.Lock()
+	det.delay = 20 * time.Millisecond // the running pass keeps its delay
+	det.mu.Unlock()
 	src.Trigger(HarnessTriggerFocus)
 	harnessWait(t, func() bool { return src.Passes() >= 4 })
 	cancel()

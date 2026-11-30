@@ -210,6 +210,22 @@
     learn(await (await nativeFetch("/w/first/api/settings/catalog", {headers: {Authorization: "Bearer " + session}})).json());
   }
   await snapshot();
+  // ?view=review: one staged edit and the "Review and save" dialog open, for the phase 11 review.
+  if (new URLSearchParams(location.search).get("view") === "review") {
+    document.documentElement.dataset.demoStep = "finding a text setting";
+    const text = () => [...document.querySelectorAll("#page-settings input")].find(node => node.type === "text" && node.closest(".st-field") && !node.disabled && !node.list && node.offsetParent);
+    while (!text()) await wait(50);
+    const field = text();
+    field.value = "review-demo";
+    field.dispatchEvent(new Event("input", {bubbles: true}));
+    field.dispatchEvent(new Event("change", {bubbles: true}));
+    document.documentElement.dataset.demoStep = "waiting for Review and save to turn on";
+    while (byID("settings-review-open").disabled) await wait(50);
+    byID("settings-review-open").click();
+    document.documentElement.dataset.demoStep = "waiting for the dialog";
+    while (!byID("settings-review").open) await wait(50);
+  }
+  document.documentElement.dataset.demo = "ready";
 
   // Hooks for the reviewer: an outside edit, and a protected branch.
   window.demo = {

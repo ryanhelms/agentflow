@@ -39,6 +39,10 @@ param([Parameter(Position = 0)][string]$Repo = (Get-Location).Path)
         $rooted = $p.StartsWith('/')
       }
       if (!$rooted) { return 'cannot be checked (its path is not absolute)' }
+      if ([IO.Path]::DirectorySeparatorChar -eq '\' -and ![IO.Directory]::Exists([IO.Path]::GetPathRoot($p))) {
+        # A missing drive (an unplugged disk, a disconnected share): nothing there can be checked.
+        return "cannot be checked (its drive $([IO.Path]::GetPathRoot($p)) does not exist)"
+      }
       $parts = $p -split '[\\/]'
       if ($parts -contains '.' -or $parts -contains '..') { return 'cannot be checked (its path has a . or .. folder)' }
       $profileDir = [Environment]::GetFolderPath('UserProfile').TrimEnd('\', '/')
@@ -69,6 +73,28 @@ param([Parameter(Position = 0)][string]$Repo = (Get-Location).Path)
       }
       return $null
     }
+    function Get-AgentflowFullPath([string]$Path) {
+      # $Path in one spelling, so that forward slashes, a trailing separator and an 8.3 short
+      # name compare equal to the long form.
+      try { $full = [IO.Path]::GetFullPath($Path) } catch { return $Path.TrimEnd('\', '/') }
+      if ([IO.Path]::DirectorySeparatorChar -eq '\' -and $full.Contains('~')) {
+        # Windows matches a short name to its long entry, so a lookup by the short name
+        # returns the long one. A part that is not found stays as it is.
+        $root = [IO.Path]::GetPathRoot($full)
+        $long = $root
+        foreach ($part in $full.Substring($root.Length).Split('\')) {
+          if (!$part) { continue }
+          $name = $part
+          if ($part.Contains('~') -and [IO.Directory]::Exists($long)) {
+            $hit = @([IO.Directory]::GetFileSystemEntries($long, $part))
+            if ($hit.Count -eq 1) { $name = [IO.Path]::GetFileName($hit[0]) }
+          }
+          $long = [IO.Path]::Combine($long, $name)
+        }
+        $full = $long
+      }
+      return $full.TrimEnd('\', '/')
+    }
     function Get-AgentflowCacheRoot {
       # The install cache root: %LOCALAPPDATA%\agentflow, or the account's own one when that
       # is inside a repository.
@@ -78,8 +104,9 @@ param([Parameter(Position = 0)][string]$Repo = (Get-Location).Path)
         if ($own) { return $own }
         throw 'agentflow: LOCALAPPDATA is not set and the account has no local application data folder'
       }
-      $cache = Join-Path $env:LOCALAPPDATA 'agentflow'
-      if ($own -and $cache.TrimEnd('\', '/') -eq $own.TrimEnd('\', '/')) { return $cache }
+      # Not Join-Path: it stops on a drive that does not exist (#141.4).
+      $cache = [IO.Path]::Combine($env:LOCALAPPDATA, 'agentflow')
+      if ($own -and (Get-AgentflowFullPath $cache) -eq (Get-AgentflowFullPath $own)) { return $cache }
       $why = Get-AgentflowInsideRepository $cache
       if (!$why) { return $cache }
       if (!$own) { throw "agentflow: not using the cache $cache (from LOCALAPPDATA): it $why, and the account has no local application data folder to use instead" }
@@ -94,15 +121,18 @@ param([Parameter(Position = 0)][string]$Repo = (Get-Location).Path)
       $pointer = Join-Path $CacheRoot 'current.txt'
       if (!(Test-Path -LiteralPath $pointer -PathType Leaf)) { return $null }
       $active = ([string](Get-Content -LiteralPath $pointer -Raw)).Trim()
-      if (!$active -or (Split-Path -Parent $active) -ne $CacheRoot -or
+      if (!$active -or (Get-AgentflowFullPath (Split-Path -Parent $active)) -ne (Get-AgentflowFullPath $CacheRoot) -or
           (Split-Path -Leaf $active) -notmatch '^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$') {
         [Console]::Error.WriteLine("agentflow: ignoring the cache pointer ${pointer}: it does not name a version folder of $CacheRoot")
         return $null
       }
       $local = [Environment]::GetFolderPath('LocalApplicationData')
       $why = $null
-      if (!$local -or $CacheRoot.TrimEnd('\', '/') -ne (Join-Path $local 'agentflow').TrimEnd('\', '/')) {
+      if (!$local -or (Get-AgentflowFullPath $CacheRoot) -ne (Get-AgentflowFullPath (Join-Path $local 'agentflow'))) {
         $why = Get-AgentflowInsideRepository $CacheRoot
+      }
+      if (!$why -and (Test-Path -LiteralPath (Join-Path $active '.git'))) {
+        $why = "cannot be checked (its version folder $active holds a .git)"
       }
       if (!$why) {
         foreach ($item in @($active, (Join-Path $active 'agentflow.exe'))) {

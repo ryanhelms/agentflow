@@ -61,8 +61,8 @@ func (g *Gate) ReviewPromotion(id string, summary any, decision string) (Approva
 
 // reviewsPromotion protects the developer's side of the workflow in managed
 // shells. Requesting approval and resuming an approved ID are separate.
-func reviewsPromotion(cmd string) bool {
-	for _, args := range agentflowInvocations(cmd) {
+func reviewsPromotion(inv [][]string) bool {
+	for _, args := range inv {
 		if len(args) == 0 || args[0] != "promote" {
 			continue
 		}

@@ -73,7 +73,7 @@ type Loss struct {
 	Changed   []string `json:"changed"`   // tracked paths with changes, at most 50; an edit git status hides (assume-unchanged, skip-worktree or an index entry that says unchanged) ends in " (hidden from git status: <why>)"
 	Untracked []string `json:"untracked"` // at most 50
 	Ignored   []string `json:"ignored"`   // ignored files (by .gitignore, info/exclude or core.excludesFile), at most 50
-	Commits   []string `json:"commits"`   // "<short sha> <subject>" on the branch, the worktree's HEAD or its own refs (refs/worktree, refs/bisect, refs/rewritten) and on no other branch or remote ref, at most 50
+	Commits   []string `json:"commits"`   // "<short sha> <subject>" on the branch, the worktree's HEAD, its own refs (refs/worktree, refs/bisect, refs/rewritten), its reflogs, pseudorefs (ORIG_HEAD, MERGE_HEAD, ...) and rebase or sequencer state, or the branch's reflog, and on no other branch or remote ref, at most 50
 	More      int      `json:"more"`      // entries left out
 }
 
@@ -260,14 +260,6 @@ func (r repoPin) env() []string {
 	return []string{"GIT_DIR=" + r.gitDir, "GIT_COMMON_DIR=" + r.common, "GIT_WORK_TREE=" + r.work}
 }
 
-// pinRepo finds the working tree that holds dir, as git would (the
-// nearest folder with a .git entry), and verifies it. A primary checkout's
-// .git is a folder, which is both git directories. A linked worktree's
-// .git is a file "gitdir: <admin>" where <admin> is <common>/worktrees/<name>,
-// <admin>/commondir names <common> and <admin>/gitdir names this .git
-// back; when ctx binds a common directory (WithSafeCommon), <common> is
-// it. Anything else refuses git_config. A dir in no working tree is a
-// plain error.
 // PinnedDirs is the git directory and common git directory of the working
 // tree that holds dir, as the files on disk say and verified as every safe
 // command verifies them (pinRepo): equal for a primary checkout; for a
@@ -279,6 +271,14 @@ func PinnedDirs(dir string) (gitDir, common string, err error) {
 	return pin.gitDir, pin.common, err
 }
 
+// pinRepo finds the working tree that holds dir, as git would (the
+// nearest folder with a .git entry), and verifies it. A primary checkout's
+// .git is a folder, which is both git directories. A linked worktree's
+// .git is a file "gitdir: <admin>" where <admin> is <common>/worktrees/<name>,
+// <admin>/commondir names <common> and <admin>/gitdir names this .git
+// back; when ctx binds a common directory (WithSafeCommon), <common> is
+// it. Anything else refuses git_config. A dir in no working tree is a
+// plain error.
 func pinRepo(ctx context.Context, dir string) (repoPin, error) {
 	refuse := func(msg string) (repoPin, error) {
 		return repoPin{}, &SafeRefusal{Code: CodeGitConfig, Message: msg}
@@ -672,6 +672,12 @@ func (r runner) envNames() []string {
 
 // exec runs git with argv (the program excluded) in dir.
 func (r runner) exec(ctx context.Context, dir string, argv []string) (string, error) {
+	return r.execInput(ctx, dir, argv, "")
+}
+
+// execInput is exec with input on git's standard input ("" is the null
+// device).
+func (r runner) execInput(ctx context.Context, dir string, argv []string, input string) (string, error) {
 	timeout := r.env.Timeout
 	if timeout <= 0 {
 		timeout = DefaultSafeTimeout
@@ -682,6 +688,9 @@ func (r runner) exec(ctx context.Context, dir string, argv []string) (string, er
 	cmd.Dir = dir
 	cmd.Env = r.environ() // never nil: nothing of the parent passes
 	cmd.Stdin = nil       // the null device
+	if input != "" {
+		cmd.Stdin = strings.NewReader(input)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	setProcessGroup(cmd)
@@ -752,6 +761,17 @@ type prepared struct {
 }
 
 func prepare(ctx context.Context, dir string, extra ...string) (prepared, error) {
+	return prepareWith(ctx, dir, false, extra...)
+}
+
+// prepareAdd is prepare for git worktree add, which checks out the new
+// worktree with that worktree's own configuration: every global and
+// system includeIf file counts as included (phase 11 P9.15).
+func prepareAdd(ctx context.Context, dir string) (prepared, error) {
+	return prepareWith(ctx, dir, true)
+}
+
+func prepareWith(ctx context.Context, dir string, conditional bool, extra ...string) (prepared, error) {
 	env, err := safeEnv(ctx)
 	if err != nil {
 		return prepared{}, err
@@ -766,6 +786,13 @@ func prepare(ctx context.Context, dir string, extra ...string) (prepared, error)
 	es, err := r.listing(ctx, dir)
 	if err != nil {
 		return prepared{}, err
+	}
+	if conditional {
+		more, err := r.conditionalIncludes(ctx, dir, es)
+		if err != nil {
+			return prepared{}, err
+		}
+		es = append(es, more...)
 	}
 	a, err := analyze(es, env.HooksDir)
 	if err != nil {
@@ -806,9 +833,9 @@ var safeCommands = map[string][]string{
 var allowedFlags = map[string][]string{
 	"status":       {"--porcelain=v1", "-z", "--untracked-files=all", "--untracked-files=normal", "--untracked-files=no", "--ignore-submodules=all", "--ignored=traditional"},
 	"diff":         {"--stat", "--name-only", "--name-status", "--numstat", "-z", "--cached", "--no-color", "--no-renames", "--ignore-submodules=all"},
-	"rev-list":     {"--count", "-1", "--not", "--exclude=", "--branches", "--remotes"},
-	"log":          {"-z", "-1", "-p", "--not", "--exclude=", "--branches", "--remotes"},
-	"cat-file":     {"-t", "-e", "-p"},
+	"rev-list":     {"--count", "-1", "--not", "--exclude=", "--branches", "--remotes", "--stdin"},
+	"log":          {"-z", "-1", "-p", "--not", "--exclude=", "--branches", "--remotes", "--stdin"},
+	"cat-file":     {"-t", "-e", "-p", "--batch-check"},
 	"ls-tree":      {"-r", "-z", "--name-only"},
 	"ls-files":     {"-s", "-v", "-z"},
 	"rev-parse":    {"--path-format=absolute", "--git-common-dir", "--git-dir", "--show-toplevel", "--verify", "--quiet", "--abbrev-ref"},
@@ -875,6 +902,14 @@ func checkArgs(args []string) error {
 // computed again from dir's configuration as it is now. The private-index
 // add and diff of a compare is SafeDiff.
 func SafeGit(ctx context.Context, dir string, args ...string) (string, error) {
+	return safeGitInput(ctx, dir, "", args...)
+}
+
+// safeGitInput is SafeGit with input on git's standard input: the
+// revisions of log or rev-list --stdin, the names of cat-file
+// --batch-check. A list of any length fits, where a command line does not
+// (Windows allows 32,767 characters).
+func safeGitInput(ctx context.Context, dir, input string, args ...string) (string, error) {
 	if err := checkArgs(args); err != nil {
 		return "", err
 	}
@@ -884,7 +919,7 @@ func SafeGit(ctx context.Context, dir string, args ...string) (string, error) {
 	}
 	full := append([]string{args[0]}, safeCommands[args[0]]...)
 	full = append(full, args[1:]...)
-	return p.run(ctx, dir, full...)
+	return p.execInput(ctx, dir, append(slices.Clone(p.head), full...), input)
 }
 
 // ---- SafeDiff ----
@@ -1082,13 +1117,15 @@ func insideRepository(path string) bool {
 	}
 }
 
+// isGitDir reports whether d holds a git directory's files: HEAD with
+// objects and refs (a repository's own), or HEAD with commondir (a linked
+// worktree's admin folder, which git reads as a git directory too).
 func isGitDir(d string) bool {
-	for _, n := range []string{"HEAD", "objects", "refs"} {
-		if _, err := os.Lstat(filepath.Join(d, n)); err != nil {
-			return false
-		}
+	has := func(n string) bool {
+		_, err := os.Lstat(filepath.Join(d, n))
+		return err == nil
 	}
-	return true
+	return has("HEAD") && (has("objects") && has("refs") || has("commondir"))
 }
 
 // tilde shortens p under home to "~/...".
@@ -1208,7 +1245,7 @@ func PlanSafeAdd(ctx context.Context, a SafeAdd) (SafePlan, error) {
 	if !shaRe.MatchString(a.Start) {
 		return SafePlan{}, &SafeRefusal{Code: CodeGitArgs, Message: "The start must be a full commit SHA."}
 	}
-	p, err := prepare(ctx, a.Checkout)
+	p, err := prepareAdd(ctx, a.Checkout)
 	if err != nil {
 		return SafePlan{}, err
 	}
@@ -1270,7 +1307,7 @@ func ApplySafeAdd(ctx context.Context, a SafeAdd, p SafePlan) error {
 	if err := os.MkdirAll(filepath.Dir(a.Path), 0o700); err != nil {
 		return fmt.Errorf("create the worktree's parent folder: %w", err)
 	}
-	pr, err := prepare(ctx, a.Checkout)
+	pr, err := prepareAdd(ctx, a.Checkout)
 	if err != nil {
 		return err
 	}
@@ -1425,8 +1462,23 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 		}
 		pos = append(pos, sha)
 	}
+	// Commits only the worktree's reflogs and pseudorefs, or the branch's
+	// reflog, still name go with them too (phase 11 P9.16, decision D14).
+	history, err := worktreeHistory(pin.gitDir, common, branch)
+	if err != nil {
+		return SafePlan{}, loss, err
+	}
+	// A reflog or pseudoref may name an object the repository no longer
+	// has, which git log refuses: nothing is lost with it. One cat-file
+	// keeps the commits and tags; a tree or blob (AUTO_MERGE) holds no
+	// commit.
+	if history, err = commitsOf(ctx, top, history); err != nil {
+		return SafePlan{}, loss, err
+	}
+	pos = append(pos, history...)
+	// The revisions go on standard input, before --not, so any number fits.
 	neg := []string{"--not", "--exclude=" + branch, "--branches", "--remotes", "--"}
-	log, err := SafeGit(ctx, top, append(append([]string{"log", "-z", "--format=%h %s"}, pos...), neg...)...)
+	log, err := safeGitInput(ctx, top, strings.Join(pos, "\n")+"\n", append([]string{"log", "-z", "--format=%h %s", "--stdin"}, neg...)...)
 	if err != nil {
 		return SafePlan{}, loss, err
 	}
@@ -1465,8 +1517,9 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 	plan.Writes = visibleAll(plan.Writes)
 	// Every entry, past the cap too: the raw status and log outputs.
 	h := sha256.New()
-	fmt.Fprintf(h, "status %d\x00%s\x00fresh %d\x00%s\x00refs %d\x00%s\x00log %d\x00%s",
-		len(st), st, len(fresh), fresh, len(refs), refs, len(log), log)
+	hist := strings.Join(history, "\n")
+	fmt.Fprintf(h, "status %d\x00%s\x00fresh %d\x00%s\x00refs %d\x00%s\x00history %d\x00%s\x00log %d\x00%s",
+		len(st), st, len(fresh), fresh, len(refs), refs, len(hist), hist, len(log), log)
 	plan.LossSHA256 = hex.EncodeToString(h.Sum(nil))
 	shown := loss
 	plan.Loss = &shown
@@ -1476,9 +1529,11 @@ func PlanSafeRemove(ctx context.Context, checkout, path, branch string) (SafePla
 // noNestedRepository refuses when anything below root, other than the
 // worktree's own root .git file, is named .git: compared as git does on
 // case-insensitive, HFS+ and NTFS file systems, and without following links.
+// A folder that is itself a git directory (isGitDir: a bare repository, or
+// a worktree's admin folder) refuses too (phase 11 P9.18).
 func noNestedRepository(root string) error {
 	own := filepath.Join(root, ".git")
-	found := ""
+	found, bare := "", false
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -1486,21 +1541,33 @@ func noNestedRepository(root string) error {
 		if p == own && d.IsDir() {
 			return filepath.SkipDir
 		}
-		if p == root || p == own || !isDotGit(d.Name()) {
+		if p == root || p == own {
 			return nil
 		}
-		found = p
-		return filepath.SkipAll
+		if isDotGit(d.Name()) {
+			found = p
+			return filepath.SkipAll
+		}
+		if d.IsDir() && isGitDir(p) {
+			found, bare = p, true
+			return filepath.SkipAll
+		}
+		return nil
 	})
 	if err != nil {
 		return &SafeRefusal{Code: CodeNestedRepository, Message: "agentflow could not check the worktree for a repository inside it: " + Visible(err.Error()) + "."}
 	}
-	if found != "" {
-		rel, _ := filepath.Rel(root, filepath.Dir(found))
-		return &SafeRefusal{Code: CodeNestedRepository, Message: "The worktree holds another git repository at " + Visible(filepath.ToSlash(rel)) +
-			" (" + Visible(filepath.Base(found)) + "), whose commits and files removing the worktree would delete without listing them. Move it out of the worktree, or remove the worktree yourself."}
+	if found == "" {
+		return nil
 	}
-	return nil
+	const fix = ", whose commits and files removing the worktree would delete without listing them. Move it out of the worktree, or remove the worktree yourself."
+	if bare {
+		rel, _ := filepath.Rel(root, found)
+		return &SafeRefusal{Code: CodeNestedRepository, Message: "The worktree holds another git repository at " + Visible(filepath.ToSlash(rel)) + " (a git directory)" + fix}
+	}
+	rel, _ := filepath.Rel(root, filepath.Dir(found))
+	return &SafeRefusal{Code: CodeNestedRepository, Message: "The worktree holds another git repository at " + Visible(filepath.ToSlash(rel)) +
+		" (" + Visible(filepath.Base(found)) + ")" + fix}
 }
 
 // isDotGit is git's own test for a name that means .git: any case, with the
@@ -1645,7 +1712,7 @@ func noShallowLoss(ctx context.Context, top string, pin repoPin, pos, neg []stri
 	if len(shallow) == 0 {
 		return nil
 	}
-	out, err := SafeGit(ctx, top, append(append([]string{"rev-list"}, pos...), neg...)...)
+	out, err := safeGitInput(ctx, top, strings.Join(pos, "\n")+"\n", append([]string{"rev-list", "--stdin"}, neg...)...)
 	if err != nil {
 		return err
 	}

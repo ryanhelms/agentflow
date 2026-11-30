@@ -195,7 +195,7 @@ func (a *App) branchTask(ctx context.Context) (provider.Ref, error) {
 	}
 	// A fresh clone has no binding. Only commits unique to this feature
 	// branch can supply an identity, and they must agree on one issue.
-	keys, err := a.Keys(ctx, a.Repo.BaseRef(ctx)+"..HEAD")
+	keys, err := a.Keys(ctx, a.baseRef(ctx)+"..HEAD")
 	if err != nil || len(keys) == 0 {
 		return provider.Ref{}, err
 	}

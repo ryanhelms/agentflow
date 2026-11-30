@@ -158,7 +158,7 @@ func ReadDelegation(home, id string) (DelegationRecord, error) {
 	if !ValidDelegationID(id) {
 		return rec, ErrNoDelegation
 	}
-	b, err := os.ReadFile(delegationPath(home, id))
+	b, err := readGuarded(delegationPath(home, id), maxStoredFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return rec, ErrNoDelegation
 	}
@@ -211,7 +211,7 @@ func readCompareRecord(home, id string) (compareRecord, error) {
 	if !ValidCompareID(id) {
 		return rec, errors.New("aisession: invalid compare ID")
 	}
-	b, err := os.ReadFile(CompareRecordPath(home, id))
+	b, err := readGuarded(CompareRecordPath(home, id), maxStoredFile)
 	if err != nil {
 		return rec, err
 	}

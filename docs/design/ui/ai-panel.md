@@ -531,3 +531,26 @@ AGENTFLOW_AI_TURNS_DEMO=127.0.0.1:41740 go test ./internal/webui -run TestAITurn
 
 Then open `http://127.0.0.1:41740/w/first/`. Add `?view=play` to watch a session move
 through its turns, or `?view=raised` for a ceiling a later turn raised.
+
+## Whose text it is (phase 11)
+
+- The agent's own words stand in a container of their own, `.ai-agent-data`, with a dashed line at its start:
+  messages ("The agent wrote"), thoughts, a tool call's description, a mode's name, an update of a kind the page
+  does not know, and each row of the plan. No note of Agentflow has a dashed line.
+- A tool call's description and a mode's name are one line beside Agentflow's tags. An emoji in them is written
+  "[emoji]", as on a permission card.
+- A name has `dir="auto"`; a path, branch, ID or command is isolated and reads left to right.
+- A turn's heading is followed by who asked for it, from the stored turn data: "Asked by you.", "Asked by an
+  agent." or "Asked from this console.". A transcript stored before phase 11 says nothing.
+- A queued turn that never ran is a line of its own: "Never ran: Turn N was queued and never ran", with the reason.
+- **Cancel session**: 10 s after "Cancel sent" without a stop, the page offers **Send the cancel again**. It asks
+  first, as the first cancel does. The delegate and compare views do the same.
+- **A write's change that is longer than its box**: Allow once waits until the box was scrolled to its end. A line under
+  the box counts the lines still below. A change that fits is not held back, and Reject never waits.
+- **A prompt** stands in a box that says who wrote the text, which is not always who asked for the turn: "You wrote
+  this prompt.", "An agent wrote this prompt." (with the agent's dashed line), or "Agentflow built this prompt for a
+  draft." for draft work, whoever asked. A person's follow-up turn that is not yet known to be draft work says so.
+- **A permission card** shows the agent's description and its names for the choices whole and as they are: no cut,
+  no folded lines, an emoji as it is. A request whose description or option name cannot be shown as it is cannot be
+  allowed here.
+- A sent cancel is kept per session.

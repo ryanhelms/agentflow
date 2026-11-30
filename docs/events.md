@@ -220,7 +220,8 @@ operation and operation ID. So do the prepare commands, which write no line of t
 (`commit --prepare`, `push --prepare`, `pr --prepare`, `pr mark-ready --prepare` and their
 tools), and `agentflow_commit_context` when it stages paths. Commands whose own code
 already writes an audit line, such as `eod post`, `commit`, `push`, `pr` and `review
-reply`, write no extra one.
+reply`, write no extra one. At 10 MiB `audit.log` is renamed to `audit.log.1`,
+replacing the older one, so old audit lines are deleted.
 
 The notify socket accepts only `hook.ran`, `commit.created` and `op.*`, only from a process that
 proves it can read the daemon's private registry file (`~/.agentflow-ui/`), and only for
@@ -296,7 +297,7 @@ up to 16 `tab=<32 hex>` parameters naming the browser's tabs, and, on reconnect,
 | A `global` topic other than `config.**` or `client.**` (for example `global/*/**`) | 403 |
 | A `global` topic with a worktree other than `*` | 400 |
 | More than 8 streams on one console origin | 429 |
-| The console has no event store for its repository | 503; the browser keeps retrying |
+| The console has no event store for its repository | 503; the browser keeps retrying. A later request also makes the console try to open the store again, at most every 5 seconds |
 
 A stream carries only events, states and cursor entries of the repository the session
 belongs to, plus `global` when it asks for it. It may follow every worktree of that

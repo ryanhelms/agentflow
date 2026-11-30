@@ -44,6 +44,7 @@ var loosening = map[string]Loosening{
 	"repo:policy.coordinator_merge":         LoosensEnable,
 	"repo:policy.protected_branches":        LoosensShrink,
 	"repo:plugins.disabled":                 LoosensShrink,
+	"repo:secops.provider":                  LoosensOff, // phase 11 R36
 	"personal:ai.harnesses.auto_probe":      LoosensEnable,
 	"personal:ai.harnesses.sign_in_check":   LoosensEnable,
 	"personal:ai.harnesses.disabled":        LoosensShrink,
@@ -216,7 +217,7 @@ func controlProblems(name string, m FieldMeta, schema Field, groupIDs map[string
 		addf("unknown applies %q", m.Applies)
 	}
 	switch m.Loosens {
-	case LoosensNone, LoosensLevel, LoosensLonger, LoosensEnable, LoosensShrink:
+	case LoosensNone, LoosensLevel, LoosensLonger, LoosensEnable, LoosensShrink, LoosensOff:
 	default:
 		addf("unknown loosens %q", m.Loosens)
 	}
@@ -415,6 +416,9 @@ func loosensSuits(l Loosening, w Widget, s Field, id string) bool {
 	switch l {
 	case LoosensNone:
 		return true
+	case LoosensOff:
+		// Only the SecOps provider: choosing none turns triage off (R36).
+		return w == WidgetProviderPicker && id == "repo:secops.provider"
 	case LoosensLevel:
 		return w == WidgetSelect || (w == WidgetKVTable && s.AdditionalProperties != nil && slices.Equal(s.AdditionalProperties.Enum, levelChoices))
 	case LoosensLonger:

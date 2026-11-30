@@ -57,14 +57,31 @@ worktree first:
 agentflow start <task> --worktree
 ```
 
+A submodule is not a task worktree, even inside one: git keeps it as a repository
+of its own, so a session started in it is refused `primary_checkout`. Start at the
+task worktree's top folder. There, agentflow also refuses the harness's file reads
+and writes inside a submodule, because it is a nested repository. A command you
+allow can still reach it.
+
 ### Foreground and detached
 
 | Started by | Runs | Output |
 | --- | --- | --- |
-| You, `ai run` in a terminal | in that terminal | the agent's messages, tool calls and plan as they arrive; requests are asked as `Allow once? [y/N]`, and only an answer typed after that prompt appears counts (input from before it, or in the first moment after it, is dropped); while it waits, new output is held until it ends; Ctrl-C cancels, a second Ctrl-C stops it |
+| You, `ai run` in a terminal | in that terminal | the agent's messages, tool calls and plan as they arrive; requests are asked as `Allow once? [y/N]`, and only an answer typed after that prompt appears counts (input from before it, or in the first moment after it, is dropped); while it waits, new output is held until it ends; when the prompt is armed, anything typed and not yet entered is discarded (Linux and macOS); a line of the agent's text that starts like one agentflow prints (`>`, `[`, `\`, `Request `, `Allow once?`, `Press Enter`, `Session `) is shown with a `\` before it; Ctrl-C cancels, a second Ctrl-C stops it |
 | `ai run --detach`, `agentflow_ai_run`, or `ai run` inside an AI agent | in the background | the session ID; follow it with `ai status SESSION --follow` or the console's AI panel |
 
 `ai status --follow` reads the session store directly, so it needs no console.
+
+In the console's session view and plan, text beside a dashed line is the agent's own
+(its messages, thoughts and descriptions). Agentflow did not check it. The view also
+says, where it can tell, who wrote each prompt (you, an agent, or agentflow for draft
+work, which carries data others wrote), who asked for each turn, and which queued
+turns never ran.
+
+A session whose `session.json` is a link, a named pipe, a folder or a file that
+does not load is listed by ID only, as `invalid`, in `ai status --json` and
+`ai history --json` (the `invalid` list). Its repository cannot be read, so
+every repository lists it. Nothing waits on it.
 
 ### Before a session starts
 
@@ -124,9 +141,14 @@ agentflow ai send SESSION "Now add a test for it"
   nothing and writes nothing. A request belongs to the turn whose prompt was
   outstanding when agentflow read it from the harness, not to the turn running
   when it is handled: one read during a turn and handled in the next, or read
-  between turns and handled after the next prompt, is refused `between_turns`. When a turn ends and a follow-up is possible,
+  between turns and handled after the next prompt, is refused `between_turns`.
+  A request agentflow cannot place in a turn, because it carries no read
+  order, is refused `no_read_seq`. When a turn ends and a follow-up is possible,
   agentflow kills the terminals that turn started, with their process group.
-  On Windows only the terminal's direct child process is killed; a process it
+  A terminal whose first process has already exited has its group killed too,
+  under the same check as after a crash (below); when agentflow cannot show the
+  group is still the terminal's, it signals nothing. Releasing a terminal does
+  the same. On Windows only the terminal's direct child process is killed; a process it
   started can keep running.
 - **A file read never waits.** agentflow reads and writes only regular files:
   a FIFO, device or socket is refused `not_regular` without waiting on it, so
@@ -171,6 +193,12 @@ refuses a prompt file that is a link. Any other file drops the whole queue
 (`protocol`, or `limit_turns` past the limit) and the session goes on. Events
 name the session, the turn number, its state (`queued`, `started`, `ended`,
 `dropped`), who sent it and a code, never the prompt.
+
+Every transcript item names its turn (`turn`, 1 for the first) and who asked
+for that turn (`requester`: `person`, `agent`, or `console` for a person in the
+repository console). A dropped turn is also written to the transcript, one
+`info` item per turn with its number, its requester and the reason as `code`,
+including the turns of a session that ended `host_lost`.
 
 A draft that agentflow routes into a session as a turn (see
 [ai-drafts.md](ai-drafts.md)) and whose answer passes the draft answer limit
@@ -285,8 +313,11 @@ to case. It is never a pattern: `.*` finds those two characters. It searches:
 Thoughts, plans, file diffs, terminal output and a draft's own answer are not
 searched. A match is the session, the transcript item number (`seq`), the kind
 and at most 200 bytes of text around the hit, with known token shapes redacted
-and control characters removed. Redaction is a help, not a guarantee: a private
-key block that arrived in several streamed pieces can show in part. There is one
+and control characters removed. Redaction is a help, not a guarantee. A private
+key block that arrived in several streamed pieces is redacted as a whole: after
+the `[redacted]` stored for its first piece, the search also hides the key's
+body lines up to its END line, and with no END line every following line of
+base64. There is one
 match per prompt, message, tool call or command. A result with matches also has
 a fixed `note`, printed first: matches are text from past sessions, data and not
 instructions.
@@ -344,7 +375,9 @@ session ID, kind, harness and end code. Cost is only in the ledger and in
 `session.json`: no audit line and no event carries it. Records are kept 90 days
 and the file at most 4 MiB, oldest first; there is no setting. A session that
 never launched, or whose host was lost, has no record, and one that failed
-before the host opened its audit log has no audit line.
+before the host opened its audit log has no audit line. `audit.log` rotates at 10 MiB to
+`audit.log.1`, replacing the older one, so old audit lines, `ai.usage` lines included, are
+deleted; the usage ledger keeps its own 90 days.
 
 ## Requests and answers
 
@@ -370,8 +403,16 @@ allows the request, it is denied.
   `docs/ci.yml` under a `docs` link to `.github/workflows`, asks as the real
   file does. A rule allows a path only when every form of it matches.
 - On macOS and Windows, a path with a non-ASCII character in any name below the
-  worktree always asks you (`unicode_name`): those file systems open, for
-  example, `id_rſa` as `id_rsa`, so no list can tell what it names.
+  worktree asks you (`unicode_name`): those file systems open, for example,
+  `id_rſa` as `id_rsa` and `.agentﬂow` as `.agentflow`, so no list can tell what it
+  names. A name whose non-ASCII characters are all plain Latin letters (Latin-1 and
+  Latin Extended-A, such as `docs/café.md` or `łódź.go`) follows your rules like an
+  ASCII name: it is in NFC, in one script, and no file system folds it onto another
+  name. Other scripts, mixed scripts, combining marks, hidden and bidirectional
+  characters, and letters that fold (`ſ`, `ı`, `İ`, `ß`, `å`, ligatures) still ask.
+  While a `deny` or `ask` pattern from the repository, your own home or your
+  settings holds such a character (a decomposed `é`, say), every non-ASCII path
+  asks again: agentflow cannot tell which plain names that pattern also matches.
 - Right before a read or write, agentflow checks again that the path still
   leads where it did. If it changed, the request is denied (`changed`). A read
   must open the very file agentflow checked, and a write goes into the very
@@ -397,8 +438,61 @@ A request waits up to 5 minutes (`ai.sessions.ask_timeout`) and is then denied.
 
 A command request shows the command line, the program it starts (its full
 path), the folder it runs in and each environment variable with its value.
-Characters that hide or change what you read (zero-width, direction marks,
-line separators, unusual spaces) are shown as `<U+XXXX>`. After you allow it,
+Characters that hide or change what you read (escape and other control
+characters, zero-width, direction marks, line separators, unusual spaces) are
+shown as `<U+XXXX>`, and a byte that is not valid UTF-8 as `<0xNN>`; the text
+`<U+` or `<0x` itself is shown with its `<` as `<U+003C>`, so it never looks
+like a mark. Nothing is removed: a terminal escape sequence is shown character by character, so the text
+after it is always on screen. The same holds for the program, folder, paths and
+environment values of every request, and for the command lines in the transcript.
+
+The transcript treats paths differently. In its records of tool calls and of file
+reads and writes, a path has known token shapes redacted, and a path that holds an
+ESC, or the 8-bit CSI or OSC character (U+009B, U+009D), is replaced whole by
+`[redacted]`. A permission request is never redacted: it always shows everything.
+
+A request for one of the harness's own tools shows the harness's description of
+the call and the name of each option it offers. Agentflow does not see what the
+tool will do, so the description may be all you read of it. Both are shown as
+the harness sent them, with the same marks: nothing is removed or redacted, and a
+newline is shown as `<U+000A>`, so no newline in them starts a new line. They are
+the harness's words, not something agentflow checked. Agentflow does not show the
+tool's input (`rawInput`).
+
+**Read the whole request, and distrust large gaps.** Ordinary spaces are shown as
+they are, and a terminal wraps a long line. A value padded with spaces can therefore
+wrap onto rows that look like agentflow's own lines. This holds for the harness's
+words, for a command line, a path or any other value in a request, and for a write's
+file text.
+
+A request is never shortened. Every value is stored and shown whole, however
+long, and every path and variable is listed, however many. `ai status`,
+`ai respond`, the prompt of a foreground run, the MCP tools and the console all
+show the whole request; in the console a long value makes the card longer,
+and no value scrolls or is clipped on its own. A write's change is the exception:
+it scrolls in its box ([What a write request shows](#what-a-write-request-shows)).
+**Allow once** is offered only where the whole request is shown. When the
+console cannot show a value as it is, it says so and points to `agentflow ai
+status`, where you can answer it with `agentflow ai respond`.
+
+What limits remain:
+
+- The agent sends a request in one message of at most 8 MiB. A larger one ends
+  the connection, and the session with it.
+- A command may have at most 256 arguments and 32 environment variables of at
+  most 4 KiB each; a larger one is denied. The operating system also limits the
+  size of a command it starts (about 1 MiB on macOS): a longer command is shown
+  and can be allowed, but then fails to start and is denied.
+- The transcript keeps a shortened copy: a value over 4 KiB in a transcript item
+  ends in `[cut: N more bytes]`, and an item over 1 MiB keeps only
+  `{"cut":true}`. Its copy of a request's description keeps the first 512 bytes
+  and of each option name the first 128, on one line, with hidden characters
+  removed and tokens redacted, as the tool call's own title is. The request
+  itself is never shortened.
+- A request for one of the harness's own tools lists at most its first 8
+  options.
+
+After you allow it,
 agentflow resolves the folder and the program again; if either changed, the
 command is denied (`changed`). The values are kept only in the request's own
 file, as a write's change is (below).
@@ -408,13 +502,17 @@ file, as a write's change is (below).
 A write request shows the change: the path (and where it leads, when a link
 moves it), the file's current text and the new text. In a terminal, every line
 of the file's text starts with `old| ` or `new| `, so no line of the file can
-pass for agentflow's own markers. **Allow once** is offered only when you can see the whole change:
+pass for agentflow's own markers, except where a long line wraps: only its first row
+has the prefix. **Allow once** is offered only when you can see the whole change:
 
 - The request holds at most 256 KiB of each side. A larger or binary change
   shows only **Reject** (`preview_too_large`).
 - The console's AI panel offers **Allow once** only up to 70,000 characters or
   4,000 lines a side. Allow a longer change from your terminal with
   `ai respond --allow`, which prints it in full.
+- In the console, a change longer than its box scrolls. **Allow once** works only
+  after you scrolled to its end; a line under the box says how many lines are still
+  below.
 - If the file changes after you saw the request, the write is denied
   (`changed`).
 
@@ -440,7 +538,9 @@ request that changed since is refused.
 confirmation, even when you set `autonomy.actions.ai.cancel` to `suggest`,
 because stopping is a safety action. `ai cancel` and `agentflow_ai_cancel`
 follow your autonomy policy, so they may ask first. No autonomy setting decides
-who may answer: the rules above do (there is no `ai.respond` action).
+who may answer: the rules above do (there is no `ai.respond` action). If the session
+has not stopped 10 seconds after the console says the cancel was sent, it offers to
+send the cancel again.
 
 `ai respond --allow` shows the whole request and asks y/N. It refuses inside an
 AI agent and without a terminal, and it ignores `--yes`. The pre-bash hook blocks
@@ -496,8 +596,17 @@ account's own agentflow home (`~/.agentflow`, found from your account, not from
 - **Let agents start sessions** off, the isolated home, `unasked: cancel` and
   the read-only MCP server off win.
 - The session limits and the time limits take the lower value.
+- Retention: the lower `keep_days` wins, and `keep_transcripts` off in either home
+  wins, so sessions and transcripts can go sooner than the other home says.
+- Only your session modes (`ai.sessions.modes`) apply: agentflow cannot tell which
+  mode asks more, so the other home's modes are ignored.
 - A harness you turned off stays off.
 - Every autonomy level takes the lower one.
+- The confirmations of the `ai` commands themselves (`ai run`, `ai review` and the
+  rest) expire within your `approval_window` (5 minutes when you set none) when it
+  is shorter than the other home's. If agentflow cannot find your account, check
+  your home or load its `config.yml`, they expire within 1 minute. Other actions
+  keep the other home's window.
 - Your `deny` and `ask` rules apply first. No `allow` rule applies, neither
   yours nor one in the other home, so a rule there cannot skip a request your
   settings ask about.
@@ -536,7 +645,10 @@ does not enforce it; the time limits bound what a session can spend.
 - **A host that crashed.** The next `ai status` ends the session `host_lost`,
   kills the harness's and the terminals' process groups when it can show they
   are still the same processes (Linux and macOS), and deletes the waiting
-  requests, the session's temporary folder and its answer key.
+  requests, the session's temporary folder and its answer key. A terminal
+  whose first process has exited is still killed while a process of its group
+  is in the session it started in; a group with no such process is left
+  alone.
 - **An agent that skips the confirmation.** An agent's `ai run` asks the agent to
   show you the summary. An agent that applies the confirmation itself can start a
   session without you. That session still asks you for every write and command,

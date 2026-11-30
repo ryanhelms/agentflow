@@ -42,6 +42,11 @@ type PluginRequest struct {
 	// Omitted says why Summary is missing, for example that it was larger
 	// than MaxRequestSummary. A request without a Summary cannot be approved.
 	Omitted string `json:"omitted,omitempty"`
+	// Host is the instance of the plugin host that holds the write
+	// (RegisterPluginHost). A request whose host is gone cannot be approved
+	// (ErrDaemonRestarted). Empty in records written before phase 11, which
+	// are treated as restarted.
+	Host string `json:"host,omitempty"`
 }
 
 // MaxRequestSummary bounds a stored Summary. A larger one is not stored, so
@@ -57,7 +62,7 @@ const maxRequestText = 256
 // clean returns r with every field cut to one safe line.
 func (r PluginRequest) clean() PluginRequest {
 	out := PluginRequest{Plugin: safeLine(r.Plugin), Command: safeLine(r.Command), Subject: safeLine(r.Subject),
-		Task: safeLine(r.Task), Branch: safeLine(r.Branch), Omitted: safeLine(r.Omitted)}
+		Task: safeLine(r.Task), Branch: safeLine(r.Branch), Omitted: safeLine(r.Omitted), Host: safeLine(r.Host)}
 	if len(r.Summary) > 0 {
 		var v any
 		if err := json.Unmarshal(r.Summary, &v); err != nil {
@@ -161,6 +166,9 @@ type PluginApproval struct {
 	Action      string        `json:"action"`
 	Request     PluginRequest `json:"request"`
 	ExpiresAt   time.Time     `json:"expires_at"`
+	// DaemonRestarted: the plugin host that held the write is gone, so
+	// approving it would run nothing (R40).
+	DaemonRestarted bool `json:"daemon_restarted,omitempty"`
 }
 
 // Approvable reports why a person may not approve p, or nil. Only a record
@@ -172,6 +180,8 @@ func (p PluginApproval) Approvable() error {
 	switch {
 	case r.Command == "":
 		return ErrNoHostRequest
+	case p.DaemonRestarted:
+		return ErrDaemonRestarted
 	case !slices.Contains(manifest.InvocableWrites, r.Command) || p.Action != r.Command:
 		return ErrNotPluginWrite
 	case len(r.Summary) == 0 && r.Omitted != "":
@@ -231,7 +241,7 @@ func (g *Gate) PluginRequestOf(id string) (PluginApproval, error) {
 	if err != nil {
 		return PluginApproval{}, err
 	}
-	return pluginApproval(r), nil
+	return g.pluginApproval(r), nil
 }
 
 // ApprovePluginRequest approves record id, which a plugin requested and no
@@ -267,7 +277,14 @@ func (g *Gate) answerPluginRequest(id, state string) (PluginApproval, error) {
 			return ErrNotPending
 		}
 		if state == approved {
-			if err := pluginApproval(r).Approvable(); err != nil {
+			if err := g.pluginApproval(r).Approvable(); err != nil {
+				if errors.Is(err, ErrDaemonRestarted) {
+					// Nothing holds the write any more: cancel it, so a
+					// later host never runs it either.
+					if cerr := g.change(&r, cancelled); cerr != nil {
+						return cerr
+					}
+				}
 				return err
 			}
 		}
@@ -279,7 +296,7 @@ func (g *Gate) answerPluginRequest(id, state string) (PluginApproval, error) {
 	if err != nil {
 		return PluginApproval{}, err
 	}
-	return pluginApproval(r), nil
+	return g.pluginApproval(r), nil
 }
 
 func (g *Gate) loadPluginRecord(id string) (approvalRecord, error) {
@@ -297,6 +314,24 @@ func (g *Gate) loadPluginRecord(id string) (approvalRecord, error) {
 		return r, ErrNotPluginRequest
 	}
 	return r, nil
+}
+
+// pluginApproval is pluginApprovalOf with DaemonRestarted set for a pending
+// request whose plugin host is gone.
+func (g *Gate) pluginApproval(r approvalRecord) PluginApproval {
+	out := pluginApproval(r)
+	if pluginHostGone(r.State, out.Request.Host, currentPluginHost(g.auditDir)) {
+		out.DaemonRestarted = true
+	}
+	return out
+}
+
+// pluginHostGone reports whether a plugin's request in state, held by plugin
+// host instance host, can no longer run because current is another host or
+// none. Fail closed: a request with no host predates host IDs, so the host
+// that held it is gone too.
+func pluginHostGone(state, host, current string) bool {
+	return state == pending && (host == "" || host != current)
 }
 
 func pluginApproval(r approvalRecord) PluginApproval {

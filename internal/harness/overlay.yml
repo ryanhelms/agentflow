@@ -14,7 +14,11 @@
 # (agentclientprotocol/claude-agent-acp README at 9918571).
 # Sign-in check: Claude Code CLI reference,
 # https://code.claude.com/docs/en/cli-reference ("claude auth status": exit 0
-# when logged in, 1 when not). Variables: Claude Code environment variable
+# when logged in, 1 when not; the output is JSON whose authMethod field is
+# "none" when not logged in). Exit 1 counts as signed out only with that
+# field on a line of its own (#119.1, phase 11): the line is taken from the
+# documented field value and was never checked against the real CLI, so
+# any other output format shows unknown. Variables: Claude Code environment variable
 # reference, https://code.claude.com/docs/en/env-vars (checked 2026-11-27:
 # ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_FOUNDRY_API_KEY,
 # AWS_BEARER_TOKEN_BEDROCK, ANTHROPIC_AWS_API_KEY, CLAUDE_CODE_OAUTH_TOKEN,
@@ -34,6 +38,7 @@ claude-acp:
   status_args: [auth, status]
   status_signed_in: [0]
   status_signed_out: [1]
+  status_signed_out_line: '"authMethod": "none",'
   credential_env:
     - ANTHROPIC_API_KEY
     - ANTHROPIC_AUTH_TOKEN

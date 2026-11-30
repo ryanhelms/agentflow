@@ -10,7 +10,8 @@ import (
 )
 
 // ai run and ai status show what each item holds, not only its kind, and
-// the harness's strings cannot start a line or drive the terminal.
+// the harness's strings cannot start a line or drive the terminal:
+// hidden and control characters are marked, never removed.
 func TestPrintItemShowsWhatItHolds(t *testing.T) {
 	for _, tc := range []struct {
 		kind, data, want string
@@ -25,7 +26,7 @@ func TestPrintItemShowsWhatItHolds(t *testing.T) {
 		{aisession.ItemTerminal, `{"id":"term_1","line":"echo hi","exit":0,"output":"hi"}`, "[terminal] echo hi: exit 0\n"},
 		{aisession.ItemUnasked, `{"kind":"execute","outside":true}`, "[unasked] execute: the harness acted without asking, on a path outside the worktree or protected\n"},
 		{aisession.ItemUsage, `{"used":10,"size":200,"cost_reported":true,"cost_amount":0.5,"cost_currency":"USD"}`, "[usage] 10 of 200 tokens, cost 0.50 USD\n"},
-		{aisession.ItemTool, `{"title":"a\n[answer] allowed\u001b[2J\u200b","kind":"edit","status":"pending"}`, "[tool] edit pending: a<U+000A>[answer] allowed<U+200B>\n"},
+		{aisession.ItemTool, `{"title":"a\n[answer] allowed\u001b[2J\u200b","kind":"edit","status":"pending"}`, "[tool] edit pending: a<U+000A>[answer] allowed<U+001B>[2J<U+200B>\n"},
 	} {
 		var b bytes.Buffer
 		(&aiPrinter{w: &b}).item(aisession.Item{Kind: tc.kind, Data: json.RawMessage(tc.data)})

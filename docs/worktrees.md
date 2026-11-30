@@ -24,6 +24,40 @@ to run `agentflow promote`.
 | 7. Clean up everything merged | anyone | `agentflow sweep` |
 | 8. Release `develop` to `main` | the developer only | `agentflow promote` |
 
+## The integration branch
+
+Set `worktree.base` in `.agentflow/config.yml` to name the branch work starts from and
+pull requests go into:
+
+```yaml
+worktree:
+  base: develop
+```
+
+- `agentflow start` creates the branch or worktree from `origin/develop`. Its confirmation
+  summary names the start point (`start_point`, for example `refs/remotes/origin/develop`)
+  and its commit (`start_commit`), and the branch starts at exactly that commit. If
+  `origin/develop` moves before you confirm, the confirmation no longer matches and
+  `start` asks again. If `origin/develop` does not exist, it uses a local `develop`. If
+  neither exists, it falls back to the remote's default branch.
+- The value is looked up only as the branch `refs/remotes/origin/<base>` or
+  `refs/heads/<base>`, never as a tag, a stash, a commit or `FETCH_HEAD`.
+- `agentflow pr` proposes `develop` as the base.
+- `agentflow pr --check` (its commit lint included), the commit list in a pull request
+  description agentflow writes, `agentflow scope`, `agentflow collisions` and the lookup
+  of a branch's task from its commits compare the branch with `origin/develop`, or with
+  a local `develop` when there is no remote one.
+- Without the key, all of these use the remote's default branch, as before.
+- The key does not change everything. For example, the control files an AI session
+  reports as changed are still compared with the default branch.
+- The value must be a plain branch name: letters, digits, `.`, `_`, `-` and `/`, not
+  starting with `-` or `.`, and not `HEAD` or a name starting with `refs/`. agentflow
+  refuses to load a config with any other value.
+- `policy.allow_auto_pr_publication` covers only pull requests into the remote's default
+  branch, so a pull request into `develop` always asks for confirmation.
+
+This repository sets `base: develop` while the ACP platform program runs.
+
 ## Where worktrees go
 
 Every task provider (GitHub Issues, Jira, Asana, repository tasks) uses the same path:

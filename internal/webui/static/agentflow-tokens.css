@@ -15,6 +15,7 @@
   /* on-dark/* */
   --on-dark-primary: #fdfff8;
   --on-dark-secondary: #c3d0fc;
+  --on-dark-warn: #ffb547; /* a count on the midnight rail, in both themes */
   --on-dark-faint: #87a0f9;
 
   /* space/s-1..s-10 — 4px grid */
@@ -85,7 +86,7 @@
   /* status/* */
   --ok: #00df99;      --ok-bg: rgba(0, 223, 153, 0.12);
   --warn: #ffb547;    --warn-bg: rgba(255, 181, 71, 0.12);
-  --bad: #ff5d6c;     --bad-bg: rgba(255, 93, 108, 0.13);
+  --bad: #ff7d8a;     --bad-bg: rgba(255, 125, 138, 0.13); /* 4.6:1 or more as tag text on every dark surface (was #ff5d6c: 4.4 on a selected row) */
   --info: #87a0f9;    --info-bg: rgba(135, 160, 249, 0.13);
 
   /* chart series: eight separable marks, periwinkle first. Five hues, then three brand

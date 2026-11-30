@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"strings"
 	"time"
 
@@ -75,17 +73,8 @@ func (s *fileStore) writeAgentSession(id ID, agentSession, mode string) {
 // readSmall reads a regular file of at most max bytes, without following
 // a link.
 func readSmall(path string, max int64) (string, bool) {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > max {
-		return "", false
-	}
-	f, err := os.Open(path)
+	b, err := readGuarded(path, max)
 	if err != nil {
-		return "", false
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, max+1))
-	if err != nil || int64(len(b)) > max {
 		return "", false
 	}
 	return string(b), true
@@ -179,8 +168,10 @@ func (m *manager) resumePlan(old Session) *ResumePlan {
 // its first prompt was sent: during the replay, or after it and before the
 // turn. Every such request is denied resume_replay (R20), decided by the
 // order it was read in (jsonrpc.ReadSeq), however late its handler runs.
-// A request without a read sequence (a direct call) is judged by whether a
-// turn has started.
+// Until the first prompt is written (CallSeqs.Sent is 0) every request is
+// replayed. A request without a read sequence (a direct call) is judged by
+// whether a turn has started: before it, resume_replay; after it, turnFor refuses
+// it no_read_seq.
 func (h *host) inReplay(ctx context.Context) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -191,7 +182,15 @@ func (h *host) inReplay(ctx context.Context) bool {
 		return true
 	}
 	seq, known := jsonrpc.ReadSeq(ctx)
-	return known && h.firstCall != nil && seq <= h.firstCall.Sent.Load()
+	if !known || h.firstCall == nil {
+		return false
+	}
+	// Sent is 0 until the first prompt is written (a prompt always follows
+	// the load's answer, so a written prompt's Sent is at least 1): a
+	// request handled in that gap was read before the prompt, so it is
+	// replayed (fails closed).
+	sent := h.firstCall.Sent.Load()
+	return sent == 0 || seq <= sent
 }
 
 // refuseReplay denies r resume_replay, counted and audited like every
@@ -301,9 +300,12 @@ func (h *host) resume(ctx context.Context, init acp.InitializeResponse, servers 
 
 	// Row 4: a mode is set whatever the harness restored: the configured
 	// one when the answer offers it, else the one the original session
-	// started in. When neither can be set, the restored mode stands.
+	// started in. When neither can be set, the restored mode stands. With
+	// an account layer only the account's mode applies (Q6): the recorded
+	// one may come from the session home's settings.
+	account := h.m.o.accountLayer() != nil
 	mode := ""
-	for _, want := range []string{s.Modes[sess.Harness], startMode} {
+	for _, want := range resumeModes(s.Modes[sess.Harness], startMode, account) {
 		if want == "" || !offers(resp.Modes, want) {
 			continue
 		}
@@ -317,7 +319,7 @@ func (h *host) resume(ctx context.Context, init acp.InitializeResponse, servers 
 		break
 	}
 	recorded := mode
-	if recorded == "" {
+	if recorded == "" && !account {
 		recorded = startMode
 	}
 	h.st.writeAgentSession(h.id, agentSession, recorded)
@@ -330,6 +332,16 @@ func (h *host) resume(ctx context.Context, init acp.InitializeResponse, servers 
 		s.Replayed = replayed
 	})
 	return ""
+}
+
+// resumeModes are the modes a resume tries in turn: the configured one,
+// then the one the original session started in, except with an account
+// layer (Q6), whose configured mode is the only one that applies.
+func resumeModes(configured, start string, account bool) []string {
+	if account {
+		return []string{configured}
+	}
+	return []string{configured, start}
 }
 
 // offers reports whether modes offers the mode id.

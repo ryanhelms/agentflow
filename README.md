@@ -10,11 +10,11 @@ in a terminal or by an AI agent in Claude Code, Codex, Grok, Cursor, Copilot or 
 
 | | |
 | --- | --- |
-| **Status** | Public and MIT-licensed. The repository moved to `ryanhelms/agentflow` on 2026-11-25, and issue and PR numbers restarted at #1; repositories that still pin the previous location move with `agentflow pin`. The plugin marketplace is now `agentflow`: [reinstall plugins installed before the rename](#reinstall-plugins-after-the-marketplace-rename). agentflow uses a Git-backed OKF knowledge bundle. The ACP platform program is running: its PRs merge into the `develop` integration branch ([docs/plans/acp-platform/](docs/plans/acp-platform/)). |
+| **Status** | Public and MIT-licensed. The repository moved to `ryanhelms/agentflow` on 2026-11-25, and issue and PR numbers restarted at #1; repositories that still pin the previous location move with `agentflow pin`. The plugin marketplace is now `agentflow`: [reinstall plugins installed before the rename](#reinstall-plugins-after-the-marketplace-rename). agentflow uses a Git-backed OKF knowledge bundle. The ACP platform program's phases are delivered ([docs/plans/acp-platform/](docs/plans/acp-platform/)); changes still merge into the `develop` integration branch first. |
 | **Owner** | Ryan Helms |
 | **Architecture** | [docs/blueprint.html](docs/blueprint.html): architecture and rollout plan |
 | **Support** | Open an issue in this repo · security issues: see [SECURITY.md](SECURITY.md) |
-| **Current release** | <!-- agentflow:version -->`v0.66.0`<!-- /agentflow:version --> · [CHANGELOG.md](CHANGELOG.md) · [all releases](https://github.com/ryanhelms/agentflow/releases) |
+| **Current release** | <!-- agentflow:version -->`v0.68.0`<!-- /agentflow:version --> · [CHANGELOG.md](CHANGELOG.md) · [all releases](https://github.com/ryanhelms/agentflow/releases) |
 
 ---
 
@@ -198,9 +198,12 @@ installed; commit it in a PR. It also replaces `.agentflow/bin/agentflow`,
 release's files, but only where a file is byte-for-byte a stock file from an older agentflow
 release. It warns about a changed file (line endings that git converted count as a
 change), a link or a linked folder and leaves it alone, and it never creates a missing
-file. `agentflow pin --check` exits 1 when the workflow or a
-stock file is behind. `agentflow doctor` reports a workflow pin that is behind, and the
-Claude Code session hook offers `/agentflow:pin` when it is. No Dependabot or GitHub App
+file. A caller workflow that is a link is left alone with a warning, and the launcher
+files are still replaced. `agentflow pin` refuses to run while `GIT_DIR` or `GIT_WORK_TREE`
+is set, because either could point it at another checkout. `agentflow pin --check` exits 1
+when the workflow or a stock file is behind. `agentflow doctor` reports a workflow pin and
+stock launcher files that are behind, and the Claude Code session hook offers
+`/agentflow:pin` when either is. No Dependabot or GitHub App
 access is needed.
 
 **Removing agentflow.** Preview the affected files with `agentflow remove --dry-run`,
@@ -470,13 +473,15 @@ Deployments and release lookup also support local JSON fixtures.
 | Task | Terminal | AI client |
 | --- | --- | --- |
 | Open the local repository console | `agentflow ui` | `agentflow_ui_open` or `/agentflow:ui` |
-| Inspect, edit and review configuration | `agentflow config OP` | `agentflow_config`, `agentflow_config_apply` |
+| Inspect, edit and review configuration | `agentflow config OP`; apply a reviewed change with `agentflow config publish` (repository) or `agentflow config save_personal` (yours) | `agentflow_config`, `agentflow_config_apply` |
 | List the settings the selected providers use, with values and sources | `agentflow config fields [--group G] [--search Q] [--modified]`, `agentflow config list --active` | `agentflow_config_fields`, `agentflow_config` with `active_only` |
 | Change settings in both layers as one confirmed save | `agentflow config set [--dry-run] [--unset KEY] KEY=VALUE...` | `agentflow_config_preview`, `agentflow_config_set` |
 | Undo (or redo) the last settings save | `agentflow config undo [--skip-conflicts]` | `agentflow_config_undo` |
 | Create a task | `agentflow task create` (`--ai --description TEXT` drafts it first) | `agentflow_ticket_create` |
+| Add a web link to a Jira issue | `agentflow task link KEY --url URL` | `agentflow_jira_remote_link` |
 | Pick up a ticket | `agentflow start` | `/agentflow:start` or "start PLAT-123" |
 | Work in a task worktree | `agentflow start KEY --worktree` | `agentflow_start` with `worktree: true` |
+| Branch from and open PRs into an integration branch such as `develop` | `worktree.base: develop` in `.agentflow/config.yml` ([Task worktrees](docs/worktrees.md#the-integration-branch)) | the same key, through `agentflow_config` |
 | Regenerate the worktree's `go.work` | `agentflow worktree go-work` | `agentflow_worktree_go_work` |
 | Clean up after the PR merges | `agentflow finish [BRANCH]` | `/agentflow:finish` |
 | Finish merged worktrees, report the rest | `agentflow sweep [--all-repos]` | `/agentflow:sweep` |
@@ -486,7 +491,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Open the develop → main release PR from a standalone terminal | `agentflow promote` | – |
 | Request a release PR from an agent session with repository opt-in | `agentflow promote`, then `agentflow promote --confirm-token OP_ID` after developer approval | [Approval and first-promotion bootstrap](docs/worktrees.md#agent-requested-promotion-prs) |
 | See the ticket context | `agentflow context` | loaded automatically at session start |
-| Track acceptance criteria | `agentflow ac`, `agentflow ac done ITEM --evidence SHA`, [`agentflow ac --ai`](#draft-a-commit-pr-or-criteria-check-with---ai) | `/agentflow:ac` |
+| Track acceptance criteria | `agentflow ac`, `agentflow ac done ITEM --evidence SHA`, `agentflow ac undo ITEM`, [`agentflow ac --ai`](#draft-a-commit-pr-or-criteria-check-with---ai) | `/agentflow:ac` |
 | Check for scope drift | `agentflow scope` | `/agentflow:scope` |
 | Comment on the task | `agentflow comment [KEY] TEXT` | `/agentflow:comment` |
 | Check for overlapping PRs | `agentflow collisions` | `/agentflow:collisions` |
@@ -527,6 +532,8 @@ Deployments and release lookup also support local JSON fixtures.
 | See or follow git and configuration events | `agentflow events [--follow] [--all-repos]` | `agentflow_events` or `/agentflow:events` |
 | End-of-day task comments | `agentflow eod post KEY=NOTE` (`agentflow ai draft eod` drafts the notes) | `/agentflow:eod` |
 | Next release version | `agentflow release plan` | "what version will this ship as?" |
+| See unreleased commits by type | `agentflow release preview` | `agentflow_release_preview` |
+| Draft an architecture decision record | `agentflow adr new TITLE` | `agentflow_adr_draft` or `/agentflow:adr` |
 
 Ask Agent Commander “Open the task management provider editor for this repo.”
 One local daemon serves your checkouts. Each clone gets a stable hostname
@@ -811,6 +818,26 @@ readiness if its other checks pass. To open a PR from that branch, supply a
 conventional title with `agentflow pr --title "feat: add quota"` or the
 `agentflow_pr_open` tool's `title` input.
 
+### Settings with no section of their own
+
+Each has a control on the **Settings** page. Repository keys go in
+`.agentflow/config.yml`, personal keys in `~/.agentflow/config.yml`.
+
+| Key | Layer | What it does |
+| --- | --- | --- |
+| `commit.types` | repository | The commit types allowed. Default: those in the [commit convention](#commit-convention) |
+| `commit.ai_trailer` | repository | `false` (default) strips known AI co-author trailers; `true` keeps them |
+| `commit.breaking_paths` | repository | Path patterns (`**` allowed) whose change makes agentflow suggest `!` and a `BREAKING CHANGE` footer |
+| `policy.test_cmd`, `policy.lint_cmd` | repository | Commands the readiness check runs with `sh` when you ask (`agentflow pr --run`), 15 minutes each |
+| `flow_map` | repository | The Jira flow map: a file in the repository, or `owner/repo@ref:path`. Default `ryanhelms/agentflow@v0:flow-map.yml` |
+| `update.track`, `update.channel` | repository | The major version to follow, and `stable` (default) or `beta` |
+| `update.pin`, `update.check_every` | repository | A fixed version, for incidents only; how often to check (default `6h`) |
+| `update.auto` | personal | `false` turns automatic update checks off |
+| `jira.site`, `jira.projects`, `confluence.site` | repository | The older form of the Jira and Confluence settings, still read when that provider is selected. `confluence.site` defaults to `jira.site` |
+| `atlassian.email` | personal | Stored but not read today: `agentflow login` takes `--email`, else git's `user.email` |
+| `ai.permissions.ask`, `ai.permissions.deny` | repository | Worktree-relative path patterns whose AI session requests always ask a person, or are always denied |
+| `ai.sessions.unasked` | personal | What happens when a harness acts inside the worktree without asking: `warn` (default) records it, `cancel` stops the session. Outside the worktree the session is always cancelled |
+
 ### Draft a commit, PR or criteria check with `--ai`
 
 Once you set a harness for the feature ([Draft with AI](#draft-with-ai)), one command
@@ -864,6 +891,11 @@ agentflow config set --dry-run autonomy.actions.commit=auto approval_window=15m
 agentflow config set autonomy.actions.commit=auto approval_window=15m
 ```
 
+When `AGENTFLOW_HOME` points somewhere else, the confirmations of `agentflow ai`
+commands (`ai run`, `ai review` and the rest) expire within your own
+`~/.agentflow` `approval_window` (5 minutes when it sets none) if that is shorter,
+and within 1 minute if agentflow cannot find your account or read that folder.
+
 `config set` saves every edit together or none of them, and always asks for
 confirmation, even under `auto` (action `console.settings`). A save that
 changes `autonomy.*` or `approval_window`, or loosens policy, also answers to
@@ -912,7 +944,9 @@ It verifies the approved tree and message before Git moves the branch.
 
 To let an agent open a draft or ready PR while keeping standalone pushes under
 review, add this repository setting to `.agentflow/config.yml` on the target
-repository’s default branch and bring that change into your checkout.
+repository’s default branch and bring that change into your checkout. The setting
+applies only to pull requests into that default branch. When `worktree.base` names
+another branch, every pull request asks for confirmation.
 
 ```yaml
 policy:
@@ -961,6 +995,12 @@ agentflow config set plugins.ci-notify.enabled=true
 asks under every approval setting, installs the plugin turned off, and checks the
 installed files against their hash before each start.
 
+**Turn on a plugin that adds an AI harness yourself.** Agentflow refuses it
+(`needs_person`) from agent sessions and AI sessions, in every agentflow home. The
+same holds for a plugin that is neither installed nor built in, and for any plugin
+while the plugin registry cannot be read.
+[Harnesses](docs/harnesses.md#only-a-person-turns-on-a-plugin-that-adds-a-harness)
+
 **Run `plugin add`, `plugin remove` and `plugin approve` yourself.** Agentflow
 refuses them from agent sessions and non-interactive shells, its Claude Code hook
 blocks agents from running them, and `--yes` does not skip their question. A process that runs as you
@@ -976,8 +1016,12 @@ it goes, for `comment` the ticket and the whole body), then asks. It refuses a
 request that does not store that summary. After you answer `y`, the console runs the
 write once, by itself, and its result appears on the timeline. `--decline` cancels
 it instead. Run it in the repository the plugin acted on, before the request
-expires, while the console that held it is still running. A console you stop waits
-up to 10 seconds for a write that is already running. No AI tool adds, removes or
+expires, while the console that held it is still running: after a restart, approving
+is refused (`daemon_restarted`) and the request is cancelled. While your personal
+`config.yml` cannot be read, no plugin starts and no plugin write runs, approved or not,
+until it reads again. A console you stop waits up to 10 seconds for a write that is already running.
+Upgrading a plugin that is turned on names each harness the new version adds or changes,
+which is available at once. No AI tool adds, removes or
 turns on a plugin. **A program plugin runs as you and is not sandboxed: add only
 plugins you trust.** [Plugins](docs/plugins.md) explains the commands, the
 permissions and how to write your own, and `examples/plugins/` has two samples.
@@ -1008,9 +1052,15 @@ show the version command and the command that probe runs. Package runners,
 interpreters and shells are never run, also with a version in the name (`python3.12`).
 `ai.harnesses.disabled` lists the harnesses agentflow ignores, and only you can take
 one off it: in Settings, or with `config set` or `config undo` in your own terminal.
-In your own `~/.agentflow` (or `~/.devflow`), only you can also add, change or remove
-a harness in `ai.harnesses.overrides`. An agent may change a display name, or offer a new harness
-that stays off until you switch it on.
+In every agentflow home outside a fixed temporary folder (`/tmp`, `/var/folders`,
+`AppData\Local\Temp`), only you can also add, change or remove a harness in
+`ai.harnesses.overrides`. An agent may change a display name, or offer a new harness
+that stays off until you switch it on. A plugin's harness may not run `ssh`,
+`docker`, `podman`, `kubectl`, `git`, `make` or `rsync` (that list holds only these
+seven; another remote or container tool is not on it). A program found under a
+common registry name (`goose`, `nova`, `bob`, `muse`, `cortex`, `cline`) is started
+only when its version matches the pinned registry entry, or when your own override
+names its command.
 [AI harnesses](docs/harnesses.md) explains the states, the checks and the
 overrides. Adding or removing an override, or changing anything in it but `name` and
 `base_name`, is a loosening change, because it can change what agentflow runs: the Save
@@ -1055,11 +1105,14 @@ control files that changed, and the prompt. Every file and command request the
 harness sends agentflow is checked: the never-list, the worktree boundary, your
 `ai.permissions.rules`, then your autonomy policy, and denied when nothing allows
 it. Control-file writes and secret-file reads always ask you, also through a link
-or, on macOS and Windows, a non-ASCII spelling; a command that sets its own
+or, on macOS and Windows, a spelling the file system could read as another name (any
+non-ASCII name except one of plain Latin letters such as `café.md`); a command that sets its own
 environment variables always asks and shows each value. `ai status`, `ai respond`
 and `ai cancel` see only the sessions of the repository you run them in. When
 `AGENTFLOW_HOME` points somewhere else, your own `~/.agentflow` settings still hold
-and can only make a session stricter. An agent can start a
+and can only make a session stricter: their shorter `keep_days`, `keep_transcripts`
+off and their `ai.sessions.modes` win, so sessions and transcripts can be deleted
+sooner. An agent can start a
 session (turn off `ai.sessions.agent_start` to stop that), but its session asks you
 for every write and command, and an agent can only reject a request, never allow
 one. **Cancel session** in the console's AI panel stops a session at once;
@@ -1180,7 +1233,8 @@ pushed there (`no_github`, `not_pushed` otherwise); no request is made without o
   [CI triage](docs/ai-ci.md)
 
 Drafts run only in a task worktree. In the primary checkout, `ai draft`, every `--ai`,
-`agentflow_ai_draft`, `ai work` and the console's Draft are refused (`primary_checkout`),
+`agentflow_ai_draft`, `ai work`, `ai review`, `agentflow_ai_review` and the console's
+Draft are refused (`primary_checkout`),
 with the feature on or off; start a task worktree first
 (`agentflow start <task> --worktree`). `ai status` still works there.
 
@@ -1417,11 +1471,17 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   checkout. [Task worktrees](docs/worktrees.md)
 - **Repository boundary.** A session changes only the repository it runs in. The pre-bash
   hook refuses `gh -R`/`--repo`, `GH_REPO`, PR URLs, `gh api repos/...` writes, `git -C`,
-  `--git-dir` and `cd DIR && git ...` that change another repository, in every mode; reads
-  stay allowed. The session-start hook exports `AGENTFLOW_SESSION_REPO`, and the
+  `--git-dir`, `cd DIR && git ...` and `cd DIR && agentflow ai cancel ...` that change
+  another repository, in every mode, also behind prefixes such as `sudo -u x` or
+  `nice -n 5`; reads stay allowed. A line too long or too deeply nested to read in linear
+  time is refused. The session-start hook exports `AGENTFLOW_SESSION_REPO`, and the
   `pre-commit` and `pre-push` hooks refuse commits and pushes from another repository's
   session. `policy.coordinator_merge` looks up the base in the PR's own repository.
-  `agentflow delegate` hands the work to a session in the other repository.
+  `agentflow delegate` hands the work to a session in the other repository. When the
+  Claude Code plugin finds no verified agentflow binary, refuses the installed one, or the
+  installed one cannot run or fails (any exit but 0 or 2), the pre-bash hook blocks every
+  shell command (exit 2) and says how to install the release in your own terminal; it
+  never runs a command unchecked. The stop hook stays open.
   With `--harness` it starts an AI session there in a new worktree, only for a
   repository you listed; every git command it runs there uses a fixed environment and
   `-c` list, so none of that repository's hooks, filters or configured programs run.
@@ -1433,7 +1493,8 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   A process running as you could still get around this on purpose. Turning off a
   plugin with a deny rule counts as loosening. A plugin starts turned off,
   its files are checked against their hash before every start, and a repository can
-  turn it off but never install or enable it. A plugin never holds a confirmation
+  turn it off but never install or enable it. Only you can turn on a plugin that adds
+  an AI harness. A plugin never holds a confirmation
   token: its writes wait for you. A program plugin gets a clean environment, which is
   not a sandbox: it runs as you. [Plugins](docs/plugins.md)
 - **AI harnesses.** Agentflow starts only a harness program that you put on your PATH
@@ -1498,22 +1559,28 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
 - **A second opinion posts nothing.** `ai review` and `agentflow_ai_review` ask only a
   harness you listed in `ai.features.review.harnesses` (in your account's own home too,
   when `AGENTFLOW_HOME` is another home), send the same filtered context a draft does,
-  and show the findings without posting them. Every refusal comes before anything is
-  sent. [AI drafts](docs/ai-drafts.md#second-opinions)
+  and show the findings without posting them. They are refused in the primary checkout
+  (`primary_checkout`), with `--dry-run` and `--send` too; `ai compare` still works
+  there. Every refusal comes before anything is sent. [AI drafts](docs/ai-drafts.md#second-opinions)
 - **Personal settings stay outside repositories.** The agentflow home (`AGENTFLOW_HOME`,
   `DEVFLOW_HOME`, or `~/.agentflow` under `$HOME`) holds your personal settings,
   provider definitions, approvals and plugins. A repository's environment (direnv, an
   editor or AI-client setting) can set those variables, so agentflow ignores a home that
   sits inside a git repository: any checkout, linked worktree or git directory, after
   following links and `..`, and a home whose location cannot be checked. It then uses
-  `~/.agentflow` of your OS account (looked up from the account, not `$HOME`) and prints
+  `~/.agentflow` of your OS account (looked up from the account, not `$HOME`: in
+  `/etc/passwd`, then through `/usr/bin/getent` by user ID for LDAP or SSSD accounts and
+  names with an `@`; the launchers do the same) and prints
   a warning on stderr, also shown by the session-start hook, that names the variable
   and how to fix it. Your account's own `~/.agentflow` is always used, also when it is a
   link into a dotfiles checkout, and so is a home inside a repository whose root is
   your account's home directory. To keep settings in a separate dotfiles checkout, link
   `~/.agentflow` (or just its `config.yml`) there instead of setting `AGENTFLOW_HOME`.
   The pre-bash, commit-msg and pre-push hooks never read the home, so they enforce the
-  same rules either way.
+  same rules either way. This check, and the cache check below, see only git
+  repositories: a folder with no `.git`, such as a zip download or another version
+  control tool's checkout, is not seen as a repository, so a home or cache inside it is
+  used. Agentflow needs git by design.
 - **The binary never comes from a repository.** The launchers, the git hooks, the
   Claude Code plugin hooks, the installers and self-update find the binary in
   `${XDG_CACHE_HOME:-~/.cache}/agentflow` (Windows: `%LOCALAPPDATA%\agentflow`). A
@@ -1521,12 +1588,13 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   inside a git working tree or git directory is never used to find or install the
   binary, after following links, and neither is one that is relative, has a `.` or `..`
   folder or cannot be checked (on Windows also one that goes through a link or
-  junction). Agentflow then uses your OS account's own cache (`~/.cache/agentflow` from
+  junction, or is on a drive that does not exist). Agentflow then uses your OS account's own cache (`~/.cache/agentflow` from
   the account, not `$HOME`; on Windows the account's local application data folder) and
   prints a warning on stderr. A cache folder reached through a link is used by its real
   path, and a dangling link counts as impossible to check. A `current` link that points
-  into a repository is not run either; a version folder directly in the cache is, even
-  when your account's home is inside another repository. The check reads only the file
+  into a repository is not run either, nor is a version folder that holds a `.git`; a
+  version folder directly in the cache is, even when your account's home is inside
+  another repository. The check reads only the file
   system, never `git`, so `GIT_DIR` and the other git variables do not change it. A cache
   inside a repository whose root is your account's home directory (a dotfiles checkout)
   is still used. Every other cache location keeps the same layout. A repository that can
@@ -1541,7 +1609,11 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   `agentflow init --force` for this: it also overwrites `.agentflow/config.yml` and the
   pinned workflow. The Claude Code and Codex plugins get the check when the plugin
   updates.
-- **Audit.** Every local and remote action is logged to `~/.agentflow/audit.log`.
+- **Audit.** Every local and remote action is logged to `~/.agentflow/audit.log`. When it
+  reaches 10 MiB it is renamed to `audit.log.1`, replacing the older one, and a new
+  `audit.log` starts, so old audit lines are deleted: enough audited calls, an agent's
+  included, push earlier lines out of both files. The limit is fixed, with no setting. A
+  link, pipe or folder at `audit.log` is never written to.
 - **Change control.** `flow-map.yml` blocks need the owning team lead's approval
   ([CODEOWNERS](CODEOWNERS)); caller workflows pin agentflow to a release
   commit SHA, and each new agentflow release reaches a repo only through a reviewed
@@ -1645,6 +1717,7 @@ components and tokens. [Website development guide](CONTRIBUTING.md#website)
 
 ```bash
 make check     # vet, race tests, golangci-lint, shellcheck, actionlint, agent docs
+make soak      # soak tests at full scale (minutes; `make test` runs them small)
 make e2e       # end-to-end Claude Code plugin test
 ```
 

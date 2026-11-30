@@ -84,11 +84,16 @@ func TestUsageLedger(t *testing.T) {
 	if len(lines) != 1 || !strings.Contains(lines[0], string(s.ID)) || !strings.Contains(lines[0], `"subject":"demo"`) || !strings.Contains(lines[0], `"code":"end_turn"`) {
 		t.Errorf("ai.usage audit lines: %q", lines)
 	}
-	if strings.Contains(string(audit), "4242") || strings.Contains(string(audit), "USD") {
+	// The cost as a JSON value or string. The bare digits would also match a
+	// timestamp (".084242Z") or an ID.
+	carriesCost := func(s string) bool {
+		return strings.Contains(s, ":0.4242") || strings.Contains(s, `"0.4242`) || strings.Contains(s, "USD")
+	}
+	if carriesCost(string(audit)) {
 		t.Errorf("cost reached audit.log: %s", audit)
 	}
 	for _, e := range r.drain() {
-		if b, _ := json.Marshal(e); strings.Contains(string(b), "4242") || strings.Contains(string(b), "USD") {
+		if b, _ := json.Marshal(e); carriesCost(string(b)) {
 			t.Errorf("cost reached an event: %s", b)
 		}
 	}

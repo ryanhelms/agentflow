@@ -123,12 +123,12 @@ func Load(home string, id ID) (Compare, error) {
 	if !ValidID(string(id)) {
 		return Compare{}, ErrNotFound
 	}
-	b, err := os.ReadFile(recordPath(home, id))
+	b, err := readRecord(home, id)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Compare{}, ErrNotFound
 	}
 	if err != nil {
-		return Compare{}, err
+		return Compare{}, fmt.Errorf("aicompare: %s: %w", id, err)
 	}
 	var c Compare
 	if err := json.Unmarshal(b, &c); err != nil {
@@ -188,6 +188,19 @@ func validRuns(c Compare) error {
 	return nil
 }
 
+// readRecord reads compare.json: the compare's folder must be a folder,
+// not a link, and the record a regular file (readRegular).
+func readRecord(home string, id ID) ([]byte, error) {
+	fi, err := os.Lstat(Dir(home, id))
+	if err != nil {
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, errNotRegular
+	}
+	return readRegular(recordPath(home, id), maxRecord)
+}
+
 func exists(home string, id ID) bool {
 	_, err := os.Lstat(Dir(home, id))
 	return err == nil
@@ -225,7 +238,10 @@ func update(home string, id ID, fn func(*Compare) error) (Compare, error) {
 }
 
 // List returns the compares of the repository whose common git directory
-// is common, newest first.
+// is common, newest first. A record that cannot be read or is refused
+// (record_changed) is listed as Invalid with its folder's ID, never
+// omitted (phase 11 P9.11): in this repository when the record names it,
+// and in every repository when its repository cannot be read from it.
 func List(home, common string) ([]Compare, error) {
 	entries, err := os.ReadDir(filepath.Join(home, "ai", "compares"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -239,8 +255,18 @@ func List(home, common string) ([]Compare, error) {
 		if !e.IsDir() || !ValidID(e.Name()) {
 			continue
 		}
-		c, err := Load(home, ID(e.Name()))
-		if err != nil || !sameDir(c.Common, common) {
+		id := ID(e.Name())
+		c, err := Load(home, id)
+		switch {
+		case errors.Is(err, ErrNotFound):
+			continue // a folder with no record is no compare
+		case err != nil:
+			if named, ok := recordRepository(home, id); ok && !sameDir(named, common) {
+				continue
+			}
+			out = append(out, Invalid(id, CodeRecord))
+			continue
+		case !sameDir(c.Common, common):
 			continue
 		}
 		out = append(out, c)
@@ -254,6 +280,28 @@ func List(home, common string) ([]Compare, error) {
 	return out, nil
 }
 
+// Invalid is the listing of a record nothing trusts: its ID, the state
+// invalid and why. No field of the file is shown.
+func Invalid(id ID, code string) Compare {
+	return Compare{ID: id, State: StateInvalid, Code: code, Runs: []Run{}}
+}
+
+// recordRepository is the common directory a refused record names, when
+// it can be read: only to list it under that repository.
+func recordRepository(home string, id ID) (string, bool) {
+	b, err := readRecord(home, id)
+	if err != nil {
+		return "", false
+	}
+	var r struct {
+		Common string `json:"common"`
+	}
+	if json.Unmarshal(b, &r) != nil || r.Common == "" || !filepath.IsAbs(r.Common) {
+		return "", false
+	}
+	return r.Common, true
+}
+
 // readRunFile reads at most max bytes of a stored run file: the start of a
 // diff, the end of a test tail. The stored text is already sanitized; it is
 // sanitized again because the file sits in a folder a same-user process
@@ -262,7 +310,13 @@ func readRunFile(home string, id ID, harness, ext string, max int, tail bool) st
 	if !validHarness(harness) {
 		return ""
 	}
-	b, err := os.ReadFile(RunFile(home, id, harness, ext))
+	if fi, err := os.Lstat(Dir(home, id)); err != nil || !fi.IsDir() {
+		return ""
+	}
+	if fi, err := os.Lstat(filepath.Dir(RunFile(home, id, harness, ext))); err != nil || !fi.IsDir() {
+		return ""
+	}
+	b, err := readRegular(RunFile(home, id, harness, ext), maxRunFile)
 	if err != nil {
 		return ""
 	}

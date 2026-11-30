@@ -87,13 +87,15 @@ func Launch(ctx context.Context, s LaunchSpec) (Process, error) {
 	closeAll(stdinR, stdoutW) // the child holds its own copies
 
 	p := &process{
-		cmd:    cmd,
-		stdin:  stdinW,
-		grace:  grace,
-		stderr: stderr,
-		exited: make(chan struct{}),
-		code:   -1,
-		drain:  drainDelay,
+		cmd:      cmd,
+		stdin:    stdinW,
+		grace:    grace,
+		stderr:   stderr,
+		exited:   make(chan struct{}),
+		code:     -1,
+		drain:    drainDelay,
+		grp:      &group{},
+		killRest: s.KillGroupOnExit,
 	}
 	if s.Limits.OrderedResponses {
 		p.drain = orderedDrainDelay
@@ -279,6 +281,9 @@ type process struct {
 
 	stopOnce sync.Once
 	stopErr  error
+
+	grp      *group // guards signals to the child's process group
+	killRest bool   // LaunchSpec.KillGroupOnExit
 }
 
 func (p *process) Conn() Conn { return p.conn }
@@ -318,7 +323,7 @@ func (p *process) Kill() error {
 		return nil
 	default:
 	}
-	err := killProcess(p.cmd.Process)
+	err := killProcess(p.cmd.Process, p.grp)
 	if errors.Is(err, os.ErrProcessDone) {
 		return nil
 	}
@@ -328,6 +333,7 @@ func (p *process) Kill() error {
 // wait reaps the child, lets the connection read what it left in the pipe,
 // ends the stderr stream and then closes exited.
 func (p *process) wait() {
+	p.grp.reap(p.cmd.Process.Pid, p.killRest)
 	err := p.cmd.Wait()
 	code := -1
 	if p.cmd.ProcessState != nil {

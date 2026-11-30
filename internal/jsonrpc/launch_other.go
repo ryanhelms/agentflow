@@ -12,4 +12,10 @@ import (
 func setProcessGroup(*exec.Cmd) {}
 
 // killProcess kills the child only.
-func killProcess(p *os.Process) error { return p.Kill() }
+func killProcess(p *os.Process, _ *group) error { return p.Kill() }
+
+// signalGroup does nothing: there are no process groups to signal.
+func signalGroup(int) error { return nil }
+
+// waitExited cannot wait without reaping here.
+func waitExited(int) bool { return false }

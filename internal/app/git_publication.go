@@ -40,6 +40,10 @@ func (a *App) branchPublication(ctx context.Context, willPush bool) (*publicatio
 }
 
 func (a *App) publicationBase(ctx context.Context, targetName string) string {
+	// worktree.base names the integration branch the pull request goes to.
+	if a.Cfg != nil && a.Cfg.Worktree.Base != "" {
+		return a.Cfg.Worktree.Base
+	}
 	prefix := "refs/remotes/" + targetName + "/"
 	if sym, err := a.Repo.Git(ctx, "symbolic-ref", "--quiet", prefix+"HEAD"); err == nil {
 		return strings.TrimPrefix(strings.TrimSpace(sym), prefix)

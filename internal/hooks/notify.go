@@ -39,14 +39,20 @@ type notifyEvent struct {
 	Payload any
 }
 
-// deliverEvents hands events to the event store of the worktree containing
-// dir through notifysock.Deliver, only when that store already exists,
-// without a warning function: git and
-// agents read hook output, so a dropped hook event is silent. Tests
+// deliverEvents delivers events within NotifyBudget (deliver). Tests
 // replace it.
 var deliverEvents = func(ctx context.Context, dir string, events ...notifyEvent) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), NotifyBudget)
 	defer cancel()
+	deliver(ctx, dir, events...)
+}
+
+// deliver hands events to the event store of the worktree containing dir
+// through notifysock.Deliver, only when that store already exists, without
+// a warning function: git and agents read hook output, so a dropped hook
+// event is silent. It stops when ctx ends; deliverEvents gives it the
+// hook's budget.
+func deliver(ctx context.Context, dir string, events ...notifyEvent) {
 	id, err := webui.IdentifyWorktree(ctx, dir)
 	if err != nil {
 		return

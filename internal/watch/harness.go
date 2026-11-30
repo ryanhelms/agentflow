@@ -299,7 +299,6 @@ func (s *HarnessSource) pass(ctx context.Context, trigger string) {
 
 	s.mu.Lock()
 	s.last, s.have = rep, true
-	s.passes++
 	s.mu.Unlock()
 
 	// The report is in place before the events, so the projection reads
@@ -310,8 +309,10 @@ func (s *HarnessSource) pass(ctx context.Context, trigger string) {
 			s.reportError(fmt.Errorf("harness events: %w", err))
 		}
 	}
+	// A pass counts as finished once its events are out (#201).
 	s.mu.Lock()
 	s.snapshot = next
+	s.passes++
 	s.mu.Unlock()
 	if len(events) > 0 && s.Store != nil {
 		stored := map[string]harness.PublishedState{}

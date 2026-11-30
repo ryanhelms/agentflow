@@ -51,6 +51,10 @@ func ErrorCode(err error) string {
 		return "invalid_token"
 	case errors.Is(err, ErrSessionReadOnly):
 		return "session_read_only"
+	case errors.Is(err, ErrDaemonRestarted):
+		return CodeDaemonRestarted
+	case errors.Is(err, ErrNeedsPerson):
+		return "needs_person"
 	default:
 		return ""
 	}

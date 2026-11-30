@@ -560,6 +560,10 @@ func runPin(ctx context.Context, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	// Refused before git runs: GIT_DIR and GIT_WORK_TREE would choose the checkout (R39).
+	if err := setup.CheckPinEnvironment(os.Getenv); err != nil {
+		return err
+	}
 	dir, _ := os.Getwd()
 	repo, err := gitx.Open(ctx, dir)
 	if err != nil {
@@ -570,6 +574,9 @@ func runPin(ctx context.Context, args []string) error {
 		return err
 	}
 	// With an error, res still lists everything pin changed before and after it.
+	if res.Warning != "" {
+		fmt.Fprintf(os.Stderr, "agentflow: %s\n", res.Warning)
+	}
 	from := res.From
 	if from == "" {
 		from = "floating refs"
@@ -601,7 +608,7 @@ func runPin(ctx context.Context, args []string) error {
 	if updated && !res.Changed {
 		fmt.Printf("Commit the launcher files on a branch as `chore: update agentflow launchers to %s` and open a PR.\n", res.To)
 	}
-	if res.File == "" && !res.Behind() {
+	if res.File == "" && res.Warning == "" && !res.Behind() {
 		fmt.Printf("The stock launcher files are up to date; this repository has no %s.\n", setup.CallerWorkflow)
 	}
 	if err != nil {
@@ -1289,6 +1296,13 @@ func runDoctor(ctx context.Context, args []string) error {
 	}
 	_, lerr := os.Stat(a.Repo.Dir + "/.agentflow/bin/agentflow")
 	report(lerr == nil, "repo launcher", ".agentflow/bin/agentflow")
+	if stale, err := setup.StaleLaunchers(a.Repo.Dir); err != nil {
+		report(false, "launcher files", err.Error())
+	} else if len(stale) > 0 {
+		report(false, "launcher files", strings.Join(stale, ", ")+" are stock files from an older release: run agentflow pin")
+	} else {
+		report(true, "launcher files", "up to date")
+	}
 	if _, err := exec.LookPath("gh"); err != nil {
 		report(false, "gh CLI", "not installed: needed for GitHub auth and update verification")
 	} else {

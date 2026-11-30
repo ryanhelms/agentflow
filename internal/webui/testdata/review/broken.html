@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" class="agentflow-ui" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A page that breaks every review rule</title>
+<link rel="stylesheet" href="/broken.css">
+<script src="/audit.js" defer></script>
+<script src="/checks.js" defer></script>
+</head>
+<body>
+<button id="nameless" type="button"><span aria-hidden="true">×</span></button>
+<input id="unlabelled" placeholder="A placeholder is not a name">
+<p id="quiet" role="status">Saved</p>
+<button id="second" type="button">Second on the page</button>
+<button id="first" type="button">First in the source</button>
+<button id="jumps" type="button" tabindex="3">Out of order</button>
+<p><button id="small" type="button">Small</button></p>
+<p id="faint">Faint text</p>
+<p id="wide">Wider than the window</p>
+<p>A <a id="inline" href="#x">link</a> in a sentence is exempt from the size rule.</p>
+<label><input id="labelled" type="checkbox"> A checkbox whose label is its target</label>
+<button id="fine" type="button">A control with nothing wrong</button>
+</body>
+</html>

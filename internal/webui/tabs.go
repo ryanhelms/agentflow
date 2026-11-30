@@ -323,7 +323,7 @@ func (s *server) tabAttach(w http.ResponseWriter, r *http.Request) {
 	// wait for an acknowledgement that never comes; refusing it makes the
 	// caller open a new tab at once. The browser attaches again once its
 	// stream delivers a snapshot.
-	if s.events == nil && !s.tabsStreamed {
+	if s.liveEvents() == nil && !s.tabsStreamed {
 		problem(w, http.StatusServiceUnavailable, "live events are not available for this console")
 		return
 	}

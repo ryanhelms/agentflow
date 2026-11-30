@@ -1,0 +1,10 @@
+/* Each rule breaks one check of audit.js (TestUIReviewAuditFindsEachRule). */
+body { margin: 0; padding: 8px 8px 200px; color: #111; background: #fff; font: 16px/1.5 sans-serif; position: relative; }
+button { min-width: 48px; min-height: 32px; }
+label { display: block; min-height: 32px; }
+input:not([type=checkbox]) { min-height: 32px; }
+#second { position: absolute; top: 120px; left: 8px; }
+#first { position: absolute; top: 60px; left: 8px; }
+#small { min-width: 0; min-height: 0; width: 20px; height: 20px; padding: 0; font-size: 6px; }
+#faint { color: #999; }
+#wide { width: 3000px; }

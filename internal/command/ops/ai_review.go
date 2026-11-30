@@ -122,6 +122,9 @@ func aiReview(ctx context.Context, a *app.App, in aiReviewIn) (any, error) {
 		return nil, aiRefused(&aisession.Refusal{Code: CodeConsoleReview, Message: "The console does not ask for second opinions.",
 			Fix: "Run agentflow ai review --with H in your own terminal; the console shows the result."})
 	}
+	if err := refuseReviewInPrimary(ctx, a); err != nil {
+		return nil, err
+	}
 	o := AIOptions(a)
 	p, err := ai.Prepare(ctx, a, o, in.request())
 	if err != nil {
@@ -146,6 +149,20 @@ func aiReview(ctx context.Context, a *app.App, in aiReviewIn) (any, error) {
 		return running, nil
 	}
 	return waitDraft(ctx, o, s.ID, p.Manifest.MaxDuration+aisession.DraftWait, running)
+}
+
+// refuseReviewInPrimary refuses a second opinion in the primary checkout
+// (owner answer Q1, phase 11): a review sends the checkout's changes to a
+// harness. It covers --dry-run, --send and agentflow_ai_review, and comes
+// before anything is gathered or sent. A nested call keeps the refusal
+// ai.Prepare gives it. ai compare is not affected.
+func refuseReviewInPrimary(ctx context.Context, a *app.App) error {
+	if ai.Nested(ctx) || a == nil || a.Repo == nil || a.Repo.Dir == "" || !ai.InPrimaryCheckout(ctx, a.Repo.Dir) {
+		return nil
+	}
+	return aiRefused(&aisession.Refusal{Code: aisession.RefusePrimaryCheckout,
+		Message: "Second opinions run only in a task worktree, never in the primary checkout.",
+		Fix:     "Run agentflow start <task> --worktree and ask for the review in the worktree it prints."})
 }
 
 func runAIReview(ctx context.Context, call command.CLICall[aiReviewIn], in aiReviewIn) error {
@@ -224,6 +241,9 @@ func showReviewPrompt(ctx context.Context, call command.CLICall[aiReviewIn], in 
 		if a, err = call.Env.Open(ctx); err != nil {
 			return err
 		}
+	}
+	if err := refuseReviewInPrimary(ctx, a); err != nil {
+		return err
 	}
 	p, err := ai.Prepare(ctx, a, AIOptions(a), in.request())
 	if err != nil {
@@ -338,8 +358,13 @@ func sendFindings(ctx context.Context, call command.CLICall[aiReviewIn], d ai.Dr
 	if s.Ceiling == "" {
 		fmt.Println("Warning: " + aiwork.PersonRulesWarning)
 	}
+	prompt, left := aiwork.FindingsPrompt(d, aisession.MaxPrompt)
+	if left > 0 {
+		// Phase 11 A.5 (D10): the turn keeps its 4 KiB cap.
+		fmt.Printf("%d of the %d findings did not fit in one turn and are left out; the turn says so. Read them all with: agentflow ai status %s\n", left, len(d.Findings), printable(string(d.Session)))
+	}
 	inv, origin := reviewSendInvoker(), call.Env.Origin(a)
-	in := aiSendIn{Session: string(s.ID), Prompt: aiwork.FindingsPrompt(d, aisession.MaxPrompt), untrusted: true}
+	in := aiSendIn{Session: string(s.ID), Prompt: prompt, untrusted: true}
 	return call.Env.Confirm(false, func(token string) (any, error) {
 		next := in
 		next.ConfirmToken = token

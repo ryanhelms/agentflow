@@ -39,6 +39,7 @@ func TestCatalogListsFieldsOfBothLayers(t *testing.T) {
 		"repo:jira.site",
 		"repo:flow_map",
 		"repo:worktree.root",
+		"repo:worktree.base",
 		"repo:worktree.go_work.use",
 		"repo:worktree.go_work.siblings",
 		// Provider selections, one for each role, devops roles included.

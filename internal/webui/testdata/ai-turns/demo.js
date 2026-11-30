@@ -33,6 +33,8 @@
   const turn1 = [item("prompt", "Make the cache keep its entries across restarts."), item("message", "I'll read the cache code first, then add a file store behind it."), item("message", "\n\nDone: the cache now writes to ~/.cache/app/entries.json and reads it at start.")];
   const turn2 = [item("prompt", "Now add a test for a restart with an empty file."), item("message", "Added TestRestartEmpty in cache_test.go. It passes.")];
   const turn3 = [item("prompt", record), item("message", "Wrote the commit message draft.")];
+  // Phase 11: each turn's prompt says its number and who asked for it.
+  [[turn1, "person"], [turn2, "person"], [turn3, "console"]].forEach(([items, requester], index) => Object.assign(items[0], {turn: index + 1, requester}));
   const raise = [item("info", "Turn 4 came from someone other than the person or agent who started the session: from this turn on, every write and command asks."), item("prompt", "Rename the store to FileStore everywhere."), item("message", "Renaming. The next write will ask you first.")];
 
   const session = (extra = {}) => ({id: id(1), harness: "claude-acp", harness_name: "Claude Agent", worktree: "~/wt/agentflow/issue-189", worktree_id: "first", branch: "issue-189-ai-turns", state: "idle", started_by: "person", client: "cli", home: "real", created_at: at(-600000),
