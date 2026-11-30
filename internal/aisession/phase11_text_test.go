@@ -115,7 +115,7 @@ func TestPhase11TokenSplitInTheMiddle(t *testing.T) {
 	for _, c := range []struct{ name, in, tail string }{
 		{"CSI reset", "x " + head + "\x1b[0m" + tail + " y", tail},
 		{"CSI colour after a full token", "x " + gh + "\x1b[31m" + tail + " y", tail},
-		{"zero-width space", "x " + gh + "​" + tail + " y", tail},
+		{"zero-width space", "x " + gh + "\u200b" + tail + " y", tail},
 		{"two splits", "x " + head + "\x1b[0m" + tail + "\x1b[1m" + "DDDDDDDDDD y", "DDDDDDDDDD"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
