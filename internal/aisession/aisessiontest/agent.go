@@ -112,7 +112,10 @@ func Install(tb testing.TB, name string, s Script) Installed {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		tb.Fatal(err)
 	}
-	body := fmt.Sprintf("#!/bin/sh\nexec %s %s %s %s %s \"$@\"\n", shq(exe), shq(jsonrpctest.ChildArg), shq(ChildMode), shq(script), shq(log))
+	// The fourth argument tells the fake whether the wrapper set GORACE
+	// (raceExitEnv), so it can leave that name out of the environment it logs.
+	body := fmt.Sprintf("#!/bin/sh\nset=-\nif [ -z \"${GORACE+x}\" ]; then GORACE=%s; export GORACE; set=%s; fi\nexec %s %s %s %s %s \"$set\" \"$@\"\n",
+		shq(raceExitValue), goraceSet, shq(exe), shq(jsonrpctest.ChildArg), shq(ChildMode), shq(script), shq(log))
 	p := filepath.Join(dir, name)
 	if err := os.WriteFile(p, []byte(body), 0o755); err != nil {
 		tb.Fatal(err)
@@ -182,10 +185,13 @@ func (l *logger) write(e LogEntry) {
 var watched = []string{"GH_TOKEN", "GITHUB_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AWS_SECRET_ACCESS_KEY", "SSH_AUTH_SOCK", "CLAUDE_CODE_SESSION_ID", "AGENTFLOW_HOME", "FAKE_AGENT_KEY"}
 
 func agent(args []string) int {
-	if len(args) < 2 {
+	if len(args) < 3 {
 		return 2
 	}
-	for _, a := range args[2:] {
+	if args[2] == goraceSet {
+		_ = os.Unsetenv("GORACE")
+	}
+	for _, a := range args[3:] {
 		if a == "--version" {
 			fmt.Println("fake-agent 1.0.0")
 			return 0
