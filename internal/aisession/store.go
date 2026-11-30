@@ -312,7 +312,7 @@ func (s *fileStore) CreateGroup(ss []Session, prompt string, caps Caps) ([]Sessi
 	out := make([]Session, 0, len(ss))
 	for _, sess := range ss {
 		limit := MaxPrompt
-		if sess.IsDraft() {
+		if sess.IsDraft() || sess.Feature != "" {
 			limit = MaxItemText // the manifest as text, not the prompt
 		}
 		if _, err := s.Append(sess.ID, Item{Kind: ItemPrompt, Text: Sanitize(prompt, limit)}); err != nil {

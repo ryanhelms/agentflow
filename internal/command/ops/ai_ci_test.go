@@ -5,14 +5,21 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/ryanhelms/agentflow/internal/ai"
+	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/aiwork"
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/command/commandtest"
+	"github.com/ryanhelms/agentflow/internal/command/ops"
 	"github.com/ryanhelms/agentflow/internal/config"
 )
 
@@ -76,19 +83,36 @@ func TestCIWorkPackage(t *testing.T) {
 	}
 }
 
-// A person with no session in the worktree is routed to a new session,
-// which is not delivered yet: refused no_session before anything is read
-// from GitHub or sent.
-func TestCIDraftNewSessionRefused(t *testing.T) {
-	r := newDraftOps(t, config.Autonomy{})
-	if out, err := exec.Command("git", "-C", r.wt, "remote", "add", "origin", "https://github.com/o/r.git").CombinedOutput(); err != nil {
-		t.Fatalf("%v %s", err, out)
+// A person with no session in the worktree is routed to a new session:
+// the dry run shows the new route and the session's confirm ceiling, and
+// the run starts an ai run session at that ceiling whose turn 1 answer is
+// the draft. Under the person's auto it still asks (Force).
+func TestCIDraftStartsANewSession(t *testing.T) {
+	r := newDraftOps(t, config.Autonomy{Local: config.Auto, Remote: config.Auto, Actions: map[string]config.Level{ops.ActionDraft: config.Auto}})
+	routeCI(t, r.home)
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", r.wt}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
 	}
+	git("remote", "add", "origin", "https://github.com/o/r.git")
+	head := git("rev-parse", "HEAD")
+	git("update-ref", "refs/remotes/origin/"+git("symbolic-ref", "--short", "HEAD"), "HEAD")
+	t.Setenv("GH_TOKEN", "fixture-token")
 	previous := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = previous })
 	http.DefaultTransport = roundTrip(func(req *http.Request) (*http.Response, error) {
-		t.Errorf("request %s", req.URL)
-		return nil, fmt.Errorf("no network in tests")
+		body := "[]"
+		switch req.URL.Path {
+		case "/repos/o/r/commits/" + head + "/check-runs":
+			body = fmt.Sprintf(`{"total_count":1,"check_runs":[{"id":77,"name":"test","head_sha":%q,"conclusion":"failure","app":{"slug":"github-actions"},"check_suite":{"id":9},"output":{"title":"1 failed","summary":"TestQuota failed"}}]}`, head)
+		case "/repos/o/r/check-runs/77/annotations":
+		default:
+			return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader("{}")), Header: http.Header{}, Request: req}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: req}, nil
 	})
 	person(t)
 	a, err := app.Open(t.Context(), r.wt, "cli")
@@ -96,8 +120,67 @@ func TestCIDraftNewSessionRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, inv := recording()
-	err = taskRun(t, &commandtest.Env{App: a}, inv, "ai", "draft", "ci", "--yes")
-	if err == nil || !strings.Contains(err.Error(), "no_session") && !strings.Contains(err.Error(), "none is active here") {
-		t.Fatalf("err = %v", err)
+
+	dry := &commandtest.Env{App: a}
+	if err := taskRun(t, dry, inv, "ai", "draft", "ci", "--dry-run", "--json"); err != nil {
+		t.Fatal(err)
+	}
+	var sum ops.AIDraftSummary
+	if err := json.Unmarshal(dry.Out.Bytes(), &sum); err != nil || sum.Route.Target != aiwork.New || sum.Start == nil ||
+		sum.Start.Ceiling != aisession.CeilingConfirm || sum.Harness != "drafter" || sum.Feature != ai.FeatureCI {
+		t.Fatalf("dry run %s (%v)", dry.Out.String(), err)
+	}
+	if r.sessions(t) != 0 {
+		t.Fatal("the dry run started a session")
+	}
+
+	// Under auto, with no --yes and no answer, nothing starts.
+	none := &commandtest.Env{App: a}
+	if err := taskRun(t, none, inv, "ai", "draft", "ci", "--json"); err == nil && r.sessions(t) != 0 {
+		t.Fatalf("started without a confirmation: %s", none.Out.String())
+	}
+	if r.sessions(t) != 0 {
+		t.Fatal("a session started without a confirmation")
+	}
+
+	env := &commandtest.Env{App: a, Answer: true}
+	if err := taskRun(t, env, inv, "ai", "draft", "ci", "--json", "--yes"); err != nil {
+		t.Fatal(err)
+	}
+	var d ops.AIDraftResult
+	if err := json.Unmarshal(env.Out.Bytes(), &d); err != nil || d.Turn != 1 || d.Route.Target != aiwork.New || d.Feature != ai.FeatureCI || d.State != ai.DraftReady {
+		t.Fatalf("answer %s (%v)", env.Out.String(), err)
+	}
+	s, _, err := aisession.NewManager(ops.AIOptions(a)).Get(t.Context(), d.Session)
+	if err != nil || s.Kind != "" || s.Feature != "ci" || s.Ceiling != aisession.CeilingConfirm || s.StartedBy.Kind != aisession.RequesterPerson {
+		t.Fatalf("session %+v (%v)", s, err)
+	}
+	r.d.Wait(t, d.Session, 60*time.Second)
+}
+
+// routeCI routes the ci feature to the test's harness in config.yml.
+func routeCI(t *testing.T, home string) {
+	t.Helper()
+	path := filepath.Join(home, "config.yml")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	aiSec, _ := doc["ai"].(map[string]any)
+	features, _ := aiSec["features"].(map[string]any)
+	if features == nil {
+		features = map[string]any{}
+		aiSec["features"] = features
+	}
+	features["ci"] = map[string]any{"harness": "drafter"}
+	if b, err = yaml.Marshal(doc); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

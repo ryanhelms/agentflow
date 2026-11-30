@@ -92,6 +92,9 @@ type AIDraftRunning struct {
 	Route   *aiwork.Route `json:"route,omitempty"` // phase 10A, additive
 	// foreground: the caller hosts the session (a person at a terminal).
 	foreground bool
+	// work: a new session for routed work (New): hosted with its asks,
+	// and its draft is turn 1's.
+	work bool
 }
 
 // aiRefused shows a refusal with its code and fix, as the session
@@ -207,12 +210,10 @@ func aiDraft(ctx context.Context, a *app.App, in aiDraftIn) (any, error) {
 		// A follow-up is not a start: no draft caps, no draft session.
 		p, err = ai.PrepareTurn(ctx, a, o, in.request())
 	case aiwork.New:
-		// Work that edits, for a person with no session here: a new session
-		// that asks before each write. Not delivered yet (ADR "Phase 10B
-		// amendments from the lanes", row 6), so nothing is gathered.
-		return nil, aiRefused(&aisession.Refusal{Code: codeNoSession,
-			Message: "CI triage fixes the failure in the session working in this worktree, and none is active here.",
-			Fix:     "Ask from your agent session with agentflow ai work ci, or read the checks with agentflow status and fix them yourself."})
+		// Work that edits, for a person with no session here: a new ai run
+		// session that asks before each write (ADR "Phase 10B amendments
+		// from the lanes", row 6).
+		return aiDraftNew(ctx, a, o, in, rt)
 	default:
 		return nil, fmt.Errorf("ai draft: route %s is not a draft", rt.Target)
 	}
@@ -328,9 +329,79 @@ func waitTurnDraft(ctx context.Context, a *app.App, o aisession.Options, q AIDra
 	}
 }
 
-// codeNoSession refuses edit work routed to a new session, which is not
-// delivered yet.
-const codeNoSession = "no_session"
+// aiDraftNew starts a new session for edit work routed to New: the work
+// with its fix task and edit frame (PrepareTurn), sent as the first turn
+// of an ai run session with the confirm ceiling, which the session
+// manager sets for every such start. It always asks first, as ai run does,
+// and its answer is turn 1's draft.
+func aiDraftNew(ctx context.Context, a *app.App, o aisession.Options, in aiDraftIn, rt aiwork.Route) (any, error) {
+	p, err := ai.PrepareTurn(ctx, a, o, in.request())
+	if err != nil {
+		return nil, aiRefused(err)
+	}
+	harnessID, err := ai.Route(a.User, ai.FeatureID(in.Feature))
+	if err != nil {
+		return nil, aiRefused(err)
+	}
+	foreground := in.foreground && isPerson(ctx)
+	m := aiManagerOf(o)
+	req := aisession.StartRequest{Harness: harnessID, Dir: a.Repo.Dir, Detach: !foreground,
+		Work: &aisession.WorkStart{Feature: in.Feature, Prompt: p.Prompt(), Targets: p.Targets()}}
+	plan, err := m.Prepare(ctx, req)
+	if err != nil {
+		return nil, aiRefused(err)
+	}
+	man := p.Manifest
+	man.Harness, man.HarnessName, man.Version, man.Path = plan.Harness, plan.HarnessName, plan.Version, plan.Path
+	man.MaxDuration = plan.Limits.MaxDuration
+	summary := AIDraftSummary{Manifest: man, Route: rt, Start: &plan}
+	if in.DryRun {
+		return summary, nil
+	}
+	// A new session that can write always asks, as ai run does, under
+	// every autonomy level.
+	pending, err := a.GateOperation(app.OperationGate{Class: policy.Remote, Action: ActionDraft, Summary: summary, Token: in.ConfirmToken, Force: true})
+	if err != nil || pending != nil {
+		return pending, err
+	}
+	req.Work.Record = ai.Record(man)
+	s, err := m.Start(ctx, req)
+	if err != nil {
+		return nil, aiRefused(err)
+	}
+	running := AIDraftRunning{Session: s.ID, State: "running", Next: "agentflow ai status " + string(s.ID), Route: &rt, foreground: foreground, work: true}
+	if foreground || consoleClick(ctx) {
+		// A person at a terminal hosts it next, with its asks; the
+		// console's draft arrives over the stream.
+		return running, nil
+	}
+	q := AIDraftQueued{Session: s.ID, Turn: 1, State: "queued", Feature: in.Feature, Route: rt, Next: running.Next}
+	return waitTurnDraft(ctx, a, o, q, man.MaxDuration)
+}
+
+// printStart shows what a new session for routed work is allowed: its
+// ceiling, environment, MCP server and changed control files.
+func printStart(w io.Writer, plan aisession.Plan) {
+	fmt.Fprintf(w, "Session:   a new session in this worktree; every write and command asks you (%s ceiling)\n", printable(plan.Ceiling))
+	fmt.Fprintf(w, "Command:   %s %s\n", printable(plan.Path), printable(strings.Join(plan.Args, " ")))
+	fmt.Fprintf(w, "Home:      %s\n", printable(plan.Home))
+	fmt.Fprintf(w, "Variables: %s\n", printable(strings.Join(plan.EnvNames, " ")))
+	if len(plan.CredentialEnv) > 0 {
+		fmt.Fprintf(w, "Sign-in variables passed to the harness: %s\n", printable(strings.Join(plan.CredentialEnv, " ")))
+	}
+	switch {
+	case plan.MCP:
+		fmt.Fprintln(w, "MCP:       agentflow's read-only tools")
+	case plan.MCPSkipped != "":
+		fmt.Fprintf(w, "MCP:       none (%s)\n", printable(plan.MCPSkipped))
+	}
+	if len(plan.ControlFiles) > 0 {
+		fmt.Fprintln(w, "Warning: these control files changed; the harness loads them when it starts:")
+		for _, f := range plan.ControlFiles {
+			fmt.Fprintf(w, "  %s\n", printable(f))
+		}
+	}
+}
 
 // AIDraftSummary is ai.draft's confirmation summary: the manifest, where
 // the draft goes, and for a session a person started the warning of owner
@@ -339,6 +410,9 @@ type AIDraftSummary struct {
 	ai.Manifest
 	Route   aiwork.Route `json:"route"`
 	Warning string       `json:"warning,omitempty"`
+	// Start is the new session's plan for a draft routed to New (phase
+	// 10B, additive): what the session may use, and its ceiling.
+	Start *aisession.Plan `json:"start,omitempty"`
 }
 
 // AIDraftResult is a finished draft with its route (phase 10A, additive).
@@ -488,6 +562,9 @@ func runAIDraft(ctx context.Context, call command.CLICall[aiDraftIn], in aiDraft
 				return err
 			}
 		}
+		if v.work {
+			return hostWork(ctx, a, v.Session)
+		}
 		d, err := hostDraft(ctx, a, v.Session)
 		if err != nil {
 			return err
@@ -561,6 +638,9 @@ func confirmDraft(yes bool, run func(token string) (any, error)) (any, error) {
 	if json.Unmarshal(b, &sum) == nil && sum.Route.Target != "" {
 		printRoute(os.Stderr, sum)
 	}
+	if sum.Start != nil {
+		printStart(os.Stderr, *sum.Start)
+	}
 	if !yes && !strings.HasPrefix(strings.ToLower(askLine("Send this to "+printable(m.HarnessName)+"? [y/N]: ")), "y") {
 		return nil, errors.Join(errors.New("cancelled: nothing was sent"), p.Cancel())
 	}
@@ -602,6 +682,23 @@ func hostDraft(ctx context.Context, a *app.App, id aisession.ID) (ai.Draft, erro
 		return ai.Draft{Session: id, State: ai.DraftFailed, Code: "no_result"}, nil
 	}
 	return d, nil
+}
+
+// hostWork hosts a person's new session for routed work in this process,
+// with its asks, then prints turn 1's draft.
+func hostWork(ctx context.Context, a *app.App, id aisession.ID) error {
+	if err := hostForeground(ctx, a, id); err != nil {
+		return err
+	}
+	_, raw, err := aiManagerOf(AIOptions(a)).TurnDraft(ctx, id, 1)
+	if err != nil {
+		return err
+	}
+	var d ai.Draft
+	if raw == nil || json.Unmarshal(raw, &d) != nil {
+		d = ai.Draft{Session: id, State: ai.DraftFailed, Code: "no_result", Candidates: []ai.Candidate{}}
+	}
+	return printDraftResult(os.Stdout, d)
 }
 
 // printManifest shows what a draft sends: sources, sizes, exclusions and

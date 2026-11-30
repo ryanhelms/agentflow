@@ -72,7 +72,7 @@ never applies, writes or tests anything for CI triage.
 | An agent: `ai work ci` or `agentflow_ai_work {feature: ci}` | A work package: the checks as data and the task to fix them. The agent edits its own worktree. agentflow checks none of those edits. |
 | An agent: `agentflow_ai_draft {feature: ci}` | A draft in a fresh session that cannot write: an explanation only. |
 | Your terminal or the console, with an agentflow session active in the worktree | The request becomes that session's next turn, under its own rules. A session you started uses your allow rules, so the CI text can make it write without asking; the confirmation says so. |
-| Your terminal, with no agentflow session active | Refused `no_session` for now. A new session that asks before each write is not delivered yet. Ask from your agent with `ai work ci`, or read the checks with `agentflow status` and fix them yourself. |
+| Your terminal or the console, with no agentflow session active | A new session in the worktree, with the `ci` feature's harness. It always asks you first, under every autonomy level, and shows what the session may use. Every write and command then asks you, your allow rules included; writes into `.git` are denied. Its first answer is the draft. At a terminal the session runs in the foreground and asks there; from the console it runs in the background and asks in the AI panel. |
 | The primary checkout | Refused `primary_checkout`: run `agentflow start <task> --worktree` first. |
 
 A draft's answer is a summary and findings, read on the same rules as a second opinion
