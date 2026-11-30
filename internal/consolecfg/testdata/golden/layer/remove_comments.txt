@@ -1,0 +1,132 @@
+--- remove task_management.settings.repository
+# repository settings
+agentflow: 1
+# Task settings
+task_management:
+  provider: github-issues # chosen by the team
+  settings:
+    # about the labels, after a blank line, hung below repository
+
+    # labels we add
+    labels: [agentflow]
+    # a note at the end of settings
+# Commit rules
+commit:
+  # no keys yet
+  require_key: false # until Jira
+  subject_max: 60
+list:
+  - one
+  # about two, hung below one
+
+  - two
+# trailing comment
+--- remove task_management.settings.labels
+# repository settings
+agentflow: 1
+# Task settings
+task_management:
+  provider: github-issues # chosen by the team
+  settings:
+    # the repository of the issues
+    repository: example/console
+    # about the labels, after a blank line, hung below repository
+
+    # a note at the end of settings
+# Commit rules
+commit:
+  # no keys yet
+  require_key: false # until Jira
+  subject_max: 60
+list:
+  - one
+  # about two, hung below one
+
+  - two
+# trailing comment
+--- remove task_management.settings
+# repository settings
+agentflow: 1
+# Task settings
+task_management:
+  provider: github-issues # chosen by the team
+# Commit rules
+commit:
+  # no keys yet
+  require_key: false # until Jira
+  subject_max: 60
+list:
+  - one
+  # about two, hung below one
+
+  - two
+# trailing comment
+--- remove commit.require_key
+# repository settings
+agentflow: 1
+# Task settings
+task_management:
+  provider: github-issues # chosen by the team
+  settings:
+    # the repository of the issues
+    repository: example/console
+    # about the labels, after a blank line, hung below repository
+
+    # labels we add
+    labels: [agentflow]
+    # a note at the end of settings
+# Commit rules
+commit:
+  subject_max: 60
+list:
+  - one
+  # about two, hung below one
+
+  - two
+# trailing comment
+--- remove list.0
+# repository settings
+agentflow: 1
+# Task settings
+task_management:
+  provider: github-issues # chosen by the team
+  settings:
+    # the repository of the issues
+    repository: example/console
+    # about the labels, after a blank line, hung below repository
+
+    # labels we add
+    labels: [agentflow]
+    # a note at the end of settings
+# Commit rules
+commit:
+  # no keys yet
+  require_key: false # until Jira
+  subject_max: 60
+list:
+  # about two, hung below one
+  - two
+# trailing comment
+--- remove agentflow
+# Task settings
+task_management:
+  provider: github-issues # chosen by the team
+  settings:
+    # the repository of the issues
+    repository: example/console
+    # about the labels, after a blank line, hung below repository
+
+    # labels we add
+    labels: [agentflow]
+    # a note at the end of settings
+# Commit rules
+commit:
+  # no keys yet
+  require_key: false # until Jira
+  subject_max: 60
+list:
+  - one
+  # about two, hung below one
+
+  - two
+# trailing comment

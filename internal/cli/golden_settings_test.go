@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -58,4 +59,27 @@ func TestGoldenProviderSwitch(t *testing.T) {
 		t.Errorf("config list changed without --active")
 	}
 	g.check("config_switch/undo.txt", g.run("", "config", "undo", "--yes"))
+}
+
+// TestGoldenSwitchWarnings pins two warnings of a provider switch: a kept
+// repository value that changes meaning (S.2), and a required setting that
+// only the person's own provider definitions give (S.1).
+func TestGoldenSwitchWarnings(t *testing.T) {
+	g := goldenConfigRepo(t)
+	const source = "agentflow: 1\ncommit: {require_key: false}\ntask_management:\n  provider: github-issues\n  settings:\n    repository: example/console\n"
+	if err := os.WriteFile(consolecfg.MainFile, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	goldenGit(t, ".", "switch", "-q", "-c", "task-1")
+	g.check("config_switch/keeps_repository.txt", g.run("", "config", "set", "--dry-run", "--mode", "worktree", "task_management.provider=repository"))
+
+	providers := filepath.Join(os.Getenv("AGENTFLOW_HOME"), "providers")
+	if err := os.MkdirAll(providers, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	definition := "version: 1\nproviders:\n  jira:\n    task_management:\n      settings: {site: \"https://example.atlassian.net\"}\n"
+	if err := os.WriteFile(filepath.Join(providers, "jira.yml"), []byte(definition), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g.check("config_switch/only_personal.txt", g.run("", "config", "set", "--dry-run", "--mode", "worktree", "task_management.provider=jira"))
 }

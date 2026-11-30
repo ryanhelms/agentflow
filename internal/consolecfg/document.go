@@ -418,9 +418,49 @@ func applyYAML(doc *yaml.Node, edit fieldMutation) {
 		width = 2
 	}
 	if v == nil {
+		keepFootComments(p, i, width)
 		p.Content = slices.Delete(p.Content, i, i+width)
 	} else {
 		p.Content[i+width-1] = v
+	}
+}
+
+// keepFootComments keeps the comments the parser hung below the entry at i
+// (width nodes) that is about to be removed: yaml.v3 hangs a comment that
+// stands above the next key, after a blank line, below the previous entry
+// instead. They move to the next entry's head, or below the previous entry
+// when the removed one was last, so removing a key keeps the comments of the
+// keys that stay (ADR "Phase 11", S.3). The removed entry's own head and line
+// comments go with it.
+func keepFootComments(p *yaml.Node, i, width int) {
+	var foot []string
+	for _, n := range p.Content[i : i+width] {
+		if n.FootComment != "" {
+			foot = append(foot, n.FootComment)
+		}
+	}
+	if len(foot) == 0 {
+		return
+	}
+	text := strings.Join(foot, "\n\n")
+	switch {
+	case i+width < len(p.Content):
+		next := p.Content[i+width]
+		if next.HeadComment != "" {
+			text += "\n\n" + next.HeadComment
+		}
+		next.HeadComment = text
+	case i > 0:
+		prev := p.Content[i-width]
+		if prev.FootComment != "" {
+			text = prev.FootComment + "\n\n" + text
+		}
+		prev.FootComment = text
+	default:
+		if p.FootComment != "" {
+			text = p.FootComment + "\n\n" + text
+		}
+		p.FootComment = text
 	}
 }
 

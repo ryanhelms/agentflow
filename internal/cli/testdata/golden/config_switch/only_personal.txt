@@ -1,0 +1,9 @@
+$ agentflow config set --dry-run --mode worktree task_management.provider=jira
+--- stdout
+repo:task_management.provider: "github-issues" → "jira"
+Removed, because the new provider does not use them:
+repo:task_management.settings.repository: "example/console" → (removed)
+warning reference repo:task_management.settings.site: Only your own provider definitions, in your agentflow home, set task_management.settings.site. They are not in the repository, so teammates and CI will not have this value. Set it in this change too.
+info applies repo:task_management.provider: Running agent sessions keep the old value until they restart.
+repository: worktree task-1
+status: ok
