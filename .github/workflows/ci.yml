@@ -68,13 +68,17 @@ jobs:
         with:
           go-version-file: go.mod
       # Packages left out until their Windows failures are fixed:
-      #   internal/harness, internal/harness/harnessdef (#242); internal/cli (#243).
+      #   internal/harness (#242: the fake harness does not run on Windows); internal/cli (#243).
       - name: Go tests on Windows
         run: >-
           go test -count=1
           ./internal/aisession/...
           ./internal/update/... ./internal/setup/...
           ./internal/harness/acpregistry ./internal/harness/harnesstest
+          ./internal/harness/harnessdef
+      # #119.4: the copied sign-in command's PowerShell form, through PowerShell's parser.
+      - name: Sign-in command round-trips through PowerShell
+        run: go test -count=1 -run '^TestSignInPowerShellRoundTrips$' ./internal/harness
 
   convention:
     # agentflow's own repo follows the commit convention it ships. Keys are optional here

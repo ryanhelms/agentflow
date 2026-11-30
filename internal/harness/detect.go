@@ -262,6 +262,7 @@ func (d *detector) harness(ctx context.Context, st settings, def Layered, f foun
 		probeAllowed = false
 	}
 	found := isFound && f.Path != ""
+	amb := ambiguityOf(def)
 	var rec *ProbeRecord
 	if found {
 		h.Path = Tilde(f.Path)
@@ -272,7 +273,7 @@ func (d *detector) harness(ctx context.Context, st settings, def Layered, f foun
 		case pluginRefused && (rec == nil || rec.Status == ProbeNone):
 			h.Probe = Probe{Status: ProbeRefused, Code: CodePluginLaunch}
 		case probeAllowed && d.shouldProbe(o, rec, now):
-			r, err := d.probe(ctx, st, f, o, rec, now)
+			r, err := d.probe(ctx, st, f, o, rec, amb, now)
 			if err != nil {
 				return Harness{}, err
 			}
@@ -297,6 +298,10 @@ func (d *detector) harness(ctx context.Context, st settings, def Layered, f foun
 	state, code := Resolve(ResolveInput{
 		Kind: h.Kind, Found: found, BaseFound: f.BaseFound != nil, Record: rec,
 		Version: h.Version, MinVersion: dd.MinVersion, Auth: h.Auth, ProbeCode: h.Probe.Code,
+		// R37: once a version was tried, a program under an ambiguous name
+		// whose version does not match is incompatible, whatever an older
+		// record says.
+		Ambiguous: rec != nil && amb.refuses(h.Version),
 	})
 	h.State, h.Code = state, code
 	h.Fix = FixFor(FixInput{Harness: h, Definition: dd, Entry: def.Entry, Platform: d.o.Platform, ProbeTimeout: st.timeout, Windows: isWindows()})
@@ -326,7 +331,7 @@ func (d *detector) shouldProbe(o DetectOptions, rec *ProbeRecord, now time.Time)
 
 // probe runs the version command, initialize and, when allowed, the sign-in
 // check, and stores the record.
-func (d *detector) probe(ctx context.Context, st settings, f found, o DetectOptions, prev *ProbeRecord, now time.Time) (ProbeRecord, error) {
+func (d *detector) probe(ctx context.Context, st settings, f found, o DetectOptions, prev *ProbeRecord, amb ambiguity, now time.Time) (ProbeRecord, error) {
 	select {
 	case probeSlots <- struct{}{}:
 	case <-ctx.Done():
@@ -337,6 +342,13 @@ func (d *detector) probe(ctx context.Context, st settings, f found, o DetectOpti
 	version, versionCode, err := runVersion(ctx, st.home, f)
 	if err != nil {
 		return ProbeRecord{}, err
+	}
+	if amb.refuses(version) {
+		// R37: not the program the registry names, or not shown to be.
+		// Neither initialize nor the sign-in check starts it.
+		r := ProbeRecord{ID: f.ID, Identity: f.Identity, Version: version, VersionCode: versionCode, Status: ProbeNone, Code: CodeNotProbed, ProbedAt: now}
+		_ = d.o.Store.Put(r) // best effort, as below
+		return r, nil
 	}
 	r := d.o.Prober.Probe(ctx, f.Found, st.timeout)
 	r.ID, r.Identity = f.ID, f.Identity

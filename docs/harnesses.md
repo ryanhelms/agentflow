@@ -71,6 +71,12 @@ in, signed out or unknown) and the time, never the command's output. You can add
 status command for another harness in your own overrides; a repository, a plugin
 and the registry cannot.
 
+`claude auth status` exiting 1 counts as signed out only when its output has the
+line `"authMethod": "none",`. Agentflow takes that line from the field values the
+Claude Code CLI reference documents; it was never checked against the real CLI. If
+the CLI prints its JSON in another format, or prints anything else, the answer is
+`unknown`, not signed out.
+
 Other harnesses show sign-in `unknown` with their own ways to sign in. `unknown`
 does not mean signed out. If a variable such as `ANTHROPIC_API_KEY` is set,
 agentflow reports `unknown`, not signed out, because you may sign in with it.
