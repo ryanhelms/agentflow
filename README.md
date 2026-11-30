@@ -695,7 +695,12 @@ choose **Send** or **Discard**; **Send** answers only after it has stood still f
 a moment, and is absent when the page cannot show the whole list. Next to **Send**
 the page shows where the draft would run, which harness gets the data and what
 asks you first; a draft sent into a session you started also shows that session's
-allow-rules warning, and waits for the session's current turn. A draft session
+allow-rules warning, and waits for the session's current turn. When **Send** would
+start a new session in the worktree, the page says so and shows that session
+first: the control files that changed (a warning), the program and its arguments,
+the home folder, the names of the variables and sign-in variables it gets, and
+its MCP server. Without that list, or when the page cannot show all of it, there
+is no **Send**: use `agentflow ai draft` in a terminal. A draft session
 shows as it runs and can be cancelled. A draft that a turn of a running session
 wrote appears once it is written, with no **Cancel draft**: cancelling it would stop
 the session. Each draft has a **Where this draft ran** box: a fresh draft session or
@@ -736,16 +741,21 @@ a link.
 failure triages drafted in this repository. You request one under **Draft with AI**, like
 any other draft; the panel is where you read it.
 
-- A standup summary shows its report, with **Copy text**.
+- A standup summary shows its report, with **Copy text**. A text longer than 16 KiB
+  is cut, and the page and the copy button say so.
 - End-of-day notes show each note and the command that posts them, quoted for bash,
-  zsh and fish. Nothing is posted until you run it; on Windows the page offers no
-  command.
+  zsh and fish. Nothing is posted until you run it. The page offers the command
+  only when it is `agentflow eod post` followed only by `KEY=NOTE` words, and
+  never on Windows.
 - A CI failure triage shows its summary and findings, each with its severity, file and
   line. **Where the work went** says whether a fresh draft session, the session already
   running in the worktree or a new session received it, warns when that session uses
   your allow rules, and lists the files that session changed.
 - The page posts nothing and changes no file. A report, a note and a finding are the
   model's words: plain text in a box that says so, and no address in them is a link.
+
+When the console's daemon is too old to send drafts, the panel says so and tells you
+to update Agentflow, instead of saying that nothing was drafted.
 
 The draft view shows the same report in the draft's result.
 [Reports view design](docs/design/ui/ai-report.md)
