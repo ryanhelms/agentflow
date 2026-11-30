@@ -61,8 +61,11 @@ func (g *Gate) Dir() string { return g.auditDir }
 
 // currentPluginHost is the instance ID of the running plugin host, or ""
 // when none is recorded or the record is not a small regular file.
-func currentPluginHost(home string) string {
-	path := filepath.Join(ApprovalsDir(home), pluginHostFile)
+func currentPluginHost(home string) string { return currentPluginHostIn(ApprovalsDir(home)) }
+
+// currentPluginHostIn is currentPluginHost for the approvals folder dir.
+func currentPluginHostIn(dir string) string {
+	path := filepath.Join(dir, pluginHostFile)
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 128 {
 		return ""

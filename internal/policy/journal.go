@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -34,6 +35,12 @@ type JournalRecord struct {
 	// RequestedBy is the client whose call created the record, for example
 	// "plugin:ci-notify". Records written before it existed have none.
 	RequestedBy string `json:"requested_by,omitempty"`
+	// DaemonRestarted is true for a plugin's pending request whose plugin
+	// host is gone (pluginHostGone), so approving it would run nothing
+	// (R40). ListJournal sets it; it is never read from the file.
+	DaemonRestarted bool `json:"daemon_restarted,omitempty"`
+	// requestHost is the record's request.host (PluginRequest.Host).
+	requestHost string
 }
 
 // ReadJournalRecord reads the record file at path. The file must be named
@@ -57,8 +64,20 @@ func ReadJournalRecord(path string) (JournalRecord, error) {
 	if err != nil {
 		return r, err
 	}
+	var host struct {
+		Request *struct {
+			Host string `json:"host"`
+		} `json:"request"`
+	}
 	if err := json.Unmarshal(b, &r); err != nil {
 		return JournalRecord{}, fmt.Errorf("approval record %q: %w", m[2], err)
+	}
+	if err := json.Unmarshal(b, &host); err != nil {
+		return JournalRecord{}, fmt.Errorf("approval record %q: %w", m[2], err)
+	}
+	r.DaemonRestarted = false
+	if host.Request != nil {
+		r.requestHost = host.Request.Host
 	}
 	if r.OperationID != m[2] {
 		return JournalRecord{}, fmt.Errorf("approval record %q: operation ID does not match its name", m[2])
@@ -79,6 +98,7 @@ func ListJournal(dir, scopeKey string, since time.Time) ([]JournalRecord, error)
 		return nil, err
 	}
 	var out []JournalRecord
+	current := currentPluginHostIn(dir)
 	for _, e := range list {
 		m := journalNameRe.FindStringSubmatch(e.Name())
 		if m == nil || m[1] != scopeKey {
@@ -91,6 +111,7 @@ func ListJournal(dir, scopeKey string, since time.Time) ([]JournalRecord, error)
 		if err != nil || r.State == prepared {
 			continue
 		}
+		r.DaemonRestarted = strings.HasPrefix(r.RequestedBy, PluginClientPrefix) && pluginHostGone(r.State, safeLine(r.requestHost), current)
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool {

@@ -78,9 +78,13 @@ func pluginsStateOf(ctx context.Context, rt pluginsRuntime, root string) (Plugin
 	if err != nil {
 		return st, err
 	}
+	// The host reloads on the same config.layer.changed event that rebuilds
+	// this state, and no event follows its reload, so the projection reads
+	// the personal layer itself rather than the host's reason, which may
+	// not be set yet or may be stale.
 	personal, err := rt.layers.Personal(ctx)
 	if err != nil {
-		return st, err
+		st.Held = heldReason(err)
 	}
 	var disabled []string
 	if root != "" {
@@ -104,6 +108,12 @@ func pluginsStateOf(ctx context.Context, rt pluginsRuntime, root string) (Plugin
 		}
 	}
 	return st, nil
+}
+
+// heldReason is why plugin writes are held while the personal layer cannot
+// be read, in the plugin host's words (Host.ConfigProblem) for err.
+func heldReason(err error) string {
+	return plugin.SafeText("the personal config.yml cannot be read, so no plugin starts and every plugin write is held until it can: "+err.Error(), bus.MaxPayloadText)
 }
 
 func trimPluginPrefix(consumer string) string {
