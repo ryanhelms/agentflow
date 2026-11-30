@@ -66,11 +66,28 @@ func collect(cmd string, depth int, out *[][]string) {
 
 // addCommand records one simple command and the commands it runs in turn.
 func addCommand(words []string, depth int, out *[][]string) {
-	words, xargs := unwrap(words)
-	if len(words) == 0 || depth > maxDepth {
+	if depth > maxDepth {
 		return
 	}
-	if xargs {
+	// The reading before phase 11 dropped every option word of a prefix:
+	// where it sees another program, that one is a command too.
+	if legacy := legacyStrip(words, map[string]string{}); len(legacy) > 0 {
+		if u := unwrap(words); !slices.Equal(legacy, u.words) {
+			addOne(legacy, depth, out)
+		}
+	}
+	addOne(words, depth, out)
+}
+
+// addOne records one simple command, read with unwrap, and the commands it
+// runs in turn.
+func addOne(words []string, depth int, out *[][]string) {
+	u := unwrap(words)
+	words = u.words
+	if len(words) == 0 || u.tooSplit {
+		return
+	}
+	if u.xargs {
 		words = append(slices.Clone(words), InputArgs)
 	}
 	*out = append(*out, words)
@@ -81,17 +98,12 @@ func addCommand(words []string, depth int, out *[][]string) {
 	run := func(w []string) { addCommand(w, depth+1, out) }
 	switch ProgramName(words[0]) {
 	case "sh", "bash", "zsh", "dash", "ksh", "fish":
-		for i, a := range args {
-			if commandFlag(a) {
-				if i+1 < len(args) {
-					line(args[i+1])
-				}
-				return
-			}
-			if !strings.HasPrefix(a, "-") {
-				run(args[i:]) // sh path/to/program args
-				return
-			}
+		commands, script := shellArgs(ProgramName(words[0]), args)
+		for _, c := range commands {
+			line(c)
+		}
+		if len(commands) == 0 && len(script) > 0 {
+			run(script) // sh path/to/program args
 		}
 	case "eval":
 		line(strings.Join(args, " "))
@@ -147,29 +159,63 @@ func scriptCommands(args []string, line func(string), run func([]string)) {
 	}
 }
 
-// commandFlag reports whether a is -c, alone or ending a cluster such as -lc.
+// commandFlag reports whether a is a cluster of short options with c in
+// it: -c, -lc, -ce.
 func commandFlag(a string) bool {
-	return len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.HasSuffix(a, "c")
+	return len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.Contains(a, "c")
+}
+
+// shellArgs reads a shell's arguments up to its first operand. With -c (in
+// any cluster) or fish's --command, the command string is the first operand
+// after the options and an optional -- (bash -c -e 'cmd' runs 'cmd').
+// fish's -C/--init-command string runs too. Without them, the operands are
+// a script file and its arguments.
+func shellArgs(shell string, args []string) (commands, script []string) {
+	command := false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		value := func() string {
+			if i+1 < len(args) {
+				i++
+				return args[i]
+			}
+			return ""
+		}
+		switch {
+		case a == "--" || a == "-":
+			i++
+		case strings.HasPrefix(a, "--command="):
+			return append(commands, strings.TrimPrefix(a, "--command=")), nil
+		case strings.HasPrefix(a, "--init-command="):
+			commands = append(commands, strings.TrimPrefix(a, "--init-command="))
+			continue
+		case a == "--command":
+			if v := value(); v != "" {
+				return append(commands, v), nil
+			}
+			return commands, nil
+		case a == "--init-command" || (a == "-C" && shell == "fish"):
+			if v := value(); v != "" {
+				commands = append(commands, v)
+			}
+			continue
+		case a == "-o" || a == "+o" || a == "-O" || a == "+O" || a == "--rcfile" || a == "--init-file":
+			value()
+			continue
+		case strings.HasPrefix(a, "-") || strings.HasPrefix(a, "+"):
+			command = command || commandFlag(a)
+			continue
+		}
+		// The first operand.
+		if i >= len(args) {
+			return commands, nil
+		}
+		if command {
+			return append(commands, args[i]), nil
+		}
+		return commands, args[i:]
+	}
+	return commands, nil
 }
 
 var shellKeywords = map[string]bool{"if": true, "then": true, "else": true, "elif": true, "do": true, "while": true, "until": true, "!": true, "{": true}
-
-// unwrap drops everything before the program: assignments, shell keywords and
-// command prefixes, however they are combined. It reports whether xargs was
-// one of the prefixes.
-func unwrap(words []string) (rest []string, xargs bool) {
-	env := map[string]string{}
-	for len(words) > 0 {
-		if assignRe.MatchString(words[0]) || shellKeywords[words[0]] {
-			words = words[1:]
-			continue
-		}
-		if _, ok := wrappers[ProgramName(words[0])]; !ok {
-			break
-		}
-		var x bool
-		words, _, x = stripWrappers(words, env)
-		xargs = xargs || x
-	}
-	return words, xargs
-}

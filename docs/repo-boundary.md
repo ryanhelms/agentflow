@@ -25,7 +25,7 @@ GitHub `owner/name` of `origin` identifies it for `gh`.
 | `gh api` with GET (no `-X`, no `-f`/`-F`/`--input`) | allowed | allowed |
 | `gh api repos/OWNER/NAME/...` with another method or fields | allowed | **refused** |
 | `agentflow ai` reads: `ai status`, `ai history`, `ai usage`, `ai harnesses`, `ai doctor` | allowed | allowed |
-| Any other `agentflow ai` command run in another repository's folder: `ai cancel`, `ai respond`, `ai send`, `ai resume`, `ai run`, ... | allowed (the never-list still applies) | **refused** |
+| Any other `agentflow ai` command run in another repository's folder: `ai cancel`, `ai respond`, `ai send`, `ai resume`, `ai run`, ... (`ai compare status` is a read) | allowed (the never-list still applies) | **refused** |
 
 agentflow finds the target repository of a command from:
 
@@ -43,7 +43,10 @@ agentflow finds the target repository of a command from:
 - `bash -c`, `sh -c`, `zsh -c` and `ksh -c` scripts (also in a cluster such as `bash -lc`),
   `env -S` command lines, and the commands inside `$(...)`, backquotes, `<(...)` and
   `>(...)`, which are checked the same way;
-- prefixes and their options, values included: `env`, `sudo`, `doas`, `nice -n 5`,
+- `bash -c` also after other options or `--` (`bash -c -e 'cmd'`), fish's `--command` and
+  `-C`; a shell given a script file (`bash run.sh -c x`) runs the script, which is not read;
+- prefixes and their options, values included, and GNU long options by any unique
+  prefix (`env --c=DIR`): `env`, `sudo`, `doas`, `nice -n 5`,
   `timeout -s KILL 5`, `xargs -I {}`, `exec -a NAME`, `time`, `command`, `nohup`,
   `setsid`, `stdbuf`, `caffeinate`, `unbuffer`, and shell keywords such as `if`, `then`
   and `do`.
@@ -79,6 +82,10 @@ configured remotes.
 `policy.coordinator_merge` now looks up the PR's base in the PR's own repository: it
 passes the command's `-R`/`--repo`, `GH_REPO` or PR URL on to `gh pr view`. With the
 boundary in place, a merge in another repository is refused before that lookup runs.
+
+A command line the hook cannot read in bounded time is refused, whatever it does: one
+longer than 256 KiB, shells or substitutions nested more than four deep, or more than
+four `env -S` command lines in one command.
 
 Limits. A parser cannot see everything: a script file, a Makefile target or an alias
 can still reach another folder. The git hooks cover commits and pushes in those cases.

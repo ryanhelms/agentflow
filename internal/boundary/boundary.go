@@ -143,12 +143,21 @@ type Refusal struct {
 	Command string `json:"command"`
 	Home    Repo   `json:"home"`
 	Target  Repo   `json:"target"`
+	// Unparsed is set when the line is refused because the checker cannot
+	// read it: too long, nested too deeply, or split too often (env -S).
+	// Target is then empty.
+	Unparsed string `json:"unparsed,omitempty"`
 }
 
 func (r *Refusal) Error() string { return r.Message() }
 
 // Message says what was refused and how to hand the work off instead.
 func (r *Refusal) Message() string {
+	if r.Unparsed != "" {
+		return fmt.Sprintf("agentflow cannot check this command line (%s), so it is refused: it may change a repository "+
+			"other than %s. Run a shorter, flatter command, or a script file. See docs/repo-boundary.md in agentflow.",
+			r.Unparsed, r.Home.Label())
+	}
 	name := r.Target.Name()
 	return fmt.Sprintf("`%s` changes %s, but this session belongs to %s. "+
 		"A session changes only its own repository; reading others is allowed. "+
@@ -182,9 +191,19 @@ func (c *Checker) Check(cmd string) *Refusal {
 	if c.UserHome == "" {
 		c.UserHome, _ = os.UserHomeDir()
 	}
+	if len(cmd) > MaxLine {
+		return &Refusal{Command: "", Home: c.Home, Unparsed: fmt.Sprintf("longer than %d bytes", MaxLine)}
+	}
 	st := &state{c: c, cwd: c.Cwd, env: map[string]string{}}
 	return st.line(cmd, 0)
 }
+
+// MaxLine is the longest command line Check reads; a longer one is refused.
+const MaxLine = 256 << 10
+
+// maxSplits is how many env -S command lines one simple command may hold;
+// more is refused, so splitting cannot grow without bound.
+const maxSplits = 4
 
 type state struct {
 	c     *Checker
@@ -197,7 +216,7 @@ const maxDepth = 4
 
 func (st *state) line(cmd string, depth int) *Refusal {
 	if depth > maxDepth {
-		return nil
+		return &Refusal{Command: cmd, Home: st.c.Home, Unparsed: fmt.Sprintf("shells nested more than %d deep", maxDepth)}
 	}
 	lx := lex(cmd)
 	for _, sub := range lx.subs {
@@ -255,43 +274,25 @@ var assignRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
 // simple checks one simple command.
 func (st *state) simple(words []string, depth int) *Refusal {
-	orig := words
-	env := map[string]string{}
-	chdir := ""
-	// Assignments, shell keywords and prefixes, however they are combined.
-	for len(words) > 0 {
-		if shellKeywords[words[0]] {
-			words = words[1:]
-			continue
-		}
-		if assignRe.MatchString(words[0]) {
-			k, v, _ := strings.Cut(words[0], "=")
-			env[k] = v
-			words = words[1:]
-			continue
-		}
-		if _, ok := wrappers[ProgramName(words[0])]; !ok {
-			break
-		}
-		var dir string
-		words, dir, _ = stripWrappers(words, env)
-		chdir = joinDir(chdir, dir)
+	u := unwrap(words)
+	if u.tooSplit {
+		return &Refusal{Command: strings.Join(words, " "), Home: st.c.Home, Unparsed: fmt.Sprintf("more than %d env -S command lines", maxSplits)}
 	}
 	// The reading before phase 11 dropped every option word of a prefix. Where
 	// it sees another program, that one is checked too, so that no command it
 	// refused is allowed now (sudo -h git ..., exec -a git ...).
 	legacyEnv := map[string]string{}
-	if legacy := legacyStrip(orig, legacyEnv); len(legacy) > 0 && !slices.Equal(legacy, words) {
-		if r := st.fork().run(legacy, legacyEnv, "", depth); r != nil {
+	if legacy := legacyStrip(words, legacyEnv); len(legacy) > 0 && !slices.Equal(legacy, u.words) {
+		if r := st.fork().run(legacy, legacyEnv, "", false, depth); r != nil {
 			return r
 		}
 	}
-	return st.run(words, env, chdir, depth)
+	return st.run(u.words, u.env, u.chdir, u.xargs, depth)
 }
 
 // run checks one simple command after its prefixes: words[0] is the
 // program, env its assignments and chdir the folder a prefix runs it in.
-func (st *state) run(words []string, env map[string]string, chdir string, depth int) *Refusal {
+func (st *state) run(words []string, env map[string]string, chdir string, xargs bool, depth int) *Refusal {
 	if len(words) == 0 {
 		return nil
 	}
@@ -312,6 +313,9 @@ func (st *state) run(words []string, env map[string]string, chdir string, depth 
 		defer func() { st.cwd = saved }()
 	}
 	if args, ok := AgentflowArgs(words); ok {
+		if xargs {
+			args = append(slices.Clone(args), InputArgs) // xargs adds words from its input
+		}
 		return st.agentflow(args, strings.Join(words, " "))
 	}
 	// zsh runs =gh as the gh on PATH.
@@ -333,9 +337,10 @@ func (st *state) run(words []string, env map[string]string, chdir string, depth 
 			}
 		}
 	case "bash", "sh", "zsh", "dash", "ksh", "fish":
-		for i, a := range args {
-			if commandFlag(a) && i+1 < len(args) {
-				return st.fork().line(args[i+1], depth+1)
+		commands, _ := shellArgs(name, args)
+		for _, c := range commands {
+			if r := st.fork().line(c, depth+1); r != nil {
+				return r
 			}
 		}
 	case "eval":
@@ -406,11 +411,11 @@ type wrapper struct {
 // options of the GNU, BSD and macOS forms that take a value. An option that
 // takes a value must be listed, or its value would be read as the program.
 var wrappers = map[string]wrapper{
-	"env": {short: "uCSP", long: []string{"unset", "chdir", "split-string"},
+	"env": {short: "uCSPa", long: []string{"unset", "chdir", "split-string", "argv0"},
 		chdir: []string{"C", "chdir"}, split: []string{"S", "split-string"}, assigns: true},
-	"sudo": {short: "CDghpRrTtUu", long: []string{"close-from", "chdir", "group", "host", "prompt", "chroot",
-		"role", "command-timeout", "type", "other-user", "user"}, chdir: []string{"D", "chdir"}, assigns: true},
-	"doas":    {short: "uC"},
+	"sudo": {short: "CDcgpRrTtUu", attach: "h", long: []string{"close-from", "chdir", "group", "host", "prompt", "chroot",
+		"role", "command-timeout", "type", "other-user", "user", "login-class"}, chdir: []string{"D", "chdir"}, assigns: true},
+	"doas":    {short: "uCa"},
 	"nice":    {short: "n", long: []string{"adjustment"}},
 	"timeout": {short: "ks", long: []string{"kill-after", "signal"}, skip: 1},
 	"xargs": {short: "adEILnPsJRS", attach: "eil", long: []string{"arg-file", "delimiter", "max-args",
@@ -426,25 +431,55 @@ var wrappers = map[string]wrapper{
 	"caffeinate": {short: "tw"},
 }
 
-// stripWrappers drops command prefixes such as env, sudo and timeout, with
-// their options and option values. It also returns the folder a prefix runs
-// the command in (env -C, sudo -D), relative to the current one, or "", and
-// whether xargs was one of them.
-func stripWrappers(words []string, env map[string]string) (rest []string, chdir string, xargs bool) {
+// unwrapped is a simple command with its prefixes read: the program and
+// its arguments, the assignments, the folder a prefix runs it in (env -C,
+// sudo -D) relative to the current one or "", whether xargs adds words, and
+// whether env -S was used more than maxSplits times.
+type unwrapped struct {
+	words    []string
+	env      map[string]string
+	chdir    string
+	xargs    bool
+	tooSplit bool
+}
+
+// unwrap drops everything before the program: assignments, shell keywords
+// and prefixes such as env, sudo and timeout with their options and option
+// values, however they are combined.
+func unwrap(words []string) unwrapped {
+	u := unwrapped{env: map[string]string{}}
+	splits := 0
 	for len(words) > 0 {
-		name := ProgramName(words[0])
+		w := words[0]
+		if shellKeywords[w] {
+			words = words[1:]
+			continue
+		}
+		if assignRe.MatchString(w) {
+			k, v, _ := strings.Cut(w, "=")
+			u.env[k] = v
+			words = words[1:]
+			continue
+		}
+		name := ProgramName(w)
 		spec, ok := wrappers[name]
 		if !ok {
 			break
 		}
-		xargs = xargs || name == "xargs"
+		u.xargs = u.xargs || name == "xargs"
 		words = words[1:]
-		set := func(name, value string) {
+		set := func(names []string, value string) {
 			switch {
-			case slices.Contains(spec.chdir, name):
-				chdir = joinDir(chdir, value)
-			case slices.Contains(spec.split, name):
-				words = append(lex(value).words(), words...)
+			case slices.ContainsFunc(names, func(n string) bool { return slices.Contains(spec.chdir, n) }):
+				u.chdir = joinDir(u.chdir, value)
+			case slices.ContainsFunc(names, func(n string) bool { return slices.Contains(spec.split, n) }):
+				if splits++; splits > maxSplits {
+					u.tooSplit = true
+					words = nil
+					return
+				}
+				// env -S reads \_ as a space.
+				words = append(lex(strings.ReplaceAll(value, `\_`, " ")).words(), words...)
 			}
 		}
 	options:
@@ -456,7 +491,7 @@ func stripWrappers(words []string, env map[string]string) (rest []string, chdir 
 				break options
 			case spec.assigns && assignRe.MatchString(w):
 				k, v, _ := strings.Cut(w, "=")
-				env[k] = v
+				u.env[k] = v
 				words = words[1:]
 				continue
 			case !strings.HasPrefix(w, "-"):
@@ -465,11 +500,14 @@ func stripWrappers(words []string, env map[string]string) (rest []string, chdir 
 			words = words[1:]
 			if long, ok := strings.CutPrefix(w, "--"); ok {
 				name, value, has := strings.Cut(long, "=")
-				if !has && slices.Contains(spec.long, name) && len(words) > 0 {
+				// GNU programs take any unique prefix of a long option, so
+				// every value option name starts with counts (--c=DIR, --sp=).
+				names := longMatches(spec.long, name)
+				if !has && len(names) > 0 && len(words) > 0 {
 					value, words, has = words[0], words[1:], true
 				}
 				if has {
-					set(name, value)
+					set(names, value)
 				}
 				continue
 			}
@@ -485,13 +523,32 @@ func stripWrappers(words []string, env map[string]string) (rest []string, chdir 
 				if value == "" && len(words) > 0 {
 					value, words = words[0], words[1:]
 				}
-				set(c, value)
+				set([]string{c}, value)
 				break
 			}
 		}
 		words = words[min(spec.skip, len(words)):]
 	}
-	return words, chdir, xargs
+	u.words = words
+	return u
+}
+
+// longMatches are the names in long that name abbreviates: itself, or each
+// one it is a prefix of.
+func longMatches(long []string, name string) []string {
+	if name == "" {
+		return nil
+	}
+	if slices.Contains(long, name) {
+		return []string{name}
+	}
+	var out []string
+	for _, l := range long {
+		if strings.HasPrefix(l, name) {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // joinDir resolves folder p against base, where both may be relative.
@@ -528,6 +585,27 @@ func AgentflowArgs(words []string) ([]string, bool) {
 // aiReads are the agentflow ai commands that change no session or worktree.
 var aiReads = map[string]bool{"status": true, "harnesses": true, "doctor": true, "history": true, "usage": true}
 
+// agentflowAIWrite reports whether args (after the program) run an ai
+// command that is not a read. Words xargs adds (InputArgs) where the
+// command is named count as a write: they could name any command.
+func agentflowAIWrite(args []string) bool {
+	switch {
+	case len(args) == 0:
+		return false
+	case args[0] == InputArgs:
+		return true
+	case args[0] != "ai" || len(args) < 2 || strings.HasPrefix(args[1], "-"):
+		return false
+	case args[1] == InputArgs:
+		return true
+	case aiReads[args[1]]:
+		return false
+	case args[1] == "compare" && len(args) > 2 && args[2] == "status":
+		return false
+	}
+	return true
+}
+
 // agentflow refuses an agentflow ai command that acts on another repository
 // because it runs in that repository's folder: ai cancel, ai respond, ai
 // send and ai resume reach that repository's sessions (they act on the
@@ -535,7 +613,7 @@ var aiReads = map[string]bool{"status": true, "harnesses": true, "doctor": true,
 // start sessions there. Other agentflow commands are left to the git hooks
 // and the never-list.
 func (st *state) agentflow(args []string, cmd string) *Refusal {
-	if len(args) < 2 || args[0] != "ai" || aiReads[args[1]] || strings.HasPrefix(args[1], "-") {
+	if !agentflowAIWrite(args) {
 		return nil
 	}
 	repo, ok := st.c.Resolve(filepath.Clean(st.cwd))
