@@ -59,6 +59,24 @@ jobs:
           go test -count=1 -v ./internal/gitx
           -run 'Test(StagedSnapshotUsesIndexAndGuardsHooks|CommitMessageHookCannotReplaceApprovedMessage|ExactCommit.*Hooks|GuardHookDiscovery)'
 
+  windows-go:
+    # The Go tests of the packages that handle Windows paths, launchers and processes.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      # Packages left out until their Windows failures are fixed:
+      #   internal/update, internal/setup (#244); internal/harness, internal/harness/harnessdef (#242);
+      #   internal/cli (#243).
+      - name: Go tests on Windows
+        run: >-
+          go test -count=1
+          ./internal/aisession/...
+          ./internal/setup/initproviders
+          ./internal/harness/acpregistry ./internal/harness/harnesstest
+
   convention:
     # agentflow's own repo follows the commit convention it ships. Keys are optional here
     # (commit.require_key: false in .agentflow/config.yml) until agentflow has a Jira project.

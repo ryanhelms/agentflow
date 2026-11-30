@@ -12,13 +12,19 @@ SHELL_SCRIPTS := install.sh $(wildcard bin/*.sh) $(wildcard scripts/*.sh) .githo
 	templates/repo/.githooks/commit-msg templates/repo/.githooks/pre-commit templates/repo/.githooks/pre-push \
 	adapters/claude-code/bin/launch adapters/claude-code/bin/agentflow
 
-.PHONY: agent-docs e2e build test vet lint shellcheck actionlint check snapshot install-hooks clean
+.PHONY: agent-docs e2e build test vet lint shellcheck actionlint check soak snapshot install-hooks clean
 
 build: ## Build ./agentflow for this machine
 	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o agentflow ./cmd/agentflow
 
 test: ## Run unit tests with the race detector
 	go test -race -count=1 ./...
+
+# The soak tests run at smoke scale in `make test`; `make soak` runs them at full scale.
+SOAK_PKGS := ./internal/bus/... ./internal/watch ./internal/webui ./internal/aisession
+
+soak: ## Soak tests at full scale (minutes; not run in CI)
+	AGENTFLOW_SOAK=1 go test -race -count=1 -run TestSoak -timeout 30m $(SOAK_PKGS)
 
 vet:
 	go vet ./...
