@@ -89,6 +89,61 @@ func TestPhase11LostTerminalGroupWithoutLeader(t *testing.T) {
 	}
 }
 
+// P5.11: a terminal whose leader exits before agentflow records it still
+// gets its POSIX session recorded, so releasing it kills the child the
+// leader left running. On macOS getsid fails on the exited, unreaped
+// leader; the record must not depend on it.
+func TestPhase11TerminalRecordedAfterLeaderExited(t *testing.T) {
+	cmd := exec.Command("/bin/sh", "-c", "sleep 30 & echo $!")
+	setTerminalGroup(cmd)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+	leader := cmd.Process.Pid
+	// Wait until the leader has exited but is not yet reaped: the state a
+	// slow recorder finds it in.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		st, _ := exec.Command("/bin/ps", "-o", "stat=", "-p", strconv.Itoa(leader)).Output()
+		if strings.HasPrefix(strings.TrimSpace(string(st)), "Z") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the leader did not exit: state %q", st)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	path := filepath.Join(t.TempDir(), "terminals.json")
+	addTerminalProc(path, leader)
+	_ = cmd.Wait()
+
+	p, ok := terminalProcOf(path, leader)
+	if !ok || !validProcID(p.Sid) {
+		t.Fatalf("record %+v, found %v: no session recorded", p, ok)
+	}
+	releaseTerminalProc(path, leader)
+	deadline = time.Now().Add(5 * time.Second)
+	for alive(child) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if alive(child) {
+		t.Fatal("the child of a leader that exited before it was recorded survived its release")
+	}
+}
+
 // startGroupLeader starts a live process that leads its own group, as a
 // terminal does.
 func startGroupLeader(t *testing.T) int {
