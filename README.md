@@ -925,12 +925,12 @@ policy:
 A repo action ceiling can tighten its class ceiling. `suggest` returns commands
 for you to run, `confirm` requires your approval, and `auto` lets Agentflow carry
 out an authorized operation. Task creation requires confirmation by default.
-`policy.allow_auto_ticket_create: true` lets direct issue creation follow remote
-autonomy in one repository only: `ryanhelms/agent-commander`, creating issues in
-its own GitHub Issues. Both the checkout and the current tip of that repository's
-default branch must set it. Everywhere else, and with Jira, Asana or file-backed
-tasks, the setting has no effect and creation asks for confirmation. Release publication and other
-writes with mandatory review still require confirmation when set to `auto`.
+`policy.allow_auto_ticket_create: true` lets a GitHub.com repository opt in to
+automatic creation in its own GitHub Issues. The setting defaults to off. Both
+the checkout and the current default-branch commit must opt in, and the
+effective remote policy must allow automatic writes. Jira, Asana and file-backed
+tasks still require confirmation. Release publication and other writes with
+mandatory review still require confirmation when set to `auto`.
 [Issue creation policy](docs/operations.md#automatic-issue-creation)
 
 The default review window is five minutes. Configured windows accept one minute

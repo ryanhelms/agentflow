@@ -71,8 +71,8 @@ func reviewedRemote(t *testing.T, dir, remoteConfig string) *fakeGitHub {
 	t.Helper()
 	t.Setenv("GH_TOKEN", "fixture")
 	t.Setenv("GITHUB_TOKEN", "")
-	mustGit(t, &gitx.Repo{Dir: dir}, "remote", "add", "origin", "git@github.com:ryanhelms/agent-commander.git")
-	f := &fakeGitHub{files: map[string]string{}, fullName: "ryanhelms/agent-commander", path: "ryanhelms/agent-commander", tip: strings.Repeat("a", 40)}
+	mustGit(t, &gitx.Repo{Dir: dir}, "remote", "add", "origin", "git@github.com:example/widgets.git")
+	f := &fakeGitHub{files: map[string]string{}, fullName: "example/widgets", path: "example/widgets", tip: strings.Repeat("a", 40)}
 	if remoteConfig != "" {
 		f.files[".agentflow/config.yml"] = remoteConfig
 	}
@@ -83,7 +83,7 @@ func reviewedRemote(t *testing.T, dir, remoteConfig string) *fakeGitHub {
 }
 
 const (
-	reviewedProvider = "task_management: {provider: github-issues, settings: {repository: ryanhelms/agent-commander}}\n"
+	reviewedProvider = "task_management: {provider: github-issues, settings: {repository: example/widgets}}\n"
 	reviewedOptIn    = reviewedProvider + "policy: {allow_auto_ticket_create: true}\n"
 	reviewedNoOptIn  = reviewedProvider + "policy: {}\n"
 )
@@ -133,7 +133,7 @@ func assertTicketAsks(t *testing.T, a *App, issues *fakeIssues, project string) 
 	}
 }
 
-func assertTicketAutomatic(t *testing.T, a *App, issues *fakeIssues) {
+func assertTicketAutomatic(t *testing.T, a *App, issues *fakeIssues, repo string) {
 	t.Helper()
 	ctx := t.Context()
 	if !a.TicketCreationIsAutomatic(ctx) {
@@ -143,8 +143,8 @@ func assertTicketAutomatic(t *testing.T, a *App, issues *fakeIssues) {
 	if err != nil || len(rows) != 1 || rows[0].Mandatory {
 		t.Fatalf("explanation = %+v, %v", rows, err)
 	}
-	out, err := a.CreateTicket(ctx, "ryanhelms/agent-commander", "", "Add quota", "", "", "")
-	if result, ok := out.(map[string]string); err != nil || !ok || result["key"] != "ryanhelms/agent-commander#100" || len(issues.writes) != 1 {
+	out, err := a.CreateTicket(ctx, repo, "", "Add quota", "", "", "")
+	if result, ok := out.(map[string]string); err != nil || !ok || result["key"] != repo+"#100" || len(issues.writes) != 1 {
 		t.Fatalf("automatic creation: %+v, %v; writes %v", out, err, issues.writes)
 	}
 }
@@ -152,7 +152,7 @@ func assertTicketAutomatic(t *testing.T, a *App, issues *fakeIssues) {
 func TestTicketCreateNeedsBothOptIns(t *testing.T) {
 	t.Run("both", func(t *testing.T) {
 		a, issues, _ := reviewedApp(t, reviewedOptIn, reviewedOptIn)
-		assertTicketAutomatic(t, a, issues)
+		assertTicketAutomatic(t, a, issues, "example/widgets")
 	})
 	// An uncommitted checkout edit is the checkout-only case: the remote
 	// default branch never opted in.
@@ -201,23 +201,30 @@ func TestTicketCreateTrustedRoute(t *testing.T) {
 		api.fork = true
 		assertTicketAsks(t, a, issues, "")
 	})
+	t.Run("fork checkout with canonical upstream", func(t *testing.T) {
+		a, issues, _ := reviewedApp(t, reviewedOptIn, reviewedOptIn)
+		repo := &gitx.Repo{Dir: a.Repo.Dir}
+		mustGit(t, repo, "remote", "rename", "origin", "upstream")
+		mustGit(t, repo, "remote", "add", "origin", "git@github.com:someone/widgets.git")
+		assertTicketAsks(t, a, issues, "")
+	})
 	t.Run("API names another repository", func(t *testing.T) {
 		a, issues, api := reviewedApp(t, reviewedOptIn, reviewedOptIn)
-		// The remote and request name Commander; GitHub answers with another
+		// The remote and request name one repository; GitHub answers with another
 		// repository, whose files it would also serve.
 		api.fullName = "other/repo"
 		api.files[".agentflow/config.yml"] = reviewedOptIn
 		assertTicketAsks(t, a, issues, "")
 	})
-	t.Run("renamed remote that GitHub resolves to Commander", func(t *testing.T) {
+	t.Run("renamed remote must use the canonical name", func(t *testing.T) {
 		a, issues, api := reviewedApp(t, reviewedOptIn, reviewedOptIn)
-		api.path = "ryanhelms/old-name"
-		mustGit(t, &gitx.Repo{Dir: a.Repo.Dir}, "remote", "set-url", "origin", "git@github.com:ryanhelms/old-name.git")
-		assertTicketAutomatic(t, a, issues)
+		api.path = "example/old-name"
+		mustGit(t, &gitx.Repo{Dir: a.Repo.Dir}, "remote", "set-url", "origin", "git@github.com:example/old-name.git")
+		assertTicketAsks(t, a, issues, "")
 	})
 	t.Run("insteadOf rewrite", func(t *testing.T) {
 		a, issues, _ := reviewedApp(t, reviewedOptIn, reviewedOptIn)
-		mustGit(t, &gitx.Repo{Dir: a.Repo.Dir}, "config", "url.git@github.com:ryanhelms/agent-commander.git.insteadOf", "git@github.com:other/repo.git")
+		mustGit(t, &gitx.Repo{Dir: a.Repo.Dir}, "config", "url.git@github.com:example/widgets.git.insteadOf", "git@github.com:other/repo.git")
 		mustGit(t, &gitx.Repo{Dir: a.Repo.Dir}, "remote", "set-url", "origin", "git@github.com:other/repo.git")
 		assertTicketAsks(t, a, issues, "")
 	})
@@ -228,7 +235,7 @@ func TestTicketCreateTrustedRoute(t *testing.T) {
 	})
 	t.Run("another host", func(t *testing.T) {
 		a, issues, _ := reviewedApp(t, reviewedOptIn, reviewedOptIn)
-		mustGit(t, &gitx.Repo{Dir: a.Repo.Dir}, "remote", "set-url", "origin", "git@github.example.com:ryanhelms/agent-commander.git")
+		mustGit(t, &gitx.Repo{Dir: a.Repo.Dir}, "remote", "set-url", "origin", "git@github.example.com:example/widgets.git")
 		assertTicketAsks(t, a, issues, "")
 	})
 }
@@ -239,13 +246,18 @@ func TestTicketCreateDestinationScope(t *testing.T) {
 		a, issues, _ := reviewedApp(t, local, reviewedOptIn)
 		assertTicketAsks(t, a, issues, "")
 	})
+	t.Run("configured issue repository differs from the source", func(t *testing.T) {
+		other := strings.ReplaceAll(reviewedOptIn, "example/widgets", "org/other")
+		a, issues, _ := reviewedApp(t, other, other)
+		assertTicketAsks(t, a, issues, "")
+	})
 	t.Run("unconfigured project argument", func(t *testing.T) {
 		// GitHub Issues already refuses a target outside its repository.
 		a, issues, _ := reviewedApp(t, reviewedOptIn, reviewedOptIn)
 		if out, err := a.CreateTicket(t.Context(), "org/other", "", "Add quota", "", "", ""); err == nil || len(issues.writes) != 0 {
 			t.Fatalf("created %+v; writes %v", out, issues.writes)
 		}
-		if a.configuredDestination(t.Context(), "org/other") {
+		if a.reviewedTicketPolicy(t.Context(), "org/other", nil) != nil {
 			t.Fatal("org/other is not configured")
 		}
 	})
@@ -262,7 +274,7 @@ func TestTicketCreateDestinationScope(t *testing.T) {
 	})
 	t.Run("session settings differ from the file", func(t *testing.T) {
 		a, _, _ := reviewedApp(t, reviewedOptIn, reviewedOptIn)
-		if a.reviewedTicketPolicy(t.Context(), "ryanhelms/agent-commander", nil) == nil {
+		if a.reviewedTicketPolicy(t.Context(), "example/widgets", nil) == nil {
 			t.Fatal("the reviewed settings should apply before the session changes")
 		}
 		other := "org/other"
@@ -297,7 +309,7 @@ func TestTicketCreatePreviewWritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = a.TicketCreationIsAutomatic(t.Context())
-	out, err := a.CreateTicket(t.Context(), "ryanhelms/agent-commander", "", "Add quota", "", "", "")
+	out, err := a.CreateTicket(t.Context(), "example/widgets", "", "Add quota", "", "", "")
 	if err != nil || len(issues.writes) != 0 || api.writes != 0 {
 		t.Fatalf("preview %+v, %v wrote %v / %d", out, err, issues.writes, api.writes)
 	}
@@ -306,22 +318,20 @@ func TestTicketCreatePreviewWritesNothing(t *testing.T) {
 	}
 }
 
-// Only AutoTicketCreateRepository, as GitHub names it, can create without
-// asking. The remote and the API agree in each case below.
-func TestTicketCreateOnlyNamedRepository(t *testing.T) {
-	for _, name := range []string{"org/repo", "ryanhelms/agent-commander2", "ryanhelms-x/agent-commander", "ryanhelms/agentflow"} {
+func TestTicketCreateReusableAcrossRepositories(t *testing.T) {
+	for _, name := range []string{"org/one", "another-org/two"} {
 		t.Run(name, func(t *testing.T) {
-			config := "task_management: {provider: github-issues, settings: {repository: " + name + "}}\npolicy: {allow_auto_ticket_create: true}\n"
-			a, issues, api := reviewedApp(t, config, config)
+			optIn := strings.ReplaceAll(reviewedOptIn, "example/widgets", name)
+			a, issues, api := reviewedApp(t, optIn, optIn)
 			api.fullName, api.path = name, name
 			mustGit(t, &gitx.Repo{Dir: a.Repo.Dir}, "remote", "set-url", "origin", "git@github.com:"+name+".git")
-			assertTicketAsks(t, a, issues, "")
+			assertTicketAutomatic(t, a, issues, name)
 		})
 	}
 	t.Run("case differs", func(t *testing.T) {
 		a, _, api := reviewedApp(t, reviewedOptIn, reviewedOptIn)
-		api.fullName, api.path = "RyanHelms/Agent-Commander", "RyanHelms/Agent-Commander"
-		mustGit(t, &gitx.Repo{Dir: a.Repo.Dir}, "remote", "set-url", "origin", "git@github.com:RyanHelms/Agent-Commander.git")
+		api.fullName, api.path = "Example/Widgets", "Example/Widgets"
+		mustGit(t, &gitx.Repo{Dir: a.Repo.Dir}, "remote", "set-url", "origin", "git@github.com:Example/Widgets.git")
 		if !a.TicketCreationIsAutomatic(t.Context()) {
 			t.Fatal("GitHub names the same repository")
 		}
@@ -351,7 +361,7 @@ func TestTicketCreateOtherProvidersAsk(t *testing.T) {
 // catalog at the same reviewed commit as the policy.
 func TestTicketCreateTemplateCatalogPinned(t *testing.T) {
 	const catalog = ".agentflow/templates.json"
-	config := "task_management: {provider: github-issues, settings: {repository: ryanhelms/agent-commander}, templates: {catalog: " + catalog + "}}\npolicy: {allow_auto_ticket_create: true}\n"
+	config := "task_management: {provider: github-issues, settings: {repository: example/widgets}, templates: {catalog: " + catalog + "}}\npolicy: {allow_auto_ticket_create: true}\n"
 	setup := func(t *testing.T, local, reviewed string) *App {
 		a, _, api := reviewedApp(t, config, config)
 		if err := os.WriteFile(filepath.Join(a.Repo.Dir, catalog), []byte(local), 0o600); err != nil {
@@ -362,7 +372,7 @@ func TestTicketCreateTemplateCatalogPinned(t *testing.T) {
 		}
 		return a
 	}
-	const want = "ryanhelms/agent-commander"
+	const want = "example/widgets"
 	if setup(t, `{"a":1}`, `{"a":1}`).reviewedTicketPolicy(t.Context(), want, nil) == nil {
 		t.Fatal("matching catalog should apply")
 	}
@@ -389,7 +399,7 @@ func TestTicketCreateTemplateChangedBeforeGate(t *testing.T) {
 	const catalog = ".agentflow/templates.json"
 	const reviewedCatalog = `[{"name":"bug","revision":"1","required":["title"],"defaults":{"labels":["bug"]}}]`
 	const editedCatalog = `[{"name":"bug","revision":"1","required":["title"],"defaults":{"labels":["urgent"]}}]`
-	config := "task_management: {provider: github-issues, settings: {repository: ryanhelms/agent-commander}, templates: {catalog: " + catalog + "}}\npolicy: {allow_auto_ticket_create: true}\n"
+	config := "task_management: {provider: github-issues, settings: {repository: example/widgets}, templates: {catalog: " + catalog + "}}\npolicy: {allow_auto_ticket_create: true}\n"
 	a, _, api := reviewedApp(t, config, config)
 	api.set(catalog, reviewedCatalog)
 	write := func(content string) {
@@ -403,7 +413,7 @@ func TestTicketCreateTemplateChangedBeforeGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.reviewedTicketPolicy(t.Context(), AutoTicketCreateRepository, reviewed) == nil {
+	if a.reviewedTicketPolicy(t.Context(), "example/widgets", reviewed) == nil {
 		t.Fatal("the reviewed template should apply")
 	}
 	write(editedCatalog) // the draft is prepared from an unreviewed edit
@@ -412,7 +422,7 @@ func TestTicketCreateTemplateChangedBeforeGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(reviewedCatalog) // and the file is restored before the gate
-	if a.reviewedTicketPolicy(t.Context(), AutoTicketCreateRepository, edited) != nil {
+	if a.reviewedTicketPolicy(t.Context(), "example/widgets", edited) != nil {
 		t.Fatal("a template from an unreviewed catalog was trusted")
 	}
 }

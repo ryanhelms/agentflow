@@ -90,7 +90,7 @@ func TestPolicyExplainWorkingCopyPublicationOptIn(t *testing.T) {
 }
 
 func TestTicketCreatePolicy(t *testing.T) {
-	const providerYAML = "task_management: {provider: github-issues, settings: {repository: ryanhelms/agent-commander}}\n"
+	const providerYAML = "task_management: {provider: github-issues, settings: {repository: example/widgets}}\n"
 	const optIn = "allow_auto_ticket_create: true"
 	for _, tc := range []struct {
 		name, provider, repo, personal string
@@ -138,7 +138,7 @@ func TestTicketCreatePolicy(t *testing.T) {
 				t.Fatalf("remote rule = %+v", remote)
 			}
 
-			out, err := a.CreateTicket(ctx, "ryanhelms/agent-commander", "", "Add quota", "", "", "")
+			out, err := a.CreateTicket(ctx, "example/widgets", "", "Add quota", "", "", "")
 			if tc.unsupported {
 				if err == nil || len(issues.writes) != 0 {
 					t.Fatalf("expected disabled provider, got %+v, %v; writes %v", out, err, issues.writes)
@@ -149,7 +149,7 @@ func TestTicketCreatePolicy(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.want == config.Auto {
-				if result, ok := out.(map[string]string); !ok || result["key"] != "ryanhelms/agent-commander#100" || len(issues.writes) != 1 {
+				if result, ok := out.(map[string]string); !ok || result["key"] != "example/widgets#100" || len(issues.writes) != 1 {
 					t.Fatalf("automatic creation: %+v; writes %v", out, issues.writes)
 				}
 				return

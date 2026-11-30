@@ -21,26 +21,19 @@ import (
 
 const repoConfigPath = ".agentflow/config.yml"
 
-// AutoTicketCreateRepository is the only GitHub repository where
-// policy.allow_auto_ticket_create has any effect: both the source repository
-// and the issue destination must be this repository, as GitHub names it.
-// Everywhere else issue creation asks for confirmation. Removing the
-// restriction is the owner's decision; it lives only here.
-const AutoTicketCreateRepository = "ryanhelms/agent-commander"
-
 // reviewedTicketPolicy returns the repository settings for an automatic
 // creation in destination, or nil when creation must ask as it does without
 // policy.allow_auto_ticket_create. All of these must hold:
 //
 //   - the checkout's current file opts in, and the session still uses the
 //     task settings that file gives;
-//   - the code-hosting target is AutoTicketCreateRepository, established
+//   - the canonical GitHub.com source repository is established
 //     through the GitHub API rather than git transport, and the file at the
 //     current tip of its default branch opts in;
 //   - the checkout's file differs from that tip only under policy, the task
 //     template catalog is the same, and the checkout adds no provider
 //     definitions, so a checkout-only edit cannot change the destination;
-//   - destination is that same repository and the one the task settings name.
+//   - the configured GitHub Issues repository and destination are that same repository.
 //
 // The lower of the ceilings applies. It is resolved on every call, so a
 // long-lived MCP session sees a local or remote revocation. It only reads.
@@ -52,7 +45,7 @@ func (a *App) reviewedTicketPolicy(ctx context.Context, destination string, used
 	if err != nil {
 		return nil
 	}
-	local, found, err := config.LoadRepo(a.Repo.Dir)
+	local, found, err := config.InspectRepo(localRaw, nil)
 	if err != nil || !found || local == nil || !local.Policy.AllowAutoTicketCreate {
 		return nil
 	}
@@ -65,7 +58,11 @@ func (a *App) reviewedTicketPolicy(ctx context.Context, destination string, used
 		return nil
 	}
 	repo, tip, ok := a.canonicalGitHubRepo(ctx)
-	if !ok || !strings.EqualFold(destination, repo) && destination != "" {
+	if !ok || (destination != "" && !strings.EqualFold(destination, repo)) {
+		return nil
+	}
+	configured, err := a.defaultIssueRepo(ctx)
+	if err != nil || !strings.EqualFold(configured, repo) {
 		return nil
 	}
 	c, err := a.GitHub(ctx)
@@ -108,9 +105,6 @@ func (a *App) reviewedTicketPolicy(ctx context.Context, destination string, used
 	} else if used != nil {
 		return nil
 	}
-	if !a.configuredDestination(ctx, destination) {
-		return nil
-	}
 	cfg := *a.Cfg
 	cfg.Policy.MaxAutonomy.Actions = nil
 	for _, r := range []*config.Repo{a.Cfg, local, reviewed} {
@@ -130,15 +124,14 @@ func (a *App) reviewedTicketPolicy(ctx context.Context, destination string, used
 	return &cfg
 }
 
-// canonicalGitHubRepo returns AutoTicketCreateRepository as GitHub names
-// it, with the commit at the tip of its default branch; every reviewed file is
-// read at that one commit. The code-hosting target remote, as written and as
-// git rewrites it (url.*.insteadOf), must name a GitHub.com repository, and
-// the GitHub API must report it as AutoTicketCreateRepository and not a fork.
-// The comparison uses only what GitHub returns.
+// canonicalGitHubRepo returns the GitHub.com source repository and the
+// commit at the tip of its default branch. GitHub supplies the canonical name
+// and all reviewed files are read at the one commit. The remote must name
+// that same repository. Forks and rewrites to another repository or host
+// are ineligible.
 func (a *App) canonicalGitHubRepo(ctx context.Context) (string, string, bool) {
 	remotes, err := a.githubRemotes(ctx)
-	if err != nil || remotes.Target == nil {
+	if err != nil || remotes.Target == nil || remotes.Fork {
 		return "", "", false
 	}
 	name := remotes.Target.Name
@@ -164,7 +157,7 @@ func (a *App) canonicalGitHubRepo(ctx context.Context) (string, string, bool) {
 	if err := c.Do(ctx, "GET", "/repos/"+remotes.Target.URL.Path, nil, &meta); err != nil {
 		return "", "", false
 	}
-	if meta.Fork || meta.DefaultBranch == "" || !strings.EqualFold(meta.FullName, AutoTicketCreateRepository) {
+	if meta.Fork || meta.DefaultBranch == "" || !strings.EqualFold(meta.FullName, remotes.Target.URL.Path) {
 		return "", "", false
 	}
 	var tip struct {
@@ -192,19 +185,6 @@ func sameOutsidePolicy(a, b []byte) bool {
 	delete(left, "policy")
 	delete(right, "policy")
 	return reflect.DeepEqual(left, right)
-}
-
-// configuredDestination reports whether the task settings name destination.
-// An empty destination is the explain view, which has no specific target.
-func (a *App) configuredDestination(ctx context.Context, destination string) bool {
-	if destination == "" {
-		return true
-	}
-	if a.Cfg.Providers.TaskManagement.Provider != "github-issues" {
-		return false
-	}
-	repo, err := a.defaultIssueRepo(ctx)
-	return err == nil && strings.EqualFold(repo, destination)
 }
 
 // ticketCreateGate checks an ordinary task creation in destination. Without

@@ -69,18 +69,16 @@ its request. A worker stops waiting when the reported state is `cancelled`,
 
 ## Automatic issue creation
 
-`policy.allow_auto_ticket_create` lets issue creation run without a
-confirmation prompt in one repository only: the GitHub repository
-`ryanhelms/agent-commander`, creating issues in its own GitHub Issues. In every
-other repository, and with Jira, Asana or file-backed tasks, the setting has no
-effect: `agentflow task create` and `agentflow_ticket_create` ask for
-confirmation as they do without it.
+`policy.allow_auto_ticket_create` lets a canonical GitHub.com repository opt in
+to creating issues in its own GitHub Issues using normal remote autonomy.
+`agentflow task create` and `agentflow_ticket_create` continue to require
+confirmation for Jira, Asana and file-backed tasks.
 
 ```yaml
 task_management:
   provider: github-issues
   settings:
-    repository: ryanhelms/agent-commander
+    repository: example/widgets
 policy:
   allow_auto_ticket_create: true
 ```
@@ -91,9 +89,8 @@ without asking only when all of these hold:
 - The checkout's `.agentflow/config.yml` sets the opt-in, and the running
   session still uses the task settings that file gives.
 - The code-hosting target remote names a GitHub.com repository, both as written
-  and after any `url.*.insteadOf` rewrite. The GitHub API, not git transport,
-  reports it as `ryanhelms/agent-commander` (compared without case) and not as a
-  fork.
+  and after any `url.*.insteadOf` rewrite. The GitHub API must return that
+  canonical repository name, ignoring case. Forks retain confirmation.
 - Agentflow reads the commit at the tip of that repository's default branch once,
   through the GitHub API, and reads every reviewed file at that commit. The
   `.agentflow/config.yml` there also sets the opt-in. A local tracking ref does
@@ -102,8 +99,8 @@ without asking only when all of these hold:
   template catalog matches the catalog at the same commit, and the checkout has
   no files in `.agentflow/providers/`. A checkout-only edit therefore cannot
   change where the issue goes or what template it uses.
-- The issue goes to `ryanhelms/agent-commander`, which is also the configured
-  GitHub Issues repository.
+- The configured GitHub Issues repository and the issue destination both match
+  that canonical source repository.
 
 Personal action preferences and the lower of the two repository ceilings still
 govern `confirm` and `suggest`; a write proceeds without a prompt only when the
