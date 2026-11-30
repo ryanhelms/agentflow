@@ -60,8 +60,7 @@ type Factory interface {
 // Builtin is a plugin compiled into agentflow (TierBuiltin), registered from
 // an init function with RegisterBuiltin (lane 5.2). Builtins are trusted
 // code, but the host still runs them through Env with their manifest's
-// permissions, and they start disabled like any plugin. Phase 5 ships none;
-// phase 6 harness definitions are the first.
+// permissions, and they start disabled like any plugin. agentflow ships none.
 type Builtin struct {
 	Manifest manifest.Manifest
 	New      func() Instance
