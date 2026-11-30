@@ -88,11 +88,13 @@ over its private, encrypted control channel. Agents are also blocked from
 running `agentflow ui --no-open` and `ui --serve-child` directly; that is a cheap
 check that a script or a command built at run time gets around.
 
-When agentflow opens the browser for you, the opener gets a fixed environment
-(the system `PATH`, your account's real home, and the display variables), never
-the caller's, so a variable such as `BROWSER` cannot choose the program that
-receives the link. The link is briefly visible in the process list while the
-browser opens.
+When agentflow opens the browser for you, the opener gets an environment built from a
+fixed list (the system `PATH` and your account's real home), not the caller's, so a
+variable such as `BROWSER` cannot choose the program that receives the link. The
+display and locale variables do pass from the caller. On Linux, `DISPLAY`,
+`WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS` and `XDG_CURRENT_DESKTOP` choose the
+desktop and its helper, so a process running as you can steer where the link opens.
+The link is briefly visible in the process list while the browser opens.
 
 This stops ordinary agent behaviour. It does not stop a program running as you
 that deliberately fakes a terminal (a pseudo-terminal) and removes the variables

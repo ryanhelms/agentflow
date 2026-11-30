@@ -106,7 +106,8 @@ with the command that shows what they did. Tool calls include commands and fetch
 the run's diff need not show them. In the console, the table that compares the runs
 also says which run's harness acted this way.
 
-Lines the harnesses wrote are prefixed `| `.
+Lines the harnesses wrote are prefixed `| `. A long line that wraps in the terminal has
+the prefix only on its first row.
 
 ## Tests
 
@@ -118,7 +119,9 @@ Tests run only for you, a person at a terminal:
 
 A compare an agent started never runs tests (`agent_compare`), even after the agent
 applies its own confirmation token, and even when you run `ai compare test` on it.
-Start the compare yourself to test it.
+Start the compare yourself to test it. Agentflow reads who started a compare from
+`compare.json`, which a harness running as you can rewrite, so this rule does not
+stop one that edits the record.
 
 The test command comes only from your own settings:
 
@@ -182,6 +185,10 @@ after it listed it is still removed.
 It does not check the contents of the repository's pack files, so an object changed
 inside a pack is not seen, and an edit inside an `ident` keyword (`$Id$`) is not a
 change, because git shows none.
+
+These commands run the first `git` on your session `PATH`. On macOS, `/usr/bin/git` is
+a shim that picks the real git from state a process running as you can change, so
+none of these protections holds against such a process.
 
 It refuses, and removes nothing, when anything inside a worktree is named `.git`, or
 is a folder that holds `HEAD` with `objects` and `refs` or with `commondir`
