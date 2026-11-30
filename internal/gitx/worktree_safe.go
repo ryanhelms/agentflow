@@ -752,6 +752,17 @@ type prepared struct {
 }
 
 func prepare(ctx context.Context, dir string, extra ...string) (prepared, error) {
+	return prepareWith(ctx, dir, false, extra...)
+}
+
+// prepareAdd is prepare for git worktree add, which checks out the new
+// worktree with that worktree's own configuration: every global and
+// system includeIf file counts as included (phase 11 P9.15).
+func prepareAdd(ctx context.Context, dir string) (prepared, error) {
+	return prepareWith(ctx, dir, true)
+}
+
+func prepareWith(ctx context.Context, dir string, conditional bool, extra ...string) (prepared, error) {
 	env, err := safeEnv(ctx)
 	if err != nil {
 		return prepared{}, err
@@ -766,6 +777,13 @@ func prepare(ctx context.Context, dir string, extra ...string) (prepared, error)
 	es, err := r.listing(ctx, dir)
 	if err != nil {
 		return prepared{}, err
+	}
+	if conditional {
+		more, err := r.conditionalIncludes(ctx, dir, es)
+		if err != nil {
+			return prepared{}, err
+		}
+		es = append(es, more...)
 	}
 	a, err := analyze(es, env.HooksDir)
 	if err != nil {
@@ -1208,7 +1226,7 @@ func PlanSafeAdd(ctx context.Context, a SafeAdd) (SafePlan, error) {
 	if !shaRe.MatchString(a.Start) {
 		return SafePlan{}, &SafeRefusal{Code: CodeGitArgs, Message: "The start must be a full commit SHA."}
 	}
-	p, err := prepare(ctx, a.Checkout)
+	p, err := prepareAdd(ctx, a.Checkout)
 	if err != nil {
 		return SafePlan{}, err
 	}
@@ -1270,7 +1288,7 @@ func ApplySafeAdd(ctx context.Context, a SafeAdd, p SafePlan) error {
 	if err := os.MkdirAll(filepath.Dir(a.Path), 0o700); err != nil {
 		return fmt.Errorf("create the worktree's parent folder: %w", err)
 	}
-	pr, err := prepare(ctx, a.Checkout)
+	pr, err := prepareAdd(ctx, a.Checkout)
 	if err != nil {
 		return err
 	}

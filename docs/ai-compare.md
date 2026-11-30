@@ -29,6 +29,14 @@ Run it from a checkout whose `.git` is a folder, or from a linked worktree of on
 (relative-path worktrees included). A submodule checkout or a `--separate-git-dir`
 clone is refused `git_config`.
 
+git creates each worktree with that worktree's own configuration. A global or system
+`includeIf` (`gitdir:`, `onbranch:` or any other condition) can match the new
+worktree but not your checkout, so agentflow reads every file such an `includeIf`
+names, and the files they include, as if it matched. A filter, hook or diff driver in
+one is switched off, and a key that agentflow refuses as a direct entry refuses here
+too. A file that is missing is skipped; a folder or other non-file refuses
+(`git_include`).
+
 `worktree.root` is your personal setting (default `~/.worktrees`). A repository's
 `worktree.root` is never used. A root inside a repository or an agentflow home is
 refused (`worktree_root_unsafe`).
