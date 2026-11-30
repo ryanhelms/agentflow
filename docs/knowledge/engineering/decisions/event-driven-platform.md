@@ -7585,9 +7585,9 @@ Sources: **P5** the ledger's "Phase 11 hardening backlog" list (phases 5 and 7);
 | P5.6 | A plugin write held for approval lives in daemon memory; an approval after a restart runs nothing | fix, 11.6: the held write is marked `daemon_restarted` and the approval says it ran nothing (decision D8) |
 | P5.7 | The commit-message check may reject a valid heredoc `-m` (unverified) | fix, 11.6: reproduce first; if it does not reproduce, add the test and close |
 | P5.8 | A terminal process that leaves its process group (`setsid`, a daemon) survives the session | defer: catching it needs per-platform process tracking (cgroups, job objects) that agentflow does not have; already documented as a residual risk (phase 7 amendment 35); 11.3 checks the docs say so |
-| P5.9 | macOS and Windows ask for every non-ASCII file name (`unicode_name`) | fix, 11.5, only if the owner agrees (Q5): it loosens an ask |
-| P5.10 | The account layer leaves `keep_transcripts`, `keep_days`, `sessions.modes`, `harnesses.overrides` and `approval_window` to the session home | fix, 11.5 (Q6 for the retention keys; `harnesses.overrides` is already person-only in the account home, 10B amendment row 34) |
-| P5.11 | A terminal's group whose leader has exited is not killed when a lost session ends | fix, 11.5, with #119.3 |
+| P5.9 | macOS and Windows ask for every non-ASCII file name (`unicode_name`) | fix, 11.6, only if the owner agrees (Q5): it loosens an ask |
+| P5.10 | The account layer leaves `keep_transcripts`, `keep_days`, `sessions.modes`, `harnesses.overrides` and `approval_window` to the session home | fix, 11.6 (Q6 for the retention keys; `harnesses.overrides` is already person-only in the account home, 10B amendment row 34) |
+| P5.11 | A terminal's group whose leader has exited is not killed when a lost session ends | fix, 11.5 (`internal/aisession/terminal_unix.go`) |
 | P5.12 | The boundary does not treat `cd other-repo && agentflow ai cancel` (or `ai respond`) as a write to another repository | fix, 11.6 |
 | P5.13 | `DISPLAY` and `DBUS_SESSION_BUS_ADDRESS` can steer the console opener on Linux | defer: accepted by the owner on 2026-11-27 with the other same-user limits (ledger) |
 | P5.14 | A file name with the literal text `<U+202E>` looks like the hidden character shown that way | fix, 11.5: literal `<U+` in a name is shown escaped |
@@ -7647,7 +7647,7 @@ Sources: **P5** the ledger's "Phase 11 hardening backlog" list (phases 5 and 7);
 | ID | Item | Decision |
 | --- | --- | --- |
 | A.1 | No structured turn data on transcript items (`AIItem`) | fix: 11.5 stores the turn and its requester, 11.7 adds them to the projection, 11.4 shows them (with B.12) |
-| A.2 | The console waits an hour for a queued turn that was dropped | fix: 11.5 records the drop, 11.7 projects it, 11.4 shows it |
+| A.2 | The console waits an hour for a queued turn that was dropped | fix: 11.5 writes the drop to the session store, 11.7 projects it, 11.4 shows it |
 | A.3 | A request without a read sequence is judged by the running turn | fix, 11.5: fails closed (denied) |
 | A.4 | `LoadSession` takes no deadline of its own | fix, 11.5: `acp.LoadSession` returns `ErrNoDeadline` without one, as `acp.Prompt` does. Its only caller (`internal/aisession/resume.go`) already sets one, so nothing changes in use |
 | A.5 | `ai review --send` cuts findings at 4 KiB (`aisession.MaxPrompt`) | fix, 11.5: the cap stays; the sent turn and the printed result name how many findings were left out and how to read them (decision D10) |
@@ -7687,7 +7687,7 @@ Sources: **P5** the ledger's "Phase 11 hardening backlog" list (phases 5 and 7);
 | B.15 | Untested: `agentflow standup` unchanged; no cost in a repository store; endless annotation and job-list reads on the `gh` command-line backend; an EOD draft against the fake agent | fix, 11.5 (tests) |
 | B.16 | `make check` skips the browser tests unless `AGENTFLOW_TEST_CHROME` is set; CI does not set it | fix, 11.8: CI sets it to the runner's Chrome; locally it stays opt-in |
 | B.17 | The CI `no_github` message blames a missing `origin` for other causes | fix, 11.5: the message names the cause; the code stays `no_github` |
-| B.18 | Open question: should the primary checkout also refuse `ai review` and `ai compare`? | owner question Q1 |
+| B.18 | Open question: should the primary checkout also refuse `ai review` and `ai compare`? | owner question Q1; 11.6 builds the answer |
 | B.19 | Open question: should enabling a plugin that adds a harness require a person? | owner question Q2 |
 
 **Not verified in phase 10B (V)**
@@ -7705,7 +7705,7 @@ Sources: **P5** the ledger's "Phase 11 hardening backlog" list (phases 5 and 7);
 | #117 | console URL inside agent sessions | done: closed, fixed in #138 |
 | #119.1 | The sign-in check maps every exit 1 of `claude auth status` to signed out | fix, 11.6: exit 1 is `signed_out` only with the known output; otherwise `unknown` |
 | #119.2 | The person check is a heuristic | defer: accepted (amendment 41) |
-| #119.3 | Process groups can be signalled after the leader is reaped | fix, 11.5, with P5.11: a group is signalled only while a member still has the session's recorded session ID |
+| #119.3 | Process groups can be signalled after the leader is reaped | fix, 11.6 (`internal/harness/probe_unix.go`, `internal/jsonrpc/launch_unix.go`): a group is signalled only while a member of it is still the launched process's own descendant |
 | #119.4 | The environment filter for copied sign-in commands is a deny list, and the form fails in PowerShell | fix, 11.6: an allow list, and a PowerShell form |
 | #119.5 | Registry names such as `goose` or `nova` can match unrelated programs, which are then started | fix, 11.6 (R37) |
 | #119.6 | On macOS an empty `HOME` may not hide Keychain credentials from a probe | defer: needs a real harness and Keychain, which tests never use; 11.3 documents it |
@@ -7735,10 +7735,10 @@ Sources: **P5** the ledger's "Phase 11 hardening backlog" list (phases 5 and 7);
 | 11.2 | `make e2e` coverage: every MCP tool counted, the hooks path, AI commands against the fake agent, the local flow map | S | no | no |
 | 11.3 | README, `docs/`, blueprint and skills audit; `TestEveryUIPanelIsEventDriven` | S | no | no |
 | 11.4 | Full UI review across every page, and the UI items above | F | no | yes, by a second Fable session |
-| 11.5 | AI sessions and drafts: P5.9 to P5.11, P5.14, P5.16, P8.3, P8.7, A.1 to A.5, A.7, B.4, B.5, B.8, B.10, B.15, B.17, #119.3, Q1 | O | yes | no |
-| 11.6 | Boundary, harness, plugin, hooks and invoker: P5.1, P5.3 to P5.7, P5.12, B.7 (plugin removal), #119.1, #119.4, #119.5, #119.8, #141.11 (session hook) | O | yes | no |
+| 11.5 | AI sessions and drafts: P5.11, P5.14, P5.16, P8.3, P8.7, A.1 to A.5, A.7, B.4, B.5, B.8, B.10, B.15, B.17 | O | yes | no |
+| 11.6 | Boundary, harness, plugin, hooks, invoker and the README-visible session rules: P5.1, P5.3 to P5.7, P5.9, P5.10, P5.12, B.7 (plugin removal), #119.1, #119.3, #119.4, #119.5, #119.8, #141.11 (session hook), Q1 | O | yes | no |
 | 11.7 | Settings, console routes and projections: P5.2, P8.6, A.1 and A.2 (projection), S.1 to S.4, B.6, B.7 (settings save), B.9, Q2 | O | yes | no |
-| 11.8 | Launchers, repository workflow, release and CI: A.10, B.2, B.3, B.16, #141 (all but .11 session hook and .12), Q3 | O | yes | no |
+| 11.8 | Launchers, repository workflow, release and CI: A.10, B.2, B.3, B.16, #141 (all but .11 session hook and .12), Q3; the `make soak` target; a Windows Go test job | O | yes | no |
 | 11.9 | Flaky tests: #111, #162, #193, #196, #220, CU.1, P9.20 | O | no, unless a fix changes a permission, person or boundary check | no |
 | 11.10 | Safe git, compare and discard: A.6, P9.10 to P9.12, P9.15, P9.16, P9.18 | O | yes | no |
 | 11.11 | Reserve: fixes for what the soak tests find outside 11.1's packages | O | yes | no |
@@ -7750,8 +7750,8 @@ Sources: **P5** the ledger's "Phase 11 hardening backlog" list (phases 5 and 7);
 | Wave | Lanes | Why this order |
 | --- | --- | --- |
 | 1 | 11.1, 11.5, 11.8, 11.9 | Soak first, so that what it finds has a lane later (11.11). 11.5 stores the turn data that 11.7 projects and 11.4 shows. 11.8 owns README for the reader-visible changes of wave 1 |
-| 2 | 11.6, 11.7, 11.10, 11.2 | 11.6 and 11.7 own packages 11.9 owns in wave 1 (`internal/plugin`, `internal/hooks`, `internal/webui/*.go`). 11.2 then covers the code of waves 1 and 2 |
-| 3 | 11.4, 11.11, then 11.3 | 11.4 reviews the finished pages. 11.11 fixes the soak findings. 11.3 starts with them, lands `TestEveryUIPanelIsEventDriven` first, and merges last, so that its audit sees every change |
+| 2 | 11.6, 11.7, 11.10 | 11.6 and 11.7 own packages 11.9 owns in wave 1 (`internal/plugin`, `internal/hooks`, `internal/webui/*.go`); 11.6 takes the session rules 11.5 owns in wave 1, because their README lines need wave 2's README owner |
+| 3 | 11.4, 11.11, 11.2, then 11.3 | 11.4 reviews the finished pages. 11.11 fixes the soak findings. 11.2 covers the code of waves 1 and 2. 11.3 starts with them, lands `TestEveryUIPanelIsEventDriven` first, and merges last, so that its audit sees every change |
 
 ### Phase 11 file ownership
 
@@ -7761,19 +7761,18 @@ A lane changes only the files it owns in its wave. A lane that needs another fil
 
 | Lane | Owns | Must not touch |
 | --- | --- | --- |
-| 11.1 | `internal/bus/**`, `internal/watch/**`, `internal/filelock/**`, `internal/notifysock/**`; new files `internal/webui/sse_soak_test.go` and `internal/aisession/retention_soak_test.go`; `Makefile` (the `soak` target); the Commands block of `AGENTS.md` | every other `internal/webui` and `internal/aisession` file; `README.md` |
+| 11.1 | `internal/bus/**`, `internal/watch/**`, `internal/filelock/**`, `internal/notifysock/**`; new files `internal/webui/sse_soak_test.go` and `internal/aisession/retention_soak_test.go` | every other `internal/webui` and `internal/aisession` file; `Makefile`; `README.md` |
 | 11.5 | `internal/aisession/**` except `retention_soak_test.go` and `safegit.go`; `internal/ai/**`, `internal/aiwork/**`, `internal/acp/**` (with `acptest` and `cmd/fake-acp`), `internal/gh/**`; `internal/command/ops/ai_*.go` except `ai_compare*`, `ai_discard*`; `internal/app/ai_*.go` except `ai_compare*`, `ai_discard*`, `ai_delegate*`; `internal/app/team_test.go` (B.15 only); `internal/cli/golden_ai_*_test.go` and `internal/{cli,app}/testdata/golden/ai*`; `docs/ai-sessions.md`, `docs/ai-drafts.md`, `docs/ai-ci.md`; `adapters/claude-code/skills/ai/SKILL.md` | `README.md`; `internal/webui/**` |
-| 11.8 | `templates/repo/**`; `adapters/claude-code/bin/agentflow`; `internal/update/**`, `internal/setup/**`; `internal/app/task.go`, `worktree.go`, `pr.go`, `git_publication.go`; `internal/gitx/gitx.go` (`BaseRef`, `DefaultBranch`); `internal/config/**`; `internal/cli/**` except the 11.5 files above; `internal/mcpserver/testdata/golden/tools.json`; `.goreleaser.yaml`; `.github/workflows/ci.yml`; `scripts/test-install-ps1.ps1`; `.gitattributes` (new); `README.md`; `docs/worktrees.md`, `docs/releases.md`; the skills `start`, `pr`, `pin`, `doctor`, `agentflow`, `config` | `internal/hooks/**`; `internal/settings/**` |
+| 11.8 | `templates/repo/**`; `adapters/claude-code/bin/agentflow`; `internal/update/**`, `internal/setup/**`; `internal/app/task.go`, `worktree.go`, `pr.go`, `git_publication.go`; `internal/gitx/gitx.go` (`BaseRef`, `DefaultBranch`); `internal/config/**`; `internal/cli/**` except the 11.5 files above; `internal/mcpserver/testdata/golden/tools.json`; `.goreleaser.yaml`; `.github/workflows/ci.yml`; `scripts/test-install-ps1.ps1`; `.gitattributes` (new); this repository's `.agentflow/config.yml`; `Makefile`; the Commands block of `AGENTS.md`; `CONTRIBUTING.md`; `README.md`; `docs/worktrees.md`, `docs/releases.md`; the skills `start`, `pr`, `pin`, `doctor`, `agentflow`, `config` | `internal/hooks/**`; `internal/settings/**` |
 | 11.9 | `internal/webui/*.go` except `sse_soak_test.go` and the browser tests; `internal/hooks/**`; `internal/plugin/**` | `internal/webui/static/**`; `internal/watch/**` and `internal/notifysock/**` (11.1's: report a fix needed there) |
 
 **Wave 2**
 
 | Lane | Owns | Must not touch |
 | --- | --- | --- |
-| 11.6 | `internal/boundary/**`, `internal/harness/**`, `internal/plugin/**`, `internal/hooks/**`, `internal/commit/**`; `internal/command/invoker.go`, `invoker_test.go`, `internal/command/ops/plugin*.go`; the golden files of the `ai harnesses`, `ai doctor` and `plugin` commands; `README.md`; `docs/repo-boundary.md`, `docs/harnesses.md`, `docs/plugins.md`; the skills `plugin` and `ai` | `internal/settings/**`; `internal/webui/**` |
-| 11.7 | `internal/settings/**`, `internal/consolecfg/**`, `internal/config/**`; `internal/webui/*.go` except the browser tests and `sse_soak_test.go`; `internal/cli/ui.go`, `ui_test.go`; the golden files of `config`, `settings` and `ui`; `docs/repository-console.md` | `README.md`; `internal/webui/static/**`; `internal/plugin/**` |
+| 11.6 | `internal/boundary/**`, `internal/harness/**`, `internal/plugin/**`, `internal/hooks/**`, `internal/commit/**`, `internal/policy/**`, `internal/jsonrpc/**`; `internal/aisession/chain.go`, `account.go` and their tests (P5.9, P5.10); `internal/command/invoker.go`, `invoker_test.go`, `internal/command/ops/plugin*.go`, `ops/ai_review*.go`, `internal/app/ai_review*.go` (Q1); the golden files of the `ai harnesses`, `ai doctor`, `ai review` and `plugin` commands; `README.md`; `docs/repo-boundary.md`, `docs/harnesses.md`, `docs/plugins.md`, `docs/ai-sessions.md`; the skills `plugin` and `ai` | `internal/settings/**`; `internal/webui/**` |
+| 11.7 | `internal/settings/**`, `internal/consolecfg/**`, `internal/config/**`; `internal/command/ops/config*.go`; `internal/webui/*.go` except the browser tests and `sse_soak_test.go`; `internal/cli/ui.go`, `ui_test.go`; the golden files of `config`, `settings` and `ui`; `docs/repository-console.md` | `README.md`; `internal/webui/static/**`; `internal/plugin/**` |
 | 11.10 | `internal/gitx/**`, `internal/aicompare/**`, `internal/delegate/**`, `internal/aisession/safegit.go` and its test; `internal/command/ops/ai_compare*.go`, `ai_discard*.go`, `delegate*.go`; `internal/app/ai_compare*.go`, `ai_discard*.go`, `ai_delegate*.go`, `delegate*.go`; their golden files; `docs/ai-compare.md` | `README.md`; every other `internal/aisession` file |
-| 11.2 | `scripts/e2e-claude.sh` | everything else |
 
 **Wave 3**
 
@@ -7781,11 +7780,16 @@ A lane changes only the files it owns in its wave. A lane that needs another fil
 | --- | --- | --- |
 | 11.4 | `internal/webui/static/**`; `internal/webui/*_browser_test.go`; `internal/webui/testdata/**` except the panel test's fixtures; `docs/design/ui/**` | every Go file but its browser tests; `README.md` |
 | 11.11 | the production Go files named in each soak issue, as the coordinator assigns them | `internal/webui/static/**`; `README.md`; `docs/**`; skills |
-| 11.3 | `README.md`; `docs/**` except `docs/design/ui/**`; `docs/artifact/**` and the generated `docs/blueprint.html`; `adapters/claude-code/skills/**`; `AGENTS.md` (outside the "Active program" section); `internal/webui/panel_events_test.go` (new) and `internal/webui/testdata/panels/**` | every production file; static files (a static fix the test needs goes to 11.4) |
+| 11.2 | `scripts/e2e-claude.sh` | everything else |
+| 11.3 | `README.md`; `CONTRIBUTING.md`; `docs/**` except `docs/design/ui/**`; `docs/artifact/**` and the generated `docs/blueprint.html`; `adapters/claude-code/skills/**`; `AGENTS.md` (outside the "Active program" section); `Makefile` (the `agent-docs` target); `scripts/check-doc-links.sh` (new); `internal/webui/panel_events_test.go` (new) and `internal/webui/testdata/panels/**`; `internal/cli/readme_test.go` (new) | every production file; static files (a static fix the test needs goes to 11.4) |
 
-**Every file in any wave has one owner.** The coordinator alone edits this ADR, `docs/plans/acp-platform/ledger.md` and `goal.md`. Nobody edits `go.mod`, `go.sum`, `CHANGELOG.md`, any `CLAUDE.md`, the README version marker or the plugin manifest versions.
+**No file has two owners in a wave, and a file no lane owns in a wave is not changed in it.** The coordinator alone edits this ADR, `docs/plans/acp-platform/ledger.md` and `goal.md`. Nobody edits `go.mod`, `go.sum`, `CHANGELOG.md`, any `CLAUDE.md`, the README version marker or the plugin manifest versions.
 
-**README in waves 1 and 2.** One lane per wave owns `README.md`: 11.8, then 11.6. A lane of that wave whose change a README reader would notice merges after the owner's README PR and asks the coordinator to add its line in an amendment PR of the owner lane; it does not edit README itself. Of the planned fixes only 11.8 (`worktree.base`, the launcher answer to Q3) and 11.6 (the harness and plugin rules) change what the README says.
+**README in each wave.** `README.md` has one owner per wave: 11.8, then 11.6, then 11.3. The planned changes a README reader would notice sit in those lanes: 11.8 has `worktree.base`, Q3 and `make soak`; 11.6 has the non-ASCII asks (P5.9), the account layer (P5.10), Q1 and the harness and plugin rules (R37, R38). A lane of a wave that does not own README, and finds that its change makes the README wrong, stops and reports. The coordinator moves that item to the README owner's lane of a later wave, so that the code and its README line land in one PR.
+
+**If Q1's answer includes `ai compare`,** 11.6 also owns `internal/command/ops/ai_compare.go` and `internal/app/ai_compare.go` in wave 2, and any change 11.10 planned in those two files moves to 11.11 in wave 3.
+
+**Windows criteria** depend on 11.8's first PR: a `windows-go` CI job that runs `go test` on `internal/update`, `internal/setup`, `internal/harness`, `internal/aisession` and `internal/cli` on `windows-latest`. Today only `windows-commit-approvals` (a few `internal/gitx` tests) and `windows-installer` run there.
 
 ### Phase 11 acceptance criteria
 
@@ -7793,7 +7797,7 @@ Each lane's criteria are tests or commands that pass or fail. "Test" means a Go 
 
 **11.1 Soak tests and the event core**
 
-- The seven soak tests of "Phase 11 soak tests" exist, pass at smoke scale in `make test`, and pass at full scale in `make soak` within their budgets.
+- The eight soak tests of "Phase 11 soak tests" exist, pass at smoke scale in `make test`, and pass at full scale with `AGENTFLOW_SOAK=1` (`make soak`, 11.8's target) within their budgets.
 - `go test -race -count=200 ./internal/watch -run 'TestCommitCheckoutAndBranches|TestHarnessSourceRunTriggers'` passes (#165, #201).
 - Every bug a soak test finds in 11.1's packages is fixed with the test that found it. A bug outside them is an issue labelled for 11.11, with the failing test committed as `t.Skip("#<issue>")`.
 - No soak test changes `sysctl`, `ulimit` or any file outside `t.TempDir()`.
@@ -7804,14 +7808,16 @@ Each lane's criteria are tests or commands that pass or fail. "Test" means a Go 
 - The script compares the agentflow tool names Claude lists with the tool names in `internal/mcpserver/testdata/golden/tools.json`. It fails on any difference, in both directions.
 - Claude calls `agentflow_ai_harness_add` with `--dry-run` (`dry_run: true`) on a share file in the scratch folder, and the script asserts the change set and that the personal `config.yml` is unchanged.
 - Hooks path: a hook event sent with no daemon running is stored under the temporary home (the `filelock` path), and `agentflow doctor` shows no console daemon watching that home.
-- AI commands: `ai run` with the fake agent (`--mode=multi-turn`) reaches `end_turn`; `ai history`, `ai usage` and `ai status` list it; `ai cancel` of a second session ends it `cancelled`.
-- The script asserts the fake agent's log shows no other program started, and that `$HOME/.agentflow` was not written (its modification times are unchanged).
+- AI commands that start nothing: `agentflow_ai_status`, `agentflow_ai_history` and `agentflow_ai_usage` return empty lists; `agentflow_ai_work {feature: commit}` returns a package; every draft feature stays `feature_off`. The existing `no_session_record` check holds after them.
+- One `ai run` against the fake agent (`--mode=multi-turn`), run last. Its outcome is accepted, and printed, when it is `end_turn` or a refusal the account's own settings can cause (`limit_rate`, `agent_start_off`, `feature_off_account`), as the script's `known_outcome` check does today. With `end_turn`, `ai status` lists the session under the temporary home. The only write to the account's own home is the session stub every start records (phase 7 amendment 39). Session behaviour stays covered by Go tests.
+- The fake agent's log shows no program started but the probe and that one session.
 
 **11.3 Docs audit and `TestEveryUIPanelIsEventDriven`**
 
 - `TestEveryUIPanelIsEventDriven` (definition below) passes, and fails on each of three fixtures: a panel with no topic, a `fetch` or `request` inside a `setInterval` callback, and a request to a read route that is not on the allow list.
-- Every command in `internal/cli` usage, every MCP tool in `tools.json` and every config key in the field metadata appears in README.md or a doc it links to. A Go test (`TestReadmeNamesEveryCommand`, beside the panel test) checks commands and tools; keys are checked by hand and listed in the PR.
+- Every command in `internal/cli` usage, every MCP tool in `tools.json` and every config key in the field metadata appears in README.md or a doc it links to. `TestReadmeNamesEveryCommand` checks commands and tools; keys are checked by hand and listed in the PR.
 - Every relative link in README.md and `docs/**` resolves (`scripts/check-doc-links.sh`, new, run in `make agent-docs`).
+- `TestReadmeNamesEveryCommand` (`internal/cli/readme_test.go`) reads `usage.txt` and `tools.json` as text, so it imports nothing new.
 - The blueprint capability table has a row for every MCP tool; `scripts/build-blueprint.sh` leaves no diff.
 - Every user-facing CLI command has `adapters/claude-code/skills/<command>/SKILL.md`.
 - The deferred items that say "documented" (P5.8, P8.9, P9.7, P9.19, #119.6, #141.12, A.8) each have a sentence in the doc the row names.
@@ -7828,14 +7834,13 @@ Each lane's criteria are tests or commands that pass or fail. "Test" means a Go 
 
 **11.5 AI sessions and drafts**
 
-- P5.10: with an account home stricter than the session home, the effective `keep_days`, `keep_transcripts`, `approval_window` and `sessions.modes` are the account's (a table test per key), once Q6 is answered yes.
-- P5.11 and #119.3: a test terminal whose leader exits while a child runs: ending the lost session kills the child. A group with no member left that has the session's recorded session ID is not signalled.
+- P5.11: a test terminal whose leader exits while a child runs: ending the lost session kills the child. A group with no member left that has the session's recorded session ID is not signalled.
 - P5.14: a name holding the literal text `<U+202E>` is shown differently from one holding U+202E.
 - P5.16: agent text that starts with a transcript marker is printed with that marker escaped; the foreground prompt flushes pending input before it reads.
 - P8.3 (after Q8): `ai draft --dry-run` under a temporary home returns the manifest with a note that a real draft would be refused `feature_off_account`, and starts nothing.
 - P8.7: a test per printed command form (POSIX shell, PowerShell) pastes it into the shell's own parser (`sh -n`; PowerShell only on Windows CI) and gets the same arguments back.
 - A.1: each stored transcript item carries its turn number and requester (`person`, `agent`, `console`).
-- A.2: a dropped queued turn is stored as an event with its reason.
+- A.2: a dropped queued turn is written to the session store with its reason.
 - A.3: a harness request with no read sequence is denied with the code `no_read_seq`.
 - A.4: `acp.LoadSession` without a deadline returns `ErrNoDeadline`.
 - A.5: `ai review --send` with findings past 4 KiB sends what fits and states the left-out count in both the turn and the printed result.
@@ -7846,16 +7851,19 @@ Each lane's criteria are tests or commands that pass or fail. "Test" means a Go 
 - B.10: a `New` session against the fake agent that asks for a terminal command: the ask reaches the person path, an agent cannot allow it, and a denied command never runs.
 - B.15: `agentflow standup` output is unchanged (golden); no cost field in any repository store file; the `gh` command-line backend cuts endless annotation and job-list output at the caps; an EOD draft against the fake agent returns one `eod.post` candidate.
 - B.17: each `no_github` cause has its own message (no `origin`, `origin` not on GitHub, detection failed, provider not GitHub).
-- Q1 (after the answer): the refusal as answered, with `primary_checkout`.
 
 **11.6 Boundary, harness, plugin, hooks and invoker**
 
 - P5.1: a table test of wrappers with value options (`nice -n 5`, `sudo -u x`, `xargs -I {}`, `timeout -s KILL 5`, `env -S`, `command -p`) followed by a cross-repository `git push`: every one is refused.
+- P5.9 (after Q5): `docs/café.md` under an allow rule does not ask; mixed-script, hidden, bidirectional and non-NFC names still ask `unicode_name` (table test).
+- P5.10 (after Q6): with an account home stricter than the session home, the effective `keep_days`, `keep_transcripts`, `approval_window` and `sessions.modes` are the account's (a table test per key).
+- #119.3: a probe or plugin process group whose leader was reaped is not signalled unless a member is still the launched process's descendant.
+- Q1 (after the answer): the refusal as answered, with `primary_checkout`, and the README lines on the primary checkout updated.
 - P5.12: `cd other && agentflow ai cancel X`, `cd other; agentflow ai respond X`, `(cd other && …)` and `pushd other && …` are writes to another repository.
 - P5.3: a declarative template whose value is a whole object is cut to the same cap as a string, with the cut note.
-- P5.4: with an unreadable personal `config.yml`, `Reload` starts no plugin, holds every plugin write and the plugins projection says why; when the file is readable again, the plugins return to their configured state.
+- P5.4: with an unreadable personal `config.yml`, `Reload` starts no plugin, holds every plugin write and records why in the plugin host's state; when the file is readable again, the plugins return to their configured state. 11.7 shows the reason in the plugins projection, after this PR merges.
 - P5.5: a command whose run panics publishes `op.failed` with code `panic`, writes the audit line and returns an error; the process keeps running.
-- P5.6: after a daemon restart, approving a held plugin write returns `daemon_restarted` and runs nothing; the approvals projection shows it.
+- P5.6: after a daemon restart, approving a held plugin write returns `daemon_restarted` and runs nothing (`internal/policy/plugin_approvals.go`). 11.7 shows it in the approvals projection, after this PR merges.
 - P5.7: the heredoc `-m` cases pass the commit-message check.
 - B.7 (plugin removal): a folder swapped for a link between the check and the removal is not followed (test with a hook between the two steps).
 - #119.1: `claude auth status` exiting 1 without the known text is `unknown`.
@@ -7866,6 +7874,7 @@ Each lane's criteria are tests or commands that pass or fail. "Test" means a Go 
 
 **11.7 Settings, console routes and projections**
 
+- P5.4 and P5.6 (after 11.6's PRs): the plugins projection shows why plugins are held, and the approvals projection shows `daemon_restarted`.
 - P5.2: a plugin publishing at its full rate for the whole window keeps at most its share (decision D6) of the timeline window, and other sources' events stay.
 - P8.6: `ui --status` and `ui --stop` find a console started under another host name, after the cause is found and written into the PR.
 - A.1, A.2, B.12: the AI projection carries each item's turn and requester, and a dropped queued turn, within one event of the store write.
@@ -7873,7 +7882,7 @@ Each lane's criteria are tests or commands that pass or fail. "Test" means a Go 
 - S.2: a provider change that keeps a `repository` value warns in the Save review and names the value.
 - S.3: removing a key keeps the comments of every other key (golden YAML test).
 - S.4: turning `secops` off is listed as a loosening edit in the Save review, and an agent's save gets `needs_confirmation`.
-- B.6 (R34, R35): the person-only rule for harness programs covers every home that is not under the OS temporary folder; an agent's new harness ID that a later layer also defines is refused `id_taken` at save and at load.
+- B.6 (R34, R35): the person-only rule for harness programs covers the homes R34 names, with a test that a `TMPDIR` set inside the repository does not exempt a home; an agent's new harness ID that a later layer also defines is refused `id_taken` at save and at load.
 - B.7 (settings): a folder swapped for a link between the check and the write is not followed.
 - B.9: a repeated draft request before confirming gets 409 with the code `draft_pending` and a message naming the pending draft.
 - Q2 (after the answer): an agent's save that enables a plugin whose manifest adds a harness is refused `needs_person`. If a plugin can be enabled other than through `settings.Save`, the lane stops and reports.
@@ -7883,8 +7892,10 @@ Each lane's criteria are tests or commands that pass or fail. "Test" means a Go 
 - B.2 and A.10: with `worktree.base: develop` in the repository layer, `agentflow start` branches from `origin/develop` and `agentflow pr` proposes `develop`. Without the key, both behave exactly as today (golden). The key has field metadata, a control and a README row. This repository's `.agentflow/config.yml` sets it.
 - B.3: `make snapshot` prints no tag warning with `develop-p*` tags in the repository.
 - B.16: CI's test job sets `AGENTFLOW_TEST_CHROME`, and the browser tests run there (their names appear in the job log as passed, not skipped).
+- The `windows-go` job exists and runs on every PR (its first PR).
+- `make soak` runs `AGENTFLOW_SOAK=1 go test -race -run TestSoak -timeout 30m` on the soak packages; README, `CONTRIBUTING.md` and the Commands block of `AGENTS.md` list it.
 - #141.1: the Windows job runs `scripts/test-install-ps1.ps1` under both `pwsh` and `powershell.exe`.
-- #141.3: a test account with an `@` in its name and an account missing from `/etc/passwd` resolve the same home in the shell and in Go (Go uses `getent passwd` when `/etc/passwd` has no entry).
+- #141.3: a test account with an `@` in its name and an account missing from `/etc/passwd` resolve the same home in the shell and in Go (Go runs `/usr/bin/getent passwd`, by absolute path, when `/etc/passwd` has no entry).
 - #141.4, #141.13: the PowerShell launcher falls back on a missing drive and accepts the 8.3 and forward-slash spellings without a new download (Windows CI).
 - #141.5: a Windows CI test with `USERPROFILE` set in the environment shows which folder is used; if it is the variable's, the launcher stops using it.
 - #141.6: `update.ActiveBinary` and `setup` find a Windows install through `current.txt`.
@@ -7957,7 +7968,7 @@ These change what agents may do, but only toward less. The contract takes them; 
 
 | | Question | Taken |
 | --- | --- | --- |
-| R34 | Which homes does the person-only harness rule (10B rows 11 and 34) cover? | Every home not under the OS temporary folder, so a person's permanently moved `AGENTFLOW_HOME` counts as the account's. Demos and tests use `mktemp` homes and are unaffected |
+| R34 | Which homes does the person-only harness rule (10B rows 11 and 34) cover? | Row 34's homes always. Any other home too, unless it is under a fixed temporary folder: `/tmp`, `/private/tmp`, `/var/folders` (macOS) or the account's own `AppData\Local\Temp` (Windows). `TMPDIR` and `TEMP` are not read, because a repository's environment can set them. So a person's permanently moved `AGENTFLOW_HOME` counts as the account's; demos and tests use `mktemp` homes and are unaffected |
 | R35 | An agent's new harness ID that a later layer defines too | Refused `id_taken`, at save and again when the layers load |
 | R36 | Is turning `secops` off a loosening edit? | Yes |
 | R37 | A program found under an ambiguous registry name | Not started for `initialize` until its `--version` output matches the definition; otherwise `incompatible` |
@@ -8015,6 +8026,7 @@ export CONTINUOUS_INTEGRATION=1 AGENTFLOW_HOME="$T/home" PATH="$T/bin:/usr/bin:/
 git init -q --bare "$T/origin.git"
 git clone -q "$T/origin.git" "$T/repo" && cd "$T/repo"
 git commit -q --allow-empty -m "chore: init" && git push -q origin HEAD:main HEAD:develop
+"$AF" config set --yes worktree.root="$T/worktrees"
 mkdir -p .agentflow && printf 'agentflow: 1\nworktree:\n  base: develop\n' > .agentflow/config.yml
 git add .agentflow && git commit -q -m "chore: add config" && git push -q origin HEAD:main HEAD:develop
 ```
@@ -8022,17 +8034,17 @@ git add .agentflow && git commit -q -m "chore: add config" && git push -q origin
 | Step | Expected | Live |
 | --- | --- | --- |
 | 1. `make soak` (in the agentflow checkout) | every soak test passes; the timings and the `audit.log` bytes per session | yes |
-| 2. `"$AF" start demo-1 --worktree --yes` | the new branch starts at `origin/develop` | yes |
-| 3. `"$AF" hook pre-bash` with a launcher that finds no binary | as Q3 was answered (exit 2 with the fix, or exit 0 as today) | yes |
+| 2. `"$AF" start demo-1 --worktree --json` | its confirmation summary (or, when the account lets it apply, its result) names `origin/develop` as the start point; a new worktree, if any, is under `$T/worktrees` | yes |
+| 3. The launcher's `hook pre-bash` with no binary | as Q3 was answered | no: a launcher with no binary downloads one from GitHub. Covered by the launcher tests in `internal/setup` |
 | 4. The pre-bash hook fed `nice -n 5 git -C ../other push` and `cd ../other && agentflow ai cancel X` | both refused as writes to another repository | yes |
 | 5. `config set` with the fake harness, then `ai run --harness runner --yes "Say hello"` and `ai history --grep hello --json` | `end_turn`; one match; each item carries its turn and requester | yes, under the account's start cap |
 | 6. A named pipe at a copied session's `session.json`; `ai status --json` | returns within 2 s; the session `invalid` | yes |
 | 7. A stored transcript with a PEM key split over three chunks; `ai history --grep BEGIN` | no key text | yes |
 | 8. A tampered compare record; `ai compare status --json` | listed `invalid` | yes |
-| 9. `make snapshot` with a `develop-p0` tag | no tag warning | yes |
+| 9. `make snapshot` | no warning about the `develop-p*` tags | yes |
 | 10. `make e2e` | passes; no `flowmap-*` cache file | yes |
 
-**Go tests only:** the panic outcome, the daemon restart of a held plugin write, the account-layer retention, the swap races, the PowerShell and Windows cases (Windows CI), the console views, the 409 code. **Person-only steps** (the owner may run them; the coordinator does not): the console against a live daemon, Allow once in a live console, a real harness.
+**Go tests only:** the launcher with no binary (step 3), the panic outcome, the daemon restart of a held plugin write, the account-layer retention, the swap races, the PowerShell and Windows cases (Windows CI), the console views, the 409 code. **Person-only steps** (the owner may run them; the coordinator does not): the console against a live daemon, Allow once in a live console, a real harness.
 
 **Gate.**
 
@@ -8092,7 +8104,7 @@ All additive.
 | 6 | Plugin approvals | `daemon_restarted` | 11.6 |
 | 7 | Console draft route | 409 code `draft_pending` | 11.7 |
 | 8 | Phase 10B R26 and loosening edits | `secops` off (R36) | 11.7 |
-| 9 | Phase 10B rows 11 and 34 | every home not under the temporary folder (R34); `id_taken` at load (R35) | 11.7 |
+| 9 | Phase 10B rows 11 and 34 | every home not under a fixed temporary folder (R34); `id_taken` at load (R35) | 11.7 |
 | 10 | Phase 6 detection | `incompatible` for an ambiguous name whose version does not match (R37) | 11.6 |
 | 11 | Plugin harness rules | the remote and container deny list (R38) | 11.6 |
 
@@ -8106,5 +8118,5 @@ The contract rests on reading the code on `develop` at `40657f7`. Nothing was ru
 - That the runner's Chrome on `ubuntu-latest` is the path the browser tests expect (11.8, B.16).
 - The cause of P8.6 (11.7, first step).
 - That P5.7 reproduces (11.6, first step).
-- That `getent` exists wherever NSS accounts are used (11.8, #141.3). Without it the Go side keeps today's behaviour and warns.
+- That `/usr/bin/getent` exists wherever NSS accounts are used (11.8, #141.3). Without it the Go side keeps today's behaviour and warns.
 - That the full-scale soak budgets hold on CI-class machines; they are set for a laptop.
