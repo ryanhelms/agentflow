@@ -165,7 +165,8 @@ agentflow config undo
   the repository diff. Nothing is written.
 - A save is checked again, gated once and always confirmed, also under `auto`.
   Loosening edits (a higher autonomy level, a longer approval window, automatic
-  PR publication, coordinator merges, fewer protected branches) are listed first.
+  PR publication, coordinator merges, fewer protected branches, turning SecOps
+  off or leaving it no finding sources) are listed first.
 - A save that changes `autonomy.*` or `approval_window`, or loosens policy, is
   gated by `console.autonomy` as well as `console.settings`; the stricter rule
   wins.
@@ -187,7 +188,9 @@ agentflow config undo
   back what an earlier switch removed; take it from version control instead.
 - All layers are written or none. If a layer file changes between the
   confirmation and the save, the save fails with `operation_changed`; preview
-  again.
+  again. So does a save whose settings folder (the agentflow home, the
+  repository's `.agentflow` or the journal folder) was replaced, for a link or
+  another folder, after the check: nothing is written through it.
 - Personal edits apply at once: running consoles and MCP servers reload on the
   `config.layer.changed` event. Provider selections apply after agent sessions
   restart.
