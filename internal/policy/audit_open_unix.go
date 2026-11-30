@@ -8,7 +8,7 @@ import (
 )
 
 // openAuditFile opens an audit file (or its lock) for appending, creating it
-// 0600 when it is missing. It refuses a link (O_NOFOLLOW), returns at once
+// 0600 when it is missing and narrowing a wider one to 0600. It refuses a link (O_NOFOLLOW), returns at once
 // on a FIFO with no reader (O_NONBLOCK) and refuses anything that is not a
 // regular file once open. appendOnly is false for the lock and the size check.
 func openAuditFile(path string, appendOnly bool) (*os.File, error) {
@@ -20,9 +20,13 @@ func openAuditFile(path string, appendOnly bool) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
 		_ = f.Close()
 		return nil, errNotRegularAudit
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		_ = f.Chmod(0o600) // a file from before rotation may be wider
 	}
 	return f, nil
 }

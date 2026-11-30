@@ -34,4 +34,6 @@ To stop a bad release from running anywhere, follow
   it reaches 10 MiB it is renamed to `audit.log.1`, replacing the older one, and a new
   `audit.log` starts, so old audit lines are deleted: enough audited calls, an agent's
   included, push earlier lines out of both files. The limit is fixed, with no setting. A
-  link, pipe or folder at `audit.log` is never written to.
+  link, pipe or folder at `audit.log` is never written to. Both files are kept `0600`. An
+  append never waits on another process: when the rotation lock is busy for 100 ms, the
+  line is written and the rotation is left to a later append.

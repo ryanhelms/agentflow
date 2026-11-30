@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/ryanhelms/agentflow/internal/filelock"
 )
@@ -27,12 +28,15 @@ var errNotRegularAudit = errors.New("policy: the audit file is not a regular fil
 // scan for audit files does not take it for one). Keeping the line comes before keeping
 // the size: when the lock or the rotation fails, the line is still appended
 // to a regular audit.log. A link, pipe or folder at audit.log gets no line.
-// Nothing here fails the audited operation.
+// Nothing here fails or holds up the audited operation: the lock is tried
+// for at most auditLockWait, and when another process holds it (or a
+// stopped one, or a file system that does not answer) the line is appended
+// without rotating.
 func appendAuditLine(dir string, line []byte) {
 	path := filepath.Join(dir, "audit.log")
 	if lock, err := openAuditFile(filepath.Join(dir, auditLockName), false); err == nil {
 		defer lock.Close() // releases the lock
-		if filelock.Exclusive(lock) == nil {
+		if tryAuditLock(lock) {
 			rotateAudit(path)
 		}
 	}
@@ -42,6 +46,22 @@ func appendAuditLine(dir string, line []byte) {
 	}
 	defer f.Close()
 	_, _ = f.Write(line)
+}
+
+// auditLockWait is how long an append tries for the rotation lock.
+const auditLockWait = 100 * time.Millisecond
+
+// tryAuditLock takes the lock on f without blocking, trying again for up to
+// auditLockWait. It never waits on a holder.
+func tryAuditLock(f *os.File) bool {
+	deadline := time.Now().Add(auditLockWait)
+	for {
+		ok, err := filelock.TryExclusive(f)
+		if ok || err != nil || time.Now().After(deadline) {
+			return ok
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // rotateAudit renames a regular audit.log at or over the limit to

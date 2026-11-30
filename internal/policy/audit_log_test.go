@@ -11,6 +11,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/ryanhelms/agentflow/internal/filelock"
 )
 
 // fillAudit makes path a file of exactly size bytes, ending in a newline.
@@ -94,6 +97,62 @@ func TestAuditLogWidePermissionsBecome0600(t *testing.T) {
 		if info, err := os.Stat(p); err != nil || info.Mode().Perm() != 0o600 {
 			t.Fatalf("%s: %v %v, want 0600", p, info.Mode(), err)
 		}
+	}
+}
+
+// A small audit.log with wide permissions is narrowed on the next append,
+// before any rotation.
+func TestAuditLogNarrowsOnAppend(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file modes have no meaning on Windows")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	if err := os.WriteFile(path, []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	appendAuditLine(dir, []byte("x\n"))
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("%v %v, want 0600", info.Mode(), err)
+	}
+}
+
+// Another holder of the rotation lock never holds up an append: the line
+// is written without rotating, within a fraction of a second.
+func TestAuditLogDoesNotWaitForTheLock(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "audit.log")
+	fillAudit(t, path, AuditLogLimit, "big")
+	holder, err := openAuditFile(filepath.Join(dir, auditLockName), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Close()
+	if ok, err := filelock.TryExclusive(holder); !ok || err != nil {
+		t.Fatalf("lock: %v %v", ok, err)
+	}
+	done := make(chan struct{})
+	start := time.Now()
+	go func() {
+		appendAuditLine(dir, []byte("line\n"))
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the append waited for the lock")
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("the append took %v", d)
+	}
+	if got := readAudit(t, path); !bytes.HasSuffix(got, []byte("line\n")) {
+		t.Fatal("the line was lost")
+	}
+	if _, err := os.Lstat(path + ".1"); err == nil {
+		t.Fatal("rotated without the lock")
 	}
 }
 
