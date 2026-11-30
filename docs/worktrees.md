@@ -42,9 +42,14 @@ worktree:
   neither exists, it falls back to the remote's default branch.
 - The value is looked up only as the branch `refs/remotes/origin/<base>` or
   `refs/heads/<base>`, never as a tag, a stash, a commit or `FETCH_HEAD`.
-- `agentflow pr` proposes `develop` as the base, and `agentflow pr --check` compares the
-  branch with `origin/develop`.
-- Without the key, both use the remote's default branch, as before.
+- `agentflow pr` proposes `develop` as the base.
+- `agentflow pr --check` (its commit lint included), the commit list in a pull request
+  description agentflow writes, `agentflow scope`, `agentflow collisions` and the lookup
+  of a branch's task from its commits compare the branch with `origin/develop`, or with
+  a local `develop` when there is no remote one.
+- Without the key, all of these use the remote's default branch, as before.
+- The key does not change everything. For example, the control files an AI session
+  reports as changed are still compared with the default branch.
 - The value must be a plain branch name: letters, digits, `.`, `_`, `-` and `/`, not
   starting with `-` or `.`, and not `HEAD` or a name starting with `refs/`. agentflow
   refuses to load a config with any other value.

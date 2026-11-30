@@ -356,9 +356,10 @@ cut to its limit. A token shape or an assignment's value in a drafted field beco
 The session transcript records only how much text the harness sent; its words are
 kept in the draft result alone. A mention or link in text that would be posted gives a warning.
 
-The text output prefixes every drafted line with `| `, so drafted text cannot look like
-agentflow's own lines. Its "use it" line is quoted so that bash, zsh and fish read every
-word as text. On Windows no paste-ready line is printed: use the candidate's fields as
+The text output prefixes every drafted line with `| `, so drafted text cannot pass for
+agentflow's own lines, except where a long line wraps: only its first row has the
+prefix. Its "use it" line is quoted so that bash, zsh and fish read every word as text
+(the quoting has tests, but was never run in a real fish). On Windows no paste-ready line is printed: use the candidate's fields as
 the command's own flags, or read its `cli` words with `--json`. A draft that is not `ready` exits with status 1.
 
 ## In the console
@@ -368,6 +369,19 @@ available. **Draft** shows the manifest; **Send** confirms it. The console keeps
 confirmation token itself and gives the page only a short-lived confirmation ID, used
 once. The draft arrives over the event stream (`ai.draft.finished`). Events carry IDs,
 codes and counts only: no drafted text.
+
+Before you send, the manifest lists each part with its source and size, not its text.
+To read a part's text first, read it at its source (your own `git diff` or the pull
+request, for example). In a command the console shows, a dashed underline marks a word
+that is one of the model's texts. Other words can carry the model's text too, so read
+the whole command before you run it. If you send a draft from the console as a queued
+turn of a session and the session drops that turn, the console says so at once: no
+draft is written.
+
+Asking for the same draft again before you **Send** the first is refused
+`draft_pending`: send the waiting draft, or change the request. A changed request, or
+the same request after its context changed, gets its own confirmation, and the waiting
+draft can still be sent.
 
 ## Second opinions
 

@@ -32,8 +32,8 @@ code.
 What agentflow does guarantee, for every plugin:
 
 - It refuses to install or remove one from an agent session or a
-  non-interactive shell. See [Add and remove plugins
-  yourself](#add-and-remove-plugins-yourself) for what that does not stop.
+  non-interactive shell. See [Add, remove and approve plugins
+  yourself](#add-remove-and-approve-plugins-yourself) for what that does not stop.
 - It never downloads anything. `plugin add` reads a local path.
 - It shows every permission before it installs, and always asks, whatever your
   approval settings say.
@@ -224,7 +224,7 @@ could not start or stopped.
 agentflow plugin remove ID [--json]
 ```
 
-[Run it yourself](#add-and-remove-plugins-yourself): it always asks.
+[Run it yourself](#add-remove-and-approve-plugins-yourself): it always asks.
 
 After one confirmation, this deletes the plugin's entry, its installed copy, its
 data directory and the `plugins.<id>` block in your personal settings. Each folder
@@ -334,16 +334,19 @@ no other program can ask, or answer, as a plugin.
 
 The console keeps a waiting write in memory. If the console restarts (or stops)
 before you approve, the write cannot run: approving it is refused with
-`daemon_restarted`, and the request is cancelled so it never runs later. The plugin
-asks again the next time its event arrives. A held write does not run either when,
-before it would, the plugin was turned off, replaced by another version, or lost the
-command from `permissions.invoke`.
+`daemon_restarted`, and the request is cancelled so it never runs later. The console's
+Approvals page marks such a request as left by a restart. The plugin asks again the
+next time its event arrives. A held write does not run either when, before it would,
+the plugin was turned off, replaced by another version, or lost the command from
+`permissions.invoke`.
 
 While your personal `config.yml` cannot be read, the console starts no plugin and
 runs no plugin write. Plugins already running keep running. A new write waits for
 you as always, and one you approve waits too; a plugin's own retry of it is refused
 with `config_unreadable`. Once the file reads again, the plugins return to their
 settings, and the waiting writes are checked against them and run or are dropped.
+The console's Plugins page says so, shows what agentflow reported about the file, and
+does not say which plugins are enabled.
 
 An approved write that has started is not cut off when the console stops, or when
 the plugin crashes or is turned off. A stopping console waits up to 10 seconds for

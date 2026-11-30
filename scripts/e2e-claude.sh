@@ -13,9 +13,9 @@
 # /agentflow:remove undoes it, a hook event is stored with no daemon running, and,
 # last, one `agentflow ai run` against the fake agent ends its turn (or your own
 # settings refuse it). Needs: go, git, jq and a logged-in `claude` CLI. The flow map
-# is this checkout's, so it is not fetched; with `gh` signed in, agentflow still
-# fetches its version policy from GitHub. Nothing touches your real repos, caches or
-# Claude config, apart from the Claude account usage of the runs. That one AI
+# is this checkout's, so it is not fetched, and a `gh` that always fails stands first
+# on PATH, so the version policy is not fetched either. Nothing touches your real
+# repos, caches or Claude config, apart from the Claude account usage of the runs. That one AI
 # session leaves a stub in your ~/.agentflow session store, which counts toward your
 # hourly session cap, and `agentflow doctor` asks your console daemon, if one runs,
 # for its status. Nothing starts a console.

@@ -218,5 +218,7 @@ live writer, verify the proposal and recovery path for each destination.
 
 - `agentflow doctor` checks the binary, hooks, auth, client config and API reachability.
 - Logs: `~/.agentflow/audit.log` (actions) and the job summary of each workflow run.
+  At 10 MiB the log is renamed to `audit.log.1`, replacing the older one, so old audit
+  lines are deleted. To keep more history, copy both files elsewhere regularly.
 - Transitions do nothing: confirm the project is in `flow-map.yml`, `AGENTFLOW_ENABLED` isn't
   `false`, and the target status is reachable from the current one in that workflow.

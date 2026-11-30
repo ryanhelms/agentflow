@@ -17,7 +17,7 @@ fix(PLAT-130)!: rename commit_context output fields
 
 - `fix` releases a patch, `feat` a minor version, `!` or a `BREAKING CHANGE:` footer a
   major version.
-- Every commit needs a Jira key. Run `make install-hooks` once to get the local check.
+- Run `make install-hooks` once to check your commit messages locally.
 - No AI attribution trailers.
 
 ## AI agents
@@ -74,6 +74,13 @@ and fails when a browser test skips. To run them locally on macOS:
 AGENTFLOW_TEST_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" go test ./internal/webui
 ```
 
+Set `AGENTFLOW_TEST_SCREENSHOTS` to an existing folder to also save the pictures that
+some of those tests take, for a design review.
+
+`make agent-docs` (part of `make check`) also runs `scripts/check-doc-links.sh`. It
+checks that every relative link and heading anchor in `README.md` and `docs/` resolves.
+CI does not run this check, so run it before you open a PR that changes docs.
+
 Golden files in `internal/app/testdata/golden/` and `internal/cli/testdata/golden/` pin the
 output of write operations. After an intended output change, run
 `go test ./internal/app ./internal/cli -run Golden -update`, then review the diff and commit
@@ -129,5 +136,12 @@ For development directly with Node 24, run `npm ci` and `npm run dev` in
 It checks that the MCP server connects with every tool, the skills and
 SessionStart context load, `/agentflow:commit` makes a convention commit through the
 confirmation flow, and the PreToolUse hook blocks invalid commits, pushes to `main`,
-force-pushes and `gh pr merge`. It needs a logged-in `claude` CLI and `gh auth`, and it
-uses your Claude account. `KEEP=1` keeps the temp directory.
+force-pushes and `gh pr merge`. It also checks harness detection, the AI tools,
+automatic setup and removal, a hook event and one session against the fake agent; the
+script's header lists the checks.
+
+It needs `go`, `git`, `jq` and a logged-in `claude` CLI, and it uses your Claude
+account. It needs no GitHub sign-in: a `gh` that always fails comes first on its
+`PATH`. It leaves one session stub in your `~/.agentflow` session store, and
+`agentflow doctor` asks your console daemon, if one runs, for its status. `KEEP=1`
+keeps the temp directory.
