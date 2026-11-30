@@ -68,6 +68,9 @@
     // A routed draft marks its session's turn; a draft of another session or route does not.
     const marked = A.aiState({sessions:[session(1,"running",{turns:3})],drafts:[draft(1,3),draft(1,0),{...draft(9,2)},{...draft(1,2),route:{target:"draft"}}]});
     check(marked.sessions[0].routed.has(3) && marked.sessions[0].routed.size === 1,"routed turns are not read from the drafts: " + [...marked.sessions[0].routed.keys()]);
+    // A session Agentflow started for a draft: its first prompt is the draft's request.
+    const started = A.aiState({sessions:[session(1,"running")],drafts:[{...draft(1,0),route:{target:"new",harness:"claude-acp"}}]});
+    check(started.sessions[0].routed.has(1) && started.sessions[0].routed.size === 1,"a session started for a draft is not read from the drafts");
 
     await until(() => !byID("connection-options").hidden,"the console did not ask for a session");
     const ticket = await (await fetch("/fixture/ticket",{method:"POST"})).text();
@@ -126,6 +129,16 @@
     // The open prompt of turn 2 stayed open across the update.
     check(turnBlocks()[1].querySelector("details").open,"an open prompt closed on an update");
     check(turnBlocks()[2].textContent.includes("Agentflow routed draft work here.") && turnBlocks()[2].querySelector(".ai-warn").textContent === "This turn ran under your allow rules. Its data was written by others and could make it write without asking.","the routed turn does not say it runs under the person's allow rules: " + turnBlocks()[2].textContent);
+    // Who wrote a prompt is not who asked for the turn. Turn 3 was asked from a terminal by the person, and its text
+    // is the request Agentflow built: the box says so. Turn 2, a person's follow-up that is not known to be draft
+    // work, does not claim that the person wrote it.
+    const author = block => block.querySelector(".ai-prompt-box");
+    const routedPrompt = turnBlocks()[2].querySelector("details");
+    routedPrompt.querySelector("summary").click();
+    await until(() => author(routedPrompt),"turn 3's prompt did not open");
+    check(author(routedPrompt).dataset.author === "draft" && author(routedPrompt).querySelector(".ai-prompt-by").textContent.startsWith("Agentflow built this prompt for a draft.") && !author(routedPrompt).textContent.includes("You wrote"),"a routed draft's prompt reads as the person's own: " + author(routedPrompt).querySelector(".ai-prompt-by").textContent);
+    check(author(turnBlocks()[1]).dataset.author !== "draft" && !author(turnBlocks()[1]).querySelector(".ai-prompt-by").textContent.includes("You wrote this prompt") && !author(turnBlocks()[1]).classList.contains("ai-agent-data"),"a follow-up turn's prompt claims an author the page does not know: " + author(turnBlocks()[1]).querySelector(".ai-prompt-by").textContent);
+    check(byID("ai-prompt-body").querySelector(".ai-prompt-box").dataset.author === "person","the first prompt of a person's session is not the person's");
     const both = await heard("Commit message draft from turn 3: ready to read, 1 candidate","the turn's draft was not announced");
     check(both.includes("Session Claude Agent: turn 3 started, between turns") && !both.includes("draft started"),"the routed turn's announcements are wrong: " + both);
     check(draftRows().length === 1 && draftRows()[0].dataset.draft === ais(1) + ":3" && draftRows()[0].textContent.includes("Written by turn 3 of a session"),"the turn's draft row is wrong");

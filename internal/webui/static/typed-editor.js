@@ -70,7 +70,6 @@
     const error = element("p", "te-error", message);
     error.id = id();
     error.setAttribute("role", "alert");
-    error.setAttribute("aria-live", "assertive");
     control.after(error);
     control.dataset.teError = error.id;
     control.setAttribute("aria-invalid", "true");

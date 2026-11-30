@@ -151,6 +151,10 @@ type AISession struct {
 	// turns run so far and the follow-ups queued.
 	Turns  int `json:"turns"`
 	Queued int `json:"queued"`
+	// Feature is the draft feature the session was started for (phase 11
+	// UI review): its first prompt is then the request Agentflow built, not
+	// the person's own words. Empty for an ai run session. Display data only.
+	Feature string `json:"feature,omitempty"`
 }
 
 type AIUsage struct {

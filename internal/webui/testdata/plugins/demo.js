@@ -7,6 +7,7 @@
 //   /w/first/            four plugins in different states, and a timeline with plugin notes
 //   /w/first/?view=empty no plugin installed
 //   /w/first/?view=host  the plugin host is not running
+//   /w/first/?view=held  the personal config.yml cannot be read, and the daemon restarted under a plugin's request
 (async () => {
   const byID = id => document.getElementById(id);
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -44,7 +45,9 @@
     {plugin: "timeline-notes", event_id: "01JD9Z2F5H7J9K1M3N5P7Q9R1S", event_type: "op.failed", event_repo: repo, code: "timeout", time: at(-340000)},
     {plugin: "release-check", event_id: "01JD9W8T6V4X2Z0B8D6F4H2K0M", event_type: "op.applied", event_repo: repo, code: "rpc_error", time: at(-5400000)}
   ];
+  const held = "the personal config.yml cannot be read, so no plugin starts and every plugin write is held until it can: yaml: line 14: mapping values are not allowed in this context";
   const plugins = retry => view === "empty" ? {host: true, plugins: [], dead_letters: []}
+    : view === "held" ? {host: true, held, plugins: [notifier, checker, annotator(retry), freeze].map(item => ({...item, enabled: false})), dead_letters: letters}
     : {host: view !== "host", plugins: view === "host" ? [{...notifier, state: "", since: undefined}, {...freeze, state: ""}] : [notifier, checker, annotator(retry), freeze], dead_letters: view === "host" ? [] : letters};
 
   const step = (id, type, state, ms) => ({event_id: id, seq: 1, type, time: at(ms), state});
@@ -75,7 +78,7 @@
     while (byID("console-shell").hidden) await wait(20);
   }
   location.hash = "#plugins";
-  await emit(frame("snapshot", {cursor: "v1:" + repo + "=1", states: [overview, {projection: "plugins", repo, state: plugins(42000)}, {projection: "timeline", repo, state: timeline}, ...(view ? [] : [{projection: "activity", repo, state: activity}]), {projection: "approvals", repo, state: {open: view ? [] : [{operation_id: "op_5f0e1d2c3b4a59687766554433221100", action: "notify", class: "remote", policy_source: "plugin ceiling", issued_at: at(-30000), expires_at: at(270000), state: "pending", requested_by: "plugin:ci-notify"}], recent: []}}]}));
+  await emit(frame("snapshot", {cursor: "v1:" + repo + "=1", states: [overview, {projection: "plugins", repo, state: plugins(42000)}, {projection: "timeline", repo, state: timeline}, ...(view ? [] : [{projection: "activity", repo, state: activity}]), {projection: "approvals", repo, state: {open: view && view !== "held" ? [] : [{operation_id: "op_5f0e1d2c3b4a59687766554433221100", action: "notify", class: "remote", policy_source: "plugin ceiling", issued_at: at(-30000), expires_at: at(270000), state: "pending", requested_by: "plugin:ci-notify", daemon_restarted: view === "held"}], recent: []}}]}));
   document.documentElement.dataset.demo = "ready";
   if (view) return;
   // The annotator restarts, runs, then crashes again: the page changes live.

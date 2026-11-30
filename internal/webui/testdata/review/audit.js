@@ -5,7 +5,7 @@
 // is shown now and returns one finding per broken rule and element:
 //
 //   name      every control has an accessible name
-//   live      every live region says so with aria-live
+//   live      every status or log region says so with aria-live
 //   order     focus order follows reading order
 //   target    a control is at least 24 by 24 CSS pixels
 //   contrast  text contrast is at least 4.5:1 (not checked in forced colours)
@@ -39,6 +39,15 @@ window.AgentflowAudit = (() => {
       left = Math.min(Math.max(left,box.left),box.right); right = Math.max(Math.min(right,box.right),left);
     }
     return {top,bottom,left,right};
+  }
+  // The box a control is pinned in: an ancestor that sticks to the window's edge, or null. Two controls are
+  // compared when they are in the same box, or both in none.
+  function pinned(node) {
+    for (let at = node; at && at !== document.body; at = at.parentElement) {
+      const position = getComputedStyle(at).position;
+      if (position === "sticky" || position === "fixed") return at;
+    }
+    return null;
   }
   const disabled = node => !!node.closest(":disabled,[aria-disabled=true]");
 
@@ -135,13 +144,16 @@ window.AgentflowAudit = (() => {
       seen.add(key);
       findings.push({rule,where:where(node),detail});
     };
-    const controls = [...document.querySelectorAll(CONTROLS)].filter(shown);
+    // An open modal dialog is all a person can reach: the page behind it is inert.
+    const modal = document.querySelector("dialog:modal");
+    const controls = [...(modal || document).querySelectorAll(CONTROLS)].filter(shown);
 
     for (const node of controls) {
       if (!accessibleName(node)) add("name",node,"no accessible name");
     }
 
-    for (const node of document.querySelectorAll("[role=status],[role=alert],[role=log],[aria-live]")) {
+    // An alert is left out: it is assertive by its role, and stating aria-live too can make a screen reader say it twice.
+    for (const node of document.querySelectorAll("[role=status],[role=log],[aria-live]")) {
       if (!LIVE.includes(node.getAttribute("aria-live"))) add("live",node,"role " + (node.getAttribute("role") || "none") + " without aria-live");
     }
 
@@ -151,8 +163,9 @@ window.AgentflowAudit = (() => {
     }
     for (let i = 1; i < tabbable.length; i++) {
       const a = seenAt(tabbable[i - 1]), b = seenAt(tabbable[i]);
-      // A control scrolled out of its list has no place on the page to compare.
-      if (a.bottom - a.top < 1 || b.bottom - b.top < 1) continue;
+      // A control scrolled out of its list has no place on the page to compare, and neither has one in a bar
+      // that sticks to the window's edge, when the other control is not in that bar: where the bar is drawn depends on the scroll position.
+      if (a.bottom - a.top < 1 || b.bottom - b.top < 1 || pinned(tabbable[i - 1]) !== pinned(tabbable[i])) continue;
       // Going back up without moving to a later column, or back left on one line.
       const up = b.bottom <= a.top + 1 && b.left <= a.left + 1;
       const back = b.right <= a.left + 1 && b.top < a.bottom - 1 && b.bottom > a.top + 1;
@@ -171,7 +184,7 @@ window.AgentflowAudit = (() => {
     }
 
     if (!matchMedia("(forced-colors: active)").matches) {
-      const walker = document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+      const walker = document.createTreeWalker(modal || document.body,NodeFilter.SHOW_TEXT);
       const checked = new Set();
       for (let text = walker.nextNode(); text; text = walker.nextNode()) {
         const node = text.parentElement;

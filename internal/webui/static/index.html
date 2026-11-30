@@ -161,7 +161,7 @@
               <p id="timeline-empty" class="muted live-empty" hidden></p>
               <button id="timeline-more" class="button secondary small" type="button" hidden>Show more</button>
               <p id="timeline-truncated" class="muted panel-hint" hidden>Older operations are not shown. Run <code>agentflow events</code> to list them.</p>
-              <p class="muted panel-hint">Operations run from the command line, from agents and from this console. An operation’s ID is on its line in <code>~/.agentflow/audit.log</code>. When that file reaches 10 MB, agentflow renames it to <code>audit.log.1</code> and deletes the older <code>audit.log.1</code>, so an old ID may be in <code>audit.log.1</code> or deleted.</p>
+              <p class="muted panel-hint">Operations run from the command line, from agents and from this console. An operation’s ID is on its line in <code>~/.agentflow/audit.log</code>. When that file reaches 10 MB, Agentflow renames it to <code>audit.log.1</code> and deletes the older <code>audit.log.1</code>, so an old ID may be in <code>audit.log.1</code> or deleted.</p>
             </div>
           </section>
           <section class="panel roles-panel" aria-labelledby="routing-title">
@@ -218,6 +218,11 @@
           <p id="plugins-wait" class="muted">Waiting for live updates…</p>
           <div id="plugins-body" hidden>
             <p id="plugins-host" class="notice error" hidden>The plugin host is not running in this console daemon, so no plugin runs. The cards show what is installed.</p>
+            <div id="plugins-held" class="notice error pg-held" role="group" aria-labelledby="plugins-held-title" hidden>
+              <p id="plugins-held-title"><strong>Your personal config.yml cannot be read.</strong> No plugin starts, and every write a plugin asks for is held until Agentflow can read the file again. A plugin that already runs keeps running. The cards cannot say which plugins are enabled.</p>
+              <p class="pg-held-lead">What Agentflow reported, as it is:</p>
+              <pre id="plugins-held-reason" class="pg-held-reason" tabindex="0" role="group" aria-label="What Agentflow reported about config.yml"></pre>
+            </div>
             <p id="plugins-summary" class="muted pg-summary" hidden></p>
             <ul id="plugins-list" class="pg-list" aria-label="Installed plugins"></ul>
             <section id="plugins-orphans" class="panel pg-orphans" aria-labelledby="plugins-orphans-title" hidden>
@@ -308,7 +313,7 @@
             <p id="ai-draft-none" class="muted" hidden></p>
             <ul id="ai-draft-features" class="ai-draft-features" aria-label="What you can draft"></ul>
             <section id="ai-draft-compose" class="ai-draft-compose" aria-labelledby="ai-draft-compose-title" hidden>
-              <h3 id="ai-draft-compose-title" tabindex="-1">Request a draft: <span id="ai-draft-compose-name"></span></h3>
+              <h3 id="ai-draft-compose-title" tabindex="-1">Request a draft: <span id="ai-draft-compose-name" dir="auto"></span></h3>
               <div id="ai-draft-inputs" class="ai-draft-inputs"></div>
               <p class="muted ai-hint">Agentflow first gathers the context on this computer and shows you the list. Nothing is sent until you choose Send on that list. If your autonomy settings run <code>ai.draft</code> without asking, the draft starts at once instead.</p>
               <div class="ai-draft-actions">
@@ -339,7 +344,7 @@
               </section>
               <article id="ai-draft-item" class="ai-draft-item" aria-labelledby="ai-draft-item-title" hidden>
                 <header class="ai-session-head">
-                  <h3 id="ai-draft-item-title" tabindex="-1"><span id="ai-draft-item-name"></span></h3>
+                  <h3 id="ai-draft-item-title" tabindex="-1"><span id="ai-draft-item-name" dir="auto"></span></h3>
                   <span id="ai-draft-item-state" class="tag ai-state" data-tone="neutral"><span class="state-mark" aria-hidden="true"></span><span class="ai-state-text"></span></span>
                 </header>
                 <p id="ai-draft-item-detail" class="ai-session-detail"></p>
@@ -356,7 +361,7 @@
               </section>
               <article id="ai-session" class="panel ai-session" aria-labelledby="ai-session-title" hidden>
                 <header class="ai-session-head">
-                  <h2 id="ai-session-title" tabindex="-1"><span id="ai-session-name"></span></h2>
+                  <h2 id="ai-session-title" tabindex="-1"><span id="ai-session-name" dir="auto"></span></h2>
                   <span id="ai-session-state" class="tag ai-state" data-tone="neutral"><span class="state-mark" aria-hidden="true"></span><span class="ai-state-text"></span></span>
                 </header>
                 <p id="ai-session-detail" class="ai-session-detail"></p>
@@ -388,7 +393,7 @@
                 </section>
                 <section class="ai-part" aria-labelledby="ai-stream-title">
                   <h3 id="ai-stream-title">What the agent did</h3>
-                  <p class="muted ai-hint">Messages, thoughts and descriptions here are the agent's own text, shown as plain text. Agentflow did not check them, and no address in them is a link. The other lines are Agentflow's notes.</p>
+                  <p class="muted ai-hint">Text beside a dashed line is the agent's own: its messages, thoughts, descriptions and plan, shown as plain text. Agentflow did not check it, and no address in it is a link. A prompt stands in a box that says who wrote it. Every other line is Agentflow's note.</p>
                   <div id="ai-truncated" class="ai-truncated" hidden></div>
                   <div id="ai-stream" class="ai-stream" tabindex="0" role="region" aria-labelledby="ai-stream-title">
                     <p id="ai-items-none" class="muted" hidden></p>
@@ -432,7 +437,7 @@
               </section>
               <article id="ai-delegate-item" class="ai-delegate-item" aria-labelledby="ai-delegate-item-title" hidden>
                 <header class="ai-session-head">
-                  <h3 id="ai-delegate-item-title" tabindex="-1"><span id="ai-delegate-item-name"></span></h3>
+                  <h3 id="ai-delegate-item-title" tabindex="-1"><span id="ai-delegate-item-name" dir="auto"></span></h3>
                   <span id="ai-delegate-item-state" class="tag ai-state" data-tone="neutral"><span class="state-mark" aria-hidden="true"></span><span class="ai-state-text"></span></span>
                 </header>
                 <p id="ai-delegate-item-detail" class="ai-session-detail"></p>
@@ -459,7 +464,7 @@
               </section>
               <article id="ai-compare-item" class="ai-compare-item" aria-labelledby="ai-compare-item-title" hidden>
                 <header class="ai-session-head">
-                  <h3 id="ai-compare-item-title" tabindex="-1"><span id="ai-compare-item-name"></span></h3>
+                  <h3 id="ai-compare-item-title" tabindex="-1"><span id="ai-compare-item-name" dir="auto"></span></h3>
                   <span id="ai-compare-item-state" class="tag ai-state" data-tone="neutral"><span class="state-mark" aria-hidden="true"></span><span class="ai-state-text"></span></span>
                 </header>
                 <p id="ai-compare-item-detail" class="ai-session-detail"></p>
@@ -487,7 +492,7 @@
               </section>
               <article id="ai-report-item" class="ai-report-item" aria-labelledby="ai-report-item-title" hidden>
                 <header class="ai-session-head">
-                  <h3 id="ai-report-item-title" tabindex="-1"><span id="ai-report-item-name"></span></h3>
+                  <h3 id="ai-report-item-title" tabindex="-1"><span id="ai-report-item-name" dir="auto"></span></h3>
                   <span id="ai-report-item-state" class="tag ai-state" data-tone="neutral"><span class="state-mark" aria-hidden="true"></span><span class="ai-state-text"></span></span>
                 </header>
                 <p id="ai-report-item-detail" class="ai-session-detail"></p>
@@ -518,7 +523,7 @@
                 </section>
                 <article id="ai-history-item" class="ai-history-item" aria-labelledby="ai-history-item-title" hidden>
                   <header class="ai-session-head">
-                    <h3 id="ai-history-item-title" tabindex="-1"><span id="ai-history-item-name"></span></h3>
+                    <h3 id="ai-history-item-title" tabindex="-1"><span id="ai-history-item-name" dir="auto"></span></h3>
                     <span id="ai-history-item-state" class="tag ai-state" data-tone="neutral"><span class="state-mark" aria-hidden="true"></span><span class="ai-state-text"></span></span>
                   </header>
                   <p id="ai-history-item-detail" class="ai-session-detail"></p>

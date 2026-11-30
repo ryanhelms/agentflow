@@ -27,6 +27,15 @@ func TestAIBrowser(t *testing.T) {
 	})
 }
 
+// The sessions page items of the phase 11 UI review: who asked for a turn,
+// emoji in a tool call's title, isolated names, the plan at 360 pixels and
+// sending a cancel again, which the page offers after 10 s.
+func TestAIPhase11Browser(t *testing.T) {
+	runBrowserFixtureWithin(t, 60*time.Second, "/w/first/", func(mux *http.ServeMux, origin string) {
+		aiConsoleFixture(t, mux, origin, "testdata/ai/ai-phase11-test.js")
+	})
+}
+
 // AGENTFLOW_AI_DEMO is an address such as 127.0.0.1:41736. With it set,
 // this test serves the console with a scripted session
 // (testdata/ai/demo.js) until the test is stopped, for a design review in
