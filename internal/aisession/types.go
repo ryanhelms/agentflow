@@ -657,7 +657,9 @@ type Item struct {
 	ToolCall string          `json:"tool_call,omitempty"`
 	Data     json.RawMessage `json:"data,omitempty"` // the kind's view, sanitized
 	// Phase 11 (A.1, amendment 3): the prompt turn the item belongs to (1
-	// for the first; 0, omitted, before it) and who asked for that turn
+	// for the first, and for what the session records while it sets up;
+	// 0, omitted, only in a transcript stored before phase 11) and who
+	// asked for that turn
 	// (TurnRequester). A dropped queued turn's record carries the dropped
 	// turn's own number and requester.
 	Turn      int    `json:"turn,omitempty"`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -74,8 +75,8 @@ func TestPhase11ItemsCarryTheirTurn(t *testing.T) {
 	}
 	h := &host{sess: Session{StartedBy: Requester{Kind: RequesterPerson, Surface: SurfaceConsole}}}
 	got := h.stampTurn([]Item{{Kind: ItemInfo}})
-	if got[0].Turn != 0 || got[0].Requester != TurnByConsole {
-		t.Errorf("before turn 1: %+v", got[0])
+	if got[0].Turn != 1 || got[0].Requester != TurnByConsole {
+		t.Errorf("while the session sets up: %+v", got[0])
 	}
 	h.turn, h.turnBy = 3, TurnByAgent
 	got = h.stampTurn([]Item{{Kind: ItemMessage}, {Kind: ItemInfo, Turn: 4, Requester: TurnByPerson}, {Kind: ItemInfo, Turn: 5}})
@@ -139,6 +140,39 @@ func TestPhase11TurnRequester(t *testing.T) {
 	} {
 		if got := TurnRequester(c.r); got != c.want {
 			t.Errorf("%+v: %q, want %q", c.r, got, c.want)
+		}
+	}
+}
+
+// A.2: the store that ends a lost session numbers the dropped records
+// after what another process (the session's own host) appended since
+// this store last did, never from its own stale count.
+func TestPhase11LostSessionDropsNumberAfterTheHost(t *testing.T) {
+	st, id := queueRig(t)
+	queueOne(t, st, id, "second")
+	host, err := openStore(filepath.Dir(st.dir), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		if _, err := host.Append(id, Item{Kind: ItemMessage, Text: "from the host"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.now = func() time.Time { return time.Now().Add(time.Hour) }
+	if _, err := st.List(); err != nil {
+		t.Fatal(err)
+	}
+	items, err := st.Items(id, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 7 {
+		t.Fatalf("%d items, want the prompt, 5 messages and 1 dropped turn", len(items))
+	}
+	for i, it := range items {
+		if it.Seq != int64(i+1) {
+			t.Fatalf("item %d has seq %d: %+v", i, it.Seq, items)
 		}
 	}
 }

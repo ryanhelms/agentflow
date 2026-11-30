@@ -176,7 +176,7 @@ func (s *fileStore) endLost(sess *Session, now time.Time) {
 	// Phase 11 (A.2): no host is left to say so, so the store writes each
 	// queued turn the lost session drops into its transcript.
 	if dropped := s.dropQueueLocked(sess.ID, true); len(dropped) > 0 {
-		_, _ = s.Append(sess.ID, droppedItems(dropped, CodeHostLost)...)
+		_, _ = s.appendItems(sess.ID, true, droppedItems(dropped, CodeHostLost))
 	}
 	s.removeEnded(sess.ID)
 }
@@ -469,13 +469,23 @@ func (s *fileStore) lastSeq(id ID) int64 {
 }
 
 func (s *fileStore) Append(id ID, items ...Item) ([]Item, error) {
+	return s.appendItems(id, false, items)
+}
+
+// appendItems is Append. With rescan the last sequence is read from the
+// file again, not from this store's cache: another process (the session's
+// own host) may have appended since this one last did (phase 11 A.2).
+func (s *fileStore) appendItems(id ID, rescan bool, items []Item) ([]Item, error) {
 	if !ValidID(string(id)) {
 		return nil, ErrNoSession
 	}
 	s.tmu.Lock()
 	defer s.tmu.Unlock()
+	if rescan {
+		delete(s.seqs, id)
+	}
 	path := s.path(id, transcriptFile)
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := openTranscriptAppend(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, ErrNoSession
@@ -531,12 +541,21 @@ func (s *fileStore) Append(id ID, items ...Item) ([]Item, error) {
 }
 
 // scanItems calls fn for each transcript item until it returns false.
+// errNotRegularTranscript: something other than a regular file sits at a
+// transcript's name.
+var errNotRegularTranscript = errors.New("aisession: the transcript is not a regular file")
+
 func scanItems(path string, fn func(Item) bool) error {
-	f, err := os.Open(path)
+	// A link or a FIFO at the transcript is refused at once, never
+	// followed or waited on (phase 11).
+	f, err := openHistoryFile(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return errNotRegularTranscript
+	}
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64<<10), 4<<20)
 	for sc.Scan() {
