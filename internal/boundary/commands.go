@@ -1,6 +1,7 @@
 package boundary
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -18,9 +19,42 @@ import (
 // command behind a prefix option that takes a separate value and is not in
 // wrappers, or behind a shell option before -c (bash -o pipefail -c).
 func SimpleCommands(cmd string) [][]string {
-	var out [][]string
-	collect(cmd, 0, &out)
-	return out
+	return Read(cmd).List
+}
+
+// Commands is a command line read once by Read.
+type Commands struct {
+	// List holds the words of every simple command read, as SimpleCommands
+	// returns them.
+	List [][]string
+	// Unparsed says which limit the line goes past, or is "". Such a line is
+	// read only in part, and a caller that decides what may run refuses it:
+	// it is longer than MaxLine, nests shells or command substitutions too
+	// deeply, or holds too many env -S lines or folder changes.
+	Unparsed string
+}
+
+// Read reads cmd as SimpleCommands does, and also says whether it could
+// read all of it. The work is linear in the length of cmd.
+func Read(cmd string) Commands {
+	if len(cmd) > MaxLine {
+		return Commands{Unparsed: fmt.Sprintf("longer than %d bytes", MaxLine)}
+	}
+	r := &reader{}
+	r.collect(cmd, level{})
+	return Commands{List: r.out, Unparsed: r.unparsed}
+}
+
+// reader collects simple commands until the line goes past a limit.
+type reader struct {
+	out      [][]string
+	unparsed string
+}
+
+func (r *reader) limit(why string) {
+	if r.unparsed == "" {
+		r.unparsed = why
+	}
 }
 
 // InputArgs stands for the arguments a command takes from its input (xargs).
@@ -38,22 +72,26 @@ func ProgramName(path string) string {
 	return name
 }
 
-func collect(cmd string, depth int, out *[][]string) {
-	if depth > maxDepth {
+func (r *reader) collect(cmd string, d level) {
+	if why := d.tooDeep(); why != "" {
+		r.limit(why)
 		return
 	}
 	lx := lex(cmd)
 	for _, sub := range lx.subs {
-		collect(sub, depth+1, out)
+		r.collect(sub, d.sub())
 	}
 	var words []string
 	skipNext := false
 	for _, t := range lx.tokens {
+		if r.unparsed != "" {
+			return
+		}
 		switch {
 		case t.op == "redir":
 			skipNext = true
 		case t.op != "":
-			addCommand(words, depth, out)
+			r.addCommand(words, d)
 			words = nil
 		case skipNext:
 			skipNext = false
@@ -61,41 +99,48 @@ func collect(cmd string, depth int, out *[][]string) {
 			words = append(words, t.word)
 		}
 	}
-	addCommand(words, depth, out)
+	r.addCommand(words, d)
 }
 
 // addCommand records one simple command and the commands it runs in turn.
-func addCommand(words []string, depth int, out *[][]string) {
-	if depth > maxDepth {
+func (r *reader) addCommand(words []string, d level) {
+	if why := d.tooDeep(); why != "" {
+		r.limit(why)
+		return
+	}
+	u := unwrap(words)
+	if u.unparsed != "" {
+		r.limit(u.unparsed)
 		return
 	}
 	// The reading before phase 11 dropped every option word of a prefix:
 	// where it sees another program, that one is a command too.
-	if legacy := legacyStrip(words, map[string]string{}); len(legacy) > 0 {
-		if u := unwrap(words); !slices.Equal(legacy, u.words) {
-			addOne(legacy, depth, out)
-		}
+	if legacy := legacyStrip(words, map[string]string{}); len(legacy) > 0 && !slices.Equal(legacy, u.words) {
+		r.addOne(unwrap(legacy), d)
 	}
-	addOne(words, depth, out)
+	r.addOne(u, d)
 }
 
-// addOne records one simple command, read with unwrap, and the commands it
-// runs in turn.
-func addOne(words []string, depth int, out *[][]string) {
-	u := unwrap(words)
-	words = u.words
-	if len(words) == 0 || u.tooSplit {
+// addOne records one simple command, read with unwrap as u, and the
+// commands it runs in turn.
+func (r *reader) addOne(u unwrapped, d level) {
+	if u.unparsed != "" {
+		r.limit(u.unparsed)
+		return
+	}
+	words := u.words
+	if len(words) == 0 {
 		return
 	}
 	if u.xargs {
 		words = append(slices.Clone(words), InputArgs)
 	}
-	*out = append(*out, words)
+	r.out = append(r.out, words)
 	args := words[1:]
-	line := func(s string) { collect(s, depth+1, out) }
+	line := func(s string) { r.collect(s, d.shell()) }
 	// Windows command lines use backslashes, which are escapes to the lexer.
 	windows := func(a []string) { line(strings.ReplaceAll(strings.Join(a, " "), `\`, "/")) }
-	run := func(w []string) { addCommand(w, depth+1, out) }
+	run := func(w []string) { r.addCommand(w, d.shell()) }
 	switch ProgramName(words[0]) {
 	case "sh", "bash", "zsh", "dash", "ksh", "fish":
 		commands, script := shellArgs(ProgramName(words[0]), args)

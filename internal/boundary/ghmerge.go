@@ -23,9 +23,21 @@ var (
 // It does not see a merge through a gh alias, a script, a GraphQL query read
 // from a file, or another HTTP client.
 func RunsGHMerge(cmd string) bool {
-	for _, words := range SimpleCommands(cmd) {
+	return MergesIn(SimpleCommands(cmd))
+}
+
+// MergesIn is RunsGHMerge for a line already read (Read).
+func MergesIn(list [][]string) bool {
+	for _, words := range list {
+		var g *ghSuffixes
 		for i, w := range words {
-			if (ProgramName(w) == "gh" || maybeAnyProgram(w)) && ghMerges(words[i+1:]) {
+			if ProgramName(w) != "gh" && !maybeAnyProgram(w) {
+				continue
+			}
+			if g == nil {
+				g = newGHSuffixes(words)
+			}
+			if g.merges(i + 1) {
 				return true
 			}
 		}
@@ -38,54 +50,88 @@ func maybeAnyProgram(w string) bool {
 	return strings.HasPrefix(w, "$") || strings.Contains(w, "$(…)") || strings.Contains(w, "`…`")
 }
 
-// ghMerges reports whether gh args merge a pull request.
-func ghMerges(args []string) bool {
-	var positional []string
-	for i := 0; i < len(args) && len(positional) < 2; i++ {
-		a := args[i]
-		switch {
-		case a == "-R" || a == "--repo":
-			i++
-		case strings.HasPrefix(a, "-"):
-		default:
-			positional = append(positional, a)
-		}
-	}
-	switch {
-	case len(positional) == 2 && positional[0] == "pr" && positional[1] == "merge":
-		return true
-	case len(positional) > 0 && positional[0] == "api":
-		// A GET of the merge endpoint only asks whether the PR is merged.
-		write := apiWrites(args)
-		for _, a := range args {
-			if graphQLMergeRe.MatchString(a) || (write && restMergeRe.MatchString(a)) {
-				return true
-			}
-		}
-	}
-	return false
+// ghSuffixes answers whether gh merges a pull request with any suffix of
+// one list of words as its arguments, after one pass over them, so that a command with many words that may be gh is
+// still read in linear time.
+type ghSuffixes struct {
+	words []string
+	// next[j] is the first positional word at or after j, skipping options
+	// and the value of -R/--repo.
+	next []int
+	// method[j] and methodSet[j] are the method the words from j set last
+	// (-X, --method), read from j on as gh api reads them.
+	method    []string
+	methodSet []bool
+	// fields[j]: the words from j send a field or body.
+	fields []bool
+	// graphQL[j] and rest[j]: a word from j names a merge mutation or the
+	// REST merge endpoint.
+	graphQL, rest []bool
 }
 
-// apiWrites reports whether gh api args send anything but GET or HEAD, as
-// Checker decides it: a method other than those, or a field or body.
-func apiWrites(args []string) bool {
-	method, fields := "", false
-	for i := 0; i < len(args); i++ {
-		a := args[i]
+func newGHSuffixes(words []string) *ghSuffixes {
+	n := len(words)
+	g := &ghSuffixes{words: words, next: make([]int, n+2), method: make([]string, n+2), methodSet: make([]bool, n+2),
+		fields: make([]bool, n+2), graphQL: make([]bool, n+2), rest: make([]bool, n+2)}
+	g.next[n], g.next[n+1] = n, n
+	for j := n - 1; j >= 0; j-- {
+		a := words[j]
 		switch {
-		case (a == "-X" || a == "--method") && i+1 < len(args):
-			i++
-			method = strings.ToUpper(args[i])
-		case strings.HasPrefix(a, "--method="):
-			method = strings.ToUpper(strings.TrimPrefix(a, "--method="))
-		case strings.HasPrefix(a, "-X") && len(a) > 2:
-			method = strings.ToUpper(a[2:])
-		case a == "-f" || a == "-F" || a == "--field" || a == "--raw-field" || a == "--input" ||
-			strings.HasPrefix(a, "--field=") || strings.HasPrefix(a, "--raw-field=") || strings.HasPrefix(a, "--input="):
-			fields = true
+		case a == "-R" || a == "--repo":
+			g.next[j] = g.next[j+2]
+		case strings.HasPrefix(a, "-"):
+			g.next[j] = g.next[j+1]
+		default:
+			g.next[j] = j
 		}
+		// A method option consumes its value.
+		after, m, set := j+1, "", false
+		switch {
+		case (a == "-X" || a == "--method") && j+1 < n:
+			after, m, set = j+2, strings.ToUpper(words[j+1]), true
+		case strings.HasPrefix(a, "--method="):
+			m, set = strings.ToUpper(strings.TrimPrefix(a, "--method=")), true
+		case strings.HasPrefix(a, "-X") && len(a) > 2:
+			m, set = strings.ToUpper(a[2:]), true
+		}
+		if g.methodSet[after] {
+			g.method[j], g.methodSet[j] = g.method[after], true
+		} else {
+			g.method[j], g.methodSet[j] = m, set
+		}
+		g.fields[j] = fieldFlag(a) || g.fields[after]
+		g.graphQL[j] = graphQLMergeRe.MatchString(a) || g.graphQL[j+1]
+		g.rest[j] = restMergeRe.MatchString(a) || g.rest[j+1]
 	}
-	return (method != "" && method != "GET" && method != "HEAD") || (method == "" && fields)
+	return g
+}
+
+// merges reports whether gh with the words from i as its arguments merges
+// a pull request.
+func (g *ghSuffixes) merges(i int) bool {
+	n := len(g.words)
+	if i > n {
+		return false
+	}
+	p0 := g.next[i]
+	if p0 >= n {
+		return false
+	}
+	if p1 := g.next[p0+1]; p1 < n && g.words[p0] == "pr" && g.words[p1] == "merge" {
+		return true
+	}
+	if g.words[p0] != "api" {
+		return false
+	}
+	// A GET of the merge endpoint only asks whether the PR is merged.
+	m := g.method[i]
+	write := (m != "" && m != "GET" && m != "HEAD") || (m == "" && g.fields[i])
+	return g.graphQL[i] || (write && g.rest[i])
+}
+
+func fieldFlag(a string) bool {
+	return a == "-f" || a == "-F" || a == "--field" || a == "--raw-field" || a == "--input" ||
+		strings.HasPrefix(a, "--field=") || strings.HasPrefix(a, "--raw-field=") || strings.HasPrefix(a, "--input=")
 }
 
 // Words returns the words of a command line that is one simple command, with

@@ -83,9 +83,18 @@ configured remotes.
 passes the command's `-R`/`--repo`, `GH_REPO` or PR URL on to `gh pr view`. With the
 boundary in place, a merge in another repository is refused before that lookup runs.
 
-A command line the hook cannot read in bounded time is refused, whatever it does: one
-longer than 256 KiB, shells or substitutions nested more than four deep, or more than
-four `env -S` command lines in one command.
+The hook reads a command line in time linear in its length. A line past any of these
+limits is refused, whatever it does, and so is the never-list check of it, with or
+without a session home:
+
+- longer than 256 KiB;
+- shells (`bash -c`, `eval`) nested more than 4 deep, or command substitutions more
+  than 8 deep;
+- more than 4 `env -S` command lines, or more than 8 folder changes (`env -C`,
+  `sudo -D`), in one command;
+- more than 1024 folder changes (`cd`, `pushd`, `env -C`, `git -C`) in the line, or a
+  folder longer than 4096 bytes;
+- more than 64 different folders to look up with git.
 
 Limits. A parser cannot see everything: a script file, a Makefile target or an alias
 can still reach another folder. The git hooks cover commits and pushes in those cases.
