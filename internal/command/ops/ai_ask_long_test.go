@@ -71,3 +71,46 @@ func TestPromptAllowsAVeryLongRequest(t *testing.T) {
 	h.typeLine("y\n")
 	h.wantAnswer(t, "ask_0000000000000002", aisession.Allow)
 }
+
+// Before the prompt of a long request, a plain line gives each long value's
+// length and says to read all of it; a short request has no such line, and
+// nothing is cut.
+func TestLongAskNoteBeforeThePrompt(t *testing.T) {
+	var b bytes.Buffer
+	a := longAsk("ask_0000000000000003")
+	printAskToAnswer(&b, a)
+	out := b.String()
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	note := lines[len(lines)-1]
+	if !strings.HasPrefix(note, "This request is long: the command has ") || !strings.Contains(note, "path 41 has ") ||
+		!strings.Contains(note, "the value of variable 1 has ") || !strings.Contains(note, "Scroll up to its first line (Request ask_0000000000000003)") {
+		t.Errorf("note %q", note)
+	}
+	for _, tail := range longTails {
+		if !strings.Contains(out, tail) {
+			t.Errorf("%s is left out", tail)
+		}
+	}
+	// Many short lines are long too.
+	many := testAsk("ask_0000000000000004", time.Minute)
+	for i := range 50 {
+		many.Paths = append(many.Paths, "p"+strconv.Itoa(i))
+	}
+	b.Reset()
+	printAskToAnswer(&b, many)
+	if !strings.Contains(b.String(), "This request is long. Scroll up") {
+		t.Errorf("50 paths: %q", b.String())
+	}
+	b.Reset()
+	printAskToAnswer(&b, testAsk("ask_0000000000000005", time.Minute))
+	if strings.Contains(b.String(), "This request is long") {
+		t.Errorf("a short request: %q", b.String())
+	}
+	// The prompt prints the note right before its question.
+	h := startPrompt(t)
+	h.p.onAsk(longAsk("ask_0000000000000006"))
+	h.waitShown(t, "ask_0000000000000006")
+	if got := h.out.String(); !strings.Contains(got, "before you allow it.\nAllow once? [y/N]") {
+		t.Errorf("the note is not right before the prompt: %q", got[max(0, len(got)-300):])
+	}
+}

@@ -816,9 +816,8 @@
         }
         const long = entry.value.length > 80;
         name.append(element("span", long ? " is set to this value of " + number(entry.value.length) + " characters:" : " is set to:"));
+        // The whole value is on the card: it never scrolls on its own.
         const value = exactly(entry.value, "ai-env-value");
-        // A long value scrolls in its box; the box takes focus so the keyboard can scroll it.
-        value.tabIndex = 0;
         value.setAttribute("role", "group");
         value.setAttribute("aria-label", "The value of " + entry.name);
         row.append(name, value);
