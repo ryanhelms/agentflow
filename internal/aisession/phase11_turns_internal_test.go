@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -174,5 +176,92 @@ func TestPhase11LostSessionDropsNumberAfterTheHost(t *testing.T) {
 		if it.Seq != int64(i+1) {
 			t.Fatalf("item %d has seq %d: %+v", i, it.Seq, items)
 		}
+	}
+}
+
+// #241 review F1: a host that stalled past the heartbeat limit and goes on
+// appending after a reader ended its session lost numbers its items after
+// the reader's, never again.
+func TestPhase11StalledHostAfterLostWriter(t *testing.T) {
+	st, id := queueRig(t)
+	queueOne(t, st, id, "second")
+	host, err := openStore(filepath.Dir(st.dir), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.Append(id, Item{Kind: ItemMessage, Text: "before"}); err != nil {
+		t.Fatal(err)
+	}
+	st.now = func() time.Time { return time.Now().Add(time.Hour) }
+	if _, err := st.List(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.Append(id, Item{Kind: ItemInfo, Text: "the host's end"}, Item{Kind: ItemInfo, Text: "and after"}); err != nil {
+		t.Fatal(err)
+	}
+	items, err := st.Items(id, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 5 {
+		t.Fatalf("%d items: %+v", len(items), items)
+	}
+	for i, it := range items {
+		if it.Seq != int64(i+1) {
+			t.Fatalf("item %d has seq %d: %+v", i, it.Seq, items)
+		}
+	}
+}
+
+// #241 review F2: an item whose line would pass maxItemLine keeps its text
+// and loses its data; a longer line already in a transcript is skipped,
+// and reading, the tail and the next sequence number go on past it.
+func TestPhase11OverlongItems(t *testing.T) {
+	st, id := queueRig(t)
+	big := map[string]any{}
+	for i := range 16 {
+		big[string(rune('a'+i))] = strings.Repeat("<", 64<<10)
+	}
+	got, err := st.Append(id, Item{Kind: ItemTool, Text: "kept", Data: dataOf(big)})
+	if err != nil || len(got) != 1 {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(st.path(id, transcriptFile))
+	for _, line := range strings.Split(string(b), "\n") {
+		if len(line) > maxItemLine {
+			t.Fatalf("a stored line of %d bytes", len(line))
+		}
+	}
+	// A line longer than any reader reads, written by something else.
+	f, err := os.OpenFile(st.path(id, transcriptFile), os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString(`{"seq":3,"kind":"tool","data":"` + strings.Repeat("x", maxScanLine+10) + "\"}\n")
+	_ = f.Close()
+	fresh, err := openStore(filepath.Dir(st.dir), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := fresh.Append(id, Item{Kind: ItemMessage, Text: "after"})
+	if err != nil || next[0].Seq != 3 {
+		t.Fatalf("next %+v, %v (the skipped line's seq is not readable)", next, err)
+	}
+	items, err := fresh.Items(id, 0, 100)
+	if err != nil || len(items) != 3 || items[1].Text != "kept" || string(items[1].Data) != string(cutData) || items[2].Text != "after" {
+		t.Fatalf("items %+v, %v", items, err)
+	}
+	tail, _, err := fresh.Tail(id, 10, 1<<20)
+	if err != nil || len(tail) == 0 || tail[len(tail)-1].Text != "after" {
+		t.Fatalf("tail %+v, %v", tail, err)
+	}
+}
+
+// #241 review F4: a turn whose requester is unknown names none, never the
+// starter.
+func TestPhase11UnknownTurnRequester(t *testing.T) {
+	h := &host{sess: Session{StartedBy: Requester{Kind: RequesterPerson}}, turn: 2}
+	if got := h.stampTurn([]Item{{Kind: ItemMessage}}); got[0].Turn != 2 || got[0].Requester != "" {
+		t.Errorf("turn 2 with no requester: %+v", got[0])
 	}
 }

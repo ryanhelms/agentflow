@@ -68,3 +68,26 @@ func TestPhase11LostSessionTranscriptNotRegular(t *testing.T) {
 		})
 	}
 }
+
+// #241 review F3: a hard link at transcript.jsonl is refused, so nothing
+// is appended to the file it shares.
+func TestPhase11HardLinkedTranscript(t *testing.T) {
+	st, id := queueRig(t)
+	other := filepath.Join(t.TempDir(), "other.jsonl")
+	if err := os.WriteFile(other, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := st.path(id, transcriptFile)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(other, path); err != nil {
+		t.Skipf("link: %v", err)
+	}
+	if _, err := st.Append(id, Item{Kind: ItemMessage, Text: "x"}); err == nil {
+		t.Fatal("appended through a hard link")
+	}
+	if b, _ := os.ReadFile(other); len(b) != 0 {
+		t.Fatalf("written: %q", b)
+	}
+}

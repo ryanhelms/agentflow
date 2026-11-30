@@ -264,11 +264,15 @@ func (h *host) record(ctx context.Context, items ...Item) {
 // stampTurn is items, each one that names no turn given the running turn
 // and its requester (phase 11 A.1). What the session records while it
 // sets up, before turn 1's prompt is sent, is turn 1's, asked for by the
-// session's starter.
+// session's starter. A later turn whose record named no requester gives
+// its items none.
 func (h *host) stampTurn(items []Item) []Item {
 	h.mu.Lock()
 	turn, by := max(h.turn, 1), h.turnBy
-	if by == "" {
+	if h.turn == 0 {
+		// Before turn 1 is set; once a turn runs, its own requester holds,
+		// and a turn whose requester is unknown names none (never the
+		// starter's).
 		by = TurnRequester(h.sess.StartedBy)
 	}
 	h.mu.Unlock()
