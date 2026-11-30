@@ -11,10 +11,11 @@ several pull requests. The table in "Status" says which part each one covers.
 
 | Part | State |
 | --- | --- |
-| The review matrix and the audit rules, run on every page | done (this pull request) |
-| Findings of the audit rules | fixed (this pull request), listed per page below |
-| V.1, the operation-ID hint | fixed (this pull request) |
-| The UI items P8.5, P9.1 to P9.6, B.11, B.12, A.1, A.2 and #119.7, each with a browser-test assertion | open: the next pull request |
+| The review matrix and the audit rules, run on every page | done (#299) |
+| Findings of the audit rules | fixed (#299), listed per page below |
+| V.1, the operation-ID hint | fixed (#299) |
+| The UI items P8.5, P9.1 to P9.6, B.11, B.12, A.1, A.2 and #119.7, each with a browser-test assertion | fixed (the second pull request), listed under "The UI items" |
+| Findings of the design review of #299 | fixed or noted (the second pull request), listed under "From the design review of #299" |
 | The wave 3 items: the write-diff box, `held`, `daemon_restarted`, `ambiguous_name`, harness announcements, two test flakes | open: the last pull request, except the new-tab flake (changed here, E.4) |
 | A written design review of each page beyond the audit rules | open: the last pull request |
 
@@ -42,7 +43,7 @@ time: a closed disclosure's content is not checked.
 | Rule | What fails | What the rule leaves out |
 | --- | --- | --- |
 | `name` | A shown control with no accessible name: no `aria-labelledby`, `aria-label`, label, text or `title`. A placeholder is not a name. | Whether the name is a good one. |
-| `live` | An element with `role="status"`, `role="alert"` or `role="log"`, shown or hidden, that does not also state `aria-live`. | Whether a region that changes should be a live region. The review reads that page by page. |
+| `live` | An element with `role="status"` or `role="log"`, shown or hidden, that does not also state `aria-live`. | An alert: it is assertive by its role, and stating `aria-live` too can make a screen reader say it twice. Whether a region that changes should be a live region: the review reads that page by page. |
 | `order` | A positive `tabindex`. A control that comes later in focus order but sits wholly above the one before it without being in a later column, or wholly left of it on the same line. | Controls scrolled out of their list. |
 | `target` | A shown control smaller than 24 by 24 CSS pixels. A checkbox or radio button counts with its label. | A link inside a sentence, which WCAG 2.5.8 exempts. This is the one exemption from the contract's "at least 24 by 24". |
 | `contrast` | Text with less than 4.5:1 against the colour behind it, in light and dark. Large text gets no lower limit. | Forced colours, where the system sets the colours. Disabled controls. Text over a picture or gradient. Hover and focus states. |
@@ -83,7 +84,7 @@ To look at a page yourself, set `AGENTFLOW_TEST_SCREENSHOTS` to a folder and run
 
 | # | Finding | State |
 | --- | --- | --- |
-| E.1 | Twenty status and alert regions had a role but no `aria-live`. Support for the role alone varies between screen readers. | **fixed**: each states `aria-live="polite"`, or `assertive` for the typed editor's error. |
+| E.1 | Twenty status regions had a role but no `aria-live`. Support for the role alone varies between screen readers. | **fixed**: each states `aria-live="polite"`. The typed editor's error is an alert and states none (see R.5). |
 | E.2 | The count on the Plugins and AI sessions rail entries had 3.0:1 in the light theme: midnight text on the light theme's dark amber. | **fixed**: the rail is midnight in both themes, so the count keeps one amber, the new token `--on-dark-warn` (10.9:1). |
 | E.3 | Disclosure summaries were 18 to 21 pixels high. | **fixed**: 24 pixels or more, by padding. |
 | E.4 | CI saw a browser test fail while opening its tab ("context deadline exceeded"). Not reproduced here. | **changed, not confirmed**: the test opens a blank tab, retries that step, then sends the tab to the fixture once. |
@@ -138,3 +139,43 @@ To look at a page yourself, set `AGENTFLOW_TEST_SCREENSHOTS` to a folder and run
 | A.2 | A compare whose record Agentflow refuses (state `invalid`, sent by the console from #298 on) read as "Unknown state. Update Agentflow." | **fixed**: the tag is **Invalid record**; the page names the reason code, says that nothing acts on the compare, and shows no run, no cancel, no test and no command. `ai-compare-test.js` asserts it. Not in the matrix: no demo state has one yet. |
 
 The reconnect screen and the Handoff page had no finding from the rules.
+
+## The UI items
+
+Each item has an assertion in a browser test, named in the last column.
+
+| Item | Finding | What changed | Assertion |
+| --- | --- | --- | --- |
+| P9.1 | In a session's stream the agent's message looked like any other line, so it could imitate a note of Agentflow. | The agent's words stand in a container of their own (`.ai-agent-data`): a dashed line at the start, as on a permission card, and the words "The agent wrote". That covers messages, thoughts, a tool call's description, a mode's name, an unknown update and the plan. No note of Agentflow has a dashed line. The hint above the stream says so. | `ai/ai-test.js` |
+| P9.2 | A tool call's title kept its emoji, which could pass for a mark of the console. | The title is the agent's data, on one line beside Agentflow's tags. An emoji in it is written "[emoji]", as on a permission card. The same holds for a mode's name. A message keeps its emoji: it is free text inside the agent's container. | `ai/ai-phase11-test.js` |
+| P9.3 | A right-to-left name could reorder the text beside it. | A name (harness, session, plugin, repository, run) has `dir="auto"`. A path, branch, ID or command (`code`) is isolated and reads left to right. The picker's paths are `<bdi dir="ltr">`. **Deferred:** a name inside a sentence of the page, such as an announcement, is not isolated; those sentences are compared as plain text in many tests, and announcements are spoken, not drawn. | `ai/ai-phase11-test.js`, `review/picker-test.js` |
+| P9.4 | "Cancel sent" stayed for ever when the session did not stop. | After 10 s without a stop the page says "The session has not stopped yet" and offers **Send the cancel again**, which asks first as before. The delegate and compare views share the change. | `ai/ai-phase11-test.js` (the sessions page only) |
+| P9.5 | Four compare runs wrapped two by two at 1440 pixels. | From 85 rem on, three or four runs stand in one row. | `ai-compare/ai-compare-test.js` |
+| P9.6 | The glance table did not say which run acted without asking; nothing was announced; a run's two tags sat apart. | The table has an **Asked first** column. A run that starts to act without asking is announced once, on every page. The two tags are one group. | `ai-compare/ai-compare-test.js` |
+| P8.5 | Draft view: the files left out were a scroll box in a third of a narrow screen. | They have a row of their own, as wide as the table. Below 38 rem the list does not scroll by itself. | `ai-draft/ai-draft-test.js` |
+| P8.5 | The note "started without a question" vanished when the draft appeared. | The note moves to the draft and stays there. | `ai-draft/ai-draft-test.js` |
+| P8.5 | Nothing said how to read a part's text before Send. | A sentence under the list says that the list shows no text, and where to read each kind of part. **Deferred:** showing the text itself. The console is not sent the text of the parts. | `ai-draft/ai-draft-test.js` |
+| P8.5 | The page jumped after Send. | The line that says what happened is scrolled into view. | `ai-draft/ai-draft-test.js` |
+| P8.5 | The command box showed the model's words like Agentflow's. | Each word of the command that carries the model's text has a dashed underline, and a sentence says so. | `ai-draft/ai-draft-test.js` |
+| P8.5 | Small tap targets. | Fixed with the audit findings (A.1). | `TestUIReviewBrowser` |
+| A.1, B.12 | A turn did not say who asked for it, and its number was counted, not stored. | A turn's heading is followed by "Asked by you.", "Asked by an agent." or "Asked from this console.". The stored turn number is used, so a stream whose start is cut keeps its numbers. | `ai/ai-phase11-test.js` |
+| A.2 | The draft view waited an hour for a queued turn that was dropped. | The stream shows "Never ran: Turn N was queued and never ran", with the reason and who asked. The draft view stops waiting at once and says that no draft was written. | `ai-turns/ai-route-confirm-test.js` |
+| B.11 | The plan and Reports were not reviewed at narrow widths or for a screen reader. | The plan at 360 pixels: each row says its state in words, the list is named and counted, nothing overflows; its text is marked as the agent's. Reports are in the review matrix at 360 pixels. No screen reader was run. | `ai/ai-phase11-test.js`, `TestUIReviewBrowser` |
+| #119.7 | Harnesses: two sign-in commands for one task. | When the card's fix gives the sign-in command Agentflow checked, a terminal method points to it and shows no second command. | `harnesses/harnesses-test.js` |
+| #119.7 | Sign-in method wording. | The kind reads "A terminal command" or "Inside the harness"; the sentences are shorter. | `harnesses/harnesses-test.js` |
+| #119.7 | "agentflow" and "Agentflow" in one sentence style. | The page writes the product's name with a capital where Agentflow's own fix text has it in lower case before a verb. The text itself comes from Go and is shared with the command line, which lane 11.4 does not own. | `harnesses/harnesses-test.js` |
+| #119.7 | A problem row ended in a bare code. | The row ends "Reason code CODE.". | `harnesses/harnesses-test.js` |
+| #119.7 | Forced colours. | A state mark keeps its fill in forced colours (`forced-color-adjust: none`, drawn in the text colour), so ready, signed out and not known differ without colour. The harness icon keeps its strokes. This holds for every state mark of the console. | `harnesses/harnesses-test.js` |
+
+## From the design review of #299
+
+| # | Finding | State |
+| --- | --- | --- |
+| R.1 | The picker's `<bdi>` reordered a path whose first folder is right-to-left. | **fixed**: `<bdi dir="ltr">`; the fixture has such a path; `review/picker-test.js` asserts it. |
+| R.2 | Settings chips: after Enter the used name stayed offered until the field got focus again. The test's tab focus hid it. | **fixed**: the offered names are read again after every add and remove; `settings-test.js` focuses the field first. |
+| R.3 | Invalid compare: `outside_worktree_root` did not say what to do, a malformed code read as none, and the lead was heavy. | **fixed** |
+| R.4 | Plugins at 360 pixels: the approval command scrolled, so a person could approve what they had not read. | **fixed**: the command wraps. |
+| R.5 | `role="alert"` with `aria-live="assertive"` on the typed editor's error may be spoken twice. | **fixed**: the error states only its role, and the `live` rule leaves alerts out. |
+| R.6 | The Settings "Review and save" dialog is not audited. | **deferred** to the last pull request: the matrix needs a demo state with the dialog open. |
+| R.7 | The Timeline hint writes "agentflow" where the page writes "Agentflow". | **deferred** to the last pull request, with the written review of the Overview page. |
+| R.8 | The picker's heading sits close to the list. | **deferred** to the last pull request, with the written review of the picker. |

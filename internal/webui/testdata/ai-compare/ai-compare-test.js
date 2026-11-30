@@ -304,7 +304,6 @@
       && !row(7).querySelector(".ai-row-start") && row(7).querySelector(".ai-compare-row-id").textContent === aic(7),"an invalid compare's row is wrong: " + row(7).textContent);
     row(7).click();
     await until(() => tag() === "Invalid record","the invalid compare did not open");
-<<<<<<< HEAD
     check(detail().startsWith("Agentflow refused this compare's record, so it shows no runs and will not cancel, test or discard it.") && detail().includes("is not this compare's own") && detail().endsWith("Reason code record_changed.")
       && byID("ai-compare-item-title").textContent === "Compare with an invalid record " + aic(7),"the invalid compare does not say its code or that nothing acts on it: " + detail());
     check(!cards().length && !button("Cancel compare") && !visible(body.querySelector(".ai-compare-tests")) && !visible(body.querySelector(".ai-compare-glance"))
@@ -314,19 +313,11 @@
     check(detail().includes("outside the folder") && detail().includes("Set worktree.root back") && detail().includes("with git") && detail().includes("keeps them"),"outside_worktree_root does not say what to do: " + detail());
     row(9).click();
     await until(() => detail().endsWith("The reason code cannot be shown."),"a malformed code was shown as given: " + detail());
-||||||| 050ca695
-=======
-    check(detail().includes("nothing acts on it") && detail().includes("is not this compare's own") && detail().endsWith("Reason code record_changed.")
-      && byID("ai-compare-item-title").textContent === "Compare with an invalid record " + aic(7),"the invalid compare does not say its code or that nothing acts on it: " + detail());
-    check(!cards().length && !button("Cancel compare") && !visible(body.querySelector(".ai-compare-tests")) && !visible(body.querySelector(".ai-compare-glance"))
-      && !commands(byID("ai-compare-item")).length && !body.textContent.includes("Started by"),"an invalid compare shows runs, tests, a cancel or a command: " + body.textContent);
-    row(8).click();
-    await until(() => detail().endsWith("Reason code outside_worktree_root."),"the second invalid code has no text");
-    check(detail().includes("outside the folder"),"outside_worktree_root has no sentence: " + detail());
-    row(9).click();
-    await until(() => detail().endsWith("No reason code was reported."),"an unknown code was shown as given: " + detail());
->>>>>>> origin/develop
     check(commands().length <= before,"an invalid compare added a command");
+    // As the console sends it (#298): twenty valid compares, then the invalid record with empty fields and a zero time. It is still listed.
+    const sentInvalid = {id:aic(7),base:"",branch:"",state:"invalid",code:"record_changed",started_by:"",created_at:"0001-01-01T00:00:00Z",tests:"",runs:[]};
+    const fullList = R.state({compares:[...Array.from({length:20},(_, n) => ({id:"aic_" + String(n).padStart(16,"0"),state:"done",runs:[]})),sentInvalid]});
+    check(fullList.items.length === 21 && fullList.items[20].state === "invalid" && fullList.items[20].view.label === "Invalid record" && fullList.full === true,"a full list of compares hides an invalid record: " + fullList.items.length);
     await post("emit",delta(26,"ai.compare.changed",[entry(state([record(1,"done",finished())]))]));
     await until(() => rows().length === 1,"the invalid compares did not go away");
 

@@ -961,9 +961,5 @@ a.row-title { padding-block: .12rem; }
 /* The worktree picker's list: one row per worktree, and the whole row is the link. */
 #worktrees { margin: var(--s-3) 0 0; padding: 0; list-style: none; }
 #worktrees a { display: block; padding: .6rem 0; border-top: var(--keyline) solid var(--border); font: var(--fs-sm)/1.5 var(--mono); overflow-wrap: anywhere; }
-<<<<<<< HEAD
 /* A path, a branch, an ID or a command is data: isolated, so right-to-left letters in it cannot reorder the text beside it (review P9.3). */
 code, .ai-row-path, .ai-row-branch { unicode-bidi: isolate; }
-||||||| 050ca695
-=======
->>>>>>> origin/develop

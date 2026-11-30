@@ -215,3 +215,9 @@ commands, Cancel and its refusal, a part that survives an update, a lost connect
 that the view sends nothing but the cancel. No test starts a harness, a session, a
 worktree or a test command. The fixture for a design review is the one of the
 [delegated-session view](ai-delegate.md): `TestAIPhase9Demo`.
+
+## Phase 11 changes
+
+- From 85 rem on, three or four runs stand in one row.
+- The glance table has an **Asked first** column, a run that starts to act without asking is announced once, and a run's two tags are one group.
+- An invalid record does not count toward the newest compares the page lists, so a full list never hides it.

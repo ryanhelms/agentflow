@@ -24,13 +24,7 @@
   const compareStates = ["creating", "running", "ended", "testing", "done", "failed", "cancelled", "invalid"];
   const invalidCodes = {
     record_changed: "Its record names a worktree, a branch or a harness that is not this compare's own.",
-<<<<<<< HEAD
     outside_worktree_root: "Its record names a worktree outside the folder where Agentflow puts this repository's compares, for example after your worktree folder setting changed. Set worktree.root back to what it was, or remove the worktrees and their branches yourself with git. Agentflow keeps them until you do."
-||||||| 050ca695
-  const compareStates = ["creating", "running", "ended", "testing", "done", "failed", "cancelled"];
-=======
-    outside_worktree_root: "Its record names a worktree outside the folder where Agentflow puts this repository's compares, for example after your worktree folder setting changed."
->>>>>>> origin/develop
   };
   const sessionStates = ["starting", "initializing", "creating", "running", "waiting", "cancelling", "ended"];
   const runStates = [...sessionStates, "failed", "cancelled"];
@@ -111,14 +105,8 @@
     case "failed": return {label: "Failed", tone: "bad", live: false, detail: "Agentflow could not create a worktree or start a session, so it started nothing more. " + (item.code ? failureText(k, item.code, "this repository") + " " : "") + "Nothing is undone: what was created is kept."};
     case "cancelled": return {label: "Cancelled", tone: "neutral", live: false, detail: "The compare was cancelled. Its worktrees and branches are kept."};
     // The code is always named: it is what the terminal prints for this compare too.
-<<<<<<< HEAD
     case "invalid": return {label: "Invalid record", tone: "bad", live: false, detail: "Agentflow refused this compare's record, so it shows no runs and will not cancel, test or discard it. "
       + (invalidCodes[item.code] ? invalidCodes[item.code] + " " : "") + (item.code ? "Reason code " + item.code + "." : "The reason code cannot be shown.")};
-||||||| 050ca695
-=======
-    case "invalid": return {label: "Invalid record", tone: "bad", live: false, detail: "Agentflow does not accept this compare's record, so nothing acts on it: Agentflow shows no run of it, cancels nothing in it and runs no test for it. "
-      + (invalidCodes[item.code] ? invalidCodes[item.code] + " " : "") + (item.code ? "Reason code " + item.code + "." : "No reason code was reported.")};
->>>>>>> origin/develop
     default: return {label: "Unknown state", tone: "neutral", live: false, detail: "This console does not know this compare state. Update Agentflow." + code};
     }
   }
@@ -191,12 +179,19 @@
     function state(raw) {
       raw = record(raw);
       if (!raw) return null;
+      // The console sends its newest compares and, after them, every invalid record. An invalid record does not
+      // count toward the newest ones, so a full list never hides it; the page keeps at most as many of each.
       const items = [], seen = new Set();
+      let valid = 0, invalid = 0;
       for (const entry of list(raw.compares)) {
         const next = compare(entry);
-        if (next && !seen.has(next.id) && items.length < maxCompares) { seen.add(next.id); items.push(next); }
+        if (!next || seen.has(next.id)) continue;
+        if (next.state === "invalid" ? invalid >= maxCompares : valid >= maxCompares) continue;
+        if (next.state === "invalid") invalid++; else valid++;
+        seen.add(next.id);
+        items.push(next);
       }
-      return {items, offers: Array.isArray(raw.compares), full: list(raw.compares).length >= maxCompares};
+      return {items, offers: Array.isArray(raw.compares), full: valid >= maxCompares};
     }
     return {state, compare, run};
   }
