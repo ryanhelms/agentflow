@@ -71,7 +71,8 @@ func (r UsageRecord) clean() UsageRecord {
 	r.StartedBy, r.Code = SanitizeLine(r.StartedBy, 16), SanitizeLine(r.Code, 64)
 	r.CostCurrency = SanitizeLine(r.CostCurrency, 8)
 	r.DurationMS = min(max(r.DurationMS, 0), UsageKeep.Milliseconds())
-	if !r.CostReported || r.CostCurrency == "" || r.CostAmount < 0 || r.CostAmount > maxUsageCost {
+	// Written as one range so that NaN, which fails every comparison, is out.
+	if !r.CostReported || r.CostCurrency == "" || !(r.CostAmount >= 0 && r.CostAmount <= maxUsageCost) {
 		r.CostReported, r.CostAmount, r.CostCurrency = false, 0, ""
 	}
 	return r

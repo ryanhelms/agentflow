@@ -3,6 +3,7 @@ package aisession_test
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -112,6 +113,20 @@ func endedSession(common string, ago time.Duration) aisession.Session {
 	end := time.Now().Add(-ago)
 	return aisession.Session{ID: aisession.NewID(), State: aisession.StateEnded, Code: aisession.CodeEndTurn, Common: common,
 		Harness: "demo", HarnessName: "Demo", CreatedAt: end.Add(-time.Minute), EndedAt: &end}
+}
+
+// A cost that is not a number reads as none reported; the record is kept.
+func TestUsageCostNotANumber(t *testing.T) {
+	home, common := t.TempDir(), t.TempDir()
+	s := endedSession(common, time.Hour)
+	s.Usage = &aisession.Usage{Used: 1, Size: 2, CostAmount: math.NaN(), CostCurrency: "USD"}
+	if err := aisession.RecordUsage(home, s); err != nil {
+		t.Fatal(err)
+	}
+	records, err := aisession.ReadUsage(home, common, time.Time{})
+	if err != nil || len(records) != 1 || records[0].CostReported || records[0].CostAmount != 0 || records[0].CostCurrency != "" {
+		t.Errorf("records %+v, %v", records, err)
+	}
 }
 
 func TestUsageRetention(t *testing.T) {
