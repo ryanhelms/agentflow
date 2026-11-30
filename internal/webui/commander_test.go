@@ -174,6 +174,31 @@ func TestCommanderLongTranscriptHistory(t *testing.T) {
 	}
 }
 
+// A long run list may take long to arrive (#193), but a service that stops
+// sending ends the request after commanderStall, and the error does not
+// name the private socket.
+func TestCommanderStalledResponseEnds(t *testing.T) {
+	old := commanderStall
+	commanderStall = 100 * time.Millisecond
+	t.Cleanup(func() { commanderStall = old })
+	serveCommander(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"runs":[`)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	})
+	start := time.Now()
+	_, connected, err := launchCommanderBinding().activity(t.Context(), t.TempDir())
+	if err == nil || connected {
+		t.Fatalf("stalled list: connected %t, %v", connected, err)
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Fatalf("a stalled service held the request for %v", took)
+	}
+	if strings.Contains(err.Error(), os.Getenv("AGENT_COMMANDER_SOCKET")) || !strings.Contains(err.Error(), "stopped sending") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
 func issueCommanderCapability(t *testing.T, s *server, binding commanderBinding) string {
 	t.Helper()
 	if s.commander == nil {
