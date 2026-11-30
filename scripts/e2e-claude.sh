@@ -114,6 +114,12 @@ ln -sfn dev "$XDG_CACHE_HOME/agentflow/current"
 # Keep incidental CLI calls in the test on the fixture binary even if the
 # developer already has a different Agentflow release on PATH.
 export PATH="$XDG_CACHE_HOME/agentflow/current:$PATH"
+# No step may reach GitHub. A gh with no token comes first on PATH, so agentflow's
+# updater gets no client and never fetches its release policy.
+mkdir -p "$tmp/nogh"
+printf '#!/bin/sh\necho "no gh in this test" >&2\nexit 1\n' >"$tmp/nogh/gh"
+chmod +x "$tmp/nogh/gh"
+export PATH="$tmp/nogh:$PATH"
 
 # Supply a real issue to the hook without consulting the developer's Jira account.
 (cd "$root" && go build -o "$tmp/jira-fixture" ./scripts/testdata/jira)
@@ -629,6 +635,9 @@ check "no console daemon served the fixtures" no_console_for_fixtures
 # The local flow map was used: no flow map was fetched from GitHub and cached.
 no_fetched_flow_map() { [ -z "$(find "$AGENTFLOW_HOME/cache" -name 'flowmap-*' 2>/dev/null)" ]; }
 check "no flow map fetched (no flowmap-* cache file)" no_fetched_flow_map
+# Nor did the updater fetch the release policy.
+no_fetched_policy() { [ -z "$(find "$XDG_CACHE_HOME" -name 'policy.json*' 2>/dev/null)" ]; }
+check "no release policy fetched (no policy.json cache file)" no_fetched_policy
 
 echo
 echo "$pass passed, $fail failed"
