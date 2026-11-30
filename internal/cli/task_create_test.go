@@ -244,7 +244,7 @@ func TestNoninteractiveAutomaticTicketCreate(t *testing.T) {
 			rec := httptest.NewRecorder()
 			switch r.URL.Path {
 			case "/repos/ryanhelms/agent-commander":
-				_, _ = rec.WriteString(`{"full_name":"ryanhelms/agent-commander","default_branch":"main","fork":false}`)
+				_, _ = rec.WriteString(`{"full_name":"ryanhelms/agent-commander","default_branch":"main","fork":false,"permissions":{"push":true}}`)
 			case "/repos/ryanhelms/agent-commander/commits/main":
 				_, _ = rec.WriteString(`{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`)
 			case "/repos/ryanhelms/agent-commander/contents/.agentflow/config.yml":

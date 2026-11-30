@@ -16,6 +16,7 @@ import (
 	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/gitx"
 	"github.com/ryanhelms/agentflow/internal/policy"
+	"github.com/ryanhelms/agentflow/internal/provider/nativemap"
 	"github.com/ryanhelms/agentflow/internal/tasktemplate"
 )
 
@@ -33,11 +34,12 @@ const repoConfigPath = ".agentflow/config.yml"
 //   - the checkout's file differs from that tip only under policy, the task
 //     template catalog is the same, and the checkout adds no provider
 //     definitions, so a checkout-only edit cannot change the destination;
-//   - the configured GitHub Issues repository and destination are that same repository.
+//   - the configured GitHub Issues repository and destination are that same repository;
+//   - GitHub reports write access to the repository for the connection that will create the issue.
 //
 // The lower of the ceilings applies. It is resolved on every call, so a
 // long-lived MCP session sees a local or remote revocation. It only reads.
-func (a *App) reviewedTicketPolicy(ctx context.Context, destination string, used *tasktemplate.Template) *config.Repo {
+func (a *App) reviewedTicketPolicy(ctx context.Context, destination string, used *tasktemplate.Template, nativeAccess *nativemap.GitHubIssueRepositoryAccess) *config.Repo {
 	if !autoTicketCreate(a.Cfg) || a.Repo == nil {
 		return nil
 	}
@@ -57,7 +59,7 @@ func (a *App) reviewedTicketPolicy(ctx context.Context, destination string, used
 	if defs, _ := filepath.Glob(filepath.Join(a.Repo.Dir, ".agentflow", "providers", "*")); len(defs) != 0 {
 		return nil
 	}
-	repo, tip, ok := a.canonicalGitHubRepo(ctx)
+	repo, tip, ok := a.canonicalGitHubRepo(ctx, nativeAccess)
 	if !ok || (destination != "" && !strings.EqualFold(destination, repo)) {
 		return nil
 	}
@@ -129,7 +131,7 @@ func (a *App) reviewedTicketPolicy(ctx context.Context, destination string, used
 // and all reviewed files are read at the one commit. The remote must name
 // that same repository. Forks and rewrites to another repository or host
 // are ineligible.
-func (a *App) canonicalGitHubRepo(ctx context.Context) (string, string, bool) {
+func (a *App) canonicalGitHubRepo(ctx context.Context, nativeAccess *nativemap.GitHubIssueRepositoryAccess) (string, string, bool) {
 	remotes, err := a.githubRemotes(ctx)
 	if err != nil || remotes.Target == nil || remotes.Fork {
 		return "", "", false
@@ -150,14 +152,26 @@ func (a *App) canonicalGitHubRepo(ctx context.Context) (string, string, bool) {
 		return "", "", false
 	}
 	var meta struct {
+		ID            int64  `json:"id"`
 		FullName      string `json:"full_name"`
 		DefaultBranch string `json:"default_branch"`
 		Fork          bool   `json:"fork"`
+		Permissions   struct {
+			Push bool `json:"push"`
+		} `json:"permissions"`
 	}
 	if err := c.Do(ctx, "GET", "/repos/"+remotes.Target.URL.Path, nil, &meta); err != nil {
 		return "", "", false
 	}
 	if meta.Fork || meta.DefaultBranch == "" || !strings.EqualFold(meta.FullName, remotes.Target.URL.Path) {
+		return "", "", false
+	}
+	if nativeAccess == nil && !meta.Permissions.Push {
+		return "", "", false
+	}
+	// Native writes use a different connection. Its bound repository lookup,
+	// not the local GitHub login, must establish write access.
+	if nativeAccess != nil && (!nativeAccess.Push || nativeAccess.ID != meta.ID) {
 		return "", "", false
 	}
 	var tip struct {
@@ -189,11 +203,11 @@ func sameOutsidePolicy(a, b []byte) bool {
 
 // ticketCreateGate checks an ordinary task creation in destination. Without
 // a reviewed opt-in the confirmation stays mandatory.
-func (a *App) ticketCreateGate(ctx context.Context, destination string, used *tasktemplate.Template, summary any, token string, bounds ...time.Time) (*Pending, error) {
+func (a *App) ticketCreateGate(ctx context.Context, destination string, used *tasktemplate.Template, nativeAccess *nativemap.GitHubIssueRepositoryAccess, summary any, token string, bounds ...time.Time) (*Pending, error) {
 	if destination == "" {
 		return a.gate(policy.Remote, "ticket_create", summary, token, true, nil, bounds...)
 	}
-	gate := a.ticketGate(ctx, destination, used)
+	gate := a.ticketGate(ctx, destination, used, nativeAccess)
 	if gate == nil {
 		return a.gate(policy.Remote, "ticket_create", summary, token, true, nil, bounds...)
 	}
@@ -205,8 +219,8 @@ func (a *App) ticketCreateGate(ctx context.Context, destination string, used *ta
 }
 
 // ticketGate is the gate under the reviewed settings, or nil.
-func (a *App) ticketGate(ctx context.Context, destination string, used *tasktemplate.Template) *policy.Gate {
-	cfg := a.reviewedTicketPolicy(ctx, destination, used)
+func (a *App) ticketGate(ctx context.Context, destination string, used *tasktemplate.Template, nativeAccess *nativemap.GitHubIssueRepositoryAccess) *policy.Gate {
+	cfg := a.reviewedTicketPolicy(ctx, destination, used, nativeAccess)
 	if cfg == nil {
 		return nil
 	}

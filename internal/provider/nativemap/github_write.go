@@ -138,12 +138,19 @@ func positiveGitHubID(value string, bits int) bool {
 	return err == nil && id > 0 && strconv.FormatInt(id, 10) == value
 }
 
+// GitHubIssueRepositoryAccess identifies a repository and the current
+// connection's write access to it.
+type GitHubIssueRepositoryAccess struct {
+	ID   int64
+	Push bool
+}
+
 // GitHubIssueRepository maps a bounded lookup for the named repository before
 // creation. Filter by name and owner and verify the full name in the result.
-func GitHubIssueRepository(scope string) (Read[int64], error) {
+func GitHubIssueRepository(scope string) (Read[GitHubIssueRepositoryAccess], error) {
 	args, err := githubWriteRepo(scope)
 	if err != nil {
-		return Read[int64]{}, err
+		return Read[GitHubIssueRepositoryAccess]{}, err
 	}
 	query := fmt.Sprintf("%q in:name user:%s repo:%s", args["repo"], args["owner"], scope)
 	call := Call{
@@ -152,31 +159,34 @@ func GitHubIssueRepository(scope string) (Read[int64], error) {
 	}
 	call.args, err = json.Marshal(map[string]any{"query": query, "perPage": 20})
 	if err != nil {
-		return Read[int64]{}, err
+		return Read[GitHubIssueRepositoryAccess]{}, err
 	}
-	return Read[int64]{call: call, decode: func(raw json.RawMessage) (int64, error) {
+	return Read[GitHubIssueRepositoryAccess]{call: call, decode: func(raw json.RawMessage) (GitHubIssueRepositoryAccess, error) {
 		var result struct {
 			Incomplete bool `json:"incomplete_results"`
 			Items      []struct {
-				ID       int64  `json:"id"`
-				FullName string `json:"full_name"`
+				ID          int64  `json:"id"`
+				FullName    string `json:"full_name"`
+				Permissions struct {
+					Push bool `json:"push"`
+				} `json:"permissions"`
 			} `json:"items"`
 		}
 		if err := decodeObject(raw, &result); err != nil {
-			return 0, err
+			return GitHubIssueRepositoryAccess{}, err
 		}
-		var id int64
+		var access GitHubIssueRepositoryAccess
 		for _, item := range result.Items {
 			if strings.EqualFold(item.FullName, scope) {
-				if id != 0 || item.ID <= 0 {
-					return 0, invalidTaskWriteResult(GitHub)
+				if access.ID != 0 || item.ID <= 0 {
+					return GitHubIssueRepositoryAccess{}, invalidTaskWriteResult(GitHub)
 				}
-				id = item.ID
+				access = GitHubIssueRepositoryAccess{ID: item.ID, Push: item.Permissions.Push}
 			}
 		}
-		if result.Incomplete || id == 0 {
-			return 0, invalidTaskWriteResult(GitHub)
+		if result.Incomplete || access.ID == 0 {
+			return GitHubIssueRepositoryAccess{}, invalidTaskWriteResult(GitHub)
 		}
-		return id, nil
+		return access, nil
 	}}, nil
 }

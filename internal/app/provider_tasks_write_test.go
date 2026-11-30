@@ -119,32 +119,51 @@ func TestNativeGitHubCreateBindsRepositoryPayloadAndConnection(t *testing.T) {
 }
 
 func TestNativeGitHubAutomaticCreate(t *testing.T) {
-	a, fallback := issueApp(t)
-	// The checkout and the remote default branch both opt in.
-	optedIn := "task_management:\n  provider: github-issues\n  settings:\n    repository: example/widgets\n    labels: [triage]\n    search: {limit: 4}\npolicy: {allow_auto_ticket_create: true}\n"
-	writeRepoConfig(t, a.Repo.Dir, optedIn)
-	reviewedRemote(t, a.Repo.Dir, optedIn)
-	if err := os.WriteFile(filepath.Join(os.Getenv("AGENTFLOW_HOME"), "config.yml"), []byte("autonomy: {remote: auto}\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	writeUserDefinition(t, "github-issues: {task_management: {settings: {repository: example/widgets}}}")
-	cfg, _, err := config.LoadRepo(a.Repo.Dir) // the session reads the new file
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.Cfg = cfg
-	a.Gate.Autonomy.Remote = config.Auto
-	f := &taskWriteFixture{
-		read: func(native.Call) (json.RawMessage, error) {
-			return json.RawMessage(`{"items":[{"full_name":"example/widgets","id":55}]}`), nil
-		},
-		write: func(native.Call) (json.RawMessage, error) {
-			return json.RawMessage(`{"structuredContent":{"id":"1234","url":"https://github.com/example/widgets/issues/99"}}`), nil
-		},
-	}
-	out, err := a.CreateTicket(taskWriteContext(t, f), "example/widgets", "", "Pilot", "Description", "", "")
-	if err != nil || !reflect.DeepEqual(out, map[string]string{"key": "example/widgets#99"}) || f.writes != 1 || len(fallback.writes) != 0 {
-		t.Fatalf("automatic create %+v, %v, native writes %d, fallback writes %v", out, err, f.writes, fallback.writes)
+	for _, tc := range []struct {
+		name, metadata string
+		automatic      bool
+	}{
+		{"write access", `{"id":55,"permissions":{"push":true}}`, true},
+		{"read-only connection", `{"id":55,"permissions":{"push":false}}`, false},
+		{"missing permission", `{"id":55}`, false},
+		{"different repository ID", `{"id":99,"permissions":{"push":true}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, fallback := issueApp(t)
+			optedIn := "task_management:\n  provider: github-issues\n  settings:\n    repository: example/widgets\n    labels: [triage]\n    search: {limit: 4}\npolicy: {allow_auto_ticket_create: true}\n"
+			writeRepoConfig(t, a.Repo.Dir, optedIn)
+			api := reviewedRemote(t, a.Repo.Dir, optedIn)
+			if tc.automatic {
+				// The native connection proves access even when the local login has read access only.
+				*api.push = false
+			}
+			if err := os.WriteFile(filepath.Join(os.Getenv("AGENTFLOW_HOME"), "config.yml"), []byte("autonomy: {remote: auto}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			writeUserDefinition(t, "github-issues: {task_management: {settings: {repository: example/widgets}}}")
+			cfg, _, err := config.LoadRepo(a.Repo.Dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.Cfg = cfg
+			a.Gate.Autonomy.Remote = config.Auto
+			f := &taskWriteFixture{
+				read: func(native.Call) (json.RawMessage, error) {
+					return json.RawMessage(`{"items":[{"full_name":"example/widgets",` + tc.metadata[1:] + `]}`), nil
+				},
+				write: func(native.Call) (json.RawMessage, error) {
+					return json.RawMessage(`{"structuredContent":{"id":"1234","url":"https://github.com/example/widgets/issues/99"}}`), nil
+				},
+			}
+			out, err := a.CreateTicket(taskWriteContext(t, f), "example/widgets", "", "Pilot", "Description", "", "")
+			if tc.automatic {
+				if err != nil || !reflect.DeepEqual(out, map[string]string{"key": "example/widgets#99"}) || f.writes != 1 || len(fallback.writes) != 0 {
+					t.Fatalf("automatic create %+v, %v, native writes %d, fallback writes %v", out, err, f.writes, fallback.writes)
+				}
+			} else if p, ok := out.(*Pending); err != nil || !ok || p.Status != "needs_confirmation" || f.writes != 0 || len(fallback.writes) != 0 {
+				t.Fatalf("expected confirmation: %T, %v, native writes %d, fallback writes %v", out, err, f.writes, fallback.writes)
+			}
+		})
 	}
 }
 

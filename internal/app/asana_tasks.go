@@ -122,7 +122,7 @@ func (a *App) createAsanaTask(ctx context.Context, project, typ, title, descript
 	if write != nil {
 		summary["native_write"] = write.taskWritePreview
 	}
-	if p, err := a.ticketCreateGate(ctx, d.Scope, nil, summary, token, write.expiresAt()); p != nil || err != nil {
+	if p, err := a.ticketCreateGate(ctx, d.Scope, nil, nil, summary, token, write.expiresAt()); p != nil || err != nil {
 		return p, err
 	}
 	var result provider.WriteResult

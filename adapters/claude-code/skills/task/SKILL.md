@@ -11,7 +11,8 @@ When the result is `needs_confirmation`, show the user the resolved preview.
 After approval, repeat the same request with its `confirm_token`. A `suggest`
 result is a preview only. Direct issue creation can complete in one call
 in the source repository's own GitHub Issues when both the checkout and the
-current default-branch commit enable `policy.allow_auto_ticket_create` and the
+current default-branch commit enable `policy.allow_auto_ticket_create`, the
+GitHub identity creating the issue has repository write access, and the
 effective policy is `auto`. Jira, Asana and file-backed tasks require
 confirmation.
 

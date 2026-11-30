@@ -23,6 +23,7 @@ type fakeGitHub struct {
 	mu       sync.Mutex
 	files    map[string]string // path -> content on the default branch tip
 	fork     bool
+	push     *bool
 	fullName string // what GitHub returns as full_name; commits and files are served under it
 	path     string // the owner/name the metadata request uses, taken from the remote
 	down     bool
@@ -50,7 +51,11 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.URL.Path == "/repos/"+f.path:
-		_ = json.NewEncoder(w).Encode(map[string]any{"full_name": f.fullName, "default_branch": "main", "fork": f.fork})
+		meta := map[string]any{"id": 55, "full_name": f.fullName, "default_branch": "main", "fork": f.fork}
+		if f.push != nil {
+			meta["permissions"] = map[string]bool{"push": *f.push}
+		}
+		_ = json.NewEncoder(w).Encode(meta)
 	case r.URL.Path == "/repos/"+f.fullName+"/commits/main":
 		_ = json.NewEncoder(w).Encode(map[string]string{"sha": f.tip})
 	case strings.HasPrefix(r.URL.Path, "/repos/"+f.fullName+"/contents/") && r.URL.Query().Get("ref") == f.tip:
@@ -72,7 +77,8 @@ func reviewedRemote(t *testing.T, dir, remoteConfig string) *fakeGitHub {
 	t.Setenv("GH_TOKEN", "fixture")
 	t.Setenv("GITHUB_TOKEN", "")
 	mustGit(t, &gitx.Repo{Dir: dir}, "remote", "add", "origin", "git@github.com:example/widgets.git")
-	f := &fakeGitHub{files: map[string]string{}, fullName: "example/widgets", path: "example/widgets", tip: strings.Repeat("a", 40)}
+	push := true
+	f := &fakeGitHub{push: &push, files: map[string]string{}, fullName: "example/widgets", path: "example/widgets", tip: strings.Repeat("a", 40)}
 	if remoteConfig != "" {
 		f.files[".agentflow/config.yml"] = remoteConfig
 	}
@@ -240,6 +246,19 @@ func TestTicketCreateTrustedRoute(t *testing.T) {
 	})
 }
 
+func TestTicketCreateRequiresGitHubWriteAccess(t *testing.T) {
+	t.Run("read-only credential", func(t *testing.T) {
+		a, issues, api := reviewedApp(t, reviewedOptIn, reviewedOptIn)
+		*api.push = false
+		assertTicketAsks(t, a, issues, "")
+	})
+	t.Run("permission unavailable", func(t *testing.T) {
+		a, issues, api := reviewedApp(t, reviewedOptIn, reviewedOptIn)
+		api.push = nil
+		assertTicketAsks(t, a, issues, "")
+	})
+}
+
 func TestTicketCreateDestinationScope(t *testing.T) {
 	t.Run("checkout-only destination edit", func(t *testing.T) {
 		local := "task_management: {provider: github-issues, settings: {repository: org/other}}\npolicy: {allow_auto_ticket_create: true}\n"
@@ -257,7 +276,7 @@ func TestTicketCreateDestinationScope(t *testing.T) {
 		if out, err := a.CreateTicket(t.Context(), "org/other", "", "Add quota", "", "", ""); err == nil || len(issues.writes) != 0 {
 			t.Fatalf("created %+v; writes %v", out, issues.writes)
 		}
-		if a.reviewedTicketPolicy(t.Context(), "org/other", nil) != nil {
+		if a.reviewedTicketPolicy(t.Context(), "org/other", nil, nil) != nil {
 			t.Fatal("org/other is not configured")
 		}
 	})
@@ -274,12 +293,12 @@ func TestTicketCreateDestinationScope(t *testing.T) {
 	})
 	t.Run("session settings differ from the file", func(t *testing.T) {
 		a, _, _ := reviewedApp(t, reviewedOptIn, reviewedOptIn)
-		if a.reviewedTicketPolicy(t.Context(), "example/widgets", nil) == nil {
+		if a.reviewedTicketPolicy(t.Context(), "example/widgets", nil, nil) == nil {
 			t.Fatal("the reviewed settings should apply before the session changes")
 		}
 		other := "org/other"
 		a.Cfg.Providers.TaskManagement.Settings = &config.GitHubIssuesSettings{GitHubSettings: config.GitHubSettings{Repository: &other}}
-		if a.reviewedTicketPolicy(t.Context(), other, nil) != nil {
+		if a.reviewedTicketPolicy(t.Context(), other, nil, nil) != nil {
 			t.Fatal("a session destination the file does not give was trusted")
 		}
 	})
@@ -346,7 +365,7 @@ func TestTicketCreateOtherProvidersAsk(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			config := provider + "policy: {allow_auto_ticket_create: true}\n"
 			a, _, _ := reviewedApp(t, config, config)
-			if a.TicketCreationIsAutomatic(t.Context()) || a.reviewedTicketPolicy(t.Context(), "PLAT", nil) != nil || a.reviewedTicketPolicy(t.Context(), "1200000000000001", nil) != nil {
+			if a.TicketCreationIsAutomatic(t.Context()) || a.reviewedTicketPolicy(t.Context(), "PLAT", nil, nil) != nil || a.reviewedTicketPolicy(t.Context(), "1200000000000001", nil, nil) != nil {
 				t.Fatal("another provider was trusted")
 			}
 			rows, err := a.PolicyExplain(t.Context(), "ticket_create")
@@ -373,13 +392,13 @@ func TestTicketCreateTemplateCatalogPinned(t *testing.T) {
 		return a
 	}
 	const want = "example/widgets"
-	if setup(t, `{"a":1}`, `{"a":1}`).reviewedTicketPolicy(t.Context(), want, nil) == nil {
+	if setup(t, `{"a":1}`, `{"a":1}`).reviewedTicketPolicy(t.Context(), want, nil, nil) == nil {
 		t.Fatal("matching catalog should apply")
 	}
-	if setup(t, `{"a":2}`, `{"a":1}`).reviewedTicketPolicy(t.Context(), want, nil) != nil {
+	if setup(t, `{"a":2}`, `{"a":1}`).reviewedTicketPolicy(t.Context(), want, nil, nil) != nil {
 		t.Fatal("a checkout-only catalog edit was trusted")
 	}
-	if setup(t, `{"a":1}`, "").reviewedTicketPolicy(t.Context(), want, nil) != nil {
+	if setup(t, `{"a":1}`, "").reviewedTicketPolicy(t.Context(), want, nil, nil) != nil {
 		t.Fatal("a catalog missing at the reviewed commit was trusted")
 	}
 	// The policy file is read at the tip commit, not the branch name.
@@ -387,7 +406,7 @@ func TestTicketCreateTemplateCatalogPinned(t *testing.T) {
 	api := http.DefaultTransport.(docsPRTransport).Handler.(*fakeGitHub)
 	api.tip = strings.Repeat("b", 40)
 	api.files = map[string]string{} // nothing exists at the new tip
-	if a.reviewedTicketPolicy(t.Context(), want, nil) != nil {
+	if a.reviewedTicketPolicy(t.Context(), want, nil, nil) != nil {
 		t.Fatal("files outside the tip commit were trusted")
 	}
 }
@@ -413,7 +432,7 @@ func TestTicketCreateTemplateChangedBeforeGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.reviewedTicketPolicy(t.Context(), "example/widgets", reviewed) == nil {
+	if a.reviewedTicketPolicy(t.Context(), "example/widgets", reviewed, nil) == nil {
 		t.Fatal("the reviewed template should apply")
 	}
 	write(editedCatalog) // the draft is prepared from an unreviewed edit
@@ -422,7 +441,7 @@ func TestTicketCreateTemplateChangedBeforeGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(reviewedCatalog) // and the file is restored before the gate
-	if a.reviewedTicketPolicy(t.Context(), "example/widgets", edited) != nil {
+	if a.reviewedTicketPolicy(t.Context(), "example/widgets", edited, nil) != nil {
 		t.Fatal("a template from an unreviewed catalog was trusted")
 	}
 }

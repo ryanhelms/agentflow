@@ -31,7 +31,7 @@ func autoTicketCreate(repo *config.Repo) bool {
 // run now without a confirmation prompt. It is true only when the checkout and
 // the remote default branch both opt in (see reviewedTicketPolicy).
 func (a *App) TicketCreationIsAutomatic(ctx context.Context) bool {
-	gate := a.ticketGate(ctx, "", nil)
+	gate := a.ticketGate(ctx, "", nil, nil)
 	return gate != nil && gate.Explain(policy.Remote, "ticket_create", nil, false).Level == config.Auto
 }
 
@@ -78,7 +78,7 @@ func (a *App) PolicyExplain(ctx context.Context, action string) ([]ActionPolicy,
 	var ticketUser *config.User
 	var ticketRepo *config.Repo
 	if action == "" || action == "ticket_create" {
-		if ticketRepo = a.reviewedTicketPolicy(ctx, "", nil); ticketRepo != nil {
+		if ticketRepo = a.reviewedTicketPolicy(ctx, "", nil, nil); ticketRepo != nil {
 			user, err := config.LoadUser()
 			if err != nil {
 				ticketRepo = nil

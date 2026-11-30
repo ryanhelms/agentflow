@@ -587,7 +587,7 @@ func (a *App) CreateTicketWithTemplate(ctx context.Context, project, issueType, 
 			}
 		}
 	}
-	if p, err := a.ticketCreateGate(ctx, project, nil, s, token, write.expiresAt()); p != nil || err != nil {
+	if p, err := a.ticketCreateGate(ctx, project, nil, nil, s, token, write.expiresAt()); p != nil || err != nil {
 		return p, err
 	}
 	if apply != nil {

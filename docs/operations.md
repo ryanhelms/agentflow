@@ -101,6 +101,10 @@ without asking only when all of these hold:
   change where the issue goes or what template it uses.
 - The configured GitHub Issues repository and the issue destination both match
   that canonical source repository.
+- GitHub reports repository write access for the connection that will create the
+  issue. When Agentflow uses a native GitHub connection, that same connection
+  must confirm access to the repository. Missing permission information keeps
+  confirmation in place.
 
 Personal action preferences and the lower of the two repository ceilings still
 govern `confirm` and `suggest`; a write proceeds without a prompt only when the

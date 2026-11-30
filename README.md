@@ -927,8 +927,9 @@ for you to run, `confirm` requires your approval, and `auto` lets Agentflow carr
 out an authorized operation. Task creation requires confirmation by default.
 `policy.allow_auto_ticket_create: true` lets a GitHub.com repository opt in to
 automatic creation in its own GitHub Issues. The setting defaults to off. Both
-the checkout and the current default-branch commit must opt in, and the
-effective remote policy must allow automatic writes. Jira, Asana and file-backed
+the checkout and the current default-branch commit must opt in. The GitHub
+identity creating the issue needs repository write access, and the effective
+remote policy must allow automatic writes. Jira, Asana and file-backed
 tasks still require confirmation. Release publication and other writes with
 mandatory review still require confirmation when set to `auto`.
 [Issue creation policy](docs/operations.md#automatic-issue-creation)
