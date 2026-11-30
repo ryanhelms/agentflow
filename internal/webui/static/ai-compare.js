@@ -24,7 +24,7 @@
   const compareStates = ["creating", "running", "ended", "testing", "done", "failed", "cancelled", "invalid"];
   const invalidCodes = {
     record_changed: "Its record names a worktree, a branch or a harness that is not this compare's own.",
-    outside_worktree_root: "Its record names a worktree outside the folder where Agentflow puts this repository's compares, for example after your worktree folder setting changed."
+    outside_worktree_root: "Its record names a worktree outside the folder where Agentflow puts this repository's compares, for example after your worktree folder setting changed. Set worktree.root back to what it was, or remove the worktrees and their branches yourself with git. Agentflow keeps them until you do."
   };
   const sessionStates = ["starting", "initializing", "creating", "running", "waiting", "cancelling", "ended"];
   const runStates = [...sessionStates, "failed", "cancelled"];
@@ -105,8 +105,8 @@
     case "failed": return {label: "Failed", tone: "bad", live: false, detail: "Agentflow could not create a worktree or start a session, so it started nothing more. " + (item.code ? failureText(k, item.code, "this repository") + " " : "") + "Nothing is undone: what was created is kept."};
     case "cancelled": return {label: "Cancelled", tone: "neutral", live: false, detail: "The compare was cancelled. Its worktrees and branches are kept."};
     // The code is always named: it is what the terminal prints for this compare too.
-    case "invalid": return {label: "Invalid record", tone: "bad", live: false, detail: "Agentflow does not accept this compare's record, so nothing acts on it: Agentflow shows no run of it, cancels nothing in it and runs no test for it. "
-      + (invalidCodes[item.code] ? invalidCodes[item.code] + " " : "") + (item.code ? "Reason code " + item.code + "." : "No reason code was reported.")};
+    case "invalid": return {label: "Invalid record", tone: "bad", live: false, detail: "Agentflow refused this compare's record, so it shows no runs and will not cancel, test or discard it. "
+      + (invalidCodes[item.code] ? invalidCodes[item.code] + " " : "") + (item.code ? "Reason code " + item.code + "." : "The reason code cannot be shown.")};
     default: return {label: "Unknown state", tone: "neutral", live: false, detail: "This console does not know this compare state. Update Agentflow." + code};
     }
   }
@@ -326,7 +326,8 @@
       const table = element("table", "", "ai-compare-table");
       table.append(element("caption", "The runs at a glance"));
       const head = table.createTHead().insertRow();
-      for (const name of ["Harness", "Run", "Changed files", "Lines in the diff", "Tests"]) {
+      // "Asked first" says which run's harness acted with its own tools without asking Agentflow (phase 11 P9.6).
+      for (const name of ["Harness", "Run", "Asked first", "Changed files", "Lines in the diff", "Tests"]) {
         const cell = element("th", name);
         cell.scope = "col";
         head.append(cell);
@@ -337,7 +338,8 @@
         const name = element("th", run.name);
         name.scope = "row";
         const partial = run.cut || run.clipped ? ", in the part shown" : "";
-        row.append(name, element("td", run.view.label), element("td", run.view.live ? "Not yet" : run.unlisted ? "Not listed" : number(run.files.length + run.moreFiles)),
+        const asked = element("td", run.unasked ? "No: " + plural(run.unasked, "tool call") + " without asking" : run.view.live ? "Yes, so far" : "Yes", run.unasked ? "ai-compare-unasked" : "");
+        row.append(name, element("td", run.view.label), asked, element("td", run.view.live ? "Not yet" : run.unlisted ? "Not listed" : number(run.files.length + run.moreFiles)),
           element("td", run.view.live ? "Not yet" : run.rows.length ? "+" + number(run.added) + " −" + number(run.removed) + partial : "No diff"), element("td", testLabel(entry, run)));
       }
       const out = [table];
@@ -350,8 +352,12 @@
     function buildHead(run) {
       const head = element("header", "", "ai-compare-run-head");
       const name = element("h5", run.name, "ai-compare-run-name");
-      head.append(name, stateTag(run.view.label, run.view.tone));
-      if (run.unasked) head.append(stateTag("Ran without asking", "warn", "ai-unasked"));
+      name.dir = "auto"; // a harness name is data: isolated, with its own direction
+      // The run's tags stay together at the end of the line, however wide the card is.
+      const tags = element("span", "", "ai-compare-run-tags");
+      tags.append(stateTag(run.view.label, run.view.tone));
+      if (run.unasked) tags.append(stateTag("Ran without asking", "warn", "ai-unasked"));
+      head.append(name, tags);
       const out = [head];
       if (run.harness !== run.name) out.push(element("p", "Harness ID " + run.harness, "ai-compare-run-id"));
       out.push(element("p", run.view.detail, "ai-session-detail"));
@@ -498,7 +504,7 @@
       put(unasked, acted.length ? unaskedText(acted) + " " + (one ? "Its card" : "Each one's card") + " below says more. See what " + (one ? "it" : "they") + " did before you rely on " + before + "." : "");
       unasked.hidden = !acted.length;
       let held = draw.refill(tests, JSON.stringify([entry.id, entry.state, entry.tests, view.live, entry.runs.map(run => run.test)]), () => buildTests(entry));
-      held = draw.refill(glance, JSON.stringify([entry.id, entry.state, entry.moreRuns, entry.runs.map(run => [run.name, run.view.label, run.view.live, run.files.length + run.moreFiles, run.unlisted, run.added, run.removed, run.rows.length, run.cut, run.clipped, run.test])]), () => buildGlance(entry)) || held;
+      held = draw.refill(glance, JSON.stringify([entry.id, entry.state, entry.moreRuns, entry.runs.map(run => [run.name, run.view.label, run.view.live, run.unasked, run.files.length + run.moreFiles, run.unlisted, run.added, run.removed, run.rows.length, run.cut, run.clipped, run.test])]), () => buildGlance(entry)) || held;
       side.hidden = !entry.runs.length;
       // An invalid record has no runs, no tests and no start to show: its tag, its sentence and its ID are all there is.
       tests.hidden = glance.hidden = entry.state === "invalid";
@@ -566,6 +572,9 @@
         if (entry.waiting > heard) said.push({text: "A compare run waits for your answer. Answer it in a terminal" + (open() ? "" : ". The AI sessions page shows the command"), always: true});
         if (!was) said.push({text: title(entry) + " started"});
         else if (was.view.label !== entry.view.label) said.push({text: title(entry) + ": " + entry.view.label.toLowerCase()});
+        // A run that acted without asking is said on every page, once per run: the reader should look before relying on it.
+        const earlier = new Set(unaskedRuns(was || {runs: []}).map(run => run.harness));
+        for (const run of unaskedRuns(entry)) if (was && !earlier.has(run.harness)) said.push({text: "Compare run " + run.name + " acted without asking Agentflow first", always: true});
       }
       for (const id of [...told.keys()]) if (!next.items.some(entry => entry.id === id)) told.delete(id);
       current = next;

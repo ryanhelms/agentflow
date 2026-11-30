@@ -141,7 +141,7 @@
     check(!document.querySelector("#page-harnesses input, #page-harnesses select, #page-harnesses textarea, #page-harnesses form"),"the page has a control that edits a setting");
     check(!byID("harnesses-skipped").hidden && byID("harnesses-skipped-title").textContent === "2 PATH entries skipped" && byID("harnesses-skipped-list").children.length === 2
       && byID("harnesses-skipped-list").children[0].textContent === "~/GitHub/agentflow/bin inside a repository Agentflow is working in","the skipped PATH entries are wrong: " + byID("harnesses-skipped-list").textContent);
-    check(!byID("harnesses-problems").hidden && byID("harnesses-problems-title").textContent === "1 harness definition has a problem" && byID("harnesses-problem-list").textContent === "codex-acp from your settings command \"npx\" is a package runner launcher","the problems are wrong: " + byID("harnesses-problem-list").textContent);
+    check(!byID("harnesses-problems").hidden && byID("harnesses-problems-title").textContent === "1 harness definition has a problem" && byID("harnesses-problem-list").textContent === "codex-acp from your settings command \"npx\" is a package runner. Reason code launcher.","the problems are wrong: " + byID("harnesses-problem-list").textContent);
 
     // A ready native harness: its facts, no fix, sign-in not known with guidance kept closed.
     check(card("gemini").dataset.mark === "ready" && card("gemini").dataset.kind === "native" && shows("gemini","status") === "Ready" && fact("gemini","status").dataset.state === "good" && shows("gemini","name") === "Gemini CLI"
@@ -150,7 +150,7 @@
     check(fact("gemini","runs").textContent === "gemini --acp" && fact("gemini","runs").querySelectorAll("code").length === 2 && shows("gemini","path") === "~/.local/bin/gemini" && fact("gemini","base").parentNode.hidden && part("gemini","fix").hidden,"the command, path or fix of the ready card is wrong");
     check(shows("gemini","auth") === "Sign-in not known" && fact("gemini","auth").dataset.state === "unknown" && shows("gemini","auth-detail") === "Agentflow has no verified way to check sign-in for this harness."
       && !part("gemini","methods").open && shows("gemini","methods-title") === "How to sign in (2 ways)" && part("gemini","methods").querySelectorAll("li").length === 2 && commands(part("gemini","methods")).length === 0
-      && part("gemini","methods").textContent.includes("Start Gemini CLI in your terminal and sign in with its own login, then probe again."),"the sign-in guidance of an unchecked harness is wrong");
+      && part("gemini","methods").textContent.includes("Start Gemini CLI in your terminal, sign in there, then probe again."),"the sign-in guidance of an unchecked harness is wrong");
     check(fact("gemini","state").textContent === "Native ok" && fact("gemini","probe").textContent.startsWith("Answered in 812 ms · ") && fact("gemini","probe").querySelector("time").dateTime && shows("gemini","sources") === "the ACP registry, then Agentflow"
       && shows("gemini","acp") === "Protocol version 1 · agent gemini-cli 0.71.1" && shows("gemini","can") === "Resuming a session, images, embedded context, MCP servers over HTTP" && shows("gemini","cannot") === "Audio, MCP servers over SSE, signing out","the detection details are wrong: " + card("gemini").querySelector(".hn-about").textContent);
 
@@ -162,7 +162,7 @@
 
     // A cached answer still counts as ready; the environment note is said once; layers and notes are named.
     check(shows("my-agent","status") === "Ready" && fact("my-agent","probe").textContent.includes("(saved result)") && shows("my-agent","sources") === "plugin team-agents, then your settings","the cached harness is wrong");
-    check(!part("my-agent","fix").hidden && part("my-agent","fix").textContent === "You may be signed in with an environment variable; agentflow cannot check that." && shows("my-agent","auth") === "Sign-in not known" && shows("my-agent","auth-detail") === ""
+    check(!part("my-agent","fix").hidden && part("my-agent","fix").textContent === "You may be signed in with an environment variable; Agentflow cannot check that." && shows("my-agent","auth") === "Sign-in not known" && shows("my-agent","auth-detail") === ""
       && part("my-agent","notes").textContent === "The ACP registry has quarantined this agent.","the environment variable note or the quarantine note is wrong");
 
     // Signed out is not the same as not known: another label, another mark, the fix first and the methods open.
@@ -171,8 +171,23 @@
     check(part("codex-acp","fix").dataset.tone === "warn" && part("codex-acp","fix").querySelector(".hn-fix-text").textContent === "Sign in to Codex CLI, then probe again." && commands(part("codex-acp","fix")).join() === "codex login"
       && part("codex-acp","fix").compareDocumentPosition(part("codex-acp","sign-in")) & Node.DOCUMENT_POSITION_FOLLOWING,"the sign-in fix is wrong or not first");
     const methods = [...part("codex-acp","methods").querySelectorAll(".hn-method-list > li")];
-    check(part("codex-acp","methods").open && methods.length === 3 && commands(methods[0]).join() === "codex-acp login" && commands(methods[1]).length === 0 && methods[1].textContent.includes("Agentflow does not show this method's command")
-      && !part("codex-acp","methods").textContent.includes("PATH=/tmp") && methods[2].textContent.includes("sign in with its own login"),"the sign-in methods are wrong: " + part("codex-acp","methods").textContent);
+    // #119.7: one command for one task. The fix gives the sign-in command Agentflow checked, so a terminal method
+    // points to it and shows no second command; each method says where it happens in words.
+    check(part("codex-acp","methods").open && methods.length === 3 && commands(card("codex-acp")).join() === "codex login" && methods[0].textContent === "Sign in with ChatGPT A terminal commandUse the sign-in command above. It is the one Agentflow checked for this harness."
+      && methods[1].textContent.includes("Use the sign-in command above") && !part("codex-acp","methods").textContent.includes("PATH=/tmp")
+      && methods[2].textContent === "Use an API key Inside the harnessStart Codex CLI in your terminal, sign in there, then probe again.","the sign-in methods are wrong: " + part("codex-acp","methods").textContent);
+    // Without a checked command, a method keeps its own, and one whose command broke a rule says so.
+    check(commands(part("claude-acp","methods")).join() === "claude-agent-acp --cli auth login","a method lost its command although the card has no sign-in fix");
+    // #119.7: Agentflow's own fix text reads with the product's name as on the rest of the page; a command keeps its case.
+    check(part("goose","fix").querySelector(".hn-fix-text").textContent === "goose speaks ACP version 2; Agentflow needs version 1. Update goose." && part("pi-acp","fix").querySelector(".hn-fix-text").textContent.endsWith("Agentflow never installs it."),"the fix text's casing is wrong: " + part("goose","fix").textContent);
+    // #119.7: in forced colours a mark keeps its fill, so ready, signed out and not known still differ without colour.
+    await fetch("/fixture/emulate?width=1440&scheme=light&forced=1",{method:"POST"});
+    await until(() => matchMedia("(forced-colors: active)").matches,"forced colours did not turn on");
+    const shape = (key, name) => { const style = getComputedStyle(fact(key,name).querySelector(".state-mark")); return [style.forcedColorAdjust,style.backgroundColor === style.color,style.backgroundImage !== "none",style.borderRadius,style.borderStyle].join(); };
+    const shapes = [shape("gemini","name"),shape("codex-acp","name"),shape("codex-acp","auth"),shape("gemini","auth")];
+    check(shapes.every(value => value.startsWith("none,")) && new Set(shapes).size === 4 && getComputedStyle(card("codex-acp")).borderInlineStartColor === getComputedStyle(card("gemini")).borderInlineStartColor,"the marks do not differ in forced colours: " + shapes.join(" | "));
+    await fetch("/fixture/emulate?width=0&scheme=light&forced=0",{method:"POST"});
+    await until(() => !matchMedia("(forced-colors: active)").matches,"forced colours did not turn off");
 
     // Not probed, a failed probe, incompatible and adapter missing each read differently.
     // A harness that was never started: its fix box holds its own Probe now button, not a terminal command,
@@ -204,8 +219,8 @@
     check(copyButton.getAttribute("aria-label") === "Copy the command: npm install -g pi-acp@0.0.26","the Copy button does not name its command");
     copyButton.click();
     await until(() => copied === "npm install -g pi-acp@0.0.26" && said() === "Fix command copied." && copyButton.textContent === "Copied","Copy did not copy the fix command");
-    part("codex-acp","methods").querySelector(".hn-command button").click();
-    await until(() => copied === "codex-acp login" && said() === "Sign-in command copied.","Copy did not copy the sign-in command");
+    part("claude-acp","methods").querySelector(".hn-command button").click();
+    await until(() => copied === "claude-agent-acp --cli auth login" && said() === "Sign-in command copied.","Copy did not copy the sign-in command");
     Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async () => { throw new Error("denied"); }}});
     copyButton.click();
     await until(() => said().startsWith("The browser did not allow copying."),"a refused copy is not explained");
@@ -283,9 +298,9 @@
       && shows("evil","sources") === "plugin <s>x</s>" && part("evil","notes").textContent === "<img src=y>","hostile text is not shown as it is");
     check(part("evil","fix").querySelector(".hn-fix-text").textContent === "Run <b>bold</b> <a href=\"https://evil.example\">now</a>" && part("evil","fix").querySelector(".hn-fix-text code").textContent === "<b>bold</b>" && commands(part("evil","fix")).length === 0
       && !part("evil","fix").querySelector("a") && !page.innerHTML.includes("javascript:"),"an unsafe fix command or address is offered");
-    check(commands(part("evil","methods")).length === 0 && part("evil","methods").textContent.includes("Agentflow does not show this method's command") && part("evil","methods").textContent.includes("<iframe src=//evil.example>"),"a sign-in command with hidden characters is offered");
+    check(commands(part("evil","methods")).length === 0 && part("evil","methods").textContent.includes("Agentflow does not show the command for this method") && part("evil","methods").textContent.includes("<iframe src=//evil.example>"),"a sign-in command with hidden characters is offered");
     check(!part("creds","fix").querySelector("a") && part("creds","fix").textContent === "See the docs.","an address with a credential became a link");
-    check(byID("harnesses-skipped-list").textContent === "<b>dir</b> <i>why</i>" && byID("harnesses-problem-list").textContent === "<i>id</i> from <b>layer</b> <img src=z> ok_code","hostile header text is not shown as it is");
+    check(byID("harnesses-skipped-list").textContent === "<b>dir</b> <i>why</i>" && byID("harnesses-problem-list").textContent === "<i>id</i> from <b>layer</b> <img src=z>. Reason code ok_code.","hostile header text is not shown as it is");
     check(pictures().length === 0,"the page loaded an image: " + pictures().join());
     check(part("gemini","methods").open && card("gemini").querySelector(".hn-about").open,"an update closed a details element the reader opened");
     await until(() => said() === "Harness creds found: ready. Harness <img src=x onerror=alert(1)> found: incompatible.","the hostile state is not announced: " + said());

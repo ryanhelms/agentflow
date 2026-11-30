@@ -166,9 +166,19 @@
       && list.textContent.includes("~/wt/one") && list.textContent.includes("issue-1") && list.textContent.includes("after 3 min.") && list.textContent.includes("Agentflow sends nothing"),"the list does not say where the data goes: " + list.textContent.slice(0,600));
     const held = list.querySelector(".ai-draft-held"), table = list.querySelector(".ai-draft-parts");
     check(held.textContent === "4 files are left out: the path is sent, the content is not. 3 values that look like tokens are replaced with [redacted]. 1 part is cut to fit." && held.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING,"what is held back does not come first: " + held.textContent);
-    check(table.caption.textContent === "What would be sent: 4 parts, 98.6 KiB with Agentflow's instructions" && table.tBodies[0].rows.length === 4 && table.tHead.rows[0].cells.length === 3 && table.tBodies[0].rows[0].cells[0].tagName === "TH"
+    check(table.caption.textContent === "What would be sent: 4 parts, 98.6 KiB with Agentflow's instructions" && table.tBodies[0].rows.length === 5 && table.tHead.rows[0].cells.length === 3 && table.tBodies[0].rows[0].cells[0].tagName === "TH"
       && table.tBodies[0].rows[0].textContent === "changed filesgit120 bytes" && table.tBodies[0].rows[1].textContent.includes("Cut to fit: 96.0 KiB of 240.2 KiB is sent.") && table.tBodies[0].rows[1].textContent.includes("3 values that look like a token are replaced with [redacted].")
-      && table.tBodies[0].rows[1].textContent.includes("Left out, content not sent (4 files):") && table.tBodies[0].rows[2].textContent === "something newjira1 byte" && table.tBodies[0].rows[3].textContent === "your hintyou13 bytes","the parts are wrong: " + table.textContent.slice(0,500));
+      && table.tBodies[0].rows[2].textContent.startsWith("Left out of staged changes, content not sent (4 files):") && table.tBodies[0].rows[3].textContent === "something newjira1 byte" && table.tBodies[0].rows[4].textContent === "your hintyou13 bytes","the parts are wrong: " + table.textContent.slice(0,500));
+    // P8.5: the files left out have a row of their own, as wide as the table, and the page says where to read a part's text before Send.
+    check(table.tBodies[0].rows[2].cells.length === 1 && table.tBodies[0].rows[2].cells[0].colSpan === 3 && table.tBodies[0].rows[2].querySelector(".ai-draft-excluded")
+      && list.querySelector(".ai-draft-read").textContent.startsWith("This list shows each part, where it is from and its size, not its text. To read a part's text before you send, read it at its source")
+      && table.compareDocumentPosition(list.querySelector(".ai-draft-read")) & Node.DOCUMENT_POSITION_FOLLOWING && list.querySelector(".ai-draft-read").compareDocumentPosition(byID("ai-draft-send")) & Node.DOCUMENT_POSITION_FOLLOWING,"the files left out or the way to read the text are wrong");
+    await fetch("/fixture/emulate?width=360&scheme=light&forced=0",{method:"POST"});
+    await until(() => innerWidth === 360,"the window is not 360 pixels wide");
+    const leftOut = table.querySelector(".ai-draft-excluded");
+    check(document.documentElement.scrollWidth <= 360 && leftOut.getBoundingClientRect().width >= table.getBoundingClientRect().width - 40 && leftOut.scrollHeight <= leftOut.clientHeight + 1 && getComputedStyle(leftOut).overflowY === "visible","at 360 pixels the files left out are a narrow scroll box: " + leftOut.getBoundingClientRect().width);
+    await fetch("/fixture/emulate?width=0&scheme=light&forced=0",{method:"POST"});
+    await until(() => innerWidth !== 360,"the window did not go back");
     const excluded = [...table.querySelectorAll(".ai-draft-excluded > li")];
     check(excluded.length === 4 && excluded[0].textContent === ".envlooks like a secret file" && excluded[1].textContent === "go.sumgenerated file" && excluded[2].querySelector("code").textContent === "docs/" + hostile && excluded[2].textContent.endsWith("binary file")
       && excluded[3].querySelector(".ai-mark").textContent === "<U+202E>" && excluded[3].querySelector(".ai-mark").title.includes("right-to-left override") && inert(),"the files left out are wrong: " + excluded.map(item => item.textContent).join(" | "));
@@ -219,6 +229,9 @@
     await until(async () => (await drafted("confirm")).length === 2 && list.hidden,"Send was not sent");
     request = (await drafted("confirm"))[1];
     check(request.body === JSON.stringify({confirm:confirmID(4)}) && request.console === "console" && request.authorized === "true","the confirm request is wrong: " + JSON.stringify(request));
+    // P8.5: the page gets shorter when the list goes away; the line that says what happened is in view.
+    const sentLine = byID("ai-draft-status").getBoundingClientRect();
+    check(sentLine.top >= 0 && sentLine.bottom <= innerHeight,"after Send the status line is out of view: " + sentLine.top + " to " + sentLine.bottom + " of " + innerHeight);
     check(note() === "Sent to Claude Agent. The draft appears under Drafts when it starts." && byID("ai-draft-compose").hidden && document.activeElement === byID("ai-draft-title") && byID("ai-draft-results").hidden && open("commit").getAttribute("aria-expanded") === "false","the page does not say that the draft was sent: " + note());
 
     // The draft the page sent arrives, is selected and can be cancelled.
@@ -262,7 +275,9 @@
     const value = cards[0].querySelector(".ai-draft-value"), command = cards[0].querySelector(".ai-draft-command code");
     check(cards[0].querySelector("h5").textContent === "1. Commit message" && value.textContent === message && value.tabIndex === 0 && value.closest(".ai-said") && value.children.length === 0
       && cards[0].querySelector(".ai-said-label").textContent.startsWith("Written by the model.") && cards[0].querySelector(".ai-draft-warnings").textContent.includes("has a link"),"the model's words are not shown as its own text: " + cards[0].textContent.slice(0,300));
-    check(command.textContent === "agentflow commit --prepare -m " + message.split("'").map(piece => "'" + piece + "'").join("\"'\"") && command.children.length === 0 && !command.closest(".ai-said")
+    check(command.textContent === "agentflow commit --prepare -m " + message.split("'").map(piece => "'" + piece + "'").join("\"'\"") && command.children.length === 1 && command.firstElementChild.className === "ai-draft-model" && command.firstElementChild.children.length === 0
+      && command.firstElementChild.textContent === message.split("'").map(piece => "'" + piece + "'").join("\"'\"") && getComputedStyle(command.firstElementChild).textDecorationStyle === "dashed"
+      && command.closest(".ai-draft-candidate").querySelector(".ai-draft-model-note").textContent.startsWith("The parts with a dashed underline are the model's words.") && !command.closest(".ai-said")
       && [...cards[0].querySelectorAll("button")].map(node => node.textContent).join() === "Copy text,Copy command" && cards[0].textContent.includes("run it in bash, zsh or fish")
       && cards[0].textContent.includes("This command only prepares: it shows what it would do and changes nothing. This page runs nothing.") && !cards[0].textContent.includes("as it always does"),"the command to copy is wrong: " + command.textContent);
     // On Windows no line is safe to paste: the text can be copied, the command cannot.
@@ -314,7 +329,12 @@
     features[2] = feature("ticket");
     await post("emit",delta(10,"ai.session.started",[entry(state([record(7,"reply","running",{created_at:at(0)}),invalid,failed,signin,future,ready(2)]))]));
     await until(() => rows().length === 6 && open("ticket"),"the reply draft or the ticket feature did not arrive");
-    check(row(7).getAttribute("aria-current") === "true" && note() === "","the draft that started at once was not chosen");
+    // P8.5: the note left the status line, and stays on the draft it is about.
+    check(row(7).getAttribute("aria-current") === "true" && note() === "" && byID("ai-draft-item-body").querySelector(".ai-draft-auto").textContent.startsWith("The draft started without a question"),"the draft that started at once was not chosen, or lost its note: " + byID("ai-draft-item-body").textContent.slice(0,200));
+    row(2).click();
+    check(!byID("ai-draft-item-body").querySelector(".ai-draft-auto"),"another draft says it started without a question");
+    row(7).click();
+    check(byID("ai-draft-item-body").querySelector(".ai-draft-auto"),"the note did not stay on its draft");
     open("ticket").click();
     check(byID("ai-draft-text") && byID("ai-draft-text-count").textContent === "0 of 16,384 bytes" && !byID("ai-draft-thread"),"a ticket does not ask for its description");
     byID("ai-draft-prepare").click();

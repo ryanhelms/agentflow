@@ -37,6 +37,8 @@
 .pg-approval-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem var(--s-3); }
 .pg-approval-head time { color: var(--text-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .pg-approvals .pg-command pre { background: var(--surface); }
+/* What a person approves is read whole: the command wraps and never scrolls out of sight. */
+.pg-approvals .pg-command pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The same command on the plugin's request in the Approvals panel. */
 .approval-plugin { margin-top: var(--s-2); font-size: var(--fs-sm); }
 /* The panel is narrow: the command wraps there, so the whole operation ID shows. */

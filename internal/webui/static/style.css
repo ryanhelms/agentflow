@@ -319,7 +319,9 @@ a.row-title:not([href]) { color: var(--text); }
   .state-mark { animation: none !important; }
 }
 @media (forced-colors: active) {
-  .state-mark { color: CanvasText; }
+  /* A mark tells its state by its fill: full, half or none. Forced colours drop a background, so the mark keeps
+     its own, drawn in the text colour. */
+  .state-mark { forced-color-adjust: none; color: CanvasText !important; }
 }
 
 /* The Plugins page's rail entry (docs/design/ui/plugins.md). The page's own rules are in plugins.css. */
@@ -457,6 +459,8 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 }
 @media (forced-colors: active) {
   .hn-card, .hn-fix { border-inline-start-color: CanvasText; }
+  /* The harness icon's strokes are backgrounds too. */
+  .hn-icon, .hn-icon::before, .hn-icon::after { forced-color-adjust: none; color: CanvasText; }
   .hn-count { border-color: CanvasText; }
 }
 /* The AI sessions page (docs/design/ui/ai-panel.md). Tokens only: light and dark share these rules. */
@@ -606,6 +610,13 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-item[data-kind=tool][data-tone=bad] { border-inline-start-color: var(--bad); }
 .ai-tool-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
 .ai-kind { color: var(--text); font: 650 var(--fs-xs)/1.45 var(--font); }
+/* The agent's own words in the stream and the plan (docs/design/ui/ai-panel.md, "Whose text it is"): a dashed line
+   at the start, as on a permission card. No note of Agentflow has one. */
+.ai-agent-data { padding-inline-start: var(--s-3); border-inline-start: 3px dashed var(--text-muted); font-variant-emoji: text; }
+div.ai-agent-data { display: grid; gap: var(--s-1); }
+span.ai-agent-data { display: inline-block; max-width: 100%; vertical-align: top; overflow-wrap: anywhere; }
+.ai-agent-by { color: var(--text-muted); font: 650 var(--fs-xs)/1.45 var(--font); font-style: normal; }
+.ai-agent-data .ai-thought { margin-top: 0; padding-inline-start: 0; border-inline-start: 0; }
 .ai-agent-line { margin-top: var(--s-1); font-style: italic; overflow-wrap: anywhere; }
 .ai-said-inline { color: var(--text-muted); font-size: var(--fs-xs); font-style: normal; }
 .ai-warn { max-width: 78ch; margin-top: var(--s-2); padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); }
@@ -664,6 +675,7 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
   .ai-row[aria-current=true] { outline: 2px solid Highlight; outline-offset: -2px; }
   .ai-state > .state-mark { color: CanvasText; }
   .ai-item[data-kind=turn], .ai-item[data-kind=ceiling] > .ai-event, .ai-draft-route { border-color: CanvasText; }
+  .ai-agent-data { border-inline-start-color: CanvasText; }
 }
 
 /* The draft view on the AI sessions page (docs/design/ui/ai-draft.md). Tokens only: light and dark share these rules. */
@@ -712,6 +724,10 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-draft-parts thead th { color: var(--text-muted); background: var(--surface-2); font-size: var(--fs-xs); font-weight: 650; }
 .ai-draft-part { min-width: 0; }
 .ai-draft-part-name { font-weight: 650; }
+/* The files left out of a part: a row of their own under the part, as wide as the table. */
+.ai-draft-parts .ai-draft-part-left { border-top: 0; padding-top: 0; }
+/* The model's words inside a command: a dashed underline, as the dashed box marks the model's text. */
+.ai-draft-model { text-decoration: underline dashed; text-decoration-thickness: 1px; text-underline-offset: .22em; }
 .ai-draft-part-note { margin-top: var(--s-1); font-size: var(--fs-xs); }
 .ai-draft-parts .ai-draft-size { white-space: nowrap; text-align: end; font-variant-numeric: tabular-nums; }
 .ai-draft-excluded { display: grid; gap: var(--s-1); max-height: 13rem; margin: var(--s-1) 0 0; padding: 0; overflow-y: auto; list-style: none; }
@@ -754,6 +770,8 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
   .ai-draft-compose, .ai-draft-confirm, .ai-draft-manifest, .ai-draft-candidate { padding: var(--s-3); }
   .ai-draft-parts th, .ai-draft-parts td { padding: var(--s-1) var(--s-2); }
   .ai-draft-excluded > li { grid-template-columns: minmax(0, 1fr); }
+  /* On a narrow screen the list is part of the page, not a scroll box inside it. */
+  .ai-draft-excluded { max-height: none; overflow-y: visible; }
 }
 @media (forced-colors: active) {
   .ai-draft-feature, .ai-draft-compose, .ai-draft-confirm, .ai-draft-manifest, .ai-draft-candidate, .ai-draft-parts th, .ai-draft-parts td { border-color: CanvasText; }
@@ -835,6 +853,14 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-compare-files:focus-visible, .ai-compare-glance:focus-visible { outline-offset: -2px; }
 .ai-compare-waits { margin-top: var(--s-3); }
 /* The compare's ID beside its title: quiet, and it wraps under the title when there is no room. */
+/* Three or four runs stand in one row on a wide screen (review P9.5): at 1440 pixels four runs no longer wrap two by two. */
+@media (min-width: 85rem) {
+  .ai-compare-runs[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ai-compare-runs[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 var(--s-3); }
+  .ai-compare-runs[data-count="4"] > .ai-compare-run { padding-inline: var(--s-3); }
+}
+.ai-compare-run-tags { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-1) var(--s-2); }
+.ai-compare-unasked { color: var(--warn); font-weight: 600; }
 .ai-compare-id { color: var(--text-muted); font-size: var(--fs-sm); font-weight: 400; letter-spacing: 0; overflow-wrap: anywhere; }
 @media (max-width: 38rem) {
   .ai-compare-tests, .ai-compare-run { padding: var(--s-3); }
@@ -935,3 +961,5 @@ a.row-title { padding-block: .12rem; }
 /* The worktree picker's list: one row per worktree, and the whole row is the link. */
 #worktrees { margin: var(--s-3) 0 0; padding: 0; list-style: none; }
 #worktrees a { display: block; padding: .6rem 0; border-top: var(--keyline) solid var(--border); font: var(--fs-sm)/1.5 var(--mono); overflow-wrap: anywhere; }
+/* A path, a branch, an ID or a command is data: isolated, so right-to-left letters in it cannot reorder the text beside it (review P9.3). */
+code, .ai-row-path, .ai-row-branch { unicode-bidi: isolate; }

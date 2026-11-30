@@ -250,6 +250,8 @@
         operation, target: target(raw.target), fields,
         issues: found, warnings: issues(raw.warnings),
         command: !found.length && line.length <= maxCommand ? line : "",
+        // The command's words, to mark the ones the model wrote.
+        words: whole && !odd ? words : [],
         // Why no command is offered: the candidate's issues say it, or the page could not show it.
         hidden: !found.length && (!line || line.length > maxCommand),
         // The command is not the one its operation names, so the page does not offer it.
@@ -373,7 +375,7 @@
   // holds the markup of index.html.
   function createDraft(options) {
     const k = options.kit;
-    const {text, record, plural, number, shown, block, wholeBlock, bytes, parts, markName, codeName, clock, remaining, element, stateTag, setTag, put, term, plainCode, now, open} = k;
+    const {text, list, record, plural, number, shown, block, wholeBlock, bytes, parts, markName, codeName, clock, remaining, element, stateTag, setTag, put, term, plainCode, now, open} = k;
     const read = reader(k);
     const find = id => options.root.querySelector("#" + id);
     const armFor = Number.isFinite(options.arm) ? options.arm : armAfter;
@@ -384,6 +386,17 @@
     let step = "", feature = "", note = {text: "", bad: false};
     let confirm = null; // {id, manifest, until, armedAt, place, said}
     let pending = null; // a draft this page sent that the stream has not shown: {feature, at, known}
+    let lastRaw = null; // the ai state last shown, for the dropped turns of a session
+    const unasked = new Set(); // drafts this page started without a question (autonomy "auto")
+    const autoNote = "The draft started without a question, because your autonomy settings allow that. What it sent is listed on the draft.";
+    // After Send the list goes away and the page gets shorter. The line that says what happened stays in view,
+    // so the reader is not left at an arbitrary place (phase 11 P8.5).
+    const keepInView = () => find("ai-draft-status").scrollIntoView({block: "nearest"});
+    // The newest record of a dropped queued turn in a session's stream; 0 when it has none.
+    const droppedIn = (raw, id) => {
+      const host = id && list(record(raw)?.sessions).map(record).find(item => item && item.id === id);
+      return Math.max(0, ...list(host?.items).map(record).filter(entry => entry && record(entry.dropped) && Number.isSafeInteger(entry.seq)).map(entry => entry.seq));
+    };
     let selected = "", cancel = {session: "", state: "", message: ""};
     let windows = onWindows(globalThis.navigator);
 
@@ -485,9 +498,16 @@
         what.append(element("span", part.label, "ai-draft-part-name"));
         if (part.cut) what.append(element("p", "Cut to fit: " + size(part.bytes) + " of " + size(part.original) + " is sent.", "ai-draft-part-note"));
         if (part.redacted) what.append(element("p", plural(part.redacted, "value") + " that " + (part.redacted === 1 ? "looks" : "look") + " like a token " + (part.redacted === 1 ? "is" : "are") + " replaced with [redacted].", "ai-draft-part-note"));
+        row.append(what, element("td", part.source), element("td", size(part.bytes), "ai-draft-size"));
         if (part.excluded.length) {
+          // The files left out get a row of their own, as wide as the table: in the first column a long path
+          // had a third of a narrow screen and a scroll box inside it (phase 11 P8.5).
           const count = part.excluded.length + part.more;
-          what.append(element("p", "Left out, content not sent (" + plural(count, "file") + "):", "ai-draft-part-note"));
+          const wide = body.insertRow().insertCell();
+          wide.colSpan = 3;
+          wide.className = "ai-draft-part-left";
+          const what = wide;
+          what.append(element("p", "Left out of " + part.label + ", content not sent (" + plural(count, "file") + "):", "ai-draft-part-note"));
           const paths = element("ul", "", "ai-draft-excluded");
           if (part.excluded.length > 5) {
             paths.tabIndex = 0;
@@ -501,9 +521,10 @@
           if (part.more) paths.append(element("li", "and " + plural(part.more, "more file"), "muted"));
           what.append(paths);
         }
-        row.append(what, element("td", part.source), element("td", size(part.bytes), "ai-draft-size"));
       }
       out.push(table);
+      // The list names the parts; it does not show their text. Before Send the page says where to read it (phase 11 P8.5).
+      if (asking) out.push(element("p", "This list shows each part, where it is from and its size, not its text. To read a part's text before you send, read it at its source: your own git diff, git log and files for a part from git, the pull request or its checks for a part from GitHub. A part from you is what you typed above.", "muted ai-hint ai-draft-read"));
 
       if (m.targets.length) {
         const box = element("div", "", "ai-said ai-draft-targets");
@@ -691,11 +712,12 @@
       const id = text(record(answer)?.confirm);
       if (!id) {
         // 202: the reader's autonomy settings start drafts without a question.
-        pending = {feature: asked, at: now(), known};
+        pending = {feature: asked, at: now(), known, auto: true};
         step = "";
-        note = {text: "The draft started without a question, because your autonomy settings allow that. What it sent is listed on the draft.", bad: false};
+        note = {text: autoNote, bad: false};
         render();
         find("ai-draft-title").focus({preventScroll: true});
+        keepInView();
         return;
       }
       // Phase 10A: where the draft would run, and for a session a person
@@ -896,7 +918,7 @@
         confirm.said = "The button just " + (moved ? "moved" : "appeared") + ". Read the list, then choose again.";
         return renderConfirm();
       }
-      const turn = ++sequence, asked = feature, name = confirm.manifest.name, toSession = confirm.route?.target === "session";
+      const turn = ++sequence, asked = feature, name = confirm.manifest.name, route = confirm.route, toSession = route?.target === "session";
       const known = new Set((current?.drafts || []).map(item => item.key));
       step = "sending";
       confirm.said = "Sending…";
@@ -914,7 +936,9 @@
         find("ai-draft-compose-title").focus();
         return;
       }
-      pending = {feature: asked, at: now(), known, session: toSession};
+      // host and gone: the session the turn is queued on, and the newest record of a dropped turn it had then.
+      const host = toSession ? text(route?.session) : "";
+      pending = {feature: asked, at: now(), known, session: toSession, host, gone: droppedIn(lastRaw, host)};
       step = "";
       // A turn's draft is listed only when the turn ends (the console's
       // answer to a queued turn is 202 with nothing in it).
@@ -923,6 +947,7 @@
         : "Sent to " + name + ". The draft appears under Drafts when it starts.", bad: false};
       render();
       find("ai-draft-title").focus({preventScroll: true});
+      keepInView();
     }
 
     // ---- The drafts ----
@@ -1028,9 +1053,24 @@
         pre.tabIndex = 0;
         pre.setAttribute("role", "group");
         pre.setAttribute("aria-label", "Command for " + what);
-        pre.append(marked(element("code"), item.command));
+        // The command carries the model's words (the message, a note). Each such word is marked, so the box
+        // does not show them as if Agentflow had written them (phase 11 P8.5).
+        const code = element("code");
+        const texts = item.fields.map(entry => entry.value.replace(/\r\n?/g, "\n")).filter(Boolean);
+        const models = word => texts.some(value => word === value || word.includes(value));
+        let any = false;
+        item.words.forEach((word, index) => {
+          if (index) code.append(" ");
+          if (models(word)) { any = true; code.append(marked(element("span", "", "ai-draft-model"), shellWord(word))); }
+          else marked(code, shellWord(word));
+        });
+        // A candidate read without its words keeps the plain line.
+        if (code.textContent !== item.command) { any = false; code.replaceChildren(); marked(code, item.command); }
+        pre.append(code);
         line.append(pre);
-        card.append(head, line, element("p", effect(item.operation), "muted ai-hint"));
+        card.append(head, line);
+        if (any) card.append(element("p", "The parts with a dashed underline are the model's words. The quotes around them make the shell read them as text.", "muted ai-hint ai-draft-model-note"));
+        card.append(element("p", effect(item.operation), "muted ai-hint"));
       } else {
         const why = element("p", (item.odd ? "The command Agentflow sent for this candidate is not agentflow eod post with only KEY=NOTE words, so this console does not offer it." : "This console cannot show the whole command as it is, so it does not offer it.") + " Read the draft in a terminal: ", "ai-ask-fixed");
         why.append(element("code", "agentflow ai status " + session));
@@ -1040,6 +1080,7 @@
     }
     function buildItem(item, view) {
       const out = [];
+      if (unasked.has(item.key)) out.push(element("p", autoNote, "ai-ask-fixed ai-draft-auto"));
       if (view.live) {
         if (offline()) out.push(element("p", "Live updates are offline, so this draft may have moved on.", "ai-ask-offline"));
         const box = element("div", "", "ai-cancel ai-draft-cancel");
@@ -1151,7 +1192,7 @@
       put(find("ai-draft-item-name"), item.label);
       setTag(find("ai-draft-item-state"), view.label, view.tone);
       put(find("ai-draft-item-detail"), view.detail);
-      const signature = JSON.stringify([item, Boolean(k.hasSession?.(item.route.session)), k.raisedAt?.(item.id) || 0, cancel.session === item.id ? cancel : null, view.live && offline(), Boolean(offered(item.feature)), windows]);
+      const signature = JSON.stringify([item, unasked.has(item.key), Boolean(k.hasSession?.(item.route.session)), k.raisedAt?.(item.id) || 0, cancel.session === item.id ? cancel : null, view.live && offline(), Boolean(offered(item.feature)), windows]);
       if (refill(find("ai-draft-item-body"), signature, () => buildItem(item, view))) find("ai-draft-item-title").focus({preventScroll: true});
     }
 
@@ -1218,11 +1259,21 @@
     function show(raw, flash = false) {
       const next = read.state(raw);
       if (!next) return current;
+      lastRaw = raw;
       const before = flash ? current : null;
+      // The session dropped its queue after this page queued a turn on it (phase 11 A.2): the turn never runs,
+      // so the page stops waiting for its draft and says so. Every queued turn is dropped together.
+      if (pending?.host && droppedIn(raw, pending.host) > pending.gone) {
+        pending = null;
+        note = {text: "The queued turn never ran: the session ended or dropped its queue first. No draft was written. The session's stream says why.", bad: true};
+        options.announce(note.text);
+      }
       // A draft this page sent arrives as one the page has not seen, for the feature it asked.
       const born = pending && next.drafts.find(item => !pending.known.has(item.key) && item.feature === pending.feature);
       if (born) {
         mine.add(born.key);
+        // The note that it started without a question moves to the draft, where it stays (phase 11 P8.5).
+        if (pending.auto) unasked.add(born.key);
         selected = born.key;
         pending = null;
         if (!note.bad) note = {text: "", bad: false};

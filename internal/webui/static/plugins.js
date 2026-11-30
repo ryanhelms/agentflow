@@ -304,6 +304,7 @@
     function buildCard(plugin) {
       const card = element("li", "", "pg-card panel");
       const title = element("h2", "", "pg-name");
+      title.dir = "auto"; // a plugin's name is data: isolated, with its own direction
       title.id = "plugin-" + plugin.id + "-name";
       title.tabIndex = -1;
       title.append(slot("name", {marked: true, klass: "fact"}));

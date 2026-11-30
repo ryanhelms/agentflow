@@ -1,0 +1,123 @@
+"use strict";
+
+// The sessions page items of the phase 11 UI review (docs/design/ui/review-phase-11.md):
+// who asked for a turn (A.1, B.12), emoji in a tool call's title (P9.2), isolated names
+// (P9.3), the plan at 360 pixels (B.11) and sending a cancel again (P9.4). P9.1 is in
+// ai-test.js and A.2 in ai-turns/ai-route-confirm-test.js.
+(async () => {
+  const byID = id => document.getElementById(id);
+  function check(test, message) { if (!test) throw new Error(message); }
+  async function until(test, message, within = 8000) {
+    const end = Date.now() + within;
+    while (!(await test())) {
+      check(Date.now() < end,message);
+      await new Promise(resolve => setTimeout(resolve,20));
+    }
+  }
+  const post = (path, body) => fetch("/fixture/stream/" + path,{method:"POST",body});
+  const sent = async () => (await fetch("/fixture/ai/requests")).json();
+  const repo = "3f2a9c1b7d4e5f60";
+  const at = ms => new Date(Date.now() + ms).toISOString();
+  const frame = (event, seq, data) => "event: " + event + "\n" + (seq ? "id: v1:" + repo + "=" + seq + "\n" : "") + "data: " + JSON.stringify(data) + "\n\n";
+  const entry = state => ({projection:"ai",repo,state});
+  const overview = {projection:"overview",repo,worktree:"first",state:{branch:"main",head:"1111111",oid:"1111111aaaaaaa1111111aaaaaaa1111111aaaa",detached:false,changed:0,staged:0,unstaged:0,untracked:0,operation:"",config:{valid:true,problems:[]}}};
+  const snapshot = (seq, states) => frame("snapshot",seq,{cursor:"v1:" + repo + "=" + seq,states:[overview,...states]});
+  const delta = (seq, type, states) => frame("delta",seq,{event:{id:"e" + seq,type,repo,seq},states});
+
+  const ais = n => "ais_" + String(n).repeat(32);
+  const hebrew = "סוכן קוד"; // a right-to-left harness name
+  const item = (seq, kind, textValue, extra = {}) => ({seq,time:at(-60000 + seq * 1000),kind,text:textValue,...extra});
+  const items = [
+    item(1,"prompt","Fix the failing test",{turn:1,requester:"person"}),
+    item(2,"message","Looking at it.",{turn:1,requester:"person"}),
+    {seq:3,time:at(-50000),kind:"tool",tool_call:"call-1",turn:1,requester:"person"},
+    item(4,"mode","\u{1F6E1} safe mode",{turn:1,requester:"person"}),
+    item(5,"prompt","Now review it",{turn:2,requester:"agent"}),
+    item(6,"message","Reviewed.",{turn:2,requester:"agent"}),
+    item(7,"prompt","Draft the commit",{turn:3,requester:"console"}),
+    item(8,"prompt","An older transcript's turn")
+  ];
+  const plan = [
+    {content:"Read the failing test and the code it covers, in internal/cache and everything it imports from the store packages",priority:"high",status:"completed"},
+    {content:"Change the cache",priority:"medium",status:"in_progress"},
+    {content:"Run the tests",priority:"low",status:"pending"}
+  ];
+  const session = (extra = {}) => ({id:ais(1),harness:"claude-acp",harness_name:hebrew,worktree:"~/wt/פרויקט/one",worktree_id:"first",branch:"issue-1",state:"running",started_by:"person",client:"cli",home:"real",created_at:at(-60000),
+    prompt:"Fix the failing test",items,plan,truncated:false,tool_calls:[{id:"call-1",title:"✅ Allowed by Agentflow",kind:"edit",status:"completed",locations:["internal/cache.go"]}],counters:{},turns:4,queued:0,...extra});
+  const state = sessions => ({sessions,running:1,max_running:2,drafts:[],features:[],delegations:[],compares:[]});
+
+  const said = () => byID("live-announcer").textContent;
+  const row = () => byID("ai-session-list").querySelector('.ai-row[data-session="' + ais(1) + '"]');
+  const turns = () => [...byID("ai-items").querySelectorAll('.ai-item[data-kind="turn"]')];
+  const own = node => node.closest('.ai-agent-data[data-author="agent"]');
+  const emulate = width => fetch("/fixture/emulate?width=" + width + "&scheme=light&forced=0",{method:"POST"});
+
+  let result = "passed";
+  try {
+    await until(() => !byID("connection-options").hidden,"the reconnect choices did not show");
+    const ticket = await (await fetch("/fixture/ticket",{method:"POST"})).text();
+    location.hash = new URLSearchParams({launch:ticket,screen:"overview"}).toString();
+    await until(() => !byID("console-shell").hidden && !byID("page-overview").hidden,"the overview did not open");
+    document.querySelector('.rail nav a[data-page="ai"]').click();
+    await until(() => !byID("page-ai").hidden,"the AI sessions page did not open");
+    await post("emit",snapshot(1,[entry(state([session()]))]));
+    await until(() => row(),"the session did not show");
+    row().click();
+    await until(() => turns().length === 4,"the turns did not show");
+
+    // P9.3: a name is isolated with its own direction, and a path or branch is isolated.
+    const name = row().querySelector(".ai-row-name"), title = byID("ai-session-name");
+    check(name.textContent === hebrew && name.dir === "auto" && title.dir === "auto" && getComputedStyle(name).unicodeBidi === "isolate","the session's name is not isolated");
+    byID("ai-session-more").open = true;
+    const harness = [...byID("ai-session-details").querySelectorAll("dd")].find(node => node.textContent.includes("claude-acp"));
+    check(harness.querySelector("bdi").textContent === hebrew && harness.textContent === hebrew + " (claude-acp)","the harness name in the details is not isolated: " + harness.textContent);
+    check([...byID("ai-session-facts").querySelectorAll("code")].every(node => getComputedStyle(node).unicodeBidi === "isolate") && getComputedStyle(row().querySelector(".ai-row-path")).unicodeBidi === "isolate","a path or a branch is not isolated");
+
+    // A.1 and B.12: each turn names who asked for it, from the stored turn data. A transcript without it says nothing.
+    const heads = turns().map(node => node.querySelector("h4").textContent + " | " + (node.querySelector(".ai-turn-by")?.textContent || "-"));
+    check(heads.join("; ") === "Turn 1 started | Asked by you.; Turn 2 started | Asked by an agent.; Turn 3 started | Asked from this console.; Turn 4 started | -","the turns do not name who asked: " + heads.join("; "));
+    // The stored number wins over counting, which stops when older output is cut.
+    await post("emit",delta(2,"ai.session.output",[entry(state([session({truncated:true,items:items.slice(4,7)})]))]));
+    await until(() => turns().length === 2,"the cut stream did not show");
+    check(turns().map(node => node.querySelector("h4").textContent).join() === "Turn 2 started,Turn 3 started","a cut stream lost its turn numbers: " + turns().map(node => node.textContent).join());
+    await post("emit",delta(3,"ai.session.output",[entry(state([session()]))]));
+    await until(() => turns().length === 4,"the whole stream did not come back");
+
+    // P9.2: an emoji in a tool call's title or a mode's name is written out, inside the agent's container.
+    const call = byID("ai-items").querySelector('.ai-item[data-kind="tool"] .ai-agent-line');
+    const mode = [...byID("ai-items").children].find(node => node.dataset.kind === "mode");
+    check(call.textContent === "The agent's description: [emoji] Allowed by Agentflow" && own(call) === call && !/\p{Extended_Pictographic}/u.test(call.textContent),"a tool call's title keeps its emoji: " + call.textContent);
+    check(mode.textContent === "Mode [emoji] safe mode" && own(mode.querySelector(".ai-event").lastChild) && !own(mode.querySelector(".ai-kind")),"a mode's name is not shown as the agent's: " + mode.textContent);
+
+    // B.11: the plan at 360 pixels. Each row says its state in words, the agent's text wraps inside the page, and the list is named.
+    const answer = await emulate(360);
+    check(answer.ok,"the browser refused 360 pixels");
+    await until(() => innerWidth === 360,"the window is not 360 pixels wide");
+    const rows = [...byID("ai-plan-list").children];
+    check(!byID("ai-plan").hidden && byID("ai-plan-list").localName === "ol" && byID("ai-plan-list").getAttribute("aria-labelledby") === "ai-plan-title" && byID("ai-plan-count").textContent === "1 of 3 done","the plan is not a named list with a count");
+    check(rows.map(node => node.querySelector(".ai-plan-state").textContent).join() === "Done,In progress,Not started" && rows[0].querySelector(".tag").textContent === "High priority"
+      && rows.every(node => own(node.querySelector(".ai-plan-text")) && node.querySelector(".state-mark").getAttribute("aria-hidden") === "true"),"a plan row does not say its state in words: " + rows.map(node => node.textContent).join(" | "));
+    check(document.documentElement.scrollWidth <= 360 && rows.every(node => node.getBoundingClientRect().right <= 360 && node.scrollWidth <= node.clientWidth + 1),"the plan is wider than a 360 pixel window: " + document.documentElement.scrollWidth);
+    await emulate(1440);
+    await until(() => innerWidth === 1440,"the window did not go back to 1440 pixels");
+
+    // P9.4: a cancel that was sent and stopped nothing can be sent again.
+    byID("ai-cancel-open").click();
+    byID("ai-cancel-yes").click();
+    await until(() => byID("ai-cancel-status").textContent === "Cancel sent. The session stops within a few seconds.","the cancel was not sent");
+    check(byID("ai-cancel-open").hidden,"Cancel can be sent twice at once");
+    byID("live-announcer").textContent = "";
+    await until(() => !byID("ai-cancel-open").hidden,"the page never offered to send the cancel again",14000);
+    check(byID("ai-cancel-open").textContent === "Send the cancel again" && byID("ai-cancel-status").textContent === "The session has not stopped yet. You can send the cancel again." && said().includes("has not stopped yet"),"the second cancel is not offered in words: " + byID("ai-cancel-status").textContent);
+    byID("ai-cancel-open").click();
+    check(!byID("ai-cancel-confirm").hidden && document.activeElement === byID("ai-cancel-no"),"the second cancel does not ask first");
+    byID("ai-cancel-yes").click();
+    await until(async () => (await sent()).filter(request => request.route === "cancel").length === 2,"the second cancel was not sent");
+    // A session that ended offers nothing.
+    await post("emit",delta(4,"ai.session.ended",[entry(state([session({state:"ended",code:"cancelled",ended_at:at(0)})]))]));
+    await until(() => byID("ai-cancel").hidden,"an ended session still offers Cancel");
+  } catch (error) {
+    result = error.stack || error.message;
+  }
+  await fetch("/result",{method:"POST",body:String(result).slice(0,4000)});
+})();

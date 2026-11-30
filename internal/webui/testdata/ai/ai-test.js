@@ -283,7 +283,13 @@
     // The stream: pieces of a message are one text, a thought is closed, one card per tool call.
     const blocks = streamItems();
     check(blocks.map(node => node.dataset.kind).join() === "message,thought,plan,tool,tool,unasked,unknown","the stream's blocks are wrong: " + blocks.map(node => node.dataset.kind).join());
-    check(blocks[0].textContent === "First part. " + hostile && getComputedStyle(blocks[0].querySelector(".ai-message")).whiteSpace === "pre-wrap","message pieces are not one plain text");
+    check(blocks[0].querySelector(".ai-message").textContent === "First part. " + hostile && getComputedStyle(blocks[0].querySelector(".ai-message")).whiteSpace === "pre-wrap","message pieces are not one plain text");
+    // P9.1: the agent's words stand in a container of their own, with a dashed line that no note of Agentflow has.
+    const own = node => node.closest('.ai-agent-data[data-author="agent"]');
+    check(own(blocks[0].querySelector(".ai-message")) && blocks[0].querySelector(".ai-agent-by").textContent === "The agent wrote" && getComputedStyle(own(blocks[0].querySelector(".ai-message"))).borderInlineStartStyle === "dashed"
+      && own(blocks[1].querySelector(".ai-thought")) && own(blocks[6].querySelector(".ai-event").lastChild) && !own(blocks[6].querySelector(".ai-kind")),"the agent's words are not in a container of their own");
+    check(![...byID("ai-items").querySelectorAll(".ai-kind, .ai-warn, .ai-turn-note, .ai-state, .tag")].some(own) && !own(blocks[5].querySelector(".ai-event"))
+      && ![...byID("ai-items").querySelectorAll(".ai-event, .ai-warn")].some(node => getComputedStyle(node).borderInlineStartStyle === "dashed"),"a note of Agentflow stands in the agent's container, or looks like one");
     check(!blocks[1].querySelector("details").open && blocks[1].querySelector("summary").textContent === "Thought" && blocks[1].querySelector(".ai-thought").textContent === "Thinking <u>hard</u>","a thought is not collapsed");
     const edit = blocks[3], format = blocks[4];
     check(edit.querySelector(".ai-kind").textContent === "Edit" && edit.querySelector(".ai-state-text").textContent === "Running" && edit.textContent.includes("The agent's description: Edit <b>greet.go</b>") && edit.textContent.includes("Asked first")
@@ -309,9 +315,9 @@
     await post("emit",delta(4,"ai.session.output",[entry(state([running({items:more,tool_calls:tools("completed")}),finished,failed]))]));
     await until(() => streamItems().length === 8,"the new output did not arrive");
     check(streamItems()[0] === blocks[0] && streamItems()[3] === edit && edit.querySelector(".ai-state-text").textContent === "Done" && edit.querySelector("details").open && edit.querySelector(".ai-diff")
-      && streamItems()[7].textContent === "Next text." && cards()[0] === write && armed(write),"an update rebuilt the stream, closed a diff or moved a card");
+      && streamItems()[7].querySelector(".ai-message").textContent === "Next text." && cards()[0] === write && armed(write),"an update rebuilt the stream, closed a diff or moved a card");
     await post("emit",delta(5,"ai.session.output",[entry(state([running({items:[...more,item(13,"message"," And more.")],tool_calls:tools("completed")}),finished,failed]))]));
-    await until(() => streamItems()[7].textContent === "Next text. And more.","a new piece did not join its message");
+    await until(() => streamItems()[7].querySelector(".ai-message").textContent === "Next text. And more.","a new piece did not join its message");
 
     // The reader opened a diff, so the stream stayed where it was and offers the newest output.
     check(!byID("ai-latest").hidden && byID("ai-latest").textContent === "Show the latest (1 new update)","new output moved the reader away from an open diff: " + byID("ai-latest").textContent);

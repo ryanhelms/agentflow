@@ -405,6 +405,7 @@
       const icon = element("span", "", "hn-icon");
       icon.setAttribute("aria-hidden", "true");
       const title = element("h3", "", "hn-name");
+      title.dir = "auto"; // a harness name is data: isolated, with its own direction
       title.id = "harness-" + number + "-name";
       title.tabIndex = -1;
       title.append(slot("name", {marked: true, klass: "fact"}));
@@ -490,11 +491,14 @@
       return line;
     }
 
+    // The fix text is Agentflow's own, written once for the command line and this page. On this page the
+    // product's name starts a clause with a capital, as in every other sentence here; a command keeps its case.
+    const cased = words => words.replace(/\bagentflow(?= (?:cannot|needs|never|does|did|ignores|refuses|reads|runs|starts|finds|checks|shows|is|has|asks|uses|keeps|will|can)\b)/g, "Agentflow");
     function fixParts(harness) {
       const fix = harness.fix;
       const out = [];
       const sentence = element("p", "", "hn-fix-text");
-      const words = fix?.text || meaning(harness);
+      const words = cased(fix?.text || meaning(harness));
       const phrase = "turn them on";
       const cut = harness.probe.code === "needs_person" ? words.indexOf(phrase) : -1;
       if (cut >= 0) {
@@ -518,18 +522,25 @@
       return out;
     }
 
+    // The card's fix is a sign-in command: the harness needs a sign-in and the fix has a command to copy.
+    const signsIn = harness => Boolean(harness.fix?.command) && !probeIsFix(harness) && (harness.state === "needs_auth" || harness.auth.status === "signed_out");
     function methodRow(method, harness) {
       const item = element("li");
       const head = element("p", "", "hn-method-head");
-      head.append(element("strong", method.name), " ", element("span", method.type === "terminal" ? "in your terminal" : "in the harness", "hn-kind"));
+      head.append(element("strong", method.name), " ", element("span", method.type === "terminal" ? "A terminal command" : "Inside the harness", "hn-kind"));
       item.append(head);
       if (method.description) item.append(element("p", method.description, "hn-method-description"));
-      if (method.command) {
+      // One command for one task: when the card's fix already gives the sign-in command that Agentflow checked,
+      // a terminal method points to it and shows no second command.
+      const above = signsIn(harness) ? harness.fix.command : "";
+      if (method.type === "terminal" && above) {
+        item.append(element("p", "Use the sign-in command above. It is the one Agentflow checked for this harness.", "muted"));
+      } else if (method.command) {
         item.append(element("p", "Run this in your own terminal, then probe again.", "muted"), command(method.command, "Sign-in command"));
       } else if (method.unsafe) {
-        item.append(element("p", "Agentflow does not show this method's command, because it did not pass the rules for a command you copy. Start " + harness.name + " yourself and use its own sign-in.", "muted"));
+        item.append(element("p", "Agentflow does not show the command for this method: it broke a rule for commands you copy. Start " + harness.name + " in your terminal, sign in there, then probe again.", "muted"));
       } else {
-        item.append(element("p", "Start " + harness.name + " in your terminal and sign in with its own login, then probe again.", "muted"));
+        item.append(element("p", "Start " + harness.name + " in your terminal, sign in there, then probe again.", "muted"));
       }
       return item;
     }
@@ -609,7 +620,7 @@
       const methods = card.querySelector('[data-part="methods"]');
       methods.hidden = !harness.signIn.length;
       fact(card, "methods-title", harness.signIn.length === 1 ? "How to sign in" : "How to sign in (" + harness.signIn.length + " ways)");
-      fill(card.querySelector(".hn-method-list"), JSON.stringify([harness.signIn, harness.name]), () => harness.signIn.map(method => methodRow(method, harness)));
+      fill(card.querySelector(".hn-method-list"), JSON.stringify([harness.signIn, harness.name, signsIn(harness) ? harness.fix.command : ""]), () => harness.signIn.map(method => methodRow(method, harness)));
       // Open when the harness needs a sign-in, closed otherwise. The
       // reader's own toggle stays until that changes.
       const needed = String(harness.state === "needs_auth" || harness.auth.status === "signed_out");
@@ -856,8 +867,10 @@
         const row = element("li");
         const from = [item.id, item.layer ? "from " + sourceName(item.layer) : ""].filter(Boolean).join(" ");
         if (from) row.append(element("strong", from), " ");
-        row.append(item.message || "No message.");
-        if (item.code) row.append(" ", element("code", item.code));
+        // The message ends the sentence; the code follows in words, so the row does not end in a bare code.
+        const message = item.message || "No message.";
+        row.append(/[.!?]$/.test(message) ? message : message + ".");
+        if (item.code) row.append(" ", element("span", "Reason code ", "muted"), element("code", item.code), ".");
         return row;
       }));
 

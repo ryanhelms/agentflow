@@ -5,7 +5,7 @@
 // is shown now and returns one finding per broken rule and element:
 //
 //   name      every control has an accessible name
-//   live      every live region says so with aria-live
+//   live      every status or log region says so with aria-live
 //   order     focus order follows reading order
 //   target    a control is at least 24 by 24 CSS pixels
 //   contrast  text contrast is at least 4.5:1 (not checked in forced colours)
@@ -141,7 +141,8 @@ window.AgentflowAudit = (() => {
       if (!accessibleName(node)) add("name",node,"no accessible name");
     }
 
-    for (const node of document.querySelectorAll("[role=status],[role=alert],[role=log],[aria-live]")) {
+    // An alert is left out: it is assertive by its role, and stating aria-live too can make a screen reader say it twice.
+    for (const node of document.querySelectorAll("[role=status],[role=log],[aria-live]")) {
       if (!LIVE.includes(node.getAttribute("aria-live"))) add("live",node,"role " + (node.getAttribute("role") || "none") + " without aria-live");
     }
 

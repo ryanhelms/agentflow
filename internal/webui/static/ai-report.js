@@ -192,7 +192,7 @@
       const button = draw.button("", "ai-row");
       button.dataset.report = each.key;
       const head = element("span", "", "ai-row-head");
-      head.append(element("strong", each.title, "ai-row-name"), stateTag(each.view.label, each.view.tone));
+      head.append(Object.assign(element("strong", each.title, "ai-row-name"), {dir: "auto"}), stateTag(each.view.label, each.view.tone));
       button.append(head, element("span", startedText(each), "ai-row-start"), element("span", each.name, "ai-row-path"));
       if (each.branch) button.append(element("code", each.branch, "ai-row-branch"));
       if (each.key === selected) button.setAttribute("aria-current", "true");

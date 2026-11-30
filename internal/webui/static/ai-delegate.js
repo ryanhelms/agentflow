@@ -152,6 +152,8 @@
   function tools(options) {
     const k = options.kit;
     const {element, put, shown, parts, codeName, markName, block} = k;
+    // How long "Cancel sent" stands before the page offers to send it again.
+    const retryAfter = Number.isFinite(options.retry) ? options.retry : 10000;
     const signatures = new WeakMap();
 
     // Replace a part only when what it shows changed, so focus, scrolling
@@ -227,6 +229,8 @@
         const held = confirm.contains(document.activeElement) || document.activeElement === openButton;
         box.hidden = !target.can && own.step !== "failed";
         openButton.hidden = !target.can || ["confirm", "sending", "sent"].includes(own.step);
+        // A cancel that was sent and stopped nothing can be sent again (phase 11 P9.4).
+        put(openButton, own.step === "late" ? "Send the cancel again" : names.open);
         confirm.hidden = !target.can || own.step !== "confirm";
         put(status, target.can || own.step === "failed" ? own.message : "");
         status.hidden = !status.textContent;
@@ -261,6 +265,13 @@
           await options.request("api/ai/cancel", {session: id});
           mine = {id, step: "sent", message: names.sent};
           options.announce("Cancel sent.");
+          const sent = mine;
+          setTimeout(() => {
+            if (mine !== sent || target.id !== id || !target.can) return;
+            mine = {id, step: "late", message: "Nothing has stopped yet. You can send the cancel again."};
+            options.announce(mine.message);
+            render();
+          }, retryAfter);
         } catch (error) {
           mine = {id, step: "failed", message: "The cancel was not sent. " + (shown(error?.message, 200) || "The console did not say why.")};
           options.announce(mine.message);
@@ -361,7 +372,7 @@
       const button = draw.button("", "ai-row");
       button.dataset.delegation = entry.id;
       const head = element("span", "", "ai-row-head");
-      head.append(element("strong", where(entry), "ai-row-name"), stateTag(entry.view.label, entry.view.tone));
+      head.append(Object.assign(element("strong", where(entry), "ai-row-name"), {dir: "auto"}), stateTag(entry.view.label, entry.view.tone));
       button.append(head);
       if (entry.waiting) button.append(element("span", plural(entry.waiting, "request waits", "requests wait") + " for an answer", "ai-row-asks"));
       button.append(element("span", startedText(entry), "ai-row-start"), element("span", entry.name, "ai-row-path"));

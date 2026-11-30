@@ -134,6 +134,7 @@
   const optionKinds = ["allow_once", "allow_always", "reject_once", "reject_always"];
 
   const armAfter = 1200;      // how long a button waits after it appeared or moved
+  const retryCancelAfter = 10000; // how long "Cancel sent" stands before the page offers to send it again
   const maxDiffRows = 4000;   // the longest change a card shows in full
   const confirmWithin = 10000; // how long "Answer sent" waits for the stream to show it
 
@@ -267,7 +268,12 @@
       last = entry.seq;
       const kind = pick(entry.kind, itemKinds, "unknown");
       const toolCall = shown(entry.tool_call, 128);
-      items.push({seq: entry.seq, at: time(entry.time), kind, text: kind === "message" || kind === "thought" || kind === "prompt" ? text(entry.text) : shown(entry.text, 1000), toolCall});
+      // Phase 11: the turn an item belongs to and who asked for that turn (display only), and the record of
+      // a queued turn that never ran.
+      const gone = record(entry.dropped);
+      items.push({seq: entry.seq, at: time(entry.time), kind, text: kind === "message" || kind === "thought" || kind === "prompt" ? text(entry.text) : shown(entry.text, 1000), toolCall,
+        turn: count(entry.turn), requester: pick(entry.requester, ["person", "agent", "console"]),
+        dropped: kind === "info" && gone && count(gone.turn) ? {turn: count(gone.turn), code: plainCode.test(text(gone.code)) ? gone.code : ""} : null});
     }
     const asks = [], askIDs = new Set();
     for (const raw of list(item.asks)) {
@@ -490,6 +496,26 @@
     return node;
   }
 
+  // A name is data: a harness, a session, a folder. It is isolated with its
+  // own direction (dir="auto"), so a right-to-left name cannot reorder the
+  // text beside it.
+  function named(tag, content = "", klass = "") {
+    const node = element(tag, content, klass);
+    node.dir = "auto";
+    return node;
+  }
+  // The agent's own words in the stream stand in a container of their own,
+  // drawn with a dashed line that no note of Agentflow has. label, when
+  // given, says so in words at the start.
+  function agentData(tag, label, ...content) {
+    const node = element(tag, "", "ai-agent-data");
+    node.dataset.author = "agent";
+    if (label) node.append(element("span", label, "ai-agent-by"), " ");
+    node.append(...content);
+    return node;
+  }
+  const requesterText = {person: "Asked by you.", agent: "Asked by an agent.", console: "Asked from this console."};
+
   // A tag with a state mark: {label, tone}.
   function stateTag(label, tone, klass = "") {
     const tag = element("span", "", ("tag ai-state " + klass).trim());
@@ -514,6 +540,7 @@
     const now = () => options.now ? options.now() : Date.now();
     const open = () => !options.visible || options.visible();
     const armFor = Number.isFinite(options.arm) ? options.arm : armAfter;
+    const retryAfter = Number.isFinite(options.retry) ? options.retry : retryCancelAfter;
     const timers = new WeakMap();
     const rows = new Map();   // session ID -> its row in the list
     const cards = new Map();  // ask key -> its card, in the order the asks arrived
@@ -606,6 +633,11 @@
 
     // The turn whose note says it raised the ceiling, or 0 when that note
     // is not in the items the stream still keeps.
+    // Why a queued turn never ran: the code that ended the session or its queue.
+    function droppedText(code) {
+      if (code === "cancelled") return "the session was cancelled first.";
+      return "the session or its queue ended first." + (code ? " Reason code " + code + "." : "");
+    }
     function raisedTurn(item) {
       for (const entry of item.items) {
         const found = entry.kind === "info" && raisedNote.exec(entry.text);
@@ -637,7 +669,7 @@
       button.type = "button";
       button.dataset.session = item.id;
       const head = element("span", "", "ai-row-head");
-      head.append(element("strong", "", "ai-row-name"), stateTag("", "neutral"));
+      head.append(named("strong", "", "ai-row-name"), stateTag("", "neutral"));
       const asks = element("span", "", "ai-row-asks");
       button.append(head, asks, element("span", "", "ai-row-start"), element("span", "", "ai-row-turns"), element("code", "", "ai-row-branch"), element("span", "", "ai-row-path"));
       button.addEventListener("click", () => select(item.id, true));
@@ -1080,11 +1112,12 @@
           prompts++;
           const first = counted && prompts === 1;
           if (first && !many) continue;
-          const turn = counted ? prompts : 0;
+          // A stored turn number wins over counting, which stops when older output is cut.
+          const turn = entry.turn || (counted ? prompts : 0);
           const routed = turn > 1 && item.routed.has(turn);
           const own = routed && ownRules(turn);
-          out.push({key: "p" + entry.seq, kind: "turn", turn, first, routed, own, text: first ? "" : entry.text, at: entry.at,
-            sign: ["turn", entry.seq, turn, first, routed, own, entry.text.length].join(":")});
+          out.push({key: "p" + entry.seq, kind: "turn", turn, first, routed, own, by: entry.requester, text: first ? "" : entry.text, at: entry.at,
+            sign: ["turn", entry.seq, turn, first, routed, own, entry.requester, entry.text.length].join(":")});
           continue;
         }
         const last = out[out.length - 1];
@@ -1106,6 +1139,12 @@
           continue;
         }
         if (entry.kind === "plan" && last?.kind === "plan") { last.at = entry.at; last.sign = "plan" + entry.seq; continue; }
+        // A queued turn that never ran (phase 11 A.2).
+        if (entry.dropped) {
+          out.push({key: "d" + entry.seq, kind: "dropped", turn: entry.dropped.turn, code: entry.dropped.code, by: entry.requester, text: "", at: entry.at,
+            sign: ["dropped", entry.seq, entry.dropped.turn, entry.dropped.code, entry.requester].join(":")});
+          continue;
+        }
         // The session host's note that a turn raised the ceiling (R28).
         // Agentflow writes every info item; an agent cannot.
         const kind = entry.kind === "info" && raisedNote.test(entry.text) ? "ceiling" : entry.kind;
@@ -1144,11 +1183,11 @@
       node.dataset.kind = entry.kind;
       delete node.dataset.tone;
       if (entry.kind === "message") {
-        parts.push(element("p", block(entry.text, 300000), "ai-message"));
+        parts.push(agentData("div", "The agent wrote", element("p", block(entry.text, 300000), "ai-message")));
       } else if (entry.kind === "thought") {
         const details = element("details", "", "ai-more");
         details.dataset.key = "thought";
-        details.append(element("summary", "Thought"), element("p", block(entry.text, 300000), "ai-message ai-thought"));
+        details.append(element("summary", "Thought"), agentData("div", "The agent's thought", element("p", block(entry.text, 300000), "ai-message ai-thought")));
         parts.push(details);
       } else if (entry.kind === "tool" && entry.call) {
         const call = entry.call;
@@ -1160,8 +1199,10 @@
         else if (call.asked) head.append(element("span", "Asked first", "tag"));
         parts.push(head);
         if (call.title) {
-          const title = element("p", "", "ai-agent-line");
-          title.append(element("span", "The agent's description: ", "ai-said-inline"), call.title);
+          // The title is the agent's, on one line beside Agentflow's tags: an emoji in it is written out,
+          // as on a permission card, so none can pass for a mark of the console.
+          const title = agentData("p", "The agent's description:", quoted(call.title, 300));
+          title.classList.add("ai-agent-line");
           parts.push(title);
         }
         if (call.unasked) parts.push(element("p", "The harness did this with its own tools, and Agentflow's checks would not have allowed it without asking you. Agentflow could not stop it. Review the changes in the worktree.", "ai-warn"));
@@ -1176,6 +1217,8 @@
         // A turn's start: a heading, so a reader can move from turn to turn.
         const name = entry.turn ? "Turn " + entry.turn : "A new turn";
         parts.push(element("h4", name + " started", "ai-turn-title"));
+        // Who asked for the turn (phase 11 B.12). A transcript stored before phase 11 does not say.
+        if (requesterText[entry.by]) parts.push(element("p", requesterText[entry.by], "muted ai-turn-note ai-turn-by"));
         if (entry.first) {
           parts.push(element("p", "Its prompt is under Prompt.", "muted ai-turn-note"));
         } else {
@@ -1186,6 +1229,12 @@
             if (entry.own) parts.push(element("p", "This turn ran under your allow rules. Its data was written by others and could make it write without asking.", "ai-warn"));
           }
         }
+      } else if (entry.kind === "dropped") {
+        node.dataset.tone = "warn";
+        const line = element("p", "", "ai-event");
+        line.append(element("span", "Never ran", "ai-kind"), " Turn " + entry.turn + " was queued and never ran: " + droppedText(entry.code)
+          + (requesterText[entry.by] ? " " + requesterText[entry.by] : "") + " Nothing waits for it any longer.");
+        parts.push(line);
       } else if (entry.kind === "ceiling") {
         node.dataset.tone = "warn";
         const line = element("p", "", "ai-event");
@@ -1196,7 +1245,10 @@
         if (tone) node.dataset.tone = tone;
         const line = element("p", "", "ai-event");
         const label = entry.kind === "tool" ? "Tool call" : itemLabels[entry.kind] || itemLabels.unknown;
-        line.append(element("span", label, "ai-kind"), " ", entry.text || (entry.kind === "plan" ? "The plan changed." : entry.kind === "tool" ? "Its details are no longer kept." : ""));
+        // A mode's name, a tool call whose details are gone and an update of a kind this page does not know
+        // carry the agent's words; the other kinds are Agentflow's own.
+        const agents = ["mode", "tool", "unknown"].includes(entry.kind) && entry.text;
+        line.append(element("span", label, "ai-kind"), " ", agents ? agentData("span", "", quoted(entry.text, 1000)) : entry.text || (entry.kind === "plan" ? "The plan changed." : entry.kind === "tool" ? "Its details are no longer kept." : ""));
         parts.push(line);
       }
       node.replaceChildren(...parts);
@@ -1256,6 +1308,8 @@
       if (!can) confirming = false;
       box.hidden = !can && mine.state !== "failed";
       find("ai-cancel-open").hidden = !can || confirming || mine.state === "sending" || mine.state === "sent";
+      // A cancel that was sent and did not stop the session can be sent again (phase 11 P9.4).
+      put(find("ai-cancel-open"), mine.state === "late" ? "Send the cancel again" : "Cancel session");
       find("ai-cancel-confirm").hidden = !can || !confirming;
       put(queuedNote(), item.queued ? (item.queued === 1 ? "The queued turn is dropped and never runs." : "The " + item.queued + " queued turns are dropped and never run.") : "");
       queuedNote().hidden = !item.queued;
@@ -1287,6 +1341,14 @@
         await options.request("api/ai/cancel", {session: item.id});
         cancel = {session: item.id, state: "sent", message: "Cancel sent. The session stops within a few seconds."};
         options.announce("Cancel sent.");
+        const sent = cancel;
+        setTimeout(() => {
+          const still = session();
+          if (cancel !== sent || !still || still.id !== sent.session || !cancellable(still)) return;
+          cancel = {session: sent.session, state: "late", message: "The session has not stopped yet. You can send the cancel again."};
+          options.announce(cancel.message);
+          renderCancel(still);
+        }, retryAfter);
       } catch (error) {
         cancel = {session: item.id, state: "failed", message: "The cancel was not sent. " + (shown(error?.message, 200) || "The console did not say why.")};
         options.announce(cancel.message);
@@ -1319,7 +1381,7 @@
         return facts;
       });
       fill(find("ai-session-details"), [item.id, item.name, item.harness, item.home, item.created, item.ended].join("\u0000"), () => {
-        const facts = [term("Session", element("code", item.id)), term("Harness", item.name + (item.harness && item.harness !== item.name ? " (" + item.harness + ")" : ""))];
+        const facts = [term("Session", element("code", item.id)), term("Harness", named("bdi", item.name), item.harness && item.harness !== item.name ? " (" + item.harness + ")" : "")];
         if (item.home) facts.push(term("Home folder", item.home === "real" ? "Your own home folder, so the harness uses your sign-in." : "A separate, empty home folder."));
         if (item.created) facts.push(term("Started", clock(item.created, now())));
         if (item.ended) facts.push(term("Ended", clock(item.ended, now())));
@@ -1342,7 +1404,7 @@
         const shape = element("span", "", "state-mark");
         shape.setAttribute("aria-hidden", "true");
         state.append(shape, planStatus[entry.status]);
-        row.append(state, element("span", entry.content, "ai-plan-text"));
+        row.append(state, agentData("span", "", element("span", entry.content, "ai-plan-text")));
         if (entry.priority === "high") row.append(element("span", "High priority", "tag"));
         return row;
       }));
@@ -1540,7 +1602,7 @@
     for (const node of options.root.querySelectorAll("#page-ai pre[data-command]")) node.replaceWith(command(node.textContent, "Command"));
 
     // The helpers the other views of this page draw with, so all of them treat untrusted text the same way.
-    const kit = {text, list, record, count, time, pick, plural, number, shown, block, exact, whole, wholeBlock, bytes, parts, markName, codeName, clock, remaining, element, stateTag, setTag, put, term, plainCode, sessionForm, now, open,
+    const kit = {text, list, record, count, time, pick, plural, number, shown, block, exact, whole, wholeBlock, bytes, parts, markName, codeName, clock, remaining, element, named, agentData, stateTag, setTag, put, term, plainCode, sessionForm, now, open,
       sessionState, stateView, askHeading, reasonText, lineDiff, command, exactly, scroller, lazy,
       // Phase 10A: the draft view opens the session a routed draft ran in.
       hasSession: id => Boolean(current?.sessions.some(item => item.id === id)),

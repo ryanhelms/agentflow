@@ -18,8 +18,10 @@ async function showWorktrees() {
           const item = document.createElement("li");
           const link = document.createElement("a");
           link.href = worktree.path + location.hash;
-          // A folder name is data: isolate it, so a right-to-left name cannot reorder the path around it.
+          // A path is data, read left to right: isolated with that direction, so a right-to-left folder name
+          // can reorder neither the text around the path nor the path's own folders.
           const root = document.createElement("bdi");
+          root.dir = "ltr";
           root.textContent = worktree.root;
           link.append(root);
           item.append(link);
