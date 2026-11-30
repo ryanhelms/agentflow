@@ -59,6 +59,8 @@ type Gate struct {
 	now         func() time.Time
 	// ceiling caps every level Explain resolves (WithCeiling); "" for none.
 	ceiling config.Level
+	// aiWindow caps the window of ai.* operations (CapAIWindow); 0 for none.
+	aiWindow time.Duration
 }
 
 // Configure scopes operations to the repository and enables action-specific policy.
@@ -110,7 +112,7 @@ func (g *Gate) Explain(class Class, action string, related []string, force bool)
 			result = candidate
 		}
 	}
-	return g.clamp(result)
+	return g.capAIWindow(g.clamp(result), action, related)
 }
 
 func (g *Gate) Check(class Class, action string, payload any, token string, force bool) (Decision, error) {

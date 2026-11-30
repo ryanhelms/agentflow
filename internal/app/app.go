@@ -105,6 +105,7 @@ func open(ctx context.Context, dir, client, plugin string) (*App, error) {
 		return nil, err
 	}
 	gate.Configure(repo.GitDir(ctx), user, cfg)
+	gate.CapAIWindow(accountAIWindow(home))
 	native.ConfigureApprovalWindow(ctx, gate.Explain(policy.Remote, "comment", nil, false).Window)
 	return &App{Repo: repo, Cfg: cfg, HasCfg: found, User: user, Gate: gate, Client: client, Home: home}, nil
 }
