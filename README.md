@@ -1508,7 +1508,8 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   editor or AI-client setting) can set those variables, so agentflow ignores a home that
   sits inside a git repository: any checkout, linked worktree or git directory, after
   following links and `..`, and a home whose location cannot be checked. It then uses
-  `~/.agentflow` of your OS account (looked up from the account, not `$HOME`) and prints
+  `~/.agentflow` of your OS account (looked up from the account, not `$HOME`: in
+  `/etc/passwd`, then through `/usr/bin/getent` for LDAP or SSSD accounts) and prints
   a warning on stderr, also shown by the session-start hook, that names the variable
   and how to fix it. Your account's own `~/.agentflow` is always used, also when it is a
   link into a dotfiles checkout, and so is a home inside a repository whose root is
