@@ -202,6 +202,18 @@ func soakRepo(t *testing.T, dir string, repo bus.RepoID, linked int) []*soakWork
 	return wts
 }
 
+// noAutoGC turns git's automatic gc off. It would pack every loose ref in
+// the background: a rescan of every worktree, which is not one of the
+// changes these tests time, and a rescan they did not cause.
+// TestCommitCheckoutAndBranches covers packed refs.
+func noAutoGC(t *testing.T) {
+	t.Helper()
+	for k, v := range map[string]string{"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "gc.auto", "GIT_CONFIG_VALUE_0": "0",
+		"GIT_CONFIG_KEY_1": "maintenance.auto", "GIT_CONFIG_VALUE_1": "false"} {
+		t.Setenv(k, v)
+	}
+}
+
 // TestSoakManyWorktrees watches many repositories, one with many linked
 // worktrees, in notify mode, while commits, checkouts and index changes
 // run in random worktrees and worktrees come and go. Each HEAD change
@@ -212,13 +224,7 @@ func TestSoakManyWorktrees(t *testing.T) {
 	sc := soakScale(t)
 	defer sc.done(t, 4*time.Minute)
 	isolateGit(t)
-	// git gc --auto would pack every loose ref in the background, which
-	// is a rescan of all 200 worktrees, not one of the changes this test
-	// times. TestCommitCheckoutAndBranches covers packed refs.
-	for k, v := range map[string]string{"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "gc.auto", "GIT_CONFIG_VALUE_0": "0",
-		"GIT_CONFIG_KEY_1": "maintenance.auto", "GIT_CONFIG_VALUE_1": "false"} {
-		t.Setenv(k, v)
-	}
+	noAutoGC(t)
 	repos, linked, actions, churn := sc.pick(2, 20), sc.pick(2, 200), sc.pick(4, 400), sc.pick(1, 50)
 	latency := watch.MaxDelay + time.Second
 
@@ -272,20 +278,7 @@ func TestSoakManyWorktrees(t *testing.T) {
 			oid := git(t, wt.root, "rev-parse", "HEAD")
 			ref := "refs/heads/" + wt.branch
 			if _, ok := c.waitFor(from, latency, headIs(t, wt.id, ref, oid)); !ok {
-				t0 := time.Now()
-				_, late := c.waitFor(from, 20*time.Second, headIs(t, wt.id, ref, oid))
-				t.Logf("DEBUG arrived %s after the deadline; %d events since; last: %v", time.Since(t0), c.len()-from, func() []string {
-					var out []string
-					for _, e := range c.all()[from:] {
-						out = append(out, string(e.Type)+" "+string(e.Worktree)+" "+e.Time.Format("15:04:05.000"))
-					}
-					return out
-				}())
-				m, _ := w.Mode(wt.repo, wt.id)
-				c.mu.Lock()
-				errs := c.errs
-				c.mu.Unlock()
-				t.Fatalf("DEBUG late=%v mode=%s fds=%d errs=%v; no head event for a commit in %s/%s within %s", late, m, openFDs(), errs, wt.repo, wt.id, latency)
+				t.Fatalf("no head event for a commit in %s/%s within %s", wt.repo, wt.id, latency)
 			}
 			heads = append(heads, expect{wt, ref, oid})
 		case 1: // checkout of a new branch
@@ -436,6 +429,7 @@ func (t *tee) Errors() <-chan error { return t.errs }
 type limitedNotify struct {
 	watch.Source
 	limit, hard, overflowEvery int
+	onOverflow                 func() // called before each reported overflow
 
 	mu       sync.Mutex
 	live     map[string]bool
@@ -447,8 +441,8 @@ type limitedNotify struct {
 	reported int
 }
 
-func newLimitedNotify(s watch.Source, limit, hard, overflowEvery int) *limitedNotify {
-	l := &limitedNotify{Source: s, limit: limit, hard: hard, overflowEvery: overflowEvery, live: map[string]bool{},
+func newLimitedNotify(s watch.Source, limit, hard, overflowEvery int, onOverflow func()) *limitedNotify {
+	l := &limitedNotify{Source: s, limit: limit, hard: hard, overflowEvery: overflowEvery, onOverflow: onOverflow, live: map[string]bool{},
 		changes: make(chan watch.Change, 1024), errs: make(chan error, 8)}
 	go func() {
 		defer close(l.changes)
@@ -461,6 +455,7 @@ func newLimitedNotify(s watch.Source, limit, hard, overflowEvery int) *limitedNo
 			}
 			l.mu.Unlock()
 			if drop {
+				l.onOverflow()
 				// The change is lost, as in a real queue overflow.
 				select {
 				case l.errs <- watch.ErrOverflow:
@@ -524,6 +519,7 @@ func TestSoakWatchLimitsFallback(t *testing.T) {
 	sc := soakScale(t)
 	defer sc.done(t, time.Minute)
 	isolateGit(t)
+	noAutoGC(t)
 	linked, commits := sc.pick(3, 30), sc.pick(3, 300)
 	limit, hard, every := sc.pick(8, 50), sc.pick(12, 80), sc.pick(8, 1000)
 	const poll = 100 * time.Millisecond
@@ -531,6 +527,8 @@ func TestSoakWatchLimitsFallback(t *testing.T) {
 	wts := soakRepo(t, t.TempDir(), testRepo, linked)
 
 	var src *limitedNotify
+	var omu sync.Mutex
+	var overflowAt []int // events collected when each overflow was reported
 	c := newCollector()
 	w, err := watch.New(watch.Options{PollInterval: poll, PollRefsInterval: 2 * poll, OnError: c.onError,
 		NewNotify: func() (watch.Source, error) {
@@ -538,7 +536,11 @@ func TestSoakWatchLimitsFallback(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			src = newLimitedNotify(s, limit, hard, every)
+			src = newLimitedNotify(s, limit, hard, every, func() {
+				omu.Lock()
+				overflowAt = append(overflowAt, c.len())
+				omu.Unlock()
+			})
 			return src, nil
 		}})
 	if err != nil {
@@ -585,14 +587,26 @@ func TestSoakWatchLimitsFallback(t *testing.T) {
 	src.mu.Lock()
 	reported, refused := src.reported, src.refused
 	src.mu.Unlock()
+	rescan := func(e bus.Event) bool {
+		return e.Type == bus.TypeGitRefsChanged && len(payload[bus.GitRefsChanged](t, e).Refs) == 0
+	}
 	rescans := 0
 	for _, e := range c.all() {
-		if e.Type == bus.TypeGitRefsChanged && len(payload[bus.GitRefsChanged](t, e).Refs) == 0 {
+		if rescan(e) {
 			rescans++
 		}
 	}
-	if reported > 0 && rescans == 0 {
-		t.Errorf("%d overflows, no rescan", reported)
+	// Each overflow leads to a rescan after it.
+	omu.Lock()
+	at := append([]int(nil), overflowAt...)
+	omu.Unlock()
+	for i, from := range at {
+		if _, ok := c.waitFor(from, latency, rescan); !ok {
+			t.Errorf("overflow %d: no rescan after it", i+1)
+		}
+	}
+	if reported == 0 {
+		t.Error("the Source reported no overflow")
 	}
 	if refused == 0 {
 		t.Error("the limit refused no folder")

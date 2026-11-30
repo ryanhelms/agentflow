@@ -226,9 +226,10 @@ func (g *GitTranslator) translateRepo(ctx context.Context, b Batch) ([]bus.Event
 			// A commit on the checked-out branch writes only the branch
 			// ref, so HEAD is resolved again in every worktree on a
 			// changed branch, and after a rescan in every worktree. Only
-			// those: each resolve starts git twice, and a repository with
-			// hundreds of worktrees would otherwise wait seconds for every
-			// commit (found by TestSoakManyWorktrees).
+			// those: each resolve starts git twice, and in a repository
+			// with 200 worktrees every commit otherwise held events back
+			// for more than a second (TestSoakManyWorktrees). A HEAD
+			// change itself is still seen in its worktree's batch.
 			wts := make([]bus.WorktreeID, 0, len(r.targets))
 			for wt := range r.targets {
 				wts = append(wts, wt)
@@ -273,9 +274,9 @@ func (g *GitTranslator) translateRepo(ctx context.Context, b Batch) ([]bus.Event
 }
 
 // headResolvers bounds how many worktrees resolveHeads resolves at once.
-// After packed-refs changes (git gc --auto packs every loose ref) every
-// worktree's HEAD is resolved; one at a time, a repository with 200
-// worktrees held every event back for seconds (TestSoakManyWorktrees).
+// Each resolve starts git twice; one worktree at a time, a repository
+// with 200 worktrees held every event back for seconds after git gc
+// packed its refs (TestSoakManyWorktrees).
 const headResolvers = 8
 
 type resolvedHead struct {

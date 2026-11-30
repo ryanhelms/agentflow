@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,10 +26,12 @@ const sourceBuffer = 1024
 // kqueue (macOS and BSD) watches every file of a watched directory with a
 // descriptor of its own. When git renames a lock file over its target
 // between fsnotify opening the lock file and registering it, the rename
-// is never reported and the descriptor stays open (found by
-// TestSoakManyWorktrees). So the Source looks again, every sweepEvery, at
-// the files it saw created, and unwatches each one that is gone. At most
-// maxSwept are remembered between sweeps.
+// is never reported and the descriptor stays open until that file is
+// replaced again, one per lock file name (found by TestSoakManyWorktrees).
+// So the Source looks again, every sweepEvery, at the lock files it saw
+// created, and unwatches each one that is gone. Lock files are Excluded,
+// so unwatching one that git has just created again loses nothing. At
+// most maxSwept are remembered between sweeps.
 const (
 	sweepEvery = time.Second
 	maxSwept   = 4096
@@ -147,7 +150,7 @@ func (s *notifySource) pump(events <-chan fsnotify.Event, errs <-chan error) {
 				continue
 			}
 			c := Change{Path: filepath.Clean(ev.Name), Kind: kind, Time: time.Now()}
-			if kind == Created && sweep != nil {
+			if kind == Created && sweep != nil && strings.HasSuffix(c.Path, ".lock") {
 				s.mu.Lock()
 				if len(s.created) < maxSwept {
 					s.created[c.Path] = struct{}{}
@@ -163,7 +166,7 @@ func (s *notifySource) pump(events <-chan fsnotify.Event, errs <-chan error) {
 			if !ok {
 				return
 			}
-			if errors.Is(err, fs.ErrNotExist) {
+			if errors.Is(err, fs.ErrNotExist) && perFileWatches() {
 				// fsnotify (kqueue) lost a race with a file that vanished
 				// while it looked at it, such as a git lock file. Its
 				// removal is reported as a change; a rescan for it would
@@ -178,8 +181,8 @@ func (s *notifySource) pump(events <-chan fsnotify.Event, errs <-chan error) {
 	}
 }
 
-// sweep unwatches the files seen created since the last sweep that no
-// longer exist and are not directories added with Add. fsnotify has
+// sweep unwatches the lock files seen created since the last sweep that
+// no longer exist and are not directories added with Add. fsnotify has
 // already dropped most of them; Remove then reports a watch it does not
 // have, which is ignored.
 func (s *notifySource) sweep() {
