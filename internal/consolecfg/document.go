@@ -439,6 +439,20 @@ func keepFootComments(p *yaml.Node, i, width int) {
 			foot = append(foot, n.FootComment)
 		}
 	}
+	// yaml.v3 can also hang it below the last entry deep inside the removed
+	// value: follow the last key and value down.
+	for n := p.Content[i+width-1]; (n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode) && len(n.Content) > 0; {
+		last := n.Content[len(n.Content)-1]
+		if n.Kind == yaml.MappingNode && len(n.Content) >= 2 {
+			if k := n.Content[len(n.Content)-2]; k.FootComment != "" {
+				foot = append(foot, k.FootComment)
+			}
+		}
+		if last.FootComment != "" {
+			foot = append(foot, last.FootComment)
+		}
+		n = last
+	}
 	if len(foot) == 0 {
 		return
 	}

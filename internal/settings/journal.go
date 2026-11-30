@@ -97,7 +97,7 @@ func (s *Service) journalWritable() (os.FileInfo, error) {
 	// Others lose their access; the owner's own bits stay, so a folder the
 	// owner made read-only still refuses the save.
 	if info.Mode().Perm()&0o077 != 0 {
-		if err := os.Chmod(dir, info.Mode().Perm()&0o700); err != nil {
+		if err := narrowFolder(dir, info); err != nil {
 			return nil, err
 		}
 	}
