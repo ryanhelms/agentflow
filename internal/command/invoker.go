@@ -26,6 +26,13 @@ type invoker struct{ o Options }
 // refuses such a Spec, so only a hand-built Call can reach it.
 var errNoPlan = errors.New("command: GateByInvoker needs Plan and an App")
 
+// CodePanic is the failure code of a call whose gate or run panicked.
+const CodePanic = "panic"
+
+// ErrPanic is the error a call returns when its gate or run panicked. It
+// never carries the panic's value, which can hold paths or secrets.
+var ErrPanic = errors.New("command: the operation stopped on an internal error (panic); nothing after the failure ran")
+
 // Invoke implements Invoker.
 func (inv *invoker) Invoke(ctx context.Context, c *Call) (any, error) {
 	if err := c.Validate(); err != nil {
@@ -66,11 +73,14 @@ func (inv *invoker) operate(ctx context.Context, c *Call) (any, error) {
 	if !c.Meta.NativeReads {
 		publishRequested(inv.o.Now())
 	}
-	v, err := inv.gateAndRun(ctx, c)
+	v, err, panicked := inv.recovered(ctx, c)
 	if c.DryRun || c.Meta.Class == policy.Read || c.Meta.Class == "" {
 		return v, err
 	}
 	out := c.Classify(v, err)
+	if panicked {
+		out = Outcome{Kind: OutcomeFailed, Code: CodePanic}
+	}
 	if !out.Kind.Publishes() {
 		return v, err
 	}
@@ -86,6 +96,19 @@ func (inv *invoker) operate(ctx context.Context, c *Call) (any, error) {
 		}
 	}
 	return v, err
+}
+
+// recovered runs gateAndRun and turns a panic in it into ErrPanic, so that
+// op.requested gets its op.failed outcome and audit line (code panic) and
+// the process keeps running (P5.5).
+func (inv *invoker) recovered(ctx context.Context, c *Call) (v any, err error, panicked bool) {
+	defer func() {
+		if recover() != nil {
+			v, err, panicked = nil, ErrPanic, true
+		}
+	}()
+	v, err = inv.gateAndRun(ctx, c)
+	return v, err, false
 }
 
 // gateAndRun gates a GateByInvoker call through GateOperation, then runs

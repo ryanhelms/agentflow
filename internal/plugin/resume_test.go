@@ -422,3 +422,33 @@ func TestNoResumeStartsAfterStop(t *testing.T) {
 		t.Fatal("a write started after Stop")
 	}
 }
+
+// P5.6 (R40): held writes live in the host's memory. After the host stops
+// and a new one starts, approving a write the old one held is refused
+// daemon_restarted, cancels the record and runs nothing.
+func TestApprovalAfterARestartRunsNothing(t *testing.T) {
+	f := newFixture(t, nil)
+	id, person := heldApproval(t, f)
+	f.h.Stop()
+	req, err := person.PluginRequestOf(id)
+	if err != nil || !req.DaemonRestarted || !errors.Is(req.Approvable(), policy.ErrDaemonRestarted) {
+		t.Fatalf("request after the stop: %+v %v", req, err)
+	}
+	// A new host records its own instance, as the restarted daemon does.
+	unregister, err := policy.RegisterPluginHost(f.gateDir, policy.NewPluginHostID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(unregister)
+	if _, err := person.ApprovePluginRequest(id); !errors.Is(err, policy.ErrDaemonRestarted) || policy.ErrorCode(err) != policy.CodeDaemonRestarted {
+		t.Fatalf("approve after a restart: %v", err)
+	}
+	if req, err := person.PluginRequestOf(id); err != nil || req.State != "cancelled" {
+		t.Fatalf("the record after the refusal: %+v %v", req, err)
+	}
+	if !strings.Contains(policy.ErrDaemonRestarted.Error(), "run nothing") {
+		t.Error("the refusal does not say that nothing ran")
+	}
+	f.publish(resolved(id, bus.StateApproved))
+	noRun(t, f)
+}

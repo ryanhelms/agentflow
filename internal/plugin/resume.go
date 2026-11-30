@@ -77,6 +77,13 @@ func (h *Host) call(ctx context.Context, id string, w Worktree, a *app.App, jc c
 	client := OriginPrefix + id
 	origin := command.Origin{Source: client, Client: client, Cause: cause}
 	res = jc.InvokeJSON(ctx, h.invoker(w), a, input, resume, origin)
+	if errors.Is(res.Err, command.ErrPanic) {
+		// The Invoker recovered the panic and recorded the operation as
+		// failed (code panic). For the host it stays this plugin's crash:
+		// the panic goes on to the request's own recover, which restarts
+		// the plugin with backoff.
+		panic(res.Err)
+	}
 	if !errors.Is(res.Err, command.ErrConfirmTokenInput) && !errors.Is(res.Err, command.ErrJSONInput) && !errors.Is(res.Err, command.ErrNoResume) {
 		h.update(id, func(st *Status) { st.Invocations++ })
 	}
@@ -233,6 +240,9 @@ func (h *Host) settle(ctx context.Context, id string) {
 	c, ok := h.peek(id)
 	if !ok {
 		return
+	}
+	if h.ConfigProblem() != "" {
+		return // held until the personal config.yml reads again (Reload)
 	}
 	if c.expires != nil && !h.o.Now().Before(*c.expires) {
 		h.forget(id)

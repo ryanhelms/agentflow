@@ -326,7 +326,10 @@ func wantRefused(t *testing.T, r *opsRepo, src, want string) {
 			t.Errorf("%v: %v, want %q and to run it in your own terminal", args, err, want)
 		}
 		wantOpTypes(t, em)
-		if lines := r.auditLines(t)[audit:]; len(lines) != 1 || lines[0]["result"] != "failed" || lines[0]["action"] != "plugin.install" {
+		if !errors.Is(err, policy.ErrNeedsPerson) || command.ErrorCode(err) != "needs_person" {
+			t.Errorf("%v: code %q, want needs_person", args, command.ErrorCode(err))
+		}
+		if lines := r.auditLines(t)[audit:]; len(lines) != 1 || lines[0]["result"] != "failed" || lines[0]["action"] != "plugin.install" || lines[0]["code"] != "needs_person" {
 			t.Errorf("%v: audit lines %v", args, lines)
 		}
 	}

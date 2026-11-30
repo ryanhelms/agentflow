@@ -351,7 +351,7 @@ func renderString(s string, doc, settings map[string]any, asText bool) (any, err
 		if err != nil {
 			return nil, err
 		}
-		if str, ok := v.(string); ok && len(str) > MaxTemplateBytes {
+		if tooLong(v) {
 			return nil, errors.New("rendered template too long")
 		}
 		return v, nil
@@ -381,6 +381,20 @@ func renderString(s string, doc, settings map[string]any, asText bool) (any, err
 		rest = rest[i+j+2:]
 	}
 	return b.String(), nil
+}
+
+// tooLong reports whether a whole placeholder value is over
+// MaxTemplateBytes: a string by its length, an object or a list by its
+// JSON encoding (P5.3), so an event field cannot pass a value of any size.
+func tooLong(v any) bool {
+	switch x := v.(type) {
+	case nil, bool, float64, int, int64, json.Number:
+		return false
+	case string:
+		return len(x) > MaxTemplateBytes
+	}
+	b, err := json.Marshal(v)
+	return err != nil || len(b) > MaxTemplateBytes
 }
 
 func placeholder(name string, doc, settings map[string]any) (any, error) {

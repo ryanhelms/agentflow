@@ -28,6 +28,12 @@ func (e *env) Invoke(ctx context.Context, r InvokeRequest) (InvokeResult, error)
 	if r.Resume != "" && !operationIDRe.MatchString(r.Resume) {
 		return InvokeResult{}, refuse(RefuseInvalid)
 	}
+	// While the personal config.yml cannot be read (decision D7), a new
+	// write is held for a person as always, and the host runs no held
+	// write (settle). A plugin's own resume of one is refused.
+	if r.Resume != "" && slices.Contains(manifest.InvocableWrites, r.Command) && e.r.h.ConfigProblem() != "" {
+		return InvokeResult{}, refuse(RefuseConfigUnreadable)
+	}
 	w, ce, err := e.where(r.Cause, r.Repo, r.Worktree)
 	if err != nil {
 		return InvokeResult{}, err
@@ -88,7 +94,8 @@ func (e *env) Invoke(ctx context.Context, r InvokeRequest) (InvokeResult, error)
 		// here once it is approved (ADR, "Phase 5 approving a plugin's
 		// write").
 		if a.Gate != nil {
-			_ = DescribeHeld(a.Gate, out.ApprovalID, r.Command, res)
+			instance := e.r.h.register(a.Gate.Dir())
+			_ = describeHeld(a.Gate, out.ApprovalID, r.Command, res, instance)
 		}
 		e.r.h.hold(heldCall{plugin: e.id, version: e.r.p.Version, hash: e.r.p.Hash, command: r.Command, input: append(json.RawMessage(nil), r.Input...), cause: cause,
 			target: w, approval: out.ApprovalID, expires: out.ExpiresAt})
@@ -102,7 +109,13 @@ func (e *env) Invoke(ctx context.Context, r InvokeRequest) (InvokeResult, error)
 // person at a terminal would see it. g is the plugin's gate, and res is the
 // held call's result. Without a summary the request cannot be approved.
 func DescribeHeld(g *policy.Gate, id, cmd string, res command.JSONResult) error {
-	req := policy.PluginRequest{Command: cmd, Subject: res.Detail.Subject, Task: res.Detail.Task, Branch: res.Detail.Branch}
+	return describeHeld(g, id, cmd, res, "")
+}
+
+// describeHeld is DescribeHeld naming host, the plugin host instance that
+// holds the write.
+func describeHeld(g *policy.Gate, id, cmd string, res command.JSONResult, host string) error {
+	req := policy.PluginRequest{Command: cmd, Subject: res.Detail.Subject, Task: res.Detail.Task, Branch: res.Detail.Branch, Host: host}
 	if p, ok := res.Value.(*app.Pending); ok && p.Summary != nil {
 		if raw, err := json.Marshal(p.Summary); err == nil {
 			req.Summary = raw

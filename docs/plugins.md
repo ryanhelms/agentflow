@@ -49,9 +49,10 @@ Installing a program plugin lets it run as you, removing a plugin can end a rule
 that denies operations, and approving lets a plugin's write run. Agentflow
 therefore does three things:
 
-- The three commands refuse an agent session: one that sets `CLAUDECODE`,
-  `CLAUDE_CODE_SESSION_ID`, `AGENTFLOW_CODEX_HOST_ACTIVE` or a `CODEX_` variable
-  other than `CODEX_HOME`.
+- The three commands refuse an agent session with `needs_person`: one that sets
+  `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `AGENTFLOW_CODEX_HOST_ACTIVE` or a `CODEX_`
+  variable other than `CODEX_HOME`. The command itself refuses, so this holds without
+  the hook too.
 - They refuse a non-interactive shell, with no terminal on standard
   input, such as a script, a pipe or a CI job.
 - The Claude Code pre-bash hook blocks an agent from running them. See
@@ -111,7 +112,9 @@ The command reads the files once and shows:
 - the program to run, for a process plugin;
 - every extension it adds, and every permission it asks for: the events it may
   receive, the events it may publish and the commands it may run;
-- the version it replaces, for an upgrade.
+- the version it replaces, for an upgrade;
+- for an upgrade of a plugin that is turned on, each harness the new version adds or
+  changes, with its program: it is available at once, without a separate step.
 
 Type `y` to install. Neither `--yes` nor your approval settings skip this
 question: `plugin.install` asks even when your autonomy is `auto`.
@@ -224,7 +227,9 @@ agentflow plugin remove ID [--json]
 [Run it yourself](#add-and-remove-plugins-yourself): it always asks.
 
 After one confirmation, this deletes the plugin's entry, its installed copy, its
-data directory and the `plugins.<id>` block in your personal settings. The console
+data directory and the `plugins.<id>` block in your personal settings. Each folder
+is first moved aside, then deleted without following a link: a folder swapped for a
+link while it is removed never leads the removal outside it. The console
 stops the plugin when it sees the change. The rest of your settings file, with its
 comments, stays as it was. Removal cannot be undone: add the plugin again to get
 it back, without its data.
@@ -327,11 +332,18 @@ The client name `plugin:<id>` belongs to the plugin host. `agentflow mcp --clien
 the hooks and every other caller that names itself `plugin:...` are refused, so
 no other program can ask, or answer, as a plugin.
 
-The console keeps a waiting write in memory. If the console restarts before you
-approve, the write does not run; the plugin asks again the next time its event
-arrives. A held write does not run either when, before it would, the plugin was
-turned off, replaced by another version, or lost the command from
-`permissions.invoke`.
+The console keeps a waiting write in memory. If the console restarts (or stops)
+before you approve, the write cannot run: approving it is refused with
+`daemon_restarted`, and the request is cancelled so it never runs later. The plugin
+asks again the next time its event arrives. A held write does not run either when,
+before it would, the plugin was turned off, replaced by another version, or lost the
+command from `permissions.invoke`.
+
+While your personal `config.yml` cannot be read, the console starts no plugin and
+runs no plugin write. Plugins already running keep running. A new write waits for
+you as always, and one you approve waits too; a plugin's own retry of it is refused
+with `config_unreadable`. Once the file reads again, the plugins return to their
+settings, and the waiting writes are checked against them and run or are dropped.
 
 An approved write that has started is not cut off when the console stops, or when
 the plugin crashes or is turned off. A stopping console waits up to 10 seconds for
@@ -411,7 +423,9 @@ Strings in `input` and in `annotate` can insert values with `{{event.<field>}}` 
 `{{settings.<key>}}`. Write the name with no spaces inside the braces. There are no
 functions, conditions or loops. A string that is exactly one placeholder keeps the
 value's type, and any other string gets the value as text, with a list joined by
-commas. A missing value becomes an empty string.
+commas. A missing value becomes an empty string. A rendered string, or a value a
+single placeholder inserts (an object or list by its JSON size), is at most
+64 KiB; a longer one fails the action rather than being cut.
 
 ### Permission rules
 

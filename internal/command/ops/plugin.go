@@ -245,13 +245,20 @@ var StdinIsTerminal = func() bool { return term.IsTerminal(int(os.Stdin.Fd())) }
 // ignored. why says what the command does that needs a person.
 func requirePerson(command, why string) error {
 	if name := app.AgentEnvironment(); name != "" {
-		return fmt.Errorf("%s %s, so an AI agent may not run it (%s is set): run this in your own terminal", command, why, name)
+		return needsPerson(fmt.Sprintf("%s %s, so an AI agent may not run it (%s is set): run this in your own terminal", command, why, name))
 	}
 	if !StdinIsTerminal() {
-		return fmt.Errorf("%s %s, so it asks you at a terminal, and --yes does not skip that: run this in your own terminal", command, why)
+		return needsPerson(fmt.Sprintf("%s %s, so it asks you at a terminal, and --yes does not skip that: run this in your own terminal", command, why))
 	}
 	return nil
 }
+
+// needsPerson is a requirePerson refusal: its text, with the code
+// needs_person (policy.ErrNeedsPerson) in op.failed and the audit line.
+type needsPerson string
+
+func (e needsPerson) Error() string { return string(e) }
+func (e needsPerson) Unwrap() error { return policy.ErrNeedsPerson }
 
 const (
 	pluginAddWhy     = "installs a program that runs as you"
