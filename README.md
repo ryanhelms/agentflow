@@ -1070,9 +1070,10 @@ Cost is what the harness reported, if anything: as reported, may count resumed
 sessions twice, and agentflow neither checks nor limits it. It is kept for 90
 days in your agentflow home, never in the audit log or an event. Agents may use
 it (`agentflow_ai_usage`), for this repository only; a session may not. Once a
-session ends, the timeline data of the `ai run`, `ai draft` or `ai review`
-operation that started or used it carries the session's time, context use (how
-much of its context window was last reported, not tokens spent) and reported cost.
+session ends, the timeline data of the `ai run`, `ai resume`, `ai draft` or
+`ai review` operation that started or used it carries the session's time, context
+use (how much of its context window was last reported, not tokens spent) and
+reported cost.
 [AI sessions](docs/ai-sessions.md#usage)
 
 `delegate --harness ID` starts a session in another repository instead: in a new

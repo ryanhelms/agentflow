@@ -332,11 +332,11 @@ cost in each currency with how many sessions reported one.
   one session, not tokens spent. The rows do not total it; the timeline data has
   it for each session.
 
-**The timeline.** An `ai run`, `ai draft` or `ai review` operation links the
-session it started, queued a turn on or finished. Once that session ends, the
-timeline data for the operation carries its harness, end code, time, context use
-and reported cost. A draft queued on a working session shows that whole
-session's figures.
+**The timeline.** An `ai run`, `ai resume`, `ai draft` or `ai review` operation
+links the session it started, queued a turn on or finished. Once that session
+ends, the timeline data for the operation carries its harness, end code, time,
+context use and reported cost. A draft queued on a working session shows that
+whole session's figures.
 
 **Where it is kept.** The session host appends one line for each session to
 `<home>/ai/usage.jsonl` (0600) and one `ai.usage` line to `audit.log` with the

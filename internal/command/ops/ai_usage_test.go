@@ -111,33 +111,38 @@ func TestAIUsageParity(t *testing.T) {
 	}
 }
 
-// ai run's applied event links its session, and ai draft and ai review link
-// the session of each result that has one.
+// ai run's and ai resume's applied events link their session, and ai draft
+// and ai review link the session of each result that has one.
 func TestAIOperationsLinkTheirSession(t *testing.T) {
 	f := newFixture(t)
 	resetFake(t)
 	if err := os.WriteFile(filepath.Join(f.app.Home, "config.yml"), []byte("autonomy: {local: auto, remote: auto}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	em, inv := recording()
 	env := &commandtest.Env{App: f.app, Answer: true}
-	if err := dispatch(t, env, inv, "ai", "run", "--harness", "fake", "--yes", "say hi"); err != nil {
-		t.Fatal(err)
-	}
-	var links []bus.OpLink
-	for _, e := range em.Events() {
-		if e.Type != bus.TypeOpApplied {
-			continue
-		}
-		var p bus.OpPayload
-		if err := json.Unmarshal(e.Payload, &p); err != nil {
+	want := []bus.OpLink{{Kind: "ai_session", ID: string(testSession)}}
+	for _, args := range [][]string{
+		{"ai", "run", "--harness", "fake", "--yes", "say hi"},
+		{"ai", "resume", string(testSession), "--detach", "--yes", "Continue"},
+	} {
+		em, inv := recording()
+		if err := dispatch(t, env, inv, args...); err != nil {
 			t.Fatal(err)
 		}
-		links = p.Links
-	}
-	want := []bus.OpLink{{Kind: "ai_session", ID: string(testSession)}}
-	if !slices.Equal(links, want) {
-		t.Errorf("ai run links %+v", links)
+		var links []bus.OpLink
+		for _, e := range em.Events() {
+			if e.Type != bus.TypeOpApplied {
+				continue
+			}
+			var p bus.OpPayload
+			if err := json.Unmarshal(e.Payload, &p); err != nil {
+				t.Fatal(err)
+			}
+			links = p.Links
+		}
+		if !slices.Equal(links, want) {
+			t.Errorf("ai %s links %+v", args[1], links)
+		}
 	}
 
 	for name, out := range map[string]any{
