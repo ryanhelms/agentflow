@@ -219,6 +219,7 @@
       confirm.append(question, actions);
       const status = element("p", "", "ai-cancel-status");
       status.setAttribute("role", "status");
+      status.setAttribute("aria-live", "polite");
       box.append(openButton, confirm, status);
 
       function render() {

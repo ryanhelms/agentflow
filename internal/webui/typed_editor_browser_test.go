@@ -2,6 +2,9 @@ package webui
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -43,6 +46,13 @@ func TestTypedEditorBrowser(t *testing.T) {
 
 func runBrowserFixture(t *testing.T, path string, configure func(*http.ServeMux, string)) {
 	t.Helper()
+	runBrowserFixtureWithin(t, 30*time.Second, path, configure)
+}
+
+// runBrowserFixtureWithin is runBrowserFixture with its own time limit, for a
+// fixture that checks a page at several widths and colour schemes.
+func runBrowserFixtureWithin(t *testing.T, limit time.Duration, path string, configure func(*http.ServeMux, string)) {
+	t.Helper()
 	chrome := os.Getenv("AGENTFLOW_TEST_CHROME")
 	if chrome == "" {
 		t.Skip("set AGENTFLOW_TEST_CHROME to an installed Chrome or Chromium executable")
@@ -64,8 +74,11 @@ func runBrowserFixture(t *testing.T, path string, configure func(*http.ServeMux,
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	emulate := newEmulation()
+	mux.HandleFunc("POST /fixture/emulate", emulate.serve)
+	mux.HandleFunc("POST /fixture/shot", emulate.shot)
 	srv.Start()
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), limit)
 	defer cancel()
 	// The profile is not a t.TempDir: Chrome's helper processes can still be
 	// writing to it when the test ends (#245), and TempDir's cleanup then fails.
@@ -92,7 +105,9 @@ func runBrowserFixture(t *testing.T, path string, configure func(*http.ServeMux,
 	defer func() { cancel(); <-done }()
 	// Explicitly open the fixture. Managed browsers can select a startup page
 	// regardless of a URL passed on the command line.
-	openFixtureTab(t, ctx, profile, srv.URL+path)
+	tab := openFixtureTab(t, ctx, profile, srv.URL+path)
+	defer tab.close()
+	emulate.attach(tab)
 	select {
 	case status := <-result:
 		if status != "passed" {
@@ -124,35 +139,77 @@ func removeProfile(t *testing.T, profile string) {
 	}
 }
 
-func openFixtureTab(t *testing.T, ctx context.Context, profile, fixture string) {
+// openFixtureTab opens a blank tab, connects to its debugging socket and
+// sends the tab to the fixture. Opening the blank tab is retried, because a
+// busy machine can leave Chrome's debugging port unanswered for seconds; a
+// second blank tab is harmless, where a second fixture tab would run the
+// checks twice against one fixture.
+func openFixtureTab(t *testing.T, ctx context.Context, profile, fixture string) *cdpConn {
 	t.Helper()
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
+	var last error
 	for {
 		select {
 		case <-ctx.Done():
-			t.Fatal("Chromium did not provide a local debugging port")
+			t.Fatalf("Chromium did not open a tab on its local debugging port: %v", last)
 		case <-tick.C:
-			b, err := os.ReadFile(filepath.Join(profile, "DevToolsActivePort"))
-			line, _, _ := strings.Cut(string(b), "\n")
-			port, parseErr := strconv.ParseUint(line, 10, 16)
-			if err != nil || parseErr != nil || port == 0 {
-				continue
-			}
-			target := "http://127.0.0.1:" + line + "/json/new?" + url.QueryEscape(fixture)
-			req, err := http.NewRequestWithContext(ctx, http.MethodPut, target, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_ = resp.Body.Close()
-			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("open fixture tab: %s", resp.Status)
-			}
-			return
 		}
+		b, err := os.ReadFile(filepath.Join(profile, "DevToolsActivePort"))
+		line, _, _ := strings.Cut(string(b), "\n")
+		port, parseErr := strconv.ParseUint(line, 10, 16)
+		if err != nil || parseErr != nil || port == 0 {
+			continue
+		}
+		socket, err := newBlankTab(ctx, "http://127.0.0.1:"+line+"/json/new?"+url.QueryEscape("about:blank"))
+		if err != nil {
+			last = err
+			continue
+		}
+		tab, err := dialCDP(ctx, socket)
+		if err != nil {
+			last = err
+			continue
+		}
+		// The page behaves as the focused tab whatever Chrome shows, so focus
+		// events reach it: several checks wait for one.
+		if err := tab.call("Emulation.setFocusEmulationEnabled", map[string]any{"enabled": true}); err != nil {
+			tab.close()
+			t.Fatalf("focus the fixture tab: %v", err)
+		}
+		if err := tab.call("Page.navigate", map[string]any{"url": fixture}); err != nil {
+			tab.close()
+			t.Fatalf("open the fixture: %v", err)
+		}
+		return tab
 	}
+}
+
+// newBlankTab asks Chrome for a new tab and returns its debugging socket
+// address. One attempt has 5 s.
+func newBlankTab(ctx context.Context, target string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, target, nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("open a tab: %s", resp.Status)
+	}
+	var created struct {
+		Socket string `json:"webSocketDebuggerUrl"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&created); err != nil {
+		return "", fmt.Errorf("open a tab: %w", err)
+	}
+	if created.Socket == "" {
+		return "", errors.New("open a tab: no debugging socket in the answer")
+	}
+	return created.Socket, nil
 }

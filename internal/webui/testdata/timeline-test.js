@@ -54,6 +54,9 @@
 
   let result = "passed";
   try {
+    // V.1: the hint names the rotated log and says that old lines are deleted.
+    const hint = [...document.querySelectorAll("#timeline-panel .panel-hint")].map(node => node.textContent).find(text => text.includes("audit.log")) || "";
+    check(hint.includes("audit.log.1") && hint.includes("10 MB") && hint.includes("deleted"),"the operation-ID hint does not say that audit.log rotates: " + hint);
     // The reader is defensive and the labels are fixed text.
     const T = AgentflowTimeline;
     check(T.timelineState(null) === null && T.timelineState("x") === null && T.timelineState({}).operations.length === 0,"a missing state is not read safely");

@@ -58,6 +58,15 @@
       started: at(-900000), updated: at(-899000), steps: [step("c1", "op.requested", "requested", -900000), step("c2", "op.applied", "applied", -899000)]}
   ]};
 
+  // The Activity panel beside the plugin's approval: two pull requests, an issue, a commit and a refused hook.
+  const pull = (number, extra) => ({number, title: "Pull " + number, url: "https://github.com/example/agentflow-console/pull/" + number, state: "open", draft: false, head_ref: "issue-" + number, head_sha: "abc", base_ref: "main", author: "octocat", updated_at: at(-60000), ...extra});
+  const activity = {
+    pulls: [pull(40, {title: "Show installed plugins and their health live", review_decision: "approved", merge_state: "clean", ci: "success", worktree: "first"}), pull(41, {title: "Plugin notes on the timeline", draft: true, ci: "failure", failed: ["lint", "test"], base_ref: "issue-40", depends_on: 40, worktree: "second"})],
+    issues: [{number: 81, title: "Plugins page", url: "https://github.com/example/agentflow-console/issues/81", state: "open", labels: ["ui"], assignees: ["octocat"], updated_at: at(-60000), worktree: "first"}],
+    recent: [{event_id: "c1", type: "commit.created", time: at(-899000), worktree: "first", commit: {oid: "9f8e7d6c5b4a", branch: "issue-81-plugins", subject: "feat: show installed plugins and their health live", type: "feat"}},
+      {event_id: "h1", type: "hook.ran", time: at(-90000), worktree: "second", hook: {hook: "pre-bash", client: "claude-code", outcome: "blocked", reason: "repo_boundary", duration_ms: 12}}],
+    github: {state: "ok"}, handoff: "Pull 40 — ready https://github.com/example/agentflow-console/pull/40\n"};
+
   // A stored session opens the console by itself; otherwise launch one.
   while (byID("connection-options").hidden && byID("console-shell").hidden) await wait(20);
   if (byID("console-shell").hidden) {
@@ -66,7 +75,7 @@
     while (byID("console-shell").hidden) await wait(20);
   }
   location.hash = "#plugins";
-  await emit(frame("snapshot", {cursor: "v1:" + repo + "=1", states: [overview, {projection: "plugins", repo, state: plugins(42000)}, {projection: "timeline", repo, state: timeline}, {projection: "approvals", repo, state: {open: view ? [] : [{operation_id: "op_5f0e1d2c3b4a59687766554433221100", action: "notify", class: "remote", policy_source: "plugin ceiling", issued_at: at(-30000), expires_at: at(270000), state: "pending", requested_by: "plugin:ci-notify"}], recent: []}}]}));
+  await emit(frame("snapshot", {cursor: "v1:" + repo + "=1", states: [overview, {projection: "plugins", repo, state: plugins(42000)}, {projection: "timeline", repo, state: timeline}, ...(view ? [] : [{projection: "activity", repo, state: activity}]), {projection: "approvals", repo, state: {open: view ? [] : [{operation_id: "op_5f0e1d2c3b4a59687766554433221100", action: "notify", class: "remote", policy_source: "plugin ceiling", issued_at: at(-30000), expires_at: at(270000), state: "pending", requested_by: "plugin:ci-notify"}], recent: []}}]}));
   document.documentElement.dataset.demo = "ready";
   if (view) return;
   // The annotator restarts, runs, then crashes again: the page changes live.
