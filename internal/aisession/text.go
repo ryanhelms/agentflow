@@ -198,12 +198,18 @@ func cutMarked(full string, max int) string {
 
 // transcriptValue is a path in a transcript-only item (a tool call's
 // locations and diff, a file item): known token shapes redacted, then
-// VisibleRawCut. A token split by a terminal sequence or a hidden
-// character is matched on a copy without them; when redacting the value
-// as it is does not remove every such match, the whole value is replaced
-// by [redacted]. A permission request's values are never redacted, so the
-// person sees what runs.
+// VisibleRawCut. A value with any ESC, or the 8-bit CSI or OSC
+// introducer, is replaced whole by [redacted]: the ways of removing
+// terminal sequences read a token split by two of them differently, so no
+// copy is sure to show it whole. A token split by a hidden character is
+// matched on a copy without them; when redacting the value as it is does
+// not remove every such match, the whole value is replaced by [redacted].
+// A permission request's values are never redacted, so the person sees
+// what runs.
 func transcriptValue(s string) string {
+	if strings.ContainsAny(s, "\x1b\u009b\u009d") {
+		return Redacted
+	}
 	r := Redact(s)
 	if leaksToken(r) {
 		return Redacted

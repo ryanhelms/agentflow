@@ -168,8 +168,9 @@ func (m *manager) resumePlan(old Session) *ResumePlan {
 // its first prompt was sent: during the replay, or after it and before the
 // turn. Every such request is denied resume_replay (R20), decided by the
 // order it was read in (jsonrpc.ReadSeq), however late its handler runs.
-// A request without a read sequence (a direct call) is judged by whether a
-// turn has started: before it, resume_replay; after it, turnFor refuses
+// Until the first prompt is written (CallSeqs.Sent is 0) every request is
+// replayed. A request without a read sequence (a direct call) is judged by
+// whether a turn has started: before it, resume_replay; after it, turnFor refuses
 // it no_read_seq.
 func (h *host) inReplay(ctx context.Context) bool {
 	h.mu.Lock()
@@ -181,7 +182,15 @@ func (h *host) inReplay(ctx context.Context) bool {
 		return true
 	}
 	seq, known := jsonrpc.ReadSeq(ctx)
-	return known && h.firstCall != nil && seq <= h.firstCall.Sent.Load()
+	if !known || h.firstCall == nil {
+		return false
+	}
+	// Sent is 0 until the first prompt is written (a prompt always follows
+	// the load's answer, so a written prompt's Sent is at least 1): a
+	// request handled in that gap was read before the prompt, so it is
+	// replayed (fails closed).
+	sent := h.firstCall.Sent.Load()
+	return sent == 0 || seq <= sent
 }
 
 // refuseReplay denies r resume_replay, counted and audited like every
