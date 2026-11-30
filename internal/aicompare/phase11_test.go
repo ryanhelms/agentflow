@@ -204,13 +204,22 @@ func TestP910CrashWithoutLockSettles(t *testing.T) {
 	if err := gone.Run(); err != nil {
 		t.Fatal(err)
 	}
-	future := time.Now().Add(time.Hour)
+	future := time.Now().Add(5 * time.Minute) // within what RunTests sets for two runs
 	past := time.Now().Add(-time.Minute)
+	forever := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+	// Past what RunTests could set: two runs of the default limit plus a
+	// minute each, and an hour more.
+	beyond := time.Now().Add(2*(DefaultTestTimeout+time.Minute) + time.Hour)
 	cases := map[string]func(c *Compare){
-		"process gone":       func(c *Compare) { c.TestingPID, c.TestingUntil = gone.Process.Pid, &future },
-		"time limit passed":  func(c *Compare) { c.TestingPID, c.TestingUntil = os.Getpid(), &past },
-		"no process named":   func(c *Compare) { c.TestingPID, c.TestingUntil = 0, nil },
-		"alive, within time": nil,
+		"process gone":      func(c *Compare) { c.TestingPID, c.TestingUntil = gone.Process.Pid, &future },
+		"time limit passed": func(c *Compare) { c.TestingPID, c.TestingUntil = os.Getpid(), &past },
+		"no process named":  func(c *Compare) { c.TestingPID, c.TestingUntil = 0, nil },
+		// A record a harness forged: init is alive for ever, and a limit no
+		// test run sets.
+		"forged: pid 1":           func(c *Compare) { c.TestingPID, c.TestingUntil = 1, &future },
+		"forged: limit far ahead": func(c *Compare) { c.TestingPID, c.TestingUntil = os.Getpid(), &forever },
+		"forged: past the span":   func(c *Compare) { c.TestingPID, c.TestingUntil = os.Getpid(), &beyond },
+		"alive, within time":      nil,
 	}
 	for name, set := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -241,5 +250,35 @@ func TestP910CrashWithoutLockSettles(t *testing.T) {
 				t.Errorf("state %s, want %s", got.State, want)
 			}
 		})
+	}
+}
+
+// Discard holds the testing lock while it removes: it refuses while
+// another process holds it, and removes nothing.
+func TestDiscardHoldsTheTestingLock(t *testing.T) {
+	f := newFixture(t)
+	d := f.deps()
+	c := endedCompare(t, f, d)
+	person := f.ctx(aisession.RequesterPerson)
+	p, err := PlanDiscard(person, d, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, ok, err := holdTesting(f.home, c.ID)
+	if err != nil || !ok {
+		t.Fatalf("hold: %v %v", ok, err)
+	}
+	if _, err := Discard(person, d, c.ID, p); code(err) != aisession.RefuseRunning {
+		t.Errorf("discard while the lock is held: %v", err)
+	}
+	if len(f.git.removes) != 0 {
+		t.Errorf("removed %v", f.git.removes)
+	}
+	release()
+	if _, err := Discard(person, d, c.ID, p); err != nil {
+		t.Fatalf("discard: %v", err)
+	}
+	if exists(f.home, c.ID) {
+		t.Error("the record is kept")
 	}
 }

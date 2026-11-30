@@ -78,7 +78,7 @@ created stays.
 | `creating` | the record is written; worktrees and sessions are being created |
 | `running` | the sessions run |
 | `ended` | every run ended; each has its diff |
-| `testing` | your test command runs, one worktree at a time; if that process stops without finishing, the compare is `ended` again. Removing its `testing.lock` does not end it: the record names the testing process, and the compare stays `testing` until that process ends or every run's time limit has passed |
+| `testing` | your test command runs, one worktree at a time; if that process stops without finishing, the compare is `ended` again. Removing its `testing.lock` does not end it: the record names the testing process, and the compare stays `testing` until that process ends or every run's time limit (your `test_timeout` now, plus a minute) has passed |
 | `done` | the tests ran |
 | `failed` | a worktree or the group start failed (see the code) |
 | `cancelled` | `ai cancel aic_...` cancelled the runs |
@@ -193,7 +193,8 @@ a commit the removal would lose (`shallow_history`). Remove such a worktree your
 Discard, tests and cancel act only on what the compare made. A record whose run names
 any other worktree or branch (`compare.json` is in a folder a harness could write) is
 refused with `record_changed`, and nothing acts on it. So is a record that is not a
-regular file, or that agentflow cannot read.
+regular file, or that agentflow cannot read. `ai discard` holds the testing lock while it removes,
+so no `ai compare test` starts meanwhile.
 
 Each run's worktree must also be exactly
 `<worktree.root>/<repository>/compare/<id>/<harness>-<id>` under your `worktree.root`

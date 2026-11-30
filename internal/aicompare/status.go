@@ -76,12 +76,33 @@ func (d Deps) settle(c Compare) Compare {
 
 // stillTesting reports whether a process may still run c's tests: one
 // holds its testing lock, or the process the record names is alive and
-// within the tests' time limit.
+// within the tests' time limit. compare.json is in a folder a run's harness
+// can write, so the limit counts only up to what RunTests could have set
+// from now (testingSpan), and PIDs 0 and 1 (the kernel's and init's, alive
+// for ever) never count.
 func (d Deps) stillTesting(c Compare) bool {
 	if testingHeld(d.Home, c.ID) {
 		return true
 	}
-	return c.TestingPID > 0 && c.TestingUntil != nil && d.now().Before(*c.TestingUntil) && processAlive(c.TestingPID)
+	if c.TestingPID <= 1 || c.TestingUntil == nil {
+		return false
+	}
+	now := d.now()
+	return now.Before(*c.TestingUntil) && !c.TestingUntil.After(now.Add(d.testingSpan(c))) && processAlive(c.TestingPID)
+}
+
+// testingSpan is the longest a compare's tests run: every run's time limit
+// (the person's test_timeout as it is now, or the default), plus a minute
+// each for the kills and the record writes. RunTests sets testing_until
+// from it.
+func (d Deps) testingSpan(c Compare) time.Duration {
+	timeout := DefaultTestTimeout
+	if u, account, err := d.layers(); err == nil {
+		if _, t, err := testSettings(u, account); err == nil && t > 0 {
+			timeout = t
+		}
+	}
+	return time.Duration(len(c.Runs)) * (timeout + time.Minute)
 }
 
 // sessionsOf returns the sessions of compare c: each run's recorded

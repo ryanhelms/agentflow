@@ -184,7 +184,7 @@ func RunTests(ctx context.Context, d Deps, id ID, progress io.Writer) (Compare, 
 		c.State = StateTesting
 		// The tests end by every run's time limit; the WaitDelay and a
 		// minute's margin cover the kills and the record writes.
-		until := d.now().Add(time.Duration(len(c.Runs)) * (t.timeout + time.Minute))
+		until := d.now().Add(time.Duration(len(c.Runs)) * (t.timeout + time.Minute)) // testingSpan
 		c.TestingPID, c.TestingUntil = os.Getpid(), &until
 		for i := range c.Runs {
 			c.Runs[i].Test = nil
