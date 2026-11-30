@@ -615,7 +615,7 @@ func printAIStatus(w io.Writer, list app.AIStatusList, now time.Time) {
 		}
 		fmt.Fprintf(w, "%s  %s  %s  %s  %s  %s\n", s.ID, harness, s.State, printable(code), age(now.Sub(s.CreatedAt)), printable(tilde(s.Worktree)))
 		for _, ask := range s.Asks {
-			fmt.Fprintf(w, "    waiting: %s %s %s (%s)\n", printable(ask.ID), printable(string(ask.Kind)), printable(askSubject(ask.Line, ask.Paths, ask.Title)), printable(ask.Reason))
+			fmt.Fprintf(w, "    waiting: %s %s %s (%s)\n", printable(ask.ID), printable(string(ask.Kind)), visible(askSubject(ask.Line, ask.Paths, ask.Title)), printable(ask.Reason))
 			if ask.CanAllow {
 				fmt.Fprintf(w, "      agentflow ai respond %s %s --allow\n", s.ID, ask.ID)
 			}

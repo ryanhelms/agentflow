@@ -181,15 +181,40 @@ func (a *App) reportKeys(message string) []string {
 // is GitHub.com and origin is a repository there (R11). GitHubRepo is not
 // that: it names where a pull request would go, upstream in a fork.
 func (a *App) reportOrigin(ctx context.Context) (string, bool) {
-	d, err := a.githubRemotes(ctx)
+	repo, cause := a.reportOriginCause(ctx)
+	return repo, cause == ""
+}
+
+// Why reportOrigin found no GitHub origin (phase 11 B.17): the refusal
+// keeps its code, no_github, and its message names the cause.
+const (
+	originProviderNotGitHub = "provider_not_github" // the code-hosting provider is another one
+	originDetectFailed      = "detect_failed"       // the remotes could not be read or checked
+	originMissing           = "no_origin"           // no remote is named origin
+	originNotGitHub         = "origin_not_github"   // origin is not a GitHub.com repository
+)
+
+// reportOriginCause is reportOrigin with the cause when there is none ("" when
+// there is one). It finds the same origin reportOrigin always did.
+func (a *App) reportOriginCause(ctx context.Context) (string, string) {
+	if p := a.Cfg.Providers.CodeHosting.Provider; p != "" && p != "auto" && p != "github" {
+		return "", originProviderNotGitHub
+	}
+	d, err := a.detectForge(ctx)
 	if err != nil {
-		return "", false
+		return "", originDetectFailed
 	}
 	i := slices.IndexFunc(d.Remotes, func(r gitx.Remote) bool { return r.Name == "origin" })
-	if i < 0 || d.Remotes[i].Forge != gitx.ForgeGitHub || !publicGitHubRemote(d.Remotes[i].URL) {
-		return "", false
+	switch {
+	case i < 0:
+		return "", originMissing
+	case d.Remotes[i].Forge != gitx.ForgeGitHub || !publicGitHubRemote(d.Remotes[i].URL):
+		return "", originNotGitHub
 	}
-	return d.Remotes[i].URL.Path, true
+	if _, err := a.githubRemotes(ctx); err != nil {
+		return "", originDetectFailed
+	}
+	return d.Remotes[i].URL.Path, ""
 }
 
 // reportPulls is the titles of origin's pull requests the viewer

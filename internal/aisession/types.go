@@ -767,6 +767,12 @@ type StartRequest struct {
 	// Detach hosts the session in a detached `ai host` process. A session
 	// an agent starts is always detached.
 	Detach bool
+	// Preview is for Prepare only, as a dry run asks (phase 11 P8.3,
+	// owner answer Q8): when the account layer routes the draft's feature
+	// to another harness, Prepare returns the plan with that refusal in
+	// Plan.WouldRefuse instead of refusing. Start refuses a request with
+	// Preview set; nothing is ever started from one.
+	Preview bool
 	// Draft makes the session a draft (phase 8); nil for ai run.
 	Draft *DraftStart
 	// Delegate runs the session in a delegation's worktree (phase 9); Dir
@@ -918,6 +924,9 @@ type Plan struct {
 	ControlFiles []string `json:"control_files,omitempty"`
 	Prompt       string   `json:"prompt"` // the first 4 KiB
 	Detached     bool     `json:"detached"`
+	// WouldRefuse, on a preview only, is the refusal a real start would
+	// get from the account layer (feature_off_account).
+	WouldRefuse *Refusal `json:"would_refuse,omitempty"`
 	// Resumes, for a resume (phase 10A), is the session it continues.
 	Resumes *ResumePlan `json:"resumes,omitempty"`
 }

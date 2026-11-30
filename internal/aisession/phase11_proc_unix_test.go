@@ -174,3 +174,37 @@ func TestPhase11TerminalProcRemoved(t *testing.T) {
 	removeTerminalProc(path, a) // already gone: no change, no error
 	removeTerminalProc(filepath.Join(t.TempDir(), "missing.json"), a)
 }
+
+// P5.11: ending a terminal whose leader exited signals its group only
+// when its identity is proven: with a session ID none of its members has,
+// nothing is signalled, and the entry is still dropped.
+func TestPhase11ReleaseExitedGroupNeedsIdentity(t *testing.T) {
+	path, pgid, child := startOrphanGroup(t)
+	var list []harnessProc
+	b, _ := os.ReadFile(path)
+	if err := json.Unmarshal(b, &list); err != nil || len(list) != 1 {
+		t.Fatalf("record %s: %v", b, err)
+	}
+	list[0].Sid += 7919
+	b, _ = json.Marshal(list)
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	releaseTerminalProc(path, pgid)
+	time.Sleep(200 * time.Millisecond)
+	if !alive(child) {
+		t.Fatal("a group whose identity was not proven was signalled")
+	}
+	if b, _ := os.ReadFile(path); string(b) != "[]" {
+		t.Errorf("the entry stayed: %s", b)
+	}
+	path, pgid, child = startOrphanGroup(t)
+	releaseTerminalProc(path, pgid)
+	deadline := time.Now().Add(5 * time.Second)
+	for alive(child) && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if alive(child) {
+		t.Fatal("the proven group's child survived")
+	}
+}

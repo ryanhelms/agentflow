@@ -111,7 +111,10 @@ func (o Options) workDirs(ctx context.Context, root string) ([]string, error) {
 	return dirs, nil
 }
 
-func refuse(code, msg, fix string) error { return &Refusal{Code: code, Message: msg, Fix: fix} }
+func refuse(code, msg, fix string) error { return refusalOf(code, msg, fix) }
+
+// refusalOf is refuse as a *Refusal, for a preview that keeps it.
+func refusalOf(code, msg, fix string) *Refusal { return &Refusal{Code: code, Message: msg, Fix: fix} }
 
 // worktreeOf finds the worktree that contains dir and its git directories.
 func worktreeOf(ctx context.Context, dir string) (root, gitDir, common, branch string, err error) {
@@ -139,6 +142,10 @@ func (m *manager) Prepare(ctx context.Context, r StartRequest) (Plan, error) {
 	return p.plan, nil
 }
 
+// previewOnly reports whether r is a dry run's preview (Prepare, not
+// Start): the account layer's feature rule then becomes a note.
+func previewOnly(r StartRequest, strict bool) bool { return r.Preview && !strict }
+
 func (m *manager) prepare(ctx context.Context, r StartRequest) (*prepared, error) {
 	return m.prepareMode(ctx, r, true)
 }
@@ -150,6 +157,12 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 	if selfOrSession(req) {
 		return nil, refuse(RefuseNested, "A session cannot start a session.", "")
 	}
+	if r.Preview && strict {
+		return nil, errors.New("aisession: a preview request is never started")
+	}
+	// wouldRefuse is the account layer's refusal of a preview (phase 11
+	// P8.3, owner answer Q8): a dry run shows its plan with it.
+	var wouldRefuse *Refusal
 	if r.Work != nil {
 		// Routed work starts only a plain ai run session, for a person.
 		if r.Draft != nil || r.Delegate != nil || r.Compare != nil || r.Resume != nil || r.Prompt != "" {
@@ -162,8 +175,12 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 			return nil, refuse(RefuseTooLarge, "The work's prompt is larger than agentflow sends.", "Draft with less context.")
 		}
 		if acct := m.o.accountLayer(); acct != nil && !draftHarnessListed(acct, r.Work.Feature, r.Harness) {
-			return nil, refuse(RefuseFeatureOffAccount, "Your own agentflow home does not route this feature to the same harness, so agentflow does not start it.",
+			off := refusalOf(RefuseFeatureOffAccount, "Your own agentflow home does not route this feature to the same harness, so agentflow does not start it.",
 				draftFix(r.Work.Feature))
+			if !previewOnly(r, strict) {
+				return nil, off
+			}
+			wouldRefuse = off
 		}
 	}
 	// Phase 10A resume: the old record's checks first; the session runs
@@ -217,8 +234,12 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 			acct = m.o.listLayer() // R2: an absent account home lists no harness
 		}
 		if acct != nil && !draftHarnessListed(acct, r.Draft.Feature, r.Harness) {
-			return nil, refuse(RefuseFeatureOffAccount, "Your own agentflow home does not route this feature to the same harness, so agentflow does not draft with it.",
+			off := refusalOf(RefuseFeatureOffAccount, "Your own agentflow home does not route this feature to the same harness, so agentflow does not draft with it.",
 				draftFix(r.Draft.Feature))
+			if !previewOnly(r, strict) || r.Draft.Feature == FeatureReview {
+				return nil, off
+			}
+			wouldRefuse = off
 		}
 		if r.Draft.Feature == FeatureReview && !draftHarnessListed(user, r.Draft.Feature, r.Harness) {
 			return nil, refuse(RefuseNotReady, fmt.Sprintf("Your settings do not list the harness %s for second opinions.", harnessText(r.Harness)),
@@ -269,6 +290,13 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 	}
 	if gitDir == common && !draft {
 		return nil, refuse(RefusePrimaryCheckout, "Sessions run only in a task worktree, never in the primary checkout.", "Run agentflow start <task> --worktree and start the session in the worktree it prints.")
+	}
+	// Phase 11 A.7: owner answer 9 refuses every draft but a second
+	// opinion in the primary checkout. The ai layer checks it when the
+	// draft is asked for; this checks it again when the session starts, so
+	// a worktree that became the primary checkout in between is refused.
+	if gitDir == common && draft && r.Draft.Feature != FeatureReview {
+		return nil, refuse(RefusePrimaryCheckout, "Drafts run only in a task worktree, never in the primary checkout.", "Run agentflow start <task> --worktree and draft in the worktree it prints.")
 	}
 	workDirs, err := m.o.workDirs(ctx, root)
 	if err != nil {
@@ -373,6 +401,7 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 			return nil, err
 		}
 	}
+	plan.WouldRefuse = wouldRefuse
 	return &prepared{plan: plan, req: req, user: user, repo: repo, root: root, common: common, branch: branch, dir: sd, found: found, harness: h, limits: limits, old: old}, nil
 }
 

@@ -74,6 +74,10 @@ func TestTranscriptValueRedactsSplitTokens(t *testing.T) {
 		{"dir/ghp_AAAAAAAAAA\u200bBBBBBBBBBBBBBBBB.txt", "BBBBBBBBBBBB"},
 		{"dir/sk-ant-api03-" + strings.Repeat("C", 10) + "\x1b[0m" + strings.Repeat("D", 32), "DDDDDDDD"},
 		{"dir/ghp_" + strings.Repeat("E", 24) + "\x1b[31m" + strings.Repeat("F", 16), "FFFFFFFF"},
+		{"dir/ghp_AAAAAAAAAA\x1bXBBBBBBBBBBBBBBBB.txt", "BBBBBBBBBBBB"},
+		{"dir/ghp_AAAAAAAAAA\x1b]BBBBBBBBBBBBBBBB.txt", "BBBBBBBBBBBB"},
+		{"dir/ghp_AAAAAAAAAA\x1bPBBBBBBBBBBBBBBBB.txt", "BBBBBBBBBBBB"},
+		{"dir/sk-ant-api03-" + strings.Repeat("C", 10) + "\x1bX" + strings.Repeat("D", 32), "DDDDDDDD"},
 	} {
 		got := transcriptValue(c.in)
 		if strings.Contains(got, c.part) || strings.Contains(got, "AAAAAAAAAA") || strings.Contains(got, "BBBBBBBB") {

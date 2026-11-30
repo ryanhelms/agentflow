@@ -133,7 +133,10 @@ agentflow ai send SESSION "Now add a test for it"
   A request agentflow cannot place in a turn, because it carries no read
   order, is refused `no_read_seq`. When a turn ends and a follow-up is possible,
   agentflow kills the terminals that turn started, with their process group.
-  On Windows only the terminal's direct child process is killed; a process it
+  A terminal whose first process has already exited has its group killed too,
+  under the same check as after a crash (below); when agentflow cannot show the
+  group is still the terminal's, it signals nothing. Releasing a terminal does
+  the same. On Windows only the terminal's direct child process is killed; a process it
   started can keep running.
 - **A file read never waits.** agentflow reads and writes only regular files:
   a FIFO, device or socket is refused `not_regular` without waiting on it, so
