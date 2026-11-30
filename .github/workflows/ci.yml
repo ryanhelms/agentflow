@@ -23,7 +23,25 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
-      - run: go test -race -count=1 ./...
+      - name: Tests (all packages but the console)
+        run: |
+          mapfile -t pkgs < <(go list ./... | grep -vx 'github.com/ryanhelms/agentflow/internal/webui')
+          go test -race -count=1 "${pkgs[@]}"
+      - name: Find the runner's Chrome for the browser tests
+        run: |
+          chrome=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser) || {
+            echo "::error::no Chrome or Chromium on the runner; the browser tests need one"
+            exit 1
+          }
+          echo "AGENTFLOW_TEST_CHROME=$chrome" >> "$GITHUB_ENV"
+      - name: Console tests, browser tests included
+        run: |
+          set -o pipefail
+          go test -race -count=1 -v ./internal/webui | tee "$RUNNER_TEMP/webui.log"
+          if grep -q 'set AGENTFLOW_TEST_CHROME' "$RUNNER_TEMP/webui.log"; then
+            echo "::error::a browser test was skipped although AGENTFLOW_TEST_CHROME is set"
+            exit 1
+          fi
       - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8
         with:
           version: latest
@@ -39,6 +57,17 @@ jobs:
         run: >-
           go test -count=1 -v ./internal/gitx
           -run 'Test(StagedSnapshotUsesIndexAndGuardsHooks|CommitMessageHookCannotReplaceApprovedMessage|ExactCommit.*Hooks|GuardHookDiscovery)'
+
+  windows-go:
+    # The Go tests of the packages that handle Windows paths, launchers and processes.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Go tests on Windows
+        run: go test -count=1 ./internal/update/... ./internal/setup/... ./internal/harness/... ./internal/aisession/... ./internal/cli/...
 
   convention:
     # agentflow's own repo follows the commit convention it ships. Keys are optional here

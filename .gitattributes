@@ -1,0 +1,6 @@
+# Check out text files with LF on every platform. With core.autocrlf=true (the Git for
+# Windows default) the launchers, hooks, golden files and test data would otherwise get
+# CRLF, and the tests that compare or hash them fail.
+* text=auto eol=lf
+# The Windows batch launcher is committed with CRLF and must stay byte for byte as it is.
+*.cmd -text
