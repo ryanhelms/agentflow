@@ -170,9 +170,13 @@
     if (!raw || !askForm.test(id)) return null;
     const paths = list(raw.paths), names = list(raw.env_names);
     const options = [];
+    // The agent's names for its choices are part of what the reader decides on: kept whole and as they are.
+    let said = raw.title === undefined || raw.title === null || raw.title === "" || whole(raw.title);
+    if (raw.options !== undefined && raw.options !== null && !Array.isArray(raw.options)) said = false;
     for (const option of list(raw.options).map(record)) {
-      if (!option || options.length >= 8) continue;
-      options.push({name: quoted(option.name, 200), kind: pick(option.kind, optionKinds, "unknown")});
+      if (!option) { said = false; continue; }
+      if (option.name !== undefined && option.name !== null && option.name !== "" && !whole(option.name)) said = false;
+      options.push({name: exact(option.name), kind: pick(option.kind, optionKinds, "unknown")});
     }
     const kind = pick(raw.kind, askKinds, "unknown");
     const change = record(raw.diff);
@@ -191,7 +195,9 @@
     const leadsWhole = !leads || (Array.isArray(raw.resolved_paths) && leads.length === paths.length && leads.every(path => path !== "" && whole(path)));
     const ask = {
       id, kind, toolKind: pick(raw.tool_kind, toolKinds, raw.tool_kind ? "unknown" : ""),
-      title: quoted(raw.title, 600),
+      // The agent's description, whole and as it is: no cut and no replaced emoji. A request whose description
+      // the page cannot show as it is cannot be allowed here.
+      title: exact(raw.title),
       paths: paths.map(path => exact(path)).filter(Boolean), line: exact(raw.line), cwd: exact(raw.cwd),
       envNames: names.map(name => exact(name)).filter(Boolean),
       env, program: exact(raw.program),
@@ -210,7 +216,7 @@
       && (raw.line === undefined || whole(raw.line)) && (raw.cwd === undefined || whole(raw.cwd))
       && names.every(name => name !== "" && whole(name))
       && (kind !== "terminal" || ask.line !== "")
-      && envWhole && leadsWhole && (raw.program === undefined || raw.program === "" || whole(raw.program));
+      && envWhole && leadsWhole && (raw.program === undefined || raw.program === "" || whole(raw.program)) && said;
     ask.blocked = kind === "unknown" ? "kind" : !values ? "values" : !ask.fingerprint ? "fingerprint" : "";
     if (!ask.blocked && kind === "terminal") {
       // A command is allowed only with what it starts and what it sets in view.
@@ -783,24 +789,18 @@
       watching = frame(watch);
     }
 
-    // The agent's words: one paragraph, muted, two lines until the reader
-    // asks for all of it. The label above it is the stronger text.
+    // The agent's words on a request: its description and the names of its choices. The reader decides on
+    // them, so they are shown whole and as they are, like the command line: never cut, never folded away,
+    // with each hidden character the host marked drawn as a mark.
     function quote(value) {
-      const out = [element("blockquote", value, "ai-quote")];
-      if (value.length > 140) {
-        const more = element("button", "Show all", "ai-quote-more");
-        more.type = "button";
-        more.setAttribute("aria-expanded", "false");
-        out[0].dataset.clamped = "true";
-        more.addEventListener("click", () => {
-          const all = more.getAttribute("aria-expanded") !== "true";
-          more.setAttribute("aria-expanded", String(all));
-          more.textContent = all ? "Show less" : "Show all";
-          out[0].dataset.clamped = String(!all);
-        });
-        out.push(more);
+      const words = element("blockquote", "", "ai-quote");
+      for (const part of parts(value)) {
+        if (part.code === undefined) { words.append(part.text); continue; }
+        const mark = element("span", part.text, "ai-mark");
+        mark.title = "Hidden character " + codeName(part.code) + ": " + markName(part.code);
+        words.append(mark);
       }
-      return out;
+      return [words];
     }
     // A value shown as it is. Each "<U+XXXX>" the host wrote for a hidden
     // character is drawn as a mark; its text stays, so a copy keeps it.
@@ -889,7 +889,9 @@
       const rows = element("ul", "", "ai-choices");
       for (const option of ask.options) {
         const row = element("li");
-        row.append(element("q", option.name || "no name"), " (" + optionNames[option.kind] + ")");
+        const name = element("q");
+        if (option.name) name.append(...quote(option.name)[0].childNodes); else name.append("no name");
+        row.append(name, " (" + optionNames[option.kind] + ")");
         rows.append(row);
       }
       out.push(rows);

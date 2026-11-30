@@ -20,6 +20,11 @@
   const words = value => value.replaceAll("_", " ");
   const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
   // Display text from a plugin: one line, no control characters, bounded.
+  // Text of several lines, as it is: only a character that hides or reorders text is replaced, so the reader sees it was there.
+  const block = (value, max) => {
+    const lines = text(value).replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "\ufffd");
+    return lines.length > max ? lines.slice(0, max) + "\n…" : lines;
+  };
   const shown = (value, max) => {
     const line = text(value).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
     return line.length > max ? line.slice(0, max - 1) + "…" : line;
@@ -83,7 +88,7 @@
     }
     // held: why every plugin write is held and no plugin starts (the personal config.yml cannot be read). The
     // text can quote a piece of that file, so the page shows it as data, never as its own words.
-    return {host: raw.host === true, held: shown(raw.held, 2000), plugins, letters};
+    return {host: raw.host === true, held: block(raw.held, 4000), plugins, letters};
   }
 
   // One tag and one mark per plugin. The label carries the meaning; the tone
@@ -358,7 +363,9 @@
       asksTitle.id = "plugin-" + plugin.id + "-approvals";
       const askList = element("ul", "", "pg-approval-list");
       askList.setAttribute("aria-labelledby", asksTitle.id);
-      asks.append(asksTitle, element("p", "This plugin asked for a write. It runs only after you approve it in your own terminal. No agent and no button here can approve it."), askList);
+      const asksLead = element("p", "This plugin asked for a write. It runs only after you approve it in your own terminal. No agent and no button here can approve it.");
+      asksLead.dataset.part = "approvals-lead";
+      asks.append(asksTitle, asksLead, askList);
 
       const failures = element("details", "", "pg-letters");
       failures.dataset.part = "letters";
@@ -524,6 +531,12 @@
       const asked = waiting.filter(item => item.plugin === plugin.id);
       const asks = card.querySelector('[data-part="approvals"]');
       asks.hidden = !asked.length;
+      // A request the daemon's restart left behind waits for nothing: the heading and the lead do not say that
+      // it runs after an approval when no request of this card does.
+      const pending = asked.filter(item => !item.restarted).length;
+      const heading = pending || !asked.length ? "Waiting for your approval" : "Left behind by a daemon restart";
+      if (asks.querySelector("h3").textContent !== heading) asks.querySelector("h3").textContent = heading;
+      asks.querySelector('[data-part="approvals-lead"]').hidden = !pending;
       const added = fill(card.querySelector(".pg-approval-list"), JSON.stringify(asked.map(item => [item.id, item.action, item.expires, item.restarted])), () => asked.map(approvalRow));
       if (added && flash && asked.length) mark(asks);
 
@@ -585,7 +598,8 @@
       const needs = attention(state);
       const failed = state.plugins.reduce((sum, plugin) => sum + plugin.deadLetters, 0);
       const parts = [plural(total, "plugin") + " installed", running + " running"];
-      if (off) parts.push(off + " turned off");
+      // While config.yml cannot be read, nobody knows which plugins are turned off.
+      if (off && !state.held) parts.push(off + " turned off");
       if (needs) parts.push(needs === 1 ? "1 needs attention" : needs + " need attention");
       if (failed) parts.push(plural(failed, "failed delivery", "failed deliveries") + " since the daemon started");
       return parts.join(" · ") + ".";

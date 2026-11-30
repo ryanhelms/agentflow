@@ -113,16 +113,31 @@
 
     // Wave 3: a write whose change is longer than its box. Allow once waits until the reader scrolled the change to
     // its end, the line under the box counts what is still below, and nothing of the change is cut or hidden.
-    const before = Array.from({length:60},(_, n) => "old line " + n).join("\n"), after = Array.from({length:60},(_, n) => "new line " + n).join("\n");
-    const long = {id:"ask_" + "1".repeat(16),kind:"fs_write",title:"Rewrite the notes",paths:["notes.md"],diff:{path:"notes.md",old_text:before,new_text:after},reason:"always",can_allow:true,expires_at:at(280000),fingerprint:"a".repeat(64)};
+    const before = Array.from({length:60},(_, n) => "old line " + n).join("\n"), after = Array.from({length:60},(_, n) => n === 30 ? "a line with no space in it: " + "x".repeat(600) : "new line " + n).join("\n");
+    // #257: the agent's description is over 1,000 characters, has a hidden character the host marked, and ends in a
+    // distinctive tail. All of it is on the card, as it is.
+    const described = "Rewrite the notes. " + "Every word of this description is the agent's own. ".repeat(24) + "A right-to-left override <U+202E> sits here. The tail is ZEBRA-7731.";
+    const long = {id:"ask_" + "1".repeat(16),kind:"fs_write",title:described,paths:["notes.md"],diff:{path:"notes.md",old_text:before,new_text:after},reason:"always",can_allow:true,expires_at:at(280000),fingerprint:"a".repeat(64)};
     const short = {...long,id:"ask_" + "2".repeat(16),paths:["short.md"],diff:{path:"short.md",old_text:"a\n",new_text:"b\n"},fingerprint:"b".repeat(64)};
     await post("emit",delta(31,"ai.session.ask",[entry(state([session({state:"waiting",asks:[long,short]})]))]));
     await until(() => byID("ai-ask-list").children.length === 2,"the requests did not show");
     const [longCard, shortCard] = [...byID("ai-ask-list").children];
+    const words = longCard.querySelector(".ai-said .ai-quote"), tail = document.createRange();
+    tail.setStart(words.lastChild,words.lastChild.length - "ZEBRA-7731.".length);
+    tail.setEnd(words.lastChild,words.lastChild.length);
+    const tailBox = tail.getBoundingClientRect(), wordsBox = words.getBoundingClientRect();
+    check(described.length > 1000 && words.textContent === described && words.querySelector(".ai-mark").textContent === "<U+202E>" && words.querySelector(".ai-mark").title.includes("right-to-left override"),"the agent's description is not on the card whole and as it is: " + words.textContent.length + " of " + described.length);
+    check(!longCard.querySelector(".ai-quote-more") && words.scrollHeight <= words.clientHeight + 1 && getComputedStyle(words).overflow === "visible" && getComputedStyle(words).webkitLineClamp === "none"
+      && tailBox.height > 0 && tailBox.bottom <= wordsBox.bottom + 1 && tailBox.right <= wordsBox.right + 1 && !words.closest("details"),"the tail of the agent's description is cut, folded or scrolled away");
+    // A description with a hidden character the host did not mark cannot be shown as it is: no Allow once for it.
+    const unseen = AgentflowAI.aiState(state([session({state:"waiting",asks:[{...short,title:"Looks short \u202e but is not"}]})])).sessions[0].asks[0];
+    check(unseen.blocked === "values" && unseen.canAllow === false && AgentflowAI.aiState(state([session({state:"waiting",asks:[long]})])).sessions[0].asks[0].canAllow === true,"a description the page cannot show as it is can be allowed");
     const allow = card => card.querySelector('.ai-ask-actions button[data-decision="allow"]'), reject = card => card.querySelector('.ai-ask-actions button[data-decision="reject"]');
     const box = longCard.querySelector(".ai-ask-diff"), more = longCard.querySelector(".ai-ask-more");
     await until(() => !reject(longCard).hasAttribute("aria-disabled") && !allow(shortCard).hasAttribute("aria-disabled"),"the buttons never started to work");
     check(box.scrollHeight > box.clientHeight && box.querySelectorAll(".ai-diff-row").length === 120 && box.tabIndex === 0,"the long change is cut, or its box does not scroll or take focus");
+    // A long line wraps: nothing of the change is off to the side, where reading down to the end would miss it.
+    check(box.scrollWidth <= box.clientWidth + 1,"a long line of the change scrolls sideways: " + box.scrollWidth + " in " + box.clientWidth);
     check(allow(longCard).getAttribute("aria-disabled") === "true" && !more.hidden && /^\d+ more lines below\. Scroll the change to its end; Allow once works after that\.$/.test(more.textContent)
       && shortCard.querySelector(".ai-ask-more").hidden,"Allow once works before the change was read to its end: " + more.textContent);
     const first = Number(more.textContent.split(" ")[0]);

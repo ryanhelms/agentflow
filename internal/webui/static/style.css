@@ -511,7 +511,7 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-session-head h2 { min-width: 0; overflow-wrap: anywhere; }
 .ai-session-head h2:focus-visible, .ai-asks > h3:focus-visible, .ai-ask-title:focus-visible { outline-offset: 2px; }
 /* Focus rings stay inside their own box, so none is cut by a scrolling box or covers a neighbour. */
-.ai-row:focus-visible, .ai-stream:focus-visible, .ai-text:focus-visible, .ai-command pre:focus-visible, .ai-more > summary:focus-visible, .ai-quote-more:focus-visible { outline-offset: -2px; }
+.ai-row:focus-visible, .ai-stream:focus-visible, .ai-text:focus-visible, .ai-command pre:focus-visible, .ai-more > summary:focus-visible { outline-offset: -2px; }
 .ai-session-detail { max-width: 78ch; margin-top: var(--s-1); color: var(--text-muted); font-size: var(--fs-sm); }
 .ai-facts { display: grid; gap: var(--s-2); margin-top: var(--s-3); }
 .ai-facts > div, .ai-ask-facts > div { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: var(--s-1) var(--s-3); align-items: baseline; font-size: var(--fs-sm); }
@@ -574,8 +574,6 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-quote { margin: var(--s-1) 0 0; color: var(--text-muted); font-style: italic; overflow-wrap: anywhere; }
 .ai-quote::before { content: "“"; }
 .ai-quote::after { content: "”"; }
-.ai-quote[data-clamped=true] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.ai-quote-more { margin-top: var(--s-1); padding: 0; border: 0; color: var(--accent); background: none; font-size: var(--fs-xs); font-weight: 600; text-decoration: underline; text-underline-offset: .19em; }
 .ai-said-note { margin-top: var(--s-2); color: var(--text-muted); font-size: var(--fs-xs); }
 .ai-choices { margin: var(--s-1) 0 0; padding-inline-start: 1.1rem; color: var(--text-muted); overflow-wrap: anywhere; }
 .ai-choices q { font-style: italic; }
@@ -959,7 +957,7 @@ span.ai-agent-data { display: inline-block; max-width: 100%; vertical-align: top
 /* Tap targets (docs/design/ui/review-phase-11.md): every control is at least 24 CSS pixels high and wide.
    Buttons that read as links, disclosure summaries and links that stand on a line of their own were 15 to 21 pixels high. */
 details summary { padding-block: .2rem; }
-.st-link, .timeline-jump, .hn-jump, .ai-delegate-jump-link, .ai-quote-more, .route button, .document-line-link { min-height: 1.5rem; }
+.st-link, .timeline-jump, .hn-jump, .ai-delegate-jump-link, .route button, .document-line-link { min-height: 1.5rem; }
 .section-heading > a, .ai-draft-settings, .hn-fix-link a, .timeline-annotations a { display: inline-block; padding-block: .15rem; }
 .hn-fix-link a { padding-block: .3rem; }
 a.row-title { padding-block: .12rem; }

@@ -198,6 +198,8 @@
     const lostCard = asks.querySelector(".pg-approval-list > li");
     check(lostCard.dataset.state === "restarted" && lostCard.querySelector(".pg-approval-gone").textContent.includes("Approving it runs nothing") && lostCard.querySelector("button").getAttribute("aria-label") === "Copy the command: agentflow plugin approve " + opID
       && P.pluginApprovals({open:[goneAsk]})[0].restarted === true && P.pluginApprovals({open:[asked]})[0].restarted === false,"the card does not say that the daemon restarted: " + lostCard.textContent);
+    // The card does not say above it that the write runs after an approval.
+    check(asks.querySelector("h3").textContent === "Left behind by a daemon restart" && asks.querySelector('[data-part="approvals-lead"]').hidden,"a restarted request stands under \"Waiting for your approval\": " + asks.textContent.slice(0,200));
     const lostPanel = [...byID("approval-open").children].find(node => !node.querySelector("[data-part=plugin]").hidden);
     check(lostPanel.querySelector('[data-fact="status"]').textContent === "Daemon restarted" && lostPanel.querySelector("[data-part=plugin]").textContent.includes("Approving it runs nothing")
       && byID("approval-count").textContent === "1 waiting","the Approvals panel does not say that the daemon restarted: " + lostPanel.textContent + " | " + byID("approval-count").textContent);
@@ -206,6 +208,7 @@
     check(!said().includes("waits for your approval"),"a restarted request was announced as waiting: " + said());
     await post("emit",delta(27,"approval.resolved",[entry("approvals",{open:[agent],recent:[]})]));
     await until(() => asks.hidden,"the restarted approval stayed on the card");
+    check(asks.querySelector("h3").textContent === "Waiting for your approval","the card's heading did not go back");
 
     // held (#288, D7): the personal config.yml cannot be read. A notice says so in Agentflow's words; what Agentflow reported,
     // which can quote the file, is data in a box of its own; and no card guesses whether a plugin is enabled.
@@ -216,6 +219,7 @@
     check(byID("plugins-held-title").textContent.startsWith("Your personal config.yml cannot be read.") && byID("plugins-held-reason").textContent === heldText && !byID("plugins-held").querySelector("b")
       && byID("plugins-held-reason").localName === "pre" && getComputedStyle(byID("plugins-held-reason")).borderTopStyle === "dashed" && byID("plugins-held").getAttribute("aria-labelledby") === "plugins-held-title","the held notice is wrong: " + byID("plugins-held").textContent);
     check(shows("ci-notify","enabled") === "On or off: not known" && shows("friday-freeze","enabled") === "On or off: not known","a card guesses whether its plugin is enabled: " + shows("ci-notify","enabled"));
+    check(!byID("plugins-summary").textContent.includes("turned off"),"the summary counts plugins as turned off while nobody knows: " + byID("plugins-summary").textContent);
     check([...byID("plugins-list").querySelectorAll('[data-part="settings"]')].every(link => link.hidden || (link.textContent === "Open its settings" && !link.classList.contains("primary"))),"a card offers to enable a plugin while nobody knows whether it is enabled");
     await until(() => said().includes("Your personal config.yml cannot be read"),"the held state was not announced: " + said());
     await post("emit",delta(29,"config.layer.changed",[entry("plugins",plugins(base()))]));

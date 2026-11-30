@@ -40,12 +40,14 @@ window.AgentflowAudit = (() => {
     }
     return {top,bottom,left,right};
   }
+  // The box a control is pinned in: an ancestor that sticks to the window's edge, or null. Two controls are
+  // compared when they are in the same box, or both in none.
   function pinned(node) {
     for (let at = node; at && at !== document.body; at = at.parentElement) {
       const position = getComputedStyle(at).position;
-      if (position === "sticky" || position === "fixed") return true;
+      if (position === "sticky" || position === "fixed") return at;
     }
-    return false;
+    return null;
   }
   const disabled = node => !!node.closest(":disabled,[aria-disabled=true]");
 
@@ -162,8 +164,8 @@ window.AgentflowAudit = (() => {
     for (let i = 1; i < tabbable.length; i++) {
       const a = seenAt(tabbable[i - 1]), b = seenAt(tabbable[i]);
       // A control scrolled out of its list has no place on the page to compare, and neither has one in a bar
-      // that sticks to the window's edge: where it is drawn depends on the scroll position.
-      if (a.bottom - a.top < 1 || b.bottom - b.top < 1 || pinned(tabbable[i - 1]) || pinned(tabbable[i])) continue;
+      // that sticks to the window's edge, when the other control is not in that bar: where the bar is drawn depends on the scroll position.
+      if (a.bottom - a.top < 1 || b.bottom - b.top < 1 || pinned(tabbable[i - 1]) !== pinned(tabbable[i])) continue;
       // Going back up without moving to a later column, or back left on one line.
       const up = b.bottom <= a.top + 1 && b.left <= a.left + 1;
       const back = b.right <= a.left + 1 && b.top < a.bottom - 1 && b.bottom > a.top + 1;

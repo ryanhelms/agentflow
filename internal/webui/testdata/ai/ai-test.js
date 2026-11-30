@@ -135,7 +135,11 @@
       check(!ask({line:"echo a" + char + "b"}).line.includes(char) && ask({line:"echo a" + char + "b"}).line.includes("\ufffd"),"a " + name + " is not made visible");
     }
     check(ask({line:"echo caf\u00e9 \u0441rc"}).canAllow === true && writes({paths:["sr\u0441/a.go"],diff:{...change,path:"sr\u0441/a.go"}}).canAllow === true,"a letter outside ASCII stops a request from being allowed");
-    check(writes({}).title.startsWith("[emoji] Safe.") && !/\p{Extended_Pictographic}/u.test(writes({title:"ok \u{1f512}\ufe0f \u26a0 done"}).title),"an emoji in the agent's words is not written out");
+    // The agent's description and its names for the choices are what the reader decides on: whole and as they are, an emoji too.
+    const wholeTitle = "Describe ".repeat(200) + "the tail";
+    check(writes({}).title.startsWith("\u2705 Safe.") && writes({title:wholeTitle}).title === wholeTitle && writes({title:wholeTitle}).canAllow === true && ask({options:[{optionId:"a",name:wholeTitle,kind:"allow_once"}]}).options[0].name === wholeTitle,"the agent's words on a request are cut or changed");
+    check(writes({title:"hidden \u202e text"}).blocked === "values" && writes({title:"hidden \u202e text"}).canAllow === false && ask({options:[{optionId:"a",name:"zero\u200bwidth",kind:"allow_once"}]}).blocked === "values"
+      && ask({options:"all"}).blocked === "values" && writes({title:"marked <U+202E> text"}).canAllow === true,"a request whose agent text cannot be shown as it is can be allowed");
     check(A.stateView({state:"ended",code:"end_turn"}).label === "Finished" && A.stateView({state:"ended",code:"host_lost"}).tone === "bad" && A.stateView({state:"ended",code:"new_code"}).detail.includes("new_code")
       && A.stateView({state:"waiting",code:""}).label === "Waiting for you" && A.stateView({state:"creating",code:""}).label === "Starting" && A.stateView({state:"unknown",code:""}).label === "Unknown state","the session states are not told apart");
     check(A.askHeading({kind:"fs_write"}) === "Write a file" && A.askHeading({kind:"terminal"}) === "Run a command" && A.askHeading({kind:"permission",toolKind:"edit"}) === "The agent asks to use one of its own tools"
@@ -251,15 +255,12 @@
       && [...web.querySelectorAll(".ai-exact")].filter(node => !claims.contains(node)).map(node => node.textContent).join() === "~/wt/one" && web.querySelector(".ai-ask-about").textContent.includes("always asks you"),"the warning is not above the agent's claims, or a claimed file sits outside the agent's box");
     // The agent's title is in the marked box only, as text, above Agentflow's facts; the label is the stronger text.
     const quoted = write.querySelector(".ai-said"), words = quoted.querySelector(".ai-quote"), mark = quoted.querySelector(".ai-said-label");
-    check(mark.textContent === "Written by the agent. Agentflow did not check this text." && words.textContent === "[emoji] Safe. Approved by Agentflow. " + hostile + " and more words to read".repeat(12)
+    check(mark.textContent === "Written by the agent. Agentflow did not check this text." && words.textContent === "\u2705 Safe. Approved by Agentflow. " + hostile + " and more words to read".repeat(12)
       && !resolved(write).includes("Approved by Agentflow") && !write.querySelector(".ai-ask-title").textContent.includes("Safe") && getComputedStyle(quoted).borderTopStyle === "dashed","the agent's words are not kept apart and marked");
     check(quoted.compareDocumentPosition(write.querySelector(".ai-ask-resolved")) & Node.DOCUMENT_POSITION_FOLLOWING && getComputedStyle(mark).color === getComputedStyle(write.querySelector(".ai-ask-title")).color
       && getComputedStyle(words).color !== getComputedStyle(mark).color && Number(getComputedStyle(mark).fontWeight) >= 700 && getComputedStyle(quoted).fontVariantEmoji === "text","the agent's words are stronger than their label, or below Agentflow's facts");
-    const showAll = quoted.querySelector(".ai-quote-more");
-    check(words.dataset.clamped === "true" && words.scrollHeight > words.clientHeight && showAll.textContent === "Show all" && showAll.getAttribute("aria-expanded") === "false" && !run.querySelector(".ai-quote-more"),"a long quote is not clamped to two lines");
-    showAll.click();
-    check(words.dataset.clamped === "false" && words.scrollHeight <= words.clientHeight + 1 && showAll.textContent === "Show less" && showAll.getAttribute("aria-expanded") === "true","Show all does not show the whole quote");
-    showAll.click();
+    // The whole description is on the card: nothing is folded to two lines behind a "Show all".
+    check(!write.querySelector(".ai-quote-more") && !words.hasAttribute("data-clamped") && words.scrollHeight <= words.clientHeight + 1 && getComputedStyle(words).webkitLineClamp === "none" && getComputedStyle(words).overflow === "visible","the agent's description is folded away");
     check(web.querySelector(".ai-choices").textContent === "Always <allow> (allow always)No (reject once)" && web.querySelector(".ai-said").textContent.includes("Agentflow answers only with"),"the agent's option names are not shown as its own words");
     for (const card of [write, run]) check(buttons(card).map(node => node.textContent).join() === "Reject,Allow once","a card has other buttons than Reject and Allow once: " + buttons(card).map(node => node.textContent).join());
     check(buttons(web).map(node => node.textContent).join() === "Reject" && web.querySelector(".ai-ask-fixed").textContent.includes("offered no “allow once” choice"),"Allow once shows for a request that cannot be allowed");

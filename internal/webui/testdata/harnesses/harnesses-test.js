@@ -409,15 +409,22 @@
     // not folded into "and N more changes".
     location.hash = "#harnesses";
     await until(() => !byID("page-harnesses").hidden,"the Harnesses page did not reopen");
-    const shared = harness("goose",{name:"goose",state:"incompatible",code:"ambiguous_name",version:"0.9",registry_version:"1.14.0",fix:undefined});
-    await post("emit",snapshot(15,[entry(state([gemini,claude,codex,shared]))]));
-    await until(() => Boolean(card("goose")) && Boolean(card("claude-acp")),"the harnesses did not come back");
-    check(part("goose","fix").querySelector(".hn-fix-text").textContent.startsWith("Its command is a common program name") && part("goose","fix").textContent.includes("Agentflow does not start it")
-      && shows("goose","status") === "Incompatible","ambiguous_name has no text of its own: " + part("goose","fix").textContent);
+    // As the daemon sends it (internal/harness): an earlier probe answered, the version does not match the registry's,
+    // and the fix text is Agentflow's own. "noText" is the same kind of harness from a daemon that sends no fix text.
+    // What a card says outside its closed "Detection details", which list the state's code for support.
+    const outside = key => { const copy = card(key).cloneNode(true); copy.querySelectorAll("details").forEach(node => node.remove()); return copy.textContent; };
+    const sharedFix = "`goose` is a common program name, and the program at /usr/local/bin/goose reported version 0.9, not goose's version 1.14.0, so agentflow does not start it. If it is goose, allow it with a personal harness override for goose that names the command `goose` (Harness overrides on the Settings page).";
+    const shared = harness("goose",{name:"goose",state:"incompatible",code:"ambiguous_name",version:"0.9",registry_version:"1.14.0",probe:{status:"cached",code:"ok",probed_at:at(-3600000),duration_ms:80},fix:{text:sharedFix,url:"https://github.com/block/goose"}});
+    const noText = harness("nova",{name:"Nova",state:"incompatible",code:"ambiguous_name",version:"24.1",registry_version:"0.8.2",probe:{status:"cached",code:"ok",probed_at:at(-3600000),duration_ms:80},fix:undefined});
+    await post("emit",snapshot(15,[entry(state([gemini,claude,codex,shared,noText]))]));
+    await until(() => Boolean(card("goose")) && Boolean(card("nova")) && Boolean(card("claude-acp")),"the harnesses did not come back");
+    check(part("goose","fix").querySelector(".hn-fix-text").textContent.includes("is a common program name") && part("goose","fix").querySelector(".hn-fix-text").textContent.includes("so Agentflow does not start it")
+      && shows("goose","status") === "Incompatible" && !outside("goose").includes("ambiguous_name"),"ambiguous_name shows its code outside Detection details, or no text: " + outside("goose").slice(0,700));
+    check(part("nova","fix").querySelector(".hn-fix-text").textContent.startsWith("Its command is a common program name") && !outside("nova").includes("ambiguous_name"),"ambiguous_name without fix text has no sentence of its own: " + card("nova").textContent.slice(0,500));
     byID("live-announcer").textContent = "";
     await post("emit",delta(16,"config.layer.changed",[entry({detector:false,registry,auto_probe:true,harnesses:[],checked_at:""})]));
     await until(() => said() !== "","the stopped detection was not announced");
-    check(said().startsWith("Harness detection stopped. ") && said().endsWith("and 2 more changes."),"\"Harness detection stopped\" is folded away: " + said());
+    check(said().startsWith("Harness detection stopped. ") && said().endsWith("and 3 more changes."),"\"Harness detection stopped\" is folded away: " + said());
   } catch (error) {
     result = error.stack || error.message;
   }
