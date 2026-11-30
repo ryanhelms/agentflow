@@ -19,6 +19,8 @@ Phase gates:
 | 9 | #177 (contract #169, issue #168) | `develop-p9` at `1afc947` | with the fake ACP agent only. Live: unlisted target and usage refusals, account-layer refusals for delegate and review, the running cap, a compare dry run, two harnesses compared end to end with diffs and the unasked warning, tests and discard refused for an agent, a second compare cancelled, nothing written to the real homes. Delegation, review results, compare tests and discard are shown by Go tests only | PR #177: lanes 9.1 to 9.4. Gate on 2026-11-28: security reviews of each lane and repeated rounds on the safe git code, the last with no security findings; Fable design reviews of both views and of the unasked warning; `make e2e` 56/56 and the demo on `a3df711` (the cancel step was refused `limit_rate` after repeated demo runs and passed on `c62d80f`); `make check` on `a3df711` failed only in the known flaky test #165, which passed 5 times on rerun; CI passed. The demo found two bugs, fixed before the merge: safe git refused everything with Apple git, and a kept compare blocked the next one with the same harness. Not run: a real harness, a delegation into a real repository, a person running compare tests or discard, the console against a live daemon, Windows, fish; per-row safe git skips are not visible in CI output. Done: promoted to `main`, released as v0.64.0 on 2026-11-28; the build attestation verified and a clean first install succeeded |
 | 10A | none: the lanes merged into `develop` one at a time (contract #185, issue #184) | `develop-p10a` at `2d19c32` | with the fake ACP agent only. Live from an agent session: `ai work commit` returns a package and starts nothing; a cancelled session is resumed after a piped confirmation (2 updates replayed, 1 request denied); `ai draft commit` is `feature_off`; `ai draft` and `ai work` are refused `primary_checkout`. The `idle` state and the follow-up turn did not run live: the account's config sets no `ai.sessions.stay`, which lowers it to 0 under a temporary home. Go tests cover them | Lanes 10A.1 to 10A.4: #197, #198, #199, #200, with #190, #191, #192, #194 and #195. #183 (settings follow the selected providers) is in the same release. Gate on 2026-11-28: Opus security reviews of the lanes and an Opus design review of the panel, whose findings were fixed before each merge; `make check` and `make e2e` 69/69 on `2d19c32`; CI passed. Not run: a real harness, a person's routed draft or the console against a live daemon, `New` sessions outside tests, Windows, fish. Both real adapters take a second prompt and offer `loadSession`, read from their published source, never run. Done: promoted to `main`, released as v0.65.0 on 2026-11-28; the build attestation verified, a clean first install succeeded and `agentflow update` from v0.64.0 worked. |
 | 10B | none: the lanes merged into `develop` one at a time (contract #211, amendments #214, #216 and #230) | `develop-p10b` at `40657f7` | with the fake ACP agent only. Live: setup and demo steps 1 to 5 and 8 to 12; steps 6 and 7 are refused `feature_off_account`, as the table says. Standup, EOD and CI drafts, CI log tails, the CI fix asking before writes, timeline usage and the console views are shown by tests only. Two differences from the table: step 4a prints the summary and ends `cancelled` instead of `needs_confirmation`; step 10, `ai usage` shows no context use (its rows carry none) | Lanes 10B.1 to 10B.5 and the redaction fix #221. Gate on 2026-11-29: security reviews of each behaviour PR and design reviews of the views, whose blockers were fixed before each merge; `make check` and `make e2e` 81/81 on `4d9d9d7`; CI passed. Security checklist: items 1 to 6 hold, with clauses untested (below); item 7 does not hold as written, because `make e2e` reads the default flow map from GitHub, as it did before this phase. Not run: a real harness, a real GitHub repository for CI triage, the console against a live daemon, Windows, fish. Done: promoted to `main`, released as v0.66.0 on 2026-11-29; the release verified, a clean first install succeeded and `agentflow update` from v0.65.0 worked. |
+| 10B point release | #257 (with #241) | `develop-p10b.1` at `b2e02ee` | none | Done: released as v0.67.0. Releases v0.61.0 to v0.66.0 could leave part of a permission request out of what a person read (text after a terminal escape sequence, and long values). |
+| 11 | none: the lanes merged into `develop` one at a time (issues #234 to #237, #266 to #268 and #291 to #294) | `develop-p11` at `9ac7777` | with the fake ACP agent only, on a build with the same code as the tag. Live: steps 1, 4, 5, 6, 7 and 8 passed. Step 2 did not run as written (below). Step 3 is Go tests only. Step 9 is CI's goreleaser job (goreleaser is not installed here), which used no `develop-p*` tag. Step 10 passed | Gate on 2026-11-30: `make check` three times in a row with browser tests on, `make soak` at full scale, `make e2e` 108/108, security reviews and design reviews with blockers fixed. Done: released as v0.68.0 on 2026-11-30; the build attestation verified, a clean first install succeeded and `agentflow update` from v0.66.0 worked. See "Phase 11 results". |
 
 Lanes:
 
@@ -81,10 +83,18 @@ Lanes:
 | 10B.3 | Session history and search | S | #206 | #212, #217 | done |
 | 10B.4 | Harness definition sharing; usage ledger, audit line and timeline; its own PR making switching a harness on person-only (step 1: `settings.Save` tells a person from an agent; stop if no; after #183) | S | #207 | #215, #222, #225, #226, #228 | done |
 | 10B.5 | History, reports and usage views | F | #208 | #223, #227 | done |
-| 11.1 | Soak tests: retention, overflow, many worktrees, fsnotify limits and polling fallback, concurrent writers | O | | | pending |
-| 11.2 | `make e2e` coverage for the new MCP tools, hooks socket and AI commands against the fake agent | S | | | pending |
-| 11.3 | README, `docs/`, blueprint capability table and skills audit; `TestEveryUIPanelIsEventDriven` | S | | | pending |
-| 11.4 | Full UI review across every page: consistency, accessibility, light and dark | F | | | pending |
+| 11.1 | Soak tests and the event core | O | #234 | #249, #255, #256 | done |
+| 11.2 | `make e2e` coverage for the new MCP tools, hooks and AI commands against the fake agent | S | #292 | #296 | done |
+| 11.3 | README, `docs/`, blueprint and skills audit; `TestEveryUIPanelIsEventDriven` | S | #293 | #297, #304 | done |
+| 11.4 | Full UI review across every page | F | #291 | #299, #301 | done |
+| 11.5 | AI sessions and drafts | O | #235 | #248, #257, #265 | done |
+| 11.6 | Boundary, harness, plugin, hooks and invoker hardening | O | #266 | #270, #276, #280, #284, #286, #287, #290 | done |
+| 11.7 | Settings, console routes and projections | O | #267 | #271, #275, #278, #282, #285, #288, #289 | done |
+| 11.8 | Launchers, repository workflow, release and CI | O | #236 | #246, #247, #254, #261 | done |
+| 11.9 | Flaky tests | O | #237 | #253, #262 | done |
+| 11.10 | Safe git, compare and discard | O | #268 | #272, #274, #279, #281, #283 | done |
+| 11.11 | Reserve for what the soak tests find | O | | | not started: no soak issue was filed |
+| 11 follow-ups | Review leftovers, late security and leak fixes, test time | O | #294 | #295, #298, #300, #302, #303 | done |
 
 Phase 11 hardening backlog (found in phase 5, left for 11.1):
 
@@ -169,3 +179,48 @@ Phase 11 backlog (from phases 10A and 10B; the notes above give more detail):
 - The CI `no_github` message blames a missing `origin` on GitHub for other causes too.
 - Open question for the owner: should the primary checkout also refuse `ai review` and `ai compare`?
 - Open question for the owner: should enabling a plugin that adds a harness require a person?
+
+Phase 11 results (2026-11-30). The lists above that were left for phase 11 are settled here: what is not named below was fixed. The ADR's "Phase 11 inventory" gives each item.
+
+Gate and demo:
+
+- `make soak` at full scale passed (macOS, 18 cores): bus 26 s, bus/store 171 s, watch 203 s, webui 13 s, aisession 50 s.
+- Demo step 2 was wrong as written: `agentflow start` has no `--json` flag and is refused without a task provider, which the demo repository has not got. Go tests cover the start point. The missing flag is a gap against the CLI rule and is a follow-up. The demo also needed `personal:worktree.root=` and an `ai harnesses --probe` before `ai run`.
+- The third of the first three `make check` runs failed on `TestUsageLedger`, which matched the cost digits inside a timestamp; fixed in #304 and the three runs repeated.
+
+Fixed late, found by the phase's reviews and tests:
+
+- Releases with AI sessions, v0.61.0 through v0.67.0, cut a permission request's description at 512 bytes with no mark, removed hidden characters from it and redacted it (option names cut at 128); the console also showed two lines of it until asked. For a harness's own tool the description can be the only account of the action. Fixed in #302 and #301. The description is no longer redacted in the request record or the MCP result, as for the command line since v0.67.0.
+- A terminal command that exited quickly could leave its child process running after the session (#303; never released).
+
+Grants outside lane ownership: 11.8, `adapters/codex/plugin-mcp.json`, `internal/setup/launchers.go`, `testdata/stock/v0.61.0/` and the launch files; 11.6, `app.go` gate construction for the account's `approval_window` (#286); 11.7, `JournalRecord.DaemonRestarted` (#288); 11.4, the AI projection's session `feature` (#301); coordinator, `scripts/e2e-claude.sh`, which no longer lets a run fetch the release policy (#296; earlier runs did, with the owner's `gh`).
+
+Coordinator readings:
+
+- An empty `secops` findings list counts as loosening (R36).
+- The repository boundary refuses unreadable or too deeply nested command lines, more than 64 git-lookup folders, more than 1024 `cd` and more than 256 KiB (#270).
+- An `includeIf` outside a new worktree is treated as a direct entry. Every `ai` write is refused in another repository.
+- Q5 is narrower than asked: ASCII and a closed Latin set. Greek, Cyrillic and CJK names still ask; matching them needs `golang.org/x/text`.
+- Q6: the personal layer cannot add a mode. An over-cap template object fails like an over-cap string. A request without a host ID is refused.
+- After a host rename, plain `agentflow ui` starts a second console.
+- A compare keeps the state `testing`; lowering `test_timeout` during a run can end it early. Unparseable compare records are listed as invalid in every repository, without a cap.
+- R37 reserved names: bob, cline, cortex, goose, muse, nova. A person enabling an override an agent offered counts as that person's choice and skips the check.
+- The deny list for plugins has only the seven names of R38.
+- The claude signed-out line was never checked against the real CLI. #242 is only partly closed.
+
+Known limits, not fixed:
+
+- A value padded with spaces can wrap in a terminal onto rows that look like agentflow's own, the command line included.
+- Options past the eighth are not shown, although Allow once can pick one when an earlier allow-once has no ID. A request that carries no title shows none, even if an earlier tool call did. A request for a harness's own tool does not show the tool's raw input, and what real adapters put in each is unverified.
+- Very large requests cost seconds and memory. Diff paths can pile up across updates (not reproduced; it fails closed without saying so).
+- Settings: `sameFolderSince(nil)` accepts a home later created as a link; a reader can block on a swapped FIFO; R36 ignores an empty findings list in provider definitions.
+- Terminal rules match the program name as typed. A failed plugin removal leaves `.removing-*`. A panicking write without `AuditByInvoker` gets no outcome audit line. `pre-bash` does not check AI attribution (the `commit-msg` hook strips it), and a quoted `-m "a""$(b)"` validates only the first part.
+- The plugins `held` line can quote a fragment of `config.yml`. The daemon holds its lock during each event-store retry. The updater fetches the release policy even with `AGENTFLOW_NO_UPDATE`. The `make e2e` doctor step asks a running console for its status.
+- CI runs `scripts/check-agent-docs.sh` but not the new link check. No code reads `atlassian.email`.
+- Console: no forced-colours or screen-reader pass; right-to-left folders outside the workspace picker and names inside sentences are not direction-isolated; the page cannot show a draft part's text before Send, or know which words of a command a model wrote; a person's running follow-up turn cannot yet say whether it is draft work; the Configuration editor uses fixed sizes; the delegated view, Providers, Autonomy and the drafts list were not reviewed as pictures. The full table is in `docs/design/ui/review-phase-11.md`.
+
+Deferred from the inventory, with the ADR's reasons: P5.8, P5.13, P5.15, CU.2, CU.3 (an owner task: claim the `@agentflow` npm name), CU.4, P8.2, P8.4, P8.9, P9.7, P9.8, P9.9, P9.13, P9.14, P9.17, P9.19, A.9, #119.2, #119.6, #141.12.
+
+Issues left open: #242 (partly fixed), #243, #244 and #251 (Windows failures); #238 (pull request #240) and #258 (pull request #259), which are other sessions' work and were not part of the program. #259 also has an unfixed review blocker: it reads its opt-in from the uncommitted working copy.
+
+Next, outside the program: the breaking change to provider defaults, which waited for this release.
