@@ -28,7 +28,9 @@ Only the checks of HEAD's exact commit, in the GitHub repository of the remote n
 
 1. agentflow refuses before it reads anything when:
    - there is no remote named `origin` on GitHub (`no_github`); no `gh` is looked up
-     and no request is made;
+     and no request is made. The message names the cause: the code-hosting provider
+     is not GitHub, the remotes could not be read, there is no `origin`, or `origin`
+     is not a GitHub.com repository;
    - HEAD is not the commit of `origin/<branch>` (`not_pushed`), because the checks
      would be another commit's.
 2. It lists the commit's check runs and keeps those that ended `failure`, `timed_out`

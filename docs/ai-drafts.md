@@ -36,6 +36,11 @@ agentflow ai draft commit                     # asks you to confirm, then waits 
 agentflow ai draft pr --json                  # the draft as JSON
 ```
 
+`--dry-run` sends nothing and starts nothing. When `AGENTFLOW_HOME` is a temporary home
+and your own account's home routes the feature to another harness, a real draft is
+refused (`feature_off_account`); the dry run still shows the manifest and names that
+refusal at its end (`would_refuse` in JSON).
+
 `--ai` on `commit`, `pr`, `ac`, `task create` and `review reply` makes a draft and
 then runs that command's normal flow after you accept it. It is for a person at a
 terminal only.
@@ -374,7 +379,9 @@ other write follows from it.
 With `--send`, after the findings are shown, agentflow sends them to the `ai run`
 session active in the worktree as its next turn, through `ai send`: its summary and
 question, your autonomy for `ai.run`, its audit line and events. The findings are fenced
-as data with an instruction to check each one, and cut to fit `ai send`'s 4 KiB. The reviewer stays a separate harness: a review by the
+as data with an instruction to check each one, and cut to fit `ai send`'s 4 KiB. When
+findings do not fit, the turn says how many were left out and that you can read them
+all with `agentflow ai status SESSION`, and agentflow prints the same. The reviewer stays a separate harness: a review by the
 session that wrote the change would not be a second opinion. Nothing is sent with no
 active session, to a delegated or compare session, or when you answer no. In a session
 you started the findings run under your allow rules, so they can make it write without
