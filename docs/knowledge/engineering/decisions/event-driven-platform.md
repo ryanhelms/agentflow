@@ -7841,7 +7841,7 @@ Each lane's criteria are tests or commands that pass or fail. "Test" means a Go 
 - P5.11: a test terminal whose leader exits while a child runs: ending the lost session kills the child. A group with no member left that has the session's recorded session ID is not signalled.
 - P5.14: a name holding the literal text `<U+202E>` is shown differently from one holding U+202E.
 - P5.16: agent text that starts with a transcript marker is printed with that marker escaped; the foreground prompt flushes pending input before it reads.
-- P8.3 (Q8): `ai draft --dry-run` under a temporary home returns the manifest with a note that a real draft would be refused `feature_off_account`, and starts nothing.
+- P8.3 (Q8): `ai draft --dry-run`, and `agentflow_ai_draft` with `dry_run: true`, under a temporary home return the manifest with a note that a real draft would be refused `feature_off_account`, and start nothing.
 - P8.7: a test per printed command form (POSIX shell, PowerShell) pastes it into the shell's own parser (`sh -n`; PowerShell only on Windows CI) and gets the same arguments back.
 - A.1: each stored transcript item carries its turn number and requester (`person`, `agent`, `console`).
 - A.2: a dropped queued turn is written to the session store with its reason.
@@ -7859,7 +7859,7 @@ Each lane's criteria are tests or commands that pass or fail. "Test" means a Go 
 **11.6 Boundary, harness, plugin, hooks and invoker**
 
 - P5.1: a table test of wrappers with value options (`nice -n 5`, `sudo -u x`, `xargs -I {}`, `timeout -s KILL 5`, `env -S`, `command -p`) followed by a cross-repository `git push`: every one is refused.
-- P5.9 (Q5): `docs/café.md` under an allow rule does not ask; mixed-script, hidden, bidirectional and non-NFC names still ask `unicode_name` (table test).
+- P5.9 (Q5): `docs/café.md` under an allow rule does not ask; mixed-script, hidden, bidirectional and non-NFC names still ask `unicode_name`, and so do `.agentﬂow/config.yml` (U+FB02) and `id_rſa` (U+017F) (table test).
 - P5.10 (Q6): with an account home stricter than the session home, the effective `keep_days`, `keep_transcripts`, `approval_window` and `sessions.modes` are the account's (a table test per key).
 - #119.3: a probe or plugin process group whose leader was reaped is not signalled unless a member is still the launched process's descendant.
 - Q1: in the primary checkout `ai review` (with `--dry-run` and `--send` too) and `agentflow_ai_review` are refused `primary_checkout` before anything is sent; `ai compare` still works there (a test each). The README lines on the primary checkout are updated.
@@ -8120,6 +8120,8 @@ Then:
 **Readings the contract takes** (not the owner's words):
 
 - **Q1.** The refusal covers what the phase 10A draft refusal covers: `--dry-run` and the MCP tool too, and `ai review --send`.
+- **Q5.** One script and NFC are not enough. macOS opens `.agentﬂow` (the fl ligature) as `.agentflow` and `id_rſa` (long s) as `id_rsa`, and both spellings are Latin and in NFC (phase 7 integration amendment 27). A name the file system could read as another name still asks.
+- **Q8.** It covers `agentflow_ai_draft` with `dry_run: true` too (CLI and MCP parity). It does not cover `ai review`: Q4 keeps phase 9's R2.
 - **Q7.** 10 MB means 10 MiB, as this contract counts its other byte limits. The check comes before each append. A link or non-regular file at `audit.log` gets no line, where today a link is written through. When rotation fails, keeping the line comes before keeping the size.
 
 **Who reads `audit.log`** (searched on `develop` at `7582658`). No production code reads it: `appendAudit` in `internal/policy` writes it, and tests read it. `internal/watch` ignores `audit.log.1` as it ignores `audit.log`. People read it, to find the line of an operation ID. After a rotation that line may be in `audit.log.1`, or gone.
@@ -8149,12 +8151,12 @@ Rows 1 to 11 are additive. Rows 12 to 18 come from the owner's answers: 13 and 1
 | 10 | Phase 6 detection | `incompatible` for an ambiguous name whose version does not match (R37) | 11.6 |
 | 11 | Plugin harness rules | the remote and container deny list (R38) | 11.6 |
 | 12 | `audit.log`, every phase that writes it (the line count per call is unchanged) | rotated at 10 MiB to `audit.log.1`; older lines are deleted; a link or non-regular file is not written to (Q7) | 11.6 |
-| 13 | Phase 7 permission chain, `unicode_name` | a single-script NFC name passes under an allow rule (Q5) | 11.6 |
-| 14 | Phase 9 second opinion; 10A amendment row 8 | `ai review` is refused `primary_checkout`; `ai compare` stays as released (Q1) | 11.6 |
-| 15 | Phase 5 plugin enabling; phase 10B R32 | only a person enables a plugin that adds a harness, else `needs_person` (Q2) | 11.7 |
+| 13 | Phase 7 integration amendment 27, `unicode_name` | a single-script NFC name passes under an allow rule, unless the file system could read it as another name (Q5) | 11.6 |
+| 14 | Phase 9 second opinion; "Phase 10A every AI operation", its `Second` row and 10A amendment 8 | `ai review` is refused `primary_checkout`; `ai compare` stays as released, whatever those texts say of it (Q1) | 11.6 |
+| 15 | Phase 5 install step 6 and decision 2; phase 10B R32 | only a person enables a plugin that adds a harness, else `needs_person` (Q2) | 11.7 |
 | 16 | `hook pre-bash` through the launchers | exit 2 when the launcher cannot run agentflow (Q3) | 11.8 |
-| 17 | Phase 7 account layer | the account's stricter `keep_days`, `keep_transcripts`, `approval_window` and `sessions.modes` win, so sessions and transcripts can be deleted sooner (Q6) | 11.6 |
-| 18 | Phase 8 account layer | `ai draft --dry-run` is not refused `feature_off_account`; a real draft still is (Q8) | 11.5 |
+| 17 | Phase 7 integration amendment 39 (the account layer) | the account's stricter `keep_days`, `keep_transcripts`, `approval_window` and `sessions.modes` win, so sessions and transcripts can be deleted sooner (Q6) | 11.6 |
+| 18 | "Phase 8 configuration keys" (account layer) and Phase 8 integration amendment 12 | `ai draft --dry-run`, and `agentflow_ai_draft` with `dry_run: true`, are not refused `feature_off_account`; a real draft still is, and `ai review` (phase 9 R2) is unchanged (Q8) | 11.5 |
 
 No existing MCP tool, tool input, CLI flag or output field changes meaning or goes away. No compatibility contract in `AGENTS.md` changes. Q3 changes only what `hook pre-bash` does when the launcher cannot run agentflow. Q1 takes away a released use without changing a listed contract, so by the reasoning of "Phase 10A compatibility" (answer 9) it needs no `!`. `audit.log` is on no list. No new dependency.
 
@@ -8183,3 +8185,4 @@ The contract rests on reading the code on `develop` at `40657f7`. Nothing was ru
 - That `/usr/bin/getent` exists wherever NSS accounts are used (11.8, #141.3). Without it the Go side keeps today's behaviour and warns.
 - That the full-scale soak budgets hold on CI-class machines; they are set for a laptop.
 - That `audit.log` rotation behaves on Windows (11.6): renaming a file another process holds open can fail there, 0600 has no meaning there, and `windows-go` does not run `internal/policy`.
+- That 11.6 can tell NFC and folded names apart (Q5) with no new dependency: Go's standard library has no normalization, and `golang.org/x/text` is in neither `go.mod` nor `go.sum`. If it cannot, it stops and reports, and every non-ASCII name keeps asking.
