@@ -16,6 +16,7 @@ import (
 	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/gitx"
 	"github.com/ryanhelms/agentflow/internal/policy"
+	"github.com/ryanhelms/agentflow/internal/tasktemplate"
 )
 
 const repoConfigPath = ".agentflow/config.yml"
@@ -43,7 +44,7 @@ const AutoTicketCreateRepository = "ryanhelms/agent-commander"
 //
 // The lower of the ceilings applies. It is resolved on every call, so a
 // long-lived MCP session sees a local or remote revocation. It only reads.
-func (a *App) reviewedTicketPolicy(ctx context.Context, destination string) *config.Repo {
+func (a *App) reviewedTicketPolicy(ctx context.Context, destination string, used *tasktemplate.Template) *config.Repo {
 	if !autoTicketCreate(a.Cfg) || a.Repo == nil {
 		return nil
 	}
@@ -92,6 +93,20 @@ func (a *App) reviewedTicketPolicy(ctx context.Context, destination string) *con
 		if err != nil || !bytes.Equal(localCatalog, reviewedCatalog) {
 			return nil
 		}
+		// The draft was resolved from the checkout earlier; the template it
+		// applied must be the one the reviewed commit gives.
+		if used != nil {
+			catalog, err := tasktemplate.DecodeCatalog(bytes.NewReader(reviewedCatalog))
+			if err != nil {
+				return nil
+			}
+			pinned, err := catalog.Select(used.Ref)
+			if err != nil || !reflect.DeepEqual(pinned, *used) {
+				return nil
+			}
+		}
+	} else if used != nil {
+		return nil
 	}
 	if !a.configuredDestination(ctx, destination) {
 		return nil
@@ -194,11 +209,11 @@ func (a *App) configuredDestination(ctx context.Context, destination string) boo
 
 // ticketCreateGate checks an ordinary task creation in destination. Without
 // a reviewed opt-in the confirmation stays mandatory.
-func (a *App) ticketCreateGate(ctx context.Context, destination string, summary any, token string, bounds ...time.Time) (*Pending, error) {
+func (a *App) ticketCreateGate(ctx context.Context, destination string, used *tasktemplate.Template, summary any, token string, bounds ...time.Time) (*Pending, error) {
 	if destination == "" {
 		return a.gate(policy.Remote, "ticket_create", summary, token, true, nil, bounds...)
 	}
-	gate := a.ticketGate(ctx, destination)
+	gate := a.ticketGate(ctx, destination, used)
 	if gate == nil {
 		return a.gate(policy.Remote, "ticket_create", summary, token, true, nil, bounds...)
 	}
@@ -210,8 +225,8 @@ func (a *App) ticketCreateGate(ctx context.Context, destination string, summary 
 }
 
 // ticketGate is the gate under the reviewed settings, or nil.
-func (a *App) ticketGate(ctx context.Context, destination string) *policy.Gate {
-	cfg := a.reviewedTicketPolicy(ctx, destination)
+func (a *App) ticketGate(ctx context.Context, destination string, used *tasktemplate.Template) *policy.Gate {
+	cfg := a.reviewedTicketPolicy(ctx, destination, used)
 	if cfg == nil {
 		return nil
 	}

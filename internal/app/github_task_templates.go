@@ -8,15 +8,17 @@ import (
 	"github.com/ryanhelms/agentflow/internal/tasktemplate"
 )
 
-func (a *App) resolveIssueDraft(ctx context.Context, project, title, description string, ref tasktemplate.Ref) (provider.TaskDraft, error) {
+// resolveIssueDraft also returns the template it applied, so the gate can
+// compare it with the reviewed catalog.
+func (a *App) resolveIssueDraft(ctx context.Context, project, title, description string, ref tasktemplate.Ref) (provider.TaskDraft, *tasktemplate.Template, error) {
 	var draft provider.TaskDraft
 	t, err := a.ResolveTaskTemplate(ref)
 	if err != nil {
-		return draft, err
+		return draft, nil, err
 	}
 	if t != nil {
 		if err := t.CheckSupport(githubissues.SupportedFields()); err != nil {
-			return draft, err
+			return draft, nil, err
 		}
 		if project == "" && t.Defaults.Scope != nil {
 			project = *t.Defaults.Scope
@@ -28,7 +30,7 @@ func (a *App) resolveIssueDraft(ctx context.Context, project, title, description
 		project, err = issueScope(project)
 	}
 	if err != nil {
-		return draft, err
+		return draft, nil, err
 	}
 	draft = provider.TaskDraft{Scope: project, Title: title, Description: description, Labels: a.issueSettings().Labels}
 	if t != nil {
@@ -44,9 +46,9 @@ func (a *App) resolveIssueDraft(ctx context.Context, project, title, description
 		}
 		draft, err = t.Resolve(inputs)
 		if err != nil {
-			return draft, err
+			return draft, nil, err
 		}
 		draft.Template = &t.Ref
 	}
-	return draft, githubissues.ValidateDraft(issuesInstance, draft)
+	return draft, t, githubissues.ValidateDraft(issuesInstance, draft)
 }

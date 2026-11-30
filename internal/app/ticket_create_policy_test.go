@@ -14,6 +14,7 @@ import (
 
 	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/gitx"
+	"github.com/ryanhelms/agentflow/internal/tasktemplate"
 )
 
 // fakeGitHub serves the repository metadata and default-branch files the
@@ -261,12 +262,12 @@ func TestTicketCreateDestinationScope(t *testing.T) {
 	})
 	t.Run("session settings differ from the file", func(t *testing.T) {
 		a, _, _ := reviewedApp(t, reviewedOptIn, reviewedOptIn)
-		if a.reviewedTicketPolicy(t.Context(), "ryanhelms/agent-commander") == nil {
+		if a.reviewedTicketPolicy(t.Context(), "ryanhelms/agent-commander", nil) == nil {
 			t.Fatal("the reviewed settings should apply before the session changes")
 		}
 		other := "org/other"
 		a.Cfg.Providers.TaskManagement.Settings = &config.GitHubIssuesSettings{GitHubSettings: config.GitHubSettings{Repository: &other}}
-		if a.reviewedTicketPolicy(t.Context(), other) != nil {
+		if a.reviewedTicketPolicy(t.Context(), other, nil) != nil {
 			t.Fatal("a session destination the file does not give was trusted")
 		}
 	})
@@ -335,7 +336,7 @@ func TestTicketCreateOtherProvidersAsk(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			config := provider + "policy: {allow_auto_ticket_create: true}\n"
 			a, _, _ := reviewedApp(t, config, config)
-			if a.TicketCreationIsAutomatic(t.Context()) || a.reviewedTicketPolicy(t.Context(), "PLAT") != nil || a.reviewedTicketPolicy(t.Context(), "1200000000000001") != nil {
+			if a.TicketCreationIsAutomatic(t.Context()) || a.reviewedTicketPolicy(t.Context(), "PLAT", nil) != nil || a.reviewedTicketPolicy(t.Context(), "1200000000000001", nil) != nil {
 				t.Fatal("another provider was trusted")
 			}
 			rows, err := a.PolicyExplain(t.Context(), "ticket_create")
@@ -362,13 +363,13 @@ func TestTicketCreateTemplateCatalogPinned(t *testing.T) {
 		return a
 	}
 	const want = "ryanhelms/agent-commander"
-	if setup(t, `{"a":1}`, `{"a":1}`).reviewedTicketPolicy(t.Context(), want) == nil {
+	if setup(t, `{"a":1}`, `{"a":1}`).reviewedTicketPolicy(t.Context(), want, nil) == nil {
 		t.Fatal("matching catalog should apply")
 	}
-	if setup(t, `{"a":2}`, `{"a":1}`).reviewedTicketPolicy(t.Context(), want) != nil {
+	if setup(t, `{"a":2}`, `{"a":1}`).reviewedTicketPolicy(t.Context(), want, nil) != nil {
 		t.Fatal("a checkout-only catalog edit was trusted")
 	}
-	if setup(t, `{"a":1}`, "").reviewedTicketPolicy(t.Context(), want) != nil {
+	if setup(t, `{"a":1}`, "").reviewedTicketPolicy(t.Context(), want, nil) != nil {
 		t.Fatal("a catalog missing at the reviewed commit was trusted")
 	}
 	// The policy file is read at the tip commit, not the branch name.
@@ -376,7 +377,42 @@ func TestTicketCreateTemplateCatalogPinned(t *testing.T) {
 	api := http.DefaultTransport.(docsPRTransport).Handler.(*fakeGitHub)
 	api.tip = strings.Repeat("b", 40)
 	api.files = map[string]string{} // nothing exists at the new tip
-	if a.reviewedTicketPolicy(t.Context(), want) != nil {
+	if a.reviewedTicketPolicy(t.Context(), want, nil) != nil {
 		t.Fatal("files outside the tip commit were trusted")
+	}
+}
+
+// The draft is resolved from the checkout before the gate. If the checkout's
+// catalog changes in between, the template the draft applied must still be
+// the reviewed one, even when the file matches the reviewed commit again.
+func TestTicketCreateTemplateChangedBeforeGate(t *testing.T) {
+	const catalog = ".agentflow/templates.json"
+	const reviewedCatalog = `[{"name":"bug","revision":"1","required":["title"],"defaults":{"labels":["bug"]}}]`
+	const editedCatalog = `[{"name":"bug","revision":"1","required":["title"],"defaults":{"labels":["urgent"]}}]`
+	config := "task_management: {provider: github-issues, settings: {repository: ryanhelms/agent-commander}, templates: {catalog: " + catalog + "}}\npolicy: {allow_auto_ticket_create: true}\n"
+	a, _, api := reviewedApp(t, config, config)
+	api.set(catalog, reviewedCatalog)
+	write := func(content string) {
+		if err := os.WriteFile(filepath.Join(a.Repo.Dir, catalog), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ref := tasktemplate.Ref{Name: "bug", Revision: "1"}
+	write(reviewedCatalog)
+	reviewed, err := a.ResolveTaskTemplate(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.reviewedTicketPolicy(t.Context(), AutoTicketCreateRepository, reviewed) == nil {
+		t.Fatal("the reviewed template should apply")
+	}
+	write(editedCatalog) // the draft is prepared from an unreviewed edit
+	edited, err := a.ResolveTaskTemplate(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(reviewedCatalog) // and the file is restored before the gate
+	if a.reviewedTicketPolicy(t.Context(), AutoTicketCreateRepository, edited) != nil {
+		t.Fatal("a template from an unreviewed catalog was trusted")
 	}
 }
