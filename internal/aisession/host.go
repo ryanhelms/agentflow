@@ -82,7 +82,8 @@ type host struct {
 	// like a draft's), and the chain's settings, kept so that R28 can
 	// raise the ceiling between turns.
 	turn   int
-	inTurn bool // a prompt turn runs (F1: requests outside one are refused)
+	turnBy string // who asked for turn (TurnRequester), stamped on its items (phase 11 A.1)
+	inTurn bool   // a prompt turn runs (F1: requests outside one are refused)
 	// F1: turnSeq numbers the prompt turns run; turnDone is closed when the
 	// current one ends, which denies its waiting asks; turnMu is held for
 	// reading around what a request does and for writing when a turn ends,
@@ -157,7 +158,7 @@ func newHost(m *manager, st *fileStore, id ID, o HostOptions) (*host, error) {
 	fmt.Fprintf(f, "%d\n", os.Getpid())
 	_ = f.Close()
 	h := &host{m: m, st: st, o: o, id: id, sess: sess, waiting: map[string]chan struct{}{}, tools: map[string]*toolState{},
-		terms: newTerminals(), cancelCh: make(chan struct{}), activity: m.o.Now(), draft: sess.IsDraft()}
+		terms: newTerminals(st.path(id, terminalsFile)), cancelCh: make(chan struct{}), activity: m.o.Now(), draft: sess.IsDraft()}
 	h.ev = newEvents(m.o, sess)
 	return h, nil
 }
@@ -239,6 +240,7 @@ func (h *host) record(ctx context.Context, items ...Item) {
 	if len(items) == 0 {
 		return
 	}
+	items = h.stampTurn(items)
 	if h.draft {
 		items = draftItems(items)
 	}
@@ -257,6 +259,31 @@ func (h *host) record(ctx context.Context, items ...Item) {
 		h.o.OnItems(stored)
 	}
 	h.ev.output(ctx, stored)
+}
+
+// stampTurn is items, each one that names no turn given the running turn
+// and its requester (phase 11 A.1). What the session records while it
+// sets up, before turn 1's prompt is sent, is turn 1's, asked for by the
+// session's starter. A later turn whose record named no requester gives
+// its items none.
+func (h *host) stampTurn(items []Item) []Item {
+	h.mu.Lock()
+	turn, by := max(h.turn, 1), h.turnBy
+	if h.turn == 0 {
+		// Before turn 1 is set; once a turn runs, its own requester holds,
+		// and a turn whose requester is unknown names none (never the
+		// starter's).
+		by = TurnRequester(h.sess.StartedBy)
+	}
+	h.mu.Unlock()
+	out := make([]Item, len(items))
+	for i, it := range items {
+		if it.Turn == 0 && it.Requester == "" {
+			it.Turn, it.Requester = turn, by
+		}
+		out[i] = it
+	}
+	return out
 }
 
 func dataOf(v any) json.RawMessage {
@@ -289,7 +316,7 @@ func (h *host) Run(ctx context.Context) (Session, error) {
 		return h.end(ctx, code), nil
 	}
 	h.mu.Lock()
-	h.turn = 1
+	h.turn, h.turnBy = 1, TurnRequester(h.sess.StartedBy)
 	h.mu.Unlock()
 	h.transition(ctx, "", "", func(s *Session) { s.Turns = 1 })
 	work := h.workTurn()
@@ -595,7 +622,7 @@ func (h *host) firstPrompt() (string, string) {
 		text = items[0].Text
 	}
 	if h.draft || h.isWork() {
-		b, err := os.ReadFile(h.st.path(h.id, draftPromptFile))
+		b, err := readGuarded(h.st.path(h.id, draftPromptFile), MaxDraftPrompt)
 		if err != nil || len(b) > MaxDraftPrompt {
 			return "", CodeLaunch
 		}
@@ -762,9 +789,12 @@ func (h *host) end(ctx context.Context, code string) Session {
 	h.terms.killAll()
 	// Phase 10A: every turn still queued is dropped, its files removed,
 	// and the queue closed before the session shows ended.
-	for _, f := range h.st.dropQueue(h.id) {
+	dropped := h.st.dropQueue(h.id)
+	for _, f := range dropped {
 		h.ev.turn(ctx, h.id, f, bus.TurnDropped, code)
 	}
+	// Phase 11 (A.2): the store keeps each dropped turn with its reason.
+	h.record(ctx, droppedItems(dropped, code)...)
 	if h.files != nil {
 		_ = h.files.Close()
 	}
@@ -813,11 +843,12 @@ func (h *host) end(ctx context.Context, code string) Session {
 	return s
 }
 
-// changedName shows a changed path as it is: hidden characters are
-// written as <U+XXXX> (Visible) rather than deleted, so a name split by a
-// hidden character never joins into a token shape in session.json; token
-// shapes left whole are still redacted.
-func changedName(name string) string { return Clamp(Redact(Visible(name, 0)), 512) }
+// changedName shows a changed path as it is: hidden characters, terminal
+// sequences included, are written as <U+XXXX> (VisibleAll) rather than
+// deleted, so a name split by a hidden character never joins into a token
+// shape in session.json, and no character of a name is lost (phase 11
+// B.8); token shapes left whole are still redacted.
+func changedName(name string) string { return Clamp(Redact(VisibleAll(name, 0)), 512) }
 
 // changedFiles lists the worktree's changed paths, worktree-relative.
 func changedFiles(ctx context.Context, root string) []string {
@@ -867,34 +898,47 @@ func (h *host) endTurn() {
 	h.asks.Wait()
 }
 
-// turnFor returns the turn a request belongs to and whether it may act
-// now: false when no turn runs although one ran. The turn is decided by
-// the order the request was read in, not by when its handler runs: a
-// request read while turn N's prompt was outstanding is turn N's, and one
-// read before a prompt was sent or after its answer is between turns.
-// Before the first turn the phase 7 rules hold. A request without a read
-// sequence (a direct call) is judged by the turn running now.
-func (h *host) turnFor(ctx context.Context) (int, bool) {
+// turnFor returns the turn a request belongs to and the code that refuses
+// it now, "" when it may act: between_turns when no turn runs although one
+// ran. The turn is decided by the order the request was read in, not by
+// when its handler runs: a request read while turn N's prompt was
+// outstanding is turn N's, and one read before a prompt was sent or after
+// its answer is between turns. Before the first turn the phase 7 rules
+// hold. Every request the connection reads carries its read sequence; one
+// without (a direct call) cannot be placed, so it is refused no_read_seq
+// (ADR "Phase 11", A.3: it fails closed).
+func (h *host) turnFor(ctx context.Context) (int, string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.turnForLocked(ctx)
 }
 
-func (h *host) turnForLocked(ctx context.Context) (int, bool) {
-	if h.turnSeq == 0 {
-		return 0, true
-	}
+func (h *host) turnForLocked(ctx context.Context) (int, string) {
 	seq, known := jsonrpc.ReadSeq(ctx)
-	if !known || h.turnCall == nil {
-		return h.turnSeq, h.inTurn
+	if !known {
+		return h.turnSeq, VerdictNoReadSeq
+	}
+	if h.turnSeq == 0 {
+		return 0, ""
+	}
+	if h.turnCall == nil {
+		return h.turnSeq, h.inTurnCode()
 	}
 	if seq <= h.turnCall.Sent.Load() {
-		return h.turnSeq - 1, false // read before this turn's prompt was sent
+		return h.turnSeq - 1, VerdictBetweenTurns // read before this turn's prompt was sent
 	}
 	if a := h.turnCall.Answered.Load(); a != 0 && seq > a {
-		return h.turnSeq, false // read after this turn's answer
+		return h.turnSeq, VerdictBetweenTurns // read after this turn's answer
 	}
-	return h.turnSeq, h.inTurn
+	return h.turnSeq, h.inTurnCode()
+}
+
+// inTurnCode is "" while a turn runs, else between_turns; h.mu is held.
+func (h *host) inTurnCode() string {
+	if h.inTurn {
+		return ""
+	}
+	return VerdictBetweenTurns
 }
 
 // sameTurnLocked reports whether the turn r arrived in still runs; h.mu is held.
@@ -912,16 +956,17 @@ func (h *host) inTurnDo(r *Request, fn func() error) error {
 	ok := h.sameTurnLocked(r)
 	h.mu.Unlock()
 	if !ok {
-		h.refuseBetweenTurns(r)
+		h.refuseTurn(r, VerdictBetweenTurns)
 		return errNotThisTurn
 	}
 	return fn()
 }
 
-// refuseBetweenTurns refuses r because no turn runs (F1), counted and
+// refuseTurn refuses r with code: between_turns because no turn runs (F1),
+// or no_read_seq because it cannot be placed in one (A.3), counted and
 // audited like every other denial.
-func (h *host) refuseBetweenTurns(r *Request) Verdict {
-	v := deny(HandlerLimit, VerdictBetweenTurns)
+func (h *host) refuseTurn(r *Request, code string) Verdict {
+	v := deny(HandlerLimit, code)
 	h.mu.Lock()
 	h.sess.Counters.Denied++
 	h.mu.Unlock()
@@ -934,9 +979,9 @@ func (h *host) decide(ctx context.Context, r *Request) Verdict {
 	if h.inReplay(ctx) {
 		return h.refuseReplay(r)
 	}
-	turn, ok := h.turnFor(ctx)
-	if !ok {
-		return h.refuseBetweenTurns(r)
+	turn, code := h.turnFor(ctx)
+	if code != "" {
+		return h.refuseTurn(r, code)
 	}
 	r.turn = turn
 	h.touch()
@@ -1037,23 +1082,23 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 	}
 	moved := false
 	for _, p := range r.Paths {
-		rec.Paths = append(rec.Paths, Visible(display(p), 4096))
+		rec.Paths = append(rec.Paths, VisibleRaw(display(p), 0))
 		res := display(p)
 		if forms, _ := h.w.forms(p); len(forms) > 1 {
 			res, moved = forms[1], true
 		}
-		rec.ResolvedPaths = append(rec.ResolvedPaths, Visible(res, 4096))
+		rec.ResolvedPaths = append(rec.ResolvedPaths, VisibleRaw(res, 0))
 	}
 	if !moved {
 		rec.ResolvedPaths = nil
 	}
 	if c := r.Command; c != nil {
-		rec.Line, rec.Cwd, rec.EnvNames, rec.Program = Visible(c.Line, 64<<10), Visible(c.Cwd.Rel, 4096), c.EnvNames, Visible(tilde(c.Resolved), 4096)
+		rec.Line, rec.Cwd, rec.EnvNames, rec.Program = VisibleRaw(c.Line, 0), VisibleRaw(c.Cwd.Rel, 0), c.EnvNames, VisibleRaw(tilde(c.Resolved), 0)
 		if rec.Cwd == "" {
 			rec.Cwd = "."
 		}
 		for _, e := range stateOf(ctx).env {
-			rec.Env = append(rec.Env, AskEnv{Name: Visible(e.Name, 256), Value: Visible(e.Value, MaxAgentEnvValue*9)})
+			rec.Env = append(rec.Env, AskEnv{Name: VisibleRaw(e.Name, 0), Value: VisibleRaw(e.Value, 0)})
 		}
 	}
 	if r.Kind == KindWrite {
@@ -1094,9 +1139,10 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 		h.transition(ctx, StateWaiting, "", nil)
 	}
 	h.ev.asked(ctx, rec)
-	// The transcript never holds the write preview or env values.
-	shown := rec
-	shown.Diff, shown.Env = nil, nil
+	// The transcript never holds the write preview or env values, and
+	// its copy may be shortened, with a cut mark; the ask file, which
+	// every surface shows and answers from, holds every value whole.
+	shown := transcriptAsk(rec)
 	h.record(ctx, Item{Kind: ItemAsk, ToolCall: rec.ToolCallID, Data: dataOf(shown)})
 	if h.o.OnAsk != nil {
 		h.o.OnAsk(rec)
@@ -1110,6 +1156,30 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 	h.audit(r, v, by)
 	return v
 }
+
+// transcriptAsk is the copy of an ask the transcript keeps: no write
+// preview and no env values, and each value at most maxShownValue bytes,
+// ending in a cut mark when it is longer.
+func transcriptAsk(rec AskRecord) AskRecord {
+	shown := rec
+	shown.Diff, shown.Env = nil, nil
+	cut := func(list []string) []string {
+		if list == nil {
+			return nil
+		}
+		out := make([]string, len(list))
+		for i, v := range list {
+			out[i] = VisibleCut(v, maxShownValue)
+		}
+		return out
+	}
+	shown.Paths, shown.ResolvedPaths, shown.EnvNames = cut(rec.Paths), cut(rec.ResolvedPaths), cut(rec.EnvNames)
+	shown.Line, shown.Cwd, shown.Program = VisibleCut(rec.Line, maxShownValue), VisibleCut(rec.Cwd, maxShownValue), VisibleCut(rec.Program, maxShownValue)
+	return shown
+}
+
+// maxShownValue bounds one value in a transcript item.
+const maxShownValue = 4096
 
 // awaitAnswer waits for the answer file. Only a person's allow with a
 // valid HMAC over this ask's fingerprint allows; anything else rejects.

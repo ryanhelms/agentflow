@@ -99,6 +99,10 @@ af_installed() { # prints the checked binary under the cache root $1 (from af_ca
   af_a=$(af_account_home) || af_a=
   af_k=$(af_physical "$1") || af_k=-
   af_v=$(af_physical "$1/current") || af_v=
+  if [ -n "$af_v" ] && { [ -e "$af_v/.git" ] || [ -L "$af_v/.git" ]; }; then
+    printf 'agentflow: not running %s: its version folder %s holds a .git\n' "$1/current/agentflow" "$af_v" >&2
+    return 1
+  fi
   af_n=${af_v##*/}
   case $af_n in
     *[!0-9A-Za-z.+-]* | '') af_n= ;;

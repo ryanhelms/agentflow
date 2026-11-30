@@ -8,8 +8,9 @@ import (
 	"github.com/ryanhelms/agentflow/internal/jsonrpc"
 )
 
-// ErrNoDeadline is returned by Prompt when its context has no deadline.
-var ErrNoDeadline = errors.New("acp: session/prompt needs a context with a deadline")
+// ErrNoDeadline is returned by Prompt and LoadSession when their context
+// has no deadline.
+var ErrNoDeadline = errors.New("acp: session/prompt and session/load need a context with a deadline")
 
 // sessionCallTimeout bounds initialize, session/new and session/set_mode,
 // whatever Limits the connection has.
@@ -77,9 +78,13 @@ func requiredServers(servers []MCPServer) []MCPServer {
 // -32002 for an unknown session) is returned as *jsonrpc.Error.
 //
 // The agent replays the whole conversation before it answers, so no fixed
-// limit fits: unlike NewSession, LoadSession adds no 30 s bound. The
-// caller's deadline applies, and without one the connection's CallTimeout.
+// limit fits: unlike NewSession, LoadSession adds no 30 s bound. ctx must
+// have a deadline (ErrNoDeadline), as Prompt's must (ADR "Phase 11",
+// amendment 2).
 func LoadSession(ctx context.Context, c jsonrpc.Conn, r LoadSessionRequest) (LoadSessionResponse, error) {
+	if _, ok := ctx.Deadline(); !ok {
+		return LoadSessionResponse{}, ErrNoDeadline
+	}
 	r.MCPServers = requiredServers(r.MCPServers)
 	var raw json.RawMessage
 	if err := c.Call(ctx, MethodSessionLoad, r, &raw); err != nil {

@@ -8,6 +8,8 @@ description: Check readiness and open a pull request for the current ticket
    when criteria are incomplete. The preview includes both the push and PR.
    A repository can opt into automatic PR publication while standalone pushes
    require approval. Use the combined preview when asked to open a PR.
+   The base is the repository's `worktree.base` when it is set (for example
+   `develop`), otherwise the remote's default branch.
 3. Apply through agentflow_pr_open with the same arguments and token according
    to the approval response in AGENTS.md. Give me the PR link.
 

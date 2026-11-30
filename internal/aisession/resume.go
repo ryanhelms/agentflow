@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
 	"strings"
 	"time"
 
@@ -75,17 +73,8 @@ func (s *fileStore) writeAgentSession(id ID, agentSession, mode string) {
 // readSmall reads a regular file of at most max bytes, without following
 // a link.
 func readSmall(path string, max int64) (string, bool) {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > max {
-		return "", false
-	}
-	f, err := os.Open(path)
+	b, err := readGuarded(path, max)
 	if err != nil {
-		return "", false
-	}
-	defer f.Close()
-	b, err := io.ReadAll(io.LimitReader(f, max+1))
-	if err != nil || int64(len(b)) > max {
 		return "", false
 	}
 	return string(b), true
@@ -180,7 +169,8 @@ func (m *manager) resumePlan(old Session) *ResumePlan {
 // turn. Every such request is denied resume_replay (R20), decided by the
 // order it was read in (jsonrpc.ReadSeq), however late its handler runs.
 // A request without a read sequence (a direct call) is judged by whether a
-// turn has started.
+// turn has started: before it, resume_replay; after it, turnFor refuses
+// it no_read_seq.
 func (h *host) inReplay(ctx context.Context) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()

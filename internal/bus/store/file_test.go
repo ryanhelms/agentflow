@@ -234,6 +234,22 @@ func TestSingleWriter(t *testing.T) {
 	}
 }
 
+// An appender holds OwnerLock only for one Append; an owner opening in
+// that moment waits for it instead of failing ErrOwned (found by
+// TestSoakConcurrentWriters).
+func TestOwnerWaitsForAnAppender(t *testing.T) {
+	dir := t.TempDir()
+	opt := testOptions()
+	mustOpen(t, dir, RoleAppender, opt) // creates the store
+	held, ok, err := lockOwner(Path(dir))
+	if err != nil || !ok {
+		t.Fatalf("lock: %v %v", ok, err)
+	}
+	time.AfterFunc(50*time.Millisecond, func() { _ = held.Close() })
+	owner := mustOpen(t, dir, RoleOwner, opt)
+	appendN(t, owner, 1)
+}
+
 func TestRecoverTruncatedLine(t *testing.T) {
 	dir := t.TempDir()
 	owner := mustOpen(t, dir, RoleOwner, testOptions())

@@ -87,3 +87,79 @@ func TestGoldenPin(t *testing.T) {
 	}
 	g.check("pin/partial_failure_apply.txt", r)
 }
+
+// TestPinRefusesGitVariables: pin never runs while GIT_DIR or GIT_WORK_TREE is
+// set, because either could point it at another checkout (R39).
+func TestPinRefusesGitVariables(t *testing.T) {
+	goldenEnvironment(t, "")
+	oldC, oldV := version.Commit, version.Version
+	t.Cleanup(func() { version.Commit, version.Version = oldC, oldV })
+	version.Commit, version.Version = strings.Repeat("abcdef1234", 4), "0.61.0"
+	dir := t.TempDir()
+	goldenGit(t, dir, "init", "-q")
+	other := t.TempDir()
+	goldenGit(t, other, "init", "-q")
+	t.Chdir(dir)
+	for _, v := range []string{"GIT_DIR", "GIT_WORK_TREE"} {
+		t.Run(v, func(t *testing.T) {
+			t.Setenv(v, filepath.Join(other, ".git"))
+			g := newGoldenCLI(t)
+			r := g.run("", "pin")
+			if r.Err == nil || !strings.Contains(r.Err.Error(), v+" is set") || !strings.Contains(r.Err.Error(), "env -u GIT_DIR -u GIT_WORK_TREE agentflow pin") {
+				t.Fatalf("pin with %s set: %v", v, r.Err)
+			}
+			g.check("pin/refused_"+strings.ToLower(v)+".txt", r)
+		})
+	}
+}
+
+// TestPinLinkedWorkflowRefreshesLaunchers: a caller workflow that is a link is
+// left alone with a warning, and the stock launcher files are still replaced (#141.9).
+func TestPinLinkedWorkflowRefreshesLaunchers(t *testing.T) {
+	goldenEnvironment(t, "")
+	oldC, oldV := version.Commit, version.Version
+	t.Cleanup(func() { version.Commit, version.Version = oldC, oldV })
+	version.Commit, version.Version = strings.Repeat("abcdef1234", 4), "0.61.0"
+	stock, err := os.ReadFile(filepath.Join("..", "setup", "testdata", "stock", "v0.54.0", ".agentflow", "bin", "agentflow"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	goldenGit(t, dir, "init", "-q")
+	if err := os.MkdirAll(filepath.Join(dir, ".agentflow", "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".agentflow", "bin", "agentflow"), stock, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, ".github", "workflows"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "elsewhere.yml")
+	if err := os.WriteFile(target, []byte("jobs: {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(dir, ".github", "workflows", "agentflow.yml")); err != nil {
+		t.Skip("cannot create links here:", err)
+	}
+	t.Chdir(dir)
+	g := newGoldenCLI(t)
+	r := g.run("", "pin")
+	if r.Err != nil {
+		t.Fatalf("pin: %v", r.Err)
+	}
+	if !strings.Contains(r.Stderr, "use a regular file, not a link") {
+		t.Fatalf("no warning about the linked workflow: %q", r.Stderr)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, ".agentflow", "bin", "agentflow"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) == string(stock) {
+		t.Fatal("the stock launcher was not replaced")
+	}
+	if b, _ := os.ReadFile(target); string(b) != "jobs: {}\n" {
+		t.Fatalf("the link's target changed: %q", b)
+	}
+	g.check("pin/linked_workflow_apply.txt", r)
+}

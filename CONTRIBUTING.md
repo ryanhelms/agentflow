@@ -67,8 +67,8 @@ make snapshot      # goreleaser --snapshot --clean
 ```
 
 The console's browser tests in `internal/webui` run only when `AGENTFLOW_TEST_CHROME` names
-an installed Chrome or Chromium; otherwise they skip. CI always sets it. To run them
-locally on macOS:
+an installed Chrome or Chromium; otherwise they skip. CI sets it to the runner's Chrome
+and fails when a browser test skips. To run them locally on macOS:
 
 ```bash
 AGENTFLOW_TEST_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" go test ./internal/webui
