@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"unicode"
@@ -18,9 +19,10 @@ import (
 type PromotionPlan struct {
 	Repository string `json:"repository"`
 	PromoteResult
-	HeadSHA string `json:"head_sha"`
-	BaseSHA string `json:"base_sha"`
-	Body    string `json:"body"`
+	HeadSHA   string `json:"head_sha"`
+	BaseSHA   string `json:"base_sha"`
+	Body      string `json:"body"`
+	Bootstrap bool   `json:"bootstrap,omitempty"`
 }
 
 type promotionReview struct {
@@ -65,27 +67,18 @@ func (a *App) promotionPlan(ctx context.Context, res PromoteResult) (PromotionPl
 	if err != nil {
 		return plan, nil, nil, err
 	}
-	// Trust only the current release revision served by GitHub. An agent's
-	// changes to its worktree or integration branch cannot grant permission.
-	raw, _, err := client.File(ctx, plan.Repository, plan.BaseSHA, ".agentflow/config.yml", "")
-	if err != nil {
-		return plan, nil, nil, fmt.Errorf("read promotion policy on %s: %w", res.Base, err)
-	}
-	reviewed, _, err := config.ParseRepoCore(raw)
-	if err != nil {
-		return plan, nil, nil, fmt.Errorf("read promotion policy on %s: %w", res.Base, err)
-	}
-	if !reviewed.Policy.AllowAgentPromotion {
-		return plan, nil, nil, fmt.Errorf("policy.allow_agent_promotion is disabled on the remote %s branch", res.Base)
-	}
-	for _, branch := range []string{res.Head, res.Base} {
-		if !policy.IsProtected(branch, reviewed.Policy.ProtectedBranches) {
-			return plan, nil, nil, fmt.Errorf("agent promotion branch %q is not protected by the remote release policy", branch)
-		}
-	}
 	plan.HeadSHA, err = client.BranchSHA(ctx, plan.Repository, res.Head)
 	if err != nil {
 		return plan, nil, nil, err
+	}
+	reviewed, err := plan.reviewedPolicy(ctx, client)
+	if err != nil {
+		return plan, nil, nil, err
+	}
+	for _, branch := range []string{res.Head, res.Base} {
+		if !policy.IsProtected(branch, reviewed.Policy.ProtectedBranches) {
+			return plan, nil, nil, fmt.Errorf("agent promotion branch %q is not protected by the reviewed remote policy", branch)
+		}
 	}
 	local.Policy.MaxAutonomy.Remote = config.Min(local.Policy.MaxAutonomy.Remote, reviewed.Policy.MaxAutonomy.Remote)
 	if level := reviewed.Policy.MaxAutonomy.Actions["promote"]; level != "" {
@@ -99,6 +92,37 @@ func (a *App) promotionPlan(ctx context.Context, res PromoteResult) (PromotionPl
 		local.Policy.MaxApprovalWindow = window
 	}
 	return plan, client, a.Gate.WithConfiguration(a.Repo.GitDir(ctx), a.User, local), nil
+}
+
+// reviewedPolicy reads the exact release revision. Only verified absence
+// permits a bootstrap, and only the remote integration revision can opt in.
+func (p *PromotionPlan) reviewedPolicy(ctx context.Context, client *gh.Client) (*config.Repo, error) {
+	const path = ".agentflow/config.yml"
+	branch := p.Base
+	raw, _, err := client.File(ctx, p.Repository, p.BaseSHA, path, "")
+	if api, ok := errors.AsType[*gh.APIError](err); ok && api.Status == http.StatusNotFound {
+		absent, treeErr := client.PathAbsentAtCommit(ctx, p.Repository, p.BaseSHA, path)
+		if treeErr != nil {
+			return nil, fmt.Errorf("verify missing promotion policy on %s: %w", p.Base, treeErr)
+		}
+		if !absent {
+			return nil, fmt.Errorf("cannot bootstrap: %s exists on the remote %s branch", path, p.Base)
+		}
+		p.Bootstrap = true
+		branch = p.Head
+		raw, _, err = client.File(ctx, p.Repository, p.HeadSHA, path, "")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read promotion policy on %s: %w", branch, err)
+	}
+	reviewed, _, err := config.ParseRepoCore(raw)
+	if err != nil {
+		return nil, fmt.Errorf("read promotion policy on %s: %w", branch, err)
+	}
+	if !reviewed.Policy.AllowAgentPromotion {
+		return nil, fmt.Errorf("policy.allow_agent_promotion is disabled on the remote %s branch", branch)
+	}
+	return reviewed, nil
 }
 
 func (a *App) agentPromotion(ctx context.Context, res PromoteResult, id string) (any, error) {
@@ -125,7 +149,11 @@ func (a *App) agentPromotion(ctx context.Context, res PromoteResult, id string) 
 			if p.Approval.State == "approved" {
 				flag = " --confirm-token "
 			}
-			p.Commands = []string{command + flag + shellQuote(p.Approval.OperationID)}
+			command += flag + shellQuote(p.Approval.OperationID)
+			if plan.Bootstrap && p.Approval.State == "pending" {
+				command += " --bootstrap"
+			}
+			p.Commands = []string{command}
 		}
 		return p, nil
 	}
@@ -161,7 +189,7 @@ func (p PromotionPlan) recheck(ctx context.Context, cli *gh.Client) error {
 
 // ReviewAgentPromotion checks a standing request or records the decision made
 // by the developer after the CLI showed that exact plan.
-func (a *App) ReviewAgentPromotion(ctx context.Context, from, to, id, decision string) (any, error) {
+func (a *App) ReviewAgentPromotion(ctx context.Context, from, to, id, decision string, bootstrap bool) (any, error) {
 	if name := AgentEnvironment(); name != "" {
 		return nil, fmt.Errorf("promotion review requires a developer terminal (%s is set)", name)
 	}
@@ -172,6 +200,12 @@ func (a *App) ReviewAgentPromotion(ctx context.Context, from, to, id, decision s
 	plan, _, gate, err := a.promotionPlan(ctx, res)
 	if err != nil {
 		return nil, err
+	}
+	if plan.Bootstrap != bootstrap {
+		if plan.Bootstrap {
+			return nil, errors.New("the release branch has no repository policy; review this request with --bootstrap")
+		}
+		return nil, errors.New("--bootstrap requires a release branch without a repository policy")
 	}
 	review, err := gate.ReviewPromotion(id, plan, decision)
 	if err != nil {

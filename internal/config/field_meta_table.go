@@ -462,7 +462,7 @@ func (b *tableBuilder) repository() {
 		"Lets an agent open a pull request and push its branch in one step without confirmation, even when the remote ceiling asks for confirmation.",
 		withLoosens(LoosensEnable)))
 	b.add(l, "policy.allow_agent_promotion", "", ctl(groupPolicy, WidgetToggle, "Agent promotion requests",
-		"Lets an agent request a release pull request. The release branch must also enable it, and a developer must approve each request.",
+		"Lets an agent request a release pull request after a developer approves it. The release branch normally enables it too. Repositories without a release-branch configuration can use a one-time bootstrap approval.",
 		withLoosens(LoosensEnable)))
 	b.add(l, "policy.coordinator_merge", "", ctl(groupPolicy, WidgetToggle, "Coordinator merge",
 		"Lets an agent merge a pull request whose base branch is not main or master. The rest of the never-list still applies.",

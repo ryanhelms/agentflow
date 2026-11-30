@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -125,8 +124,7 @@ func (c *Client) BranchSHA(ctx context.Context, repo, branch string) (string, er
 	if err := c.Do(ctx, "GET", "/repos/"+repo+"/git/ref/heads/"+url.PathEscape(branch), nil, &out); err != nil {
 		return "", err
 	}
-	sha, err := hex.DecodeString(out.Object.SHA)
-	if err != nil || len(sha) != 20 || out.Ref != "refs/heads/"+branch || out.Object.Type != "commit" {
+	if !validGitHubSHA(out.Object.SHA) || out.Ref != "refs/heads/"+branch || out.Object.Type != "commit" {
 		return "", fmt.Errorf("github did not identify the exact commit for branch %q", branch)
 	}
 	return out.Object.SHA, nil

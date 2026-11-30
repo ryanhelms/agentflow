@@ -281,3 +281,25 @@ func TestRemovePreservesProviderRecords(t *testing.T) {
 		t.Fatal("setup files were left behind")
 	}
 }
+
+func TestRefreshAgentInstructionsUpdatesPromotionGuidance(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "AGENTS.md")
+	const before = "# Project rules\n\n"
+	const after = "\n\nKeep team guidance.\n"
+	const obsolete = "Only the user runs it."
+	old := before + blockStart + "\n" + obsolete + "\n" + blockEnd + after
+	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RefreshAgentInstructions(dir); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	got := string(data)
+	if err != nil || !strings.HasPrefix(got, before) || !strings.HasSuffix(got, after) ||
+		strings.Contains(got, obsolete) || !strings.Contains(got, "`policy.allow_agent_promotion`") ||
+		!strings.Contains(got, "`--bootstrap`") || !strings.Contains(got, "The user merges") {
+		t.Fatalf("refreshed promotion guidance: %v\n%s", err, data)
+	}
+}

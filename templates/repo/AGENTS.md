@@ -19,11 +19,20 @@ selected provider. An omitted provider or `none` disables the role.
   3. Open the PR into the integration branch with `agentflow pr` (`agentflow_pr_open`).
      Never push to a protected branch.
   4. The coordinator merges the PR. Only a coordinator with `policy.coordinator_merge`
-     may run `gh pr merge`, and never into `main`.
+     may run `gh pr merge`, and never into `main` or `master`.
   5. After the merge, run `agentflow finish` (`agentflow_finish`) to remove the
      worktree and its branches. `agentflow sweep` (`agentflow_sweep`) finishes every
      merged worktree and reports dirty, unpushed, stale and orphaned ones.
-  6. `agentflow promote` opens the release PR into `main`. Only the user runs it.
+  6. `agentflow promote --dry-run` previews the release PR. By default, the user
+     opens it. When `policy.allow_agent_promotion` is enabled in the checkout and
+     the remote release policy, use `agentflow promote` to request the PR. If the
+     release branch has no configuration, Agentflow instead verifies the opt-in
+     on the remote integration revision and offers a bootstrap request.
+     Show the exact plan and the returned `--approve` command to the user.
+     The user must approve in a standalone terminal. For a bootstrap, the user
+     must use `--bootstrap` and type the requested phrase. Once the user approves,
+     repeat the original command with `--confirm-token OP_ID`. The user merges the
+     release PR.
 - Work only in this repository. Never close, create, merge, push or otherwise change
   another repository, with `gh -R`, `git -C`, `cd` or any other route; reading it is
   fine. The pre-bash, pre-commit and pre-push hooks refuse such commands. Hand the work

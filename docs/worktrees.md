@@ -152,8 +152,10 @@ than `CODEX_HOME`.
 
 ### Agent-requested promotion PRs
 
-The repository policy `allow_agent_promotion` is off by default. Enable it in
-`.agentflow/config.yml` in both the checkout and the target release branch.
+The repository policy `allow_agent_promotion` is off by default. For the regular
+workflow, enable it in `.agentflow/config.yml` in both the checkout and the target
+release branch. `agentflow init --guidance-only` refreshes the managed instructions in
+an existing repository's `AGENTS.md`.
 
 ```yaml
 policy:
@@ -175,6 +177,23 @@ developer's approval for this operation.
    before the approval expires. The ID can authorize one creation request. If either
    branch changed, request a fresh approval. The developer still reviews and merges
    the release PR.
+
+#### First promotion into a release branch without configuration
+
+When the release commit has no `.agentflow/config.yml`, Agentflow can offer a
+bootstrap request. It verifies the file is absent in the exact remote release
+commit's Git tree and reads the opt-in and protected-branch policy from the exact
+remote integration commit. The checkout must also opt in. A configuration file
+that omits or disables the setting, or whose contents cannot be verified, blocks
+the bootstrap.
+
+The developer runs the returned `agentflow promote --from develop --to main
+--approve OP_ID --bootstrap` command in a standalone terminal. After reviewing the
+repository, branches, both revisions, title, and body, type `bootstrap OP_ID` with
+that request's operation ID. A plain `y` or `--yes` cannot authorize it. The
+authorization lets the agent create that single PR using `--confirm-token OP_ID`.
+The developer still reviews and merges it. Once the release branch receives the
+configuration, later requests use the regular approval flow.
 
 GitHub creates a PR using branch names. Agentflow checks both revisions immediately
 before creation and checks the response. If a branch moves during creation and the
