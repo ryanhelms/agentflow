@@ -924,7 +924,10 @@ func (h *host) turnForLocked(ctx context.Context) (int, string) {
 	if h.turnCall == nil {
 		return h.turnSeq, h.inTurnCode()
 	}
-	if seq <= h.turnCall.Sent.Load() {
+	// Sent is 0 until this turn's prompt is written, and a written prompt's
+	// Sent is at least 1 (it follows the session's own answers): a request
+	// handled in that gap was read before the prompt (fails closed).
+	if sent := h.turnCall.Sent.Load(); sent == 0 || seq <= sent {
 		return h.turnSeq - 1, VerdictBetweenTurns // read before this turn's prompt was sent
 	}
 	if a := h.turnCall.Answered.Load(); a != 0 && seq > a {
