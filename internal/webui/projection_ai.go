@@ -253,10 +253,18 @@ func aiComparesOf(store aisession.Store, home, common, osHome string) []AICompar
 		return files[i].ID < files[j].ID
 	})
 	tests := aiTestsLine()
+	shown := 0
 	for _, c := range files {
-		if len(out) == aiMaxCompares {
-			break
+		// An invalid record has no time to sort by: it is always listed and
+		// does not count toward the newest aiMaxCompares.
+		if c.State == "invalid" {
+			out = append(out, AICompare{ID: c.ID, State: c.State, Code: c.Code, Runs: []AICompareRun{}})
+			continue
 		}
+		if shown == aiMaxCompares {
+			continue
+		}
+		shown++
 		base := c.Base
 		if len(base) > 12 {
 			base = base[:12]

@@ -2,10 +2,12 @@ package webui
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ryanhelms/agentflow/internal/aisession"
 )
@@ -180,6 +182,11 @@ func TestAIStateCompareInvalidRecords(t *testing.T) {
 	write(changed, map[string]any{"id": changed, "common": common, "state": "ended", "runs": []map[string]any{{"harness": "a", "branch": "main", "worktree": "/elsewhere"}}})
 	write(outside, map[string]any{"id": outside, "common": common, "state": "ended", "runs": []map[string]any{run(outside, t.TempDir())}})
 	write(good, map[string]any{"id": good, "common": common, "state": "ended", "runs": []map[string]any{run(good, root)}})
+	// More valid compares than the console lists: the invalid ones stay listed.
+	for i := range aiMaxCompares {
+		id := fmt.Sprintf("aic_9%015d", i)
+		write(id, map[string]any{"id": id, "common": common, "state": "ended", "created_at": time.Now().Add(time.Duration(i) * time.Second), "runs": []map[string]any{run(id, root)}})
+	}
 	got := map[string]AICompare{}
 	for _, c := range aiComparesOf(st, aisession.StoreHome(st), common, t.TempDir()) {
 		got[c.ID] = c
@@ -190,7 +197,13 @@ func TestAIStateCompareInvalidRecords(t *testing.T) {
 	if c := got[outside]; c.State != "invalid" || c.Code != "outside_worktree_root" || len(c.Runs) != 0 {
 		t.Errorf("a record outside worktree.root: %+v", c)
 	}
-	if c := got[good]; c.State != "ended" || len(c.Runs) != 1 {
+	if _, ok := got[good]; ok || len(got) != aiMaxCompares+2 {
+		t.Errorf("listed %d compares (the oldest valid one too: %v), want the newest %d and both invalid ones", len(got), ok, aiMaxCompares)
+	}
+	if c := got[fmt.Sprintf("aic_9%015d", 0)]; c.State != "ended" || len(c.Runs) != 1 || c.Tests == "" {
 		t.Errorf("a valid record: %+v", c)
+	}
+	if c := got[changed]; c.Tests != "" {
+		t.Errorf("an invalid record has a tests line: %q", c.Tests)
 	}
 }
