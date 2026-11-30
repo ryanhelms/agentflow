@@ -405,8 +405,12 @@ A request waits up to 5 minutes (`ai.sessions.ask_timeout`) and is then denied.
 
 A command request shows the command line, the program it starts (its full
 path), the folder it runs in and each environment variable with its value.
-Characters that hide or change what you read (zero-width, direction marks,
-line separators, unusual spaces) are shown as `<U+XXXX>`. After you allow it,
+Characters that hide or change what you read (escape and other control
+characters, zero-width, direction marks, line separators, unusual spaces) are
+shown as `<U+XXXX>`. Nothing is removed: a terminal escape sequence is shown
+character by character, so the text after it is always on screen. The same holds
+for the program, folder, paths and environment values of every request, and for
+the paths and command lines in the transcript. After you allow it,
 agentflow resolves the folder and the program again; if either changed, the
 command is denied (`changed`). The values are kept only in the request's own
 file, as a write's change is (below).
