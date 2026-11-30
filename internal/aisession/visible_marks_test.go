@@ -58,10 +58,29 @@ func TestVisibleCutSaysWhatIsLeftOut(t *testing.T) {
 // (Visible) never does.
 func TestTranscriptValueRedacts(t *testing.T) {
 	tok := "ghp_" + strings.Repeat("Ab1", 8)
-	if got := transcriptValue("dir/" + tok + "\x1b.txt"); strings.Contains(got, tok) || !strings.Contains(got, Redacted) || !strings.Contains(got, "<U+001B>") {
+	if got := transcriptValue("dir/" + tok + "/\x1b.txt"); strings.Contains(got, tok) || !strings.Contains(got, Redacted) || !strings.Contains(got, "<U+001B>") {
 		t.Errorf("transcriptValue = %q", got)
 	}
 	if got := Visible("dir/"+tok, 0); !strings.Contains(got, tok) {
 		t.Errorf("Visible redacted a request value: %q", got)
+	}
+}
+
+// A token split by an escape or a hidden character never survives in a
+// transcript copy: neither half stays in the clear.
+func TestTranscriptValueRedactsSplitTokens(t *testing.T) {
+	for _, c := range []struct{ in, part string }{
+		{"dir/ghp_AAAAAAAAAA\x1b[0mBBBBBBBBBBBBBBBB.txt", "AAAAAAAAAA"},
+		{"dir/ghp_AAAAAAAAAA\u200bBBBBBBBBBBBBBBBB.txt", "BBBBBBBBBBBB"},
+		{"dir/sk-ant-api03-" + strings.Repeat("C", 10) + "\x1b[0m" + strings.Repeat("D", 32), "DDDDDDDD"},
+		{"dir/ghp_" + strings.Repeat("E", 24) + "\x1b[31m" + strings.Repeat("F", 16), "FFFFFFFF"},
+	} {
+		got := transcriptValue(c.in)
+		if strings.Contains(got, c.part) || strings.Contains(got, "AAAAAAAAAA") || strings.Contains(got, "BBBBBBBB") {
+			t.Errorf("transcriptValue(%q) = %q", c.in, got)
+		}
+	}
+	if got := transcriptValue("dir/plain\x1b.txt"); got != "dir/plain<U+001B>.txt" {
+		t.Errorf("a path without a token: %q", got)
 	}
 }

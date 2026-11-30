@@ -39,7 +39,18 @@ func randomHex(n int) string {
 // terminal sequences removed, control characters other than newline and
 // tab removed, bidirectional controls removed, known token shapes
 // redacted, and the result clamped to max bytes at a character boundary.
+//
+// Tokens are redacted twice: in the text as it came, and once the
+// sequences are gone. A sequence's final byte can be a token's first
+// character (ESC A before AKIA...), so the second pass alone would see
+// only the rest of the token (phase 11 B.8). The first pass's marker
+// starts with a NUL, which a two-byte escape takes instead and the
+// control filter then drops, so "[redacted]" stays. A token split by a
+// sequence or a hidden character (sk-ant-...AAAA ESC[0m BBBB) matches the
+// first pass only up to the split, so the token characters that follow a
+// marker once the sequences are gone are redacted with it.
 func Sanitize(s string, max int) string {
+	s = redactRe.ReplaceAllString(s, "\x00"+Redacted)
 	s = StripTerminal(s)
 	s = strings.Map(func(r rune) rune {
 		switch {
@@ -53,8 +64,12 @@ func Sanitize(s string, max int) string {
 		return r
 	}, s)
 	s = Redact(s)
+	s = redactTailRe.ReplaceAllString(s, Redacted)
 	return Clamp(s, max)
 }
+
+// redactTailRe is a marker and the token characters right after it.
+var redactTailRe = regexp.MustCompile(`\[redacted\][A-Za-z0-9_\-]+`)
 
 // SanitizeLine is Sanitize for one-line text (titles, names, IDs): newlines
 // and tabs become spaces.
@@ -115,10 +130,29 @@ func Hazard(r rune) bool {
 // one could take the text after it with it, and a person would allow a
 // command they were not shown. A byte that is not valid UTF-8 is written
 // as <0xNN>, so a\xffb, a\xfeb and a real U+FFFD stay apart (as
-// gitx.Visible does). limit > 0 cuts the result to max bytes, never inside a
-// mark; a permission request uses no limit. Applied again to its own result
-// it changes nothing.
-func Visible(s string, limit int) string {
+// gitx.Visible does). limit > 0 cuts the result to limit bytes, never
+// inside a mark; a permission request uses no limit. Applied again to its
+// own result it changes nothing, so a reader may apply it to what
+// agentflow stored.
+func Visible(s string, limit int) string { return visibleMarks(s, limit, false) }
+
+// VisibleRaw is Visible for a value that comes from outside agentflow (a
+// path, a command line, an environment value), applied once where agentflow
+// first shows or stores it: the literal text "<U+" and "<0x" is also
+// written with its "<" as <U+003C>, so a name holding the text "<U+202E>"
+// or "<0xFF>" never looks like one holding U+202E or the byte 0xFF (phase
+// 11 P5.14). Like Visible, it removes nothing.
+func VisibleRaw(s string, limit int) string { return visibleMarks(s, limit, true) }
+
+// VisibleAll is VisibleRaw; it names the callers that rely on nothing
+// being dropped (phase 11 B.8).
+func VisibleAll(s string, limit int) string { return VisibleRaw(s, limit) }
+
+// visibleMarks writes s with every hazard character as <U+XXXX> and every
+// invalid byte as <0xNN>; literal also marks the "<" of a literal "<U+" or
+// "<0x". The result is cut to limit bytes when limit > 0, never inside a
+// mark.
+func visibleMarks(s string, limit int, literal bool) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
 		r, n := utf8.DecodeRuneInString(s[i:])
@@ -128,6 +162,8 @@ func Visible(s string, limit int) string {
 			piece = fmt.Sprintf("<0x%02X>", s[i])
 		case Hazard(r):
 			piece = fmt.Sprintf("<U+%04X>", r)
+		case literal && r == '<' && (strings.HasPrefix(s[i+1:], "U+") || strings.HasPrefix(s[i+1:], "0x")):
+			piece = "<U+003C>"
 		default:
 			piece = s[i : i+n]
 		}
@@ -143,9 +179,16 @@ func Visible(s string, limit int) string {
 // VisibleCut is Visible for a transcript item, which may be shortened: a
 // value longer than max ends in a cut mark that says how many bytes are not
 // shown, so no one takes the start of a value for all of it. A permission
-// request is never shortened (it uses Visible with no limit).
-func VisibleCut(s string, max int) string {
-	full := Visible(s, 0)
+// request is never shortened (it uses VisibleRaw with no limit).
+func VisibleCut(s string, max int) string { return cutMarked(Visible(s, 0), max) }
+
+// VisibleRawCut is VisibleCut for a value from outside agentflow: it marks
+// as VisibleRaw does, once.
+func VisibleRawCut(s string, max int) string { return cutMarked(VisibleRaw(s, 0), max) }
+
+// cutMarked shortens text already marked to at most max bytes, never
+// inside a mark, ending in the cut mark.
+func cutMarked(full string, max int) string {
 	if max <= 0 || len(full) <= max {
 		return full
 	}
@@ -155,9 +198,31 @@ func VisibleCut(s string, max int) string {
 
 // transcriptValue is a path in a transcript-only item (a tool call's
 // locations and diff, a file item): known token shapes redacted, then
-// VisibleCut. A permission request's values are never redacted, so the
+// VisibleRawCut. A token split by a terminal sequence or a hidden
+// character is matched on a copy without them; when redacting the value
+// as it is does not remove every such match, the whole value is replaced
+// by [redacted]. A permission request's values are never redacted, so the
 // person sees what runs.
-func transcriptValue(s string) string { return VisibleCut(Redact(s), maxTranscriptPath) }
+func transcriptValue(s string) string {
+	r := Redact(s)
+	if leaksToken(r) {
+		return Redacted
+	}
+	return VisibleRawCut(r, maxTranscriptPath)
+}
+
+// leaksToken reports whether s, with terminal sequences and hidden
+// characters removed, still holds a token shape or token characters right
+// after a [redacted] marker (the tail of a token split in the middle).
+func leaksToken(s string) bool {
+	clean := strings.Map(func(r rune) rune {
+		if Hazard(r) {
+			return -1
+		}
+		return r
+	}, StripTerminal(s))
+	return redactRe.MatchString(clean) || redactTailRe.MatchString(clean)
+}
 
 // maxTranscriptPath bounds a path in a transcript-only item.
 const maxTranscriptPath = 1024

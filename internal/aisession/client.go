@@ -563,7 +563,7 @@ func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (a
 	var before writeBefore
 	if code == "" && h.files != nil {
 		before.exists, before.sum, before.content, before.ok = h.files.state(pth.Rel)
-		ctx = withPreview(ctx, previewOf(Visible(display(pth), 0), before, p.Content))
+		ctx = withPreview(ctx, previewOf(VisibleRaw(display(pth), 0), before, p.Content))
 	}
 	v := h.decide(ctx, r)
 	if v.Handler == HandlerCancel || ctx.Err() != nil {
@@ -660,7 +660,7 @@ func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) 
 	}
 	cmd := &Command{Program: p.Command, Args: args, Cwd: cwd, Line: quoteLine(p.Command, args)}
 	for _, e := range p.Env {
-		cmd.EnvNames = append(cmd.EnvNames, Visible(e.Name, 0))
+		cmd.EnvNames = append(cmd.EnvNames, VisibleRaw(e.Name, 0))
 	}
 	if filepath.IsAbs(cwdAbs) {
 		if resolved, ok := lookProgram(p.Command, cwdAbs, h.env.PATH); ok {
@@ -673,7 +673,7 @@ func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) 
 		return acp.CreateTerminalResponse{}, cancelledErr()
 	}
 	if v.Decision != Allow {
-		h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"line": VisibleCut(cmd.Line, 4096), "cwd": VisibleCut(cwd.Rel, 1024), "decision": "deny", "code": v.Code})})
+		h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"line": VisibleRawCut(cmd.Line, 4096), "cwd": VisibleRawCut(cwd.Rel, 1024), "decision": "deny", "code": v.Code})})
 		return acp.CreateTerminalResponse{}, denied(v.Code)
 	}
 	// After the approval (a person may have taken minutes): the cwd must
@@ -682,7 +682,7 @@ func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) 
 	if !h.terminalUnchanged(cmd, cwdAbs) {
 		v = deny(HandlerBoundary, VerdictChanged)
 		h.audit(r, v, "")
-		h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"line": VisibleCut(cmd.Line, 4096), "cwd": VisibleCut(cwd.Rel, 1024), "decision": "deny", "code": v.Code})})
+		h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"line": VisibleRawCut(cmd.Line, 4096), "cwd": VisibleRawCut(cwd.Rel, 1024), "decision": "deny", "code": v.Code})})
 		return acp.CreateTerminalResponse{}, denied(v.Code)
 	}
 	env := append([]string{}, h.env.Terminal...)
@@ -702,7 +702,7 @@ func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) 
 		return err
 	})
 	if isBetweenTurns(err) {
-		h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"line": VisibleCut(cmd.Line, 4096), "cwd": VisibleCut(cwd.Rel, 1024), "decision": "deny", "code": VerdictBetweenTurns})})
+		h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"line": VisibleRawCut(cmd.Line, 4096), "cwd": VisibleRawCut(cwd.Rel, 1024), "decision": "deny", "code": VerdictBetweenTurns})})
 		return acp.CreateTerminalResponse{}, denied(VerdictBetweenTurns)
 	}
 	if err != nil {
@@ -711,13 +711,10 @@ func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) 
 		}
 		return acp.CreateTerminalResponse{}, denied(VerdictProgram)
 	}
-	if t.cmd.Process != nil {
-		addTerminalProc(h.st.path(h.id, terminalsFile), t.cmd.Process.Pid)
-	}
 	h.mu.Lock()
 	h.sess.Counters.Terminals++
 	h.mu.Unlock()
-	h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"id": t.id, "line": VisibleCut(cmd.Line, 4096), "cwd": VisibleCut(cwd.Rel, 1024), "decision": "allow", "code": v.Code})})
+	h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"id": t.id, "line": VisibleRawCut(cmd.Line, 4096), "cwd": VisibleRawCut(cwd.Rel, 1024), "decision": "allow", "code": v.Code})})
 	return acp.CreateTerminalResponse{TerminalID: t.id}, nil
 }
 
@@ -796,7 +793,10 @@ func (h *host) ReleaseTerminal(ctx context.Context, p acp.TerminalRequest) error
 	if err != nil {
 		return err
 	}
-	h.terms.release(t.id)
+	h.terms.release(t.id) // kills the group while its leader runs
+	if t.cmd.Process != nil {
+		releaseTerminalProc(h.terms.procs, t.cmd.Process.Pid)
+	}
 	h.recordTerminal(ctx, t)
 	return nil
 }
@@ -805,7 +805,7 @@ func (h *host) ReleaseTerminal(ctx context.Context, p acp.TerminalRequest) error
 // terminal sequences removed.
 func (h *host) recordTerminal(ctx context.Context, t *terminal) {
 	out := t.output()
-	data := map[string]any{"id": t.id, "line": VisibleCut(t.line, 4096), "cwd": VisibleCut(t.cwd, 1024), "output": t.shown()}
+	data := map[string]any{"id": t.id, "line": VisibleRawCut(t.line, 4096), "cwd": VisibleRawCut(t.cwd, 1024), "output": t.shown()}
 	if st := out.ExitStatus; st != nil {
 		if st.ExitCode != nil {
 			data["exit"] = int(*st.ExitCode)
