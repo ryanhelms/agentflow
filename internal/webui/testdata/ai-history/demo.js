@@ -8,7 +8,7 @@
 //
 //   /w/first/              a standup summary, end-of-day notes and a CI triage; kept sessions and drafts of every kind, usage rows in two currencies, a timeline operation with usage
 //   /w/first/?view=empty   nothing kept and nothing used
-//   /w/first/?view=old     a daemon that sends neither history nor usage
+//   /w/first/?view=old     a daemon that sends neither drafts, history nor usage
 //   /w/first/?view=timeline  the same as the first, opened on the Overview page, where the Timeline is
 (async () => {
   const byID = id => document.getElementById(id);
@@ -65,7 +65,8 @@
   ];
   const features = [["commit", "Commit message"], ["standup", "Standup summary"], ["eod", "End-of-day notes"], ["ci", "CI failure triage"]].map(([f, label]) => ({id: f, label, harness: "claude-acp", harness_name: "Claude Agent", available: true}));
   const base = {sessions: [], running: 0, max_running: 2, drafts: [], features: [], delegations: [], compares: []};
-  const ai = view === "old" ? base : view === "empty" ? {...base, features, history: [], usage: {since: at(-30 * day), sessions: 0, rows: []}} : {...base, sessions: [session], drafts, features, history, usage};
+  // An old daemon sends no drafts, so the Reports view says that it is too old.
+  const ai = view === "old" ? {...base, drafts: undefined} : view === "empty" ? {...base, features, history: [], usage: {since: at(-30 * day), sessions: 0, rows: []}} : {...base, sessions: [session], drafts, features, history, usage};
   const step = (n, type, state, ms) => ({event_id: "s" + n, seq: n, type, time: at(ms), state});
   const timeline = {operations: view === "empty" || view === "old" ? [] : [
     {id: "op_0123456789abcdef0123456789abcdef", operation: "ai.run", action: "ai_run", class: "local", client: "cli", worktree: "first", subject: "Start an AI session on Claude Agent", branch: "issue-208-views", state: "applied",

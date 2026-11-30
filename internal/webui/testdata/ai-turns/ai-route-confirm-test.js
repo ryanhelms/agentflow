@@ -98,12 +98,77 @@
     await post("emit",delta(2,"ai.draft.finished",[entry(state([session({state:"idle",turns:2})],[turnDraft]))]));
     await until(() => aiPage.drafts.selected === ais(1) + ":2" && note() === "","the turn's draft was not taken as the one sent: " + aiPage.drafts.selected + " | " + note());
 
-    // A New route has no warning and always asks first.
+    // A New route starts a session. Without the session's plan ("start") the page cannot show what the session may use, so it offers no Send and names the command line.
+    const lead = () => byID("ai-draft-confirm-lead").textContent, blocked = () => byID("ai-draft-confirm-blocked");
+    const routeNew = {target:"new",harness:"claude-acp",reason:""};
     open().click();
-    await answer("draft",200,{confirm:confirmID(3),manifest:manifest(),route:{target:"new",harness:"claude-acp",reason:""}});
+    await answer("draft",200,{confirm:confirmID(3),manifest:manifest(),route:routeNew});
+    await answer("confirm",202,{});
     byID("ai-draft-prepare").click();
     await until(() => !list.hidden && going().dataset.target === "new","the new route did not show");
     check(going().textContent.includes("Asks you firstEvery write and command.") && !going().querySelector(".ai-warn") && !going().textContent.includes("Cancel draft cannot"),"the new route is wrong: " + going().textContent);
+    check(send.hidden && !blocked().hidden && blocked().textContent === "The console did not say what the new session may use, so this page cannot start it. Run agentflow ai draft commit in a terminal instead: it shows the session before it asks you."
+      && lead().startsWith("Nothing has been sent yet. Send starts a new session in this worktree, not only a draft:") && !going().querySelector(".ai-draft-start"),"a new session without its plan can be sent: " + blocked().textContent);
+    await until(() => said().includes("The console did not say what the new session may use"),"the missing plan was not announced: " + said());
+    // Send does nothing even when it is clicked by a script.
+    const before = (await drafted("confirm")).length;
+    await new Promise(resolve => setTimeout(resolve,1300));
+    send.click();
+    await new Promise(resolve => setTimeout(resolve,200));
+    check((await drafted("confirm")).length === before && !list.hidden,"a new session without its plan was sent");
+    byID("ai-draft-discard").click();
+    byID("live-announcer").textContent = "";
+
+    // The plan with every field of aisession.Plan, as PR #229 sends it: the facts the terminal prints (printStart), and the rest. Everything is text.
+    const hostile = "<img src=x onerror=\"document.title='owned'\"><script>document.title='owned'</script>.md";
+    const start = {harness:"claude-acp",harness_name:"Claude Agent",version:"1.2.3",command:"claude-acp",path:"~/bin/claude-acp",args:["--acp","--model=opus 4","$(touch p)"],identity:"sha256:" + "cd".repeat(8),worktree:"~/wt/one",branch:"issue-1",
+      started_by:{kind:"person",surface:"console",client:"web"},ceiling:"confirm",home:"isolated",env_names:["PATH","HOME","LANG"],credential_env:["ANTHROPIC_API_KEY"],mcp:false,mcp_skipped:"mcp_skipped",
+      limits:{max_running:2,max_duration:1800e9,idle_timeout:300e9,ask_timeout:120e9},control_files:["CLAUDE.md",".claude/settings.json",hostile,"docs/<U+202E>gpj.md"],prompt:"Triage the failed checks of 1111111.\n" + hostile,detached:true,
+      resumes:{session:ais(9),turns:3},sandbox:{network:false}};
+    await answer("draft",200,{confirm:confirmID(4),manifest:manifest(),route:routeNew,start});
+    byID("ai-draft-prepare").click();
+    await until(() => !list.hidden && going().querySelector(".ai-draft-start"),"the session's plan did not show");
+    const plan = going(), fact = name => [...plan.querySelectorAll(".ai-draft-start > div, .ai-draft-start dt")].map(node => node.tagName === "DT" ? node.parentElement : node).find(node => node.querySelector("dt")?.textContent === name)?.querySelector("dd");
+    const items = name => [...fact(name).querySelectorAll("li")].map(node => node.textContent);
+    check(lead().startsWith("Nothing has been sent yet. Send starts a new session in this worktree, not only a draft: that session can change files and run commands.") && lead().includes("Discard sends nothing and starts nothing.")
+      && send.querySelector(".ai-draft-send-label").textContent === "Start a session and send to Claude Agent" && plan.querySelector(".ai-draft-start-title").textContent === "The session that Send starts","the lead does not say that Send starts a session: " + lead());
+    // The changed control files and their warning come first, each as text, with a hidden character Agentflow marked drawn as a mark.
+    const warn = plan.querySelector(".ai-draft-start-files");
+    check(warn.classList.contains("ai-warn") && warn.querySelector("p").textContent === "Warning: these control files changed. The harness loads them when it starts, before it asks you anything. Read them first."
+      && JSON.stringify([...warn.querySelectorAll("li")].map(node => node.textContent)) === JSON.stringify(["CLAUDE.md",".claude/settings.json",hostile,"docs/<U+202E>gpj.md"]) && warn.querySelector(".ai-mark").textContent === "<U+202E>"
+      && warn.compareDocumentPosition(plan.querySelector(".ai-draft-start")) & Node.DOCUMENT_POSITION_FOLLOWING,"the changed control files are wrong: " + warn.textContent);
+    check(fact("Session").textContent === "A new session in this worktree. Every write and command asks you." && fact("Ceiling").textContent === "confirm" && fact("Program").textContent === "~/bin/claude-acp"
+      && JSON.stringify(items("Arguments")) === JSON.stringify(["--acp","--model=opus 4","$(touch p)"]) && fact("Home").textContent === "A separate, empty home folder." && JSON.stringify(items("Variables")) === JSON.stringify(["PATH","HOME","LANG"])
+      && JSON.stringify(items("Sign-in variables passed to the harness")) === JSON.stringify(["ANTHROPIC_API_KEY"]) && fact("MCP").textContent === "None (mcp_skipped)","the terminal's facts are wrong: " + plan.querySelector(".ai-draft-start").textContent);
+    check(fact("Harness").textContent === "Claude Agent (claude-acp), version 1.2.3" && fact("Configured command").textContent === "claude-acp" && fact("Identity").textContent === "sha256:" + "cd".repeat(8) && fact("Worktree").textContent === "~/wt/one"
+      && fact("Branch").textContent === "issue-1" && fact("Started by").textContent === "You, from the console (web)" && fact("Limits").textContent === "ends after 30 min; ends after 5 min without activity; a question waits 2 min for your answer; at most 2 sessions at a time."
+      && fact("Runs").textContent === "In the background, after this page closes too." && fact("Continues").textContent === JSON.stringify(start.resumes) && fact("Also in the plan: sandbox").textContent === "{\"network\":false}"
+      && plan.querySelector(".ai-draft-start-prompt").textContent.includes("<script>") && plan.textContent.includes("This console does not know the fields marked"),"the rest of the plan is wrong: " + plan.querySelector(".ai-draft-start").textContent);
+    check(document.title !== "owned" && !byID("page-ai").querySelector("img, script, iframe, a[href^='javascript']"),"text of the plan became part of the page");
+    check(!send.hidden && blocked().hidden && send.getAttribute("aria-describedby").includes("ai-draft-confirm-route"),"a whole plan cannot be sent");
+    await until(() => said().includes("Send starts a new session in this worktree, not only a draft.") && said().includes("Warning: 4 control files changed. The harness loads them when it starts."),"the session and its warning were not announced: " + said());
+    // Send starts it.
+    await until(armed,"Send did not become ready for the session");
+    send.click();
+    await until(async () => (await drafted("confirm")).length === before + 1 && list.hidden,"the session was not sent");
+
+    // A plan the page cannot show as it is (a hidden character Agentflow did not mark, or no program) is not offered either; and one whose ceiling is not "confirm" does not read as asking first.
+    for (const [n, odd, shown] of [[5,{...start,control_files:["a\u202eb.md"]},"a\ufffdb.md"],[6,{...start,args:["--acp",7]},"7"],[7,{...start,path:""},"Not reported"],[8,{...start,env_names:"PATH"},"None"]]) {
+      open().click();
+      await answer("draft",200,{confirm:confirmID(n),manifest:manifest(),route:routeNew,start:odd});
+      byID("ai-draft-prepare").click();
+      await until(() => !list.hidden && going().querySelector(".ai-draft-start"),"plan " + n + " did not show");
+      check(send.hidden && blocked().textContent.startsWith("This page cannot show all of what the new session may use as it is") && going().textContent.includes(shown),"a plan the page cannot show can be sent, " + n + ": " + going().textContent.slice(0,300));
+      byID("ai-draft-discard").click();
+    }
+    open().click();
+    await answer("draft",200,{confirm:confirmID(9),manifest:manifest(),route:routeNew,start:{...start,ceiling:"",control_files:["CLAUDE.md"],credential_env:undefined,mcp:true,home:"real",detached:false,args:null,prompt:""}});
+    byID("ai-draft-prepare").click();
+    await until(() => !list.hidden && going().querySelector(".ai-draft-start"),"the last plan did not show");
+    const last = going();
+    check(last.textContent.includes("Asks you firstThe plan does not say. Its ceiling is listed below.") && last.textContent.includes("The plan does not say that every write and command asks you.") && last.textContent.includes("CeilingNot reported")
+      && last.textContent.includes("Warning: this control file changed. The harness loads it when it starts") && last.textContent.includes("MCPAgentflow's read-only tools.") && last.textContent.includes("HomeYour own home folder, so the harness uses your sign-in.")
+      && !last.textContent.includes("Sign-in variables") && last.textContent.includes("RunsIn the foreground.") && last.textContent.includes("ArgumentsNone") && !last.querySelector(".ai-draft-start-prompt") && !send.hidden,"a plan without a ceiling reads as asking first: " + last.textContent);
     byID("ai-draft-discard").click();
   } catch (error) {
     result = error.stack || error.message;

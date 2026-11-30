@@ -46,6 +46,11 @@ the draft view's (Starting, Writing, Ready to read, Not usable, Failed, Cancelle
 draft view announces a draft that starts or changes state, so this view announces
 nothing.
 
+A row shows the report's name, its state, "Requested by you at" and the time (or "by an agent"),
+the harness and the branch. A report that a session's turn wrote reads "Written by turn 2
+of a session" instead: the stream gives who started the session and when, not who asked
+for the turn, so the row names no requester and no time.
+
 ## The selected report
 
 | Part, top to bottom | Shows |
@@ -58,6 +63,13 @@ nothing.
 | **Where the work went** | the route (below) |
 | Facts | who requested it, the harness, the branch, the times |
 | Last line | "What this draft sent, its warnings and, when the answer was not usable, the model's answer are under Draft with AI." and **Show the draft** |
+
+Each part is drawn again only when what it shows changed: the notice and warnings, what
+the model wrote, the route, the changed files and the facts each have their own
+signature (`renderItem()`, as in the [history view](ai-history.md)). So a session that
+keeps changing files does not move the focus or the scroll position of a finding's detail,
+and a change to the route leaves the list of files where it is. When the list of files
+changes while you are in it, focus and the scroll position stay in the new list.
 
 ### What the model wrote
 
@@ -72,9 +84,22 @@ nothing.
   does not know reads **Unknown severity**.
 - A text with a hidden character shows it as `�` and is not offered to copy. A text is
   prose: it wraps and is set in the page's face, not as code.
-- On Windows, or when the candidate has issues or the page cannot show the whole command,
-  no command is offered here: the line points to the draft, which says why.
-- At most 50 findings are shown; the view says how many it left out.
+- The names a screen reader hears keep the feature's capitals: "Summary of the CI failure
+  triage, written by the model", "Report of the standup summary".
+- A text longer than 16 KiB is cut, never inside a character, and says so: its size reads
+  "16.0 KiB shown", the line under it "This page shows the first 16.0 KiB of this text and
+  cut the rest. A copy holds only the part shown.", and the button **Copy the part shown**.
+  A finding's detail that was cut has the same first sentence.
+- The command that posts the notes is offered only when the candidate's operation is
+  `eod.post` and its words are `agentflow eod post` followed only by `KEY=NOTE` words
+  (see "A candidate" in the [draft view](ai-draft.md)): a `--yes` among them would accept
+  the command's confirmation.
+- On Windows, or when the candidate has issues, its command is not that one, or the page
+  cannot show the whole command, no command is offered here: the line points to the
+  draft, which says why.
+- At most 50 findings are shown; the view says how many findings it left out ("and 2 more
+  findings that this page does not show."). An entry without a title is no finding: it is
+  not shown and not counted.
 
 ### Where the work went
 
@@ -89,11 +114,15 @@ nothing.
   make it write without asking." When that session asks first by now, it reads "This turn
   ran under your allow rules, before the session began to ask first. …" or, when the page
   cannot tell, "This turn may have run under your allow rules. …".
-- A ready report that a session wrote does not read "Nothing has been applied.", as a
-  draft session's does. It reads "The draft is ready. Read it before you rely on it. This
-  page applied nothing, but the session that received the work may have changed files:
-  see where the work went, below." The draft view says the same of a CI triage that a
-  session received.
+- A report that a session received (`route.target` other than `draft`) reads in no state
+  "Nothing has been applied." or "in an empty folder", as a draft session's does. Ready, it
+  reads "The draft is ready. Read it before you rely on it. This page applied nothing, but
+  the session that received the work may have changed files. See where the work went,
+  below."; while it is written, "The session that received the work is writing the draft.
+  This page applies nothing, but the session that received the work may change files. See
+  where the work went, below." The words are `stateView()`'s of the draft view (the table
+  in "A report, a summary and findings" of [ai-draft.md](ai-draft.md)), which says the same
+  of a CI triage that a session received.
 - **Show the session** opens that session in the stream view when the page lists it.
 - **Files the session changed** (CI triage only):
 
@@ -119,6 +148,7 @@ with the hint as their only input.
 | --- | --- |
 | Before the first state | nothing; the page reads "Waiting for live updates…" |
 | No report | "No standup summary, end-of-day notes or CI failure triage has been drafted in this repository yet, or none is kept any longer." |
+| A daemon that sends no drafts | "This console's daemon does not show reports. Update Agentflow, then stop the console and open it again with agentflow ui.", as History and Usage say, and not "No … has been drafted" |
 | Offline, reconnecting, resyncing | the last values; the top bar's indicator alone says it |
 | A report that is no longer kept | the view moves to another one; focus goes to the panel's heading |
 
@@ -140,10 +170,13 @@ with the hint as their only input.
 
 `go test ./internal/webui -run TestAIPhase10Views/report` runs
 `testdata/ai-report/ai-report-test.js` in a browser (set `AGENTFLOW_TEST_CHROME`) against
-a scripted stream. It covers the reader, the empty view, the three features in the draft
-view's cards, a standup's report with hostile text and a hidden character, the notes and
-their quoted command, Windows, a CI triage's findings and every severity, each route, the
-allow-rules warning, the changed files in each case, the same report in the draft view, a
-draft that is not usable, a report that is no longer kept, and that the view sends
-nothing. No test starts a harness, a session or a draft. The fixture for a design review
+a scripted stream. It covers the reader, the empty view, a daemon that sends no drafts,
+the three features in the draft view's cards, a standup's report with hostile text and a
+hidden character, a report the page cut, the notes and their quoted command, a command
+with a flag among its words, Windows, a CI triage's findings and every severity, entries
+that are no findings, more findings than the page shows, each route, the words of every
+state of work a session received, the allow-rules warning, the changed files in each
+case, that a change to the files or to the route keeps focus and scroll position in the
+other parts, a turn's row, the same report in the draft view, a draft that is not usable,
+a report that is no longer kept, and that the view sends nothing. No test starts a harness, a session or a draft. The fixture for a design review
 is the one of the [history view](ai-history.md): `TestAIPhase10Demo`.

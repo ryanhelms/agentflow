@@ -25,23 +25,34 @@
   const maxText = 16384, maxFindings = 50, maxFiles = 200;
   const size = n => n < 1024 ? n + (n === 1 ? " byte" : " bytes") : (n / 1024).toFixed(1) + " KiB";
 
+  // A report feature's name inside a sentence: "the standup summary", "the CI failure triage".
+  const inSentence = name => name.replace(/^[A-Z](?=[a-z])/, first => first.toLowerCase());
+  // The start of a text that is longer than the page shows, never ending in half a character.
+  const bounded = value => value.length <= maxText ? value : value.slice(0, /[\ud800-\udbff]/.test(value[maxText - 1]) ? maxText - 1 : maxText);
+
   // What a report feature wrote, from ai.Draft: the report, the summary and
-  // the findings. k is the kit of ai-panel.js.
+  // the findings. k is the kit of ai-panel.js. cut names each text the page
+  // shows only the start of; more counts the findings it leaves out, and an
+  // entry that is no finding counts as none.
   function read(k, raw) {
     raw = k.record(raw);
     if (!raw) return null;
     const findings = [];
+    let valid = 0;
     for (const each of k.list(raw.findings).map(k.record)) {
       const title = k.shown(each?.title, 300);
-      if (!each || !title || findings.length >= maxFindings) continue;
-      const target = k.record(each.target);
+      if (!each || !title) continue;
+      valid++;
+      if (findings.length >= maxFindings) continue;
+      const target = k.record(each.target), detail = k.text(each.detail);
       findings.push({
-        severity: k.pick(each.severity, Object.keys(severities), "unknown"), title, detail: k.text(each.detail).slice(0, maxText),
+        severity: k.pick(each.severity, Object.keys(severities), "unknown"), title, detail: bounded(detail), cut: detail.length > maxText,
         // A finding without a file is about the change as a whole.
         file: target ? k.exact(k.text(target.label) || k.text(target.id), 1024) : "", line: k.count(each.line)
       });
     }
-    return {report: k.text(raw.report).slice(0, maxText), summary: k.text(raw.summary).slice(0, maxText), findings, more: Math.max(0, k.list(raw.findings).length - findings.length)};
+    const report = k.text(raw.report), summary = k.text(raw.summary);
+    return {report: bounded(report), summary: bounded(summary), cut: {report: report.length > maxText, summary: summary.length > maxText}, findings, more: valid - findings.length};
   }
 
   // The nodes that show it. draw: {k, textBox, copyButton}, the parts of the
@@ -53,20 +64,23 @@
     const {element, plural, stateTag, wholeBlock, bytes} = k;
     const box = element("div", "", "ai-said ai-report-said");
     box.append(element("p", written, "ai-said-label"));
-    const text = (name, value) => {
+    const of = " of the " + inSentence(what);
+    const text = (name, value, cut) => {
       const head = element("div", "", "ai-report-head");
-      head.append(element("span", name, "ai-report-name"), element("span", size(bytes(value)), "ai-count"));
+      head.append(element("span", name, "ai-report-name"), element("span", size(bytes(value)) + (cut ? " shown" : ""), "ai-count"));
       const whole = wholeBlock(value, maxText);
-      if (whole) head.append(copyButton("Copy text", value.replace(/\r\n?/g, "\n"), name + " of the " + what.toLowerCase()));
-      box.append(head, textBox(value, name + " of the " + what.toLowerCase() + ", written by the model", "ai-report-text", maxText));
+      // A copy of a text the page cut says so: in the button, in what is announced and in the line under the text.
+      if (whole) head.append(copyButton(cut ? "Copy the part shown" : "Copy text", value.replace(/\r\n?/g, "\n"), (cut ? "The part shown of the " + name.toLowerCase() : name) + of));
+      box.append(head, textBox(value, name + of + ", written by the model", "ai-report-text", maxText));
+      if (cut) box.append(element("p", "This page shows the first " + size(maxText) + " of this text and cut the rest." + (whole ? " A copy holds only the part shown." : ""), "ai-said-note ai-report-cut"));
       if (!whole) box.append(element("p", "This text is too long, or has characters this page cannot show as they are (marked �), so it is not offered to copy.", "ai-said-note"));
     };
-    if (result.report) text("Report", result.report);
-    if (result.summary) text("Summary", result.summary);
+    if (result.report) text("Report", result.report, result.cut?.report);
+    if (result.summary) text("Summary", result.summary, result.cut?.summary);
     if (result.findings.length) {
       box.append(element("p", plural(result.findings.length, "finding"), "ai-report-name ai-report-count"));
       const items = element("ol", "", "ai-report-findings");
-      items.setAttribute("aria-label", "Findings of the " + what.toLowerCase());
+      items.setAttribute("aria-label", "Findings" + of);
       for (const each of result.findings) {
         const item = element("li", "", "ai-report-finding");
         item.dataset.severity = each.severity;
@@ -77,6 +91,7 @@
         else place.append("About the change as a whole");
         item.append(head, place);
         if (each.detail) item.append(textBox(each.detail, "Detail of the finding: " + each.title, "ai-report-detail", maxText));
+        if (each.cut) item.append(element("p", "This page shows the first " + size(maxText) + " of this detail and cut the rest.", "ai-said-note ai-report-cut"));
         items.append(item);
       }
       box.append(items);
@@ -107,7 +122,12 @@
     const find = id => options.root.querySelector("#" + id);
     const stateView = scope.AgentflowAIDraft.stateView;
     let current = null, selected = "";
-    const body = find("ai-report-item-body");
+    // The parts of the selected report. Each is refilled only when what it
+    // shows changed, so an update to the session's files leaves the model's
+    // text, its focus and its scrolling alone, and the other way round.
+    const body = find("ai-report-item-body"), part = {};
+    for (const [name, tag, klass] of [["notice", "div", "ai-report-notice"], ["wrote", "div", "ai-report-wrote"], ["route", "section", "ai-part ai-report-route"], ["facts", "dl", "ai-facts ai-report-facts"]]) body.append(part[name] = element(tag, "", klass));
+    part.route.append(element("h4", "Where the work went", "ai-report-part-title"), part.where = element("div", "", "ai-report-where"), part.files = element("div", "", "ai-report-files-part"));
 
     function copyButton(name, value, what) {
       const button = draw.button("", "button secondary small ai-draft-copy");
@@ -140,10 +160,11 @@
         const next = drafts.read.draft(each);
         if (!next || !reportFeatures.includes(next.feature) || seen.has(next.key)) continue;
         seen.add(next.key);
-        next.view = stateView(next);
-        // The draft view's sentence says that nothing has been applied. That holds for the report's text, but a session
-        // that received the work has the worktree's files, so a report it wrote does not say it.
-        if (next.state === "ready" && next.route.target !== "draft") next.view = {...next.view, detail: "The draft is ready. Read it before you rely on it. This page applied nothing, but the session that received the work may have changed files: see where the work went, below."};
+        // A session that received the work has the worktree's files, so in no state does a report it wrote, or is
+        // writing, say that nothing is applied: the draft view's words for routed work, and where to look.
+        const routed = next.route.target !== "draft";
+        next.view = stateView(next, routed);
+        if (routed) next.view = {...next.view, detail: next.view.detail + " See where the work went, below."};
         next.title = titles[next.feature];
         items.push(next);
       }
@@ -153,10 +174,14 @@
         files.set(each.id, {paths: paths.slice(0, maxFiles).map(path => exact(path, 1024)), more: Math.max(0, paths.length - maxFiles), ended: each.state === "ended"});
       }
       for (const each of list(raw.history).map(record)) if (each && sessionForm.test(text(each.session))) counts.set(each.session, count(each.changed_files));
+      // offers says whether the daemon sends drafts at all: an older one does not.
       return {items, files, counts, offers: Array.isArray(raw.drafts)};
     }
     const item = () => current?.items.find(each => each.key === selected) || null;
-    const startedText = each => (each.startedBy === "agent" ? "Requested by an agent" : each.startedBy === "person" ? "Requested by you" : "Requested") + (each.created ? " at " + clock(each.created, now()) : "");
+    // A turn's draft carries its session's starter and start time, and the stream does not say who asked for the
+    // turn. So the row names the turn, as the draft view's does, and no requester.
+    const startedText = each => each.turn ? "Written by turn " + each.turn + " of a session"
+      : (each.startedBy === "agent" ? "Requested by an agent" : each.startedBy === "person" ? "Requested by you" : "Requested") + (each.created ? " at " + clock(each.created, now()) : "");
     // The session that could change files for this report: the one a routed draft ran in.
     const worker = each => each.route.target === "session" || each.route.target === "new" ? each.route.session || each.id : "";
 
@@ -168,7 +193,7 @@
       button.dataset.report = each.key;
       const head = element("span", "", "ai-row-head");
       head.append(element("strong", each.title, "ai-row-name"), stateTag(each.view.label, each.view.tone));
-      button.append(head, element("span", startedText(each), "ai-row-start"), element("span", each.name + (each.turn ? " · turn " + each.turn : ""), "ai-row-path"));
+      button.append(head, element("span", startedText(each), "ai-row-start"), element("span", each.name, "ai-row-path"));
       if (each.branch) button.append(element("code", each.branch, "ai-row-branch"));
       if (each.key === selected) button.setAttribute("aria-current", "true");
       button.addEventListener("click", () => select(each.key, true));
@@ -215,7 +240,7 @@
           const notes = element("ul", "", "ai-draft-notes ai-draft-issues");
           for (const issue of candidate.issues) notes.append(element("li", issue.message));
           out.push(element("p", "Agentflow does not offer these notes", "ai-ask-label"), notes);
-        } else if (candidate.command && !drafts.windows) {
+        } else if (candidate.command && candidate.operation === "eod.post" && !drafts.windows) {
           out.push(element("p", "To post the notes, copy this command and run it in bash, zsh or fish", "ai-ask-label"));
           const line = element("div", "", "ai-command ai-draft-command ai-report-command");
           const pre = element("pre");
@@ -231,56 +256,64 @@
       }
       return out;
     }
-    // Where the work went, and for a session that received it, what it changed.
-    function buildRoute(each, files, kept) {
-      const r = each.route, id = worker(each);
-      const box = element("section", "", "ai-part ai-report-route");
-      box.append(heading("Where the work went"));
+    // Where the work went: the route, the session and what it may do without asking.
+    function buildWhere(each, listed, raisedAt) {
+      const r = each.route, id = worker(each), out = [];
       const facts = element("dl", "", "ai-facts");
       facts.append(term("It ran as", (routes[r.target] || routes.unknown)[0]), term("What that means", (routes[r.target] || routes.unknown)[1]));
       if (each.turn) facts.append(term("Turn", "Turn " + each.turn + " of the session"));
       if (id) facts.append(term("Session", element("code", id)));
-      box.append(facts);
+      out.push(facts);
       // A session a person started keeps their allow rules for routed work (owner answer 10), as the draft view says.
       if (r.target === "session" && each.startedBy === "person") {
-        const raised = r.ceiling === "confirm" ? k.raisedAt?.(each.id) || 0 : 0;
-        if (r.ceiling !== "confirm") box.append(element("p", "This session uses your allow rules. The data in this request was written by others and can make it write without asking.", "ai-warn"));
-        else if (raised && each.turn < raised) box.append(element("p", "This turn ran under your allow rules, before the session began to ask first. Its data was written by others and could make it write without asking.", "ai-warn"));
-        else if (!raised) box.append(element("p", "This turn may have run under your allow rules. Its data was written by others and could make it write without asking.", "ai-warn"));
+        const raised = r.ceiling === "confirm" ? raisedAt : 0;
+        if (r.ceiling !== "confirm") out.push(element("p", "This session uses your allow rules. The data in this request was written by others and can make it write without asking.", "ai-warn"));
+        else if (raised && each.turn < raised) out.push(element("p", "This turn ran under your allow rules, before the session began to ask first. Its data was written by others and could make it write without asking.", "ai-warn"));
+        else if (!raised) out.push(element("p", "This turn may have run under your allow rules. Its data was written by others and could make it write without asking.", "ai-warn"));
       }
-      if (id && k.hasSession?.(id)) {
+      if (listed) {
         const open = draw.button("Show the session", "button secondary small ai-report-open");
         open.addEventListener("click", () => k.showSession(id));
-        box.append(open);
+        out.push(open);
       }
-      if (each.feature !== "ci") return [box];
-      box.append(element("h5", "Files the session changed", "ai-report-files-title"));
-      if (!id) box.append(element("p", "None: a draft session cannot change files.", "muted"));
+      return out;
+    }
+    // For a CI triage: what the session that received the work changed.
+    function buildFiles(each, files, kept) {
+      if (each.feature !== "ci") return [];
+      const id = worker(each), out = [element("h5", "Files the session changed", "ai-report-files-title")];
+      if (!id) out.push(element("p", "None: a draft session cannot change files.", "muted"));
       else if (files) {
         const total = files.paths.length + files.more;
-        box.append(element("p", total ? plural(total, "file") + (files.ended ? " changed in the worktree when the session ended." : " changed in the worktree so far.") + " The list is the whole session's, not only this turn's. Agentflow did not check the changes." : files.ended ? "The session changed no file in its worktree." : "The session has changed no file in its worktree so far.", "ai-delegate-step"));
+        out.push(element("p", total ? plural(total, "file") + (files.ended ? " changed in the worktree when the session ended." : " changed in the worktree so far.") + " The list is the whole session's, not only this turn's. Agentflow did not check the changes." : files.ended ? "The session changed no file in its worktree." : "The session has changed no file in its worktree so far.", "ai-delegate-step"));
         if (total) {
           const paths = element("ul", "", "ai-paths ai-compare-files ai-report-files");
           paths.tabIndex = 0;
           paths.setAttribute("aria-label", "Files the session changed");
           for (const path of files.paths) paths.appendChild(element("li")).append(draw.marked(element("code"), path));
-          box.append(paths);
-          if (files.more) box.append(element("p", "and " + plural(files.more, "more file") + " that this page does not list.", "muted"));
+          out.push(paths);
+          if (files.more) out.push(element("p", "and " + plural(files.more, "more file") + " that this page does not list.", "muted"));
         }
       } else {
-        box.append(...draw.offer((kept === undefined ? "This page does not list that session." : kept ? plural(kept, "file") + " changed in the worktree when the session ended." : "The session ended without a changed file on record.") + " To see what it did, in a terminal in this repository:",
+        out.push(...draw.offer((kept === undefined ? "This page does not list that session." : kept ? plural(kept, "file") + " changed in the worktree when the session ended." : "The session ended without a changed file on record.") + " To see what it did, in a terminal in this repository:",
           "agentflow ai status " + id, "Command that shows the session", ""));
       }
-      return [box];
+      return out;
     }
-    function buildItem(each, files, kept) {
-      const out = [], result = each.result, wrote = parts(result?.written, tools, each.title);
+    // What is said before the model's words: that the report is being written, and the draft's warnings.
+    function buildNotice(each) {
+      const out = [];
       if (each.view.live) out.push(element("p", "The report shows here when the harness has written it. To cancel it, use the draft under Draft with AI.", "ai-delegate-step"));
       if (each.warnings.length) {
         const notes = element("ul", "", "ai-draft-notes ai-draft-warnings");
         for (const issue of each.warnings) notes.append(element("li", issue.message));
         out.push(notes);
       }
+      return out;
+    }
+    // What the model wrote, and what Agentflow did not use of it.
+    function buildWrote(each) {
+      const out = [], result = each.result, wrote = parts(result?.written, tools, each.title);
       out.push(...wrote);
       const notes = each.feature === "eod" ? buildNotes(each) : [];
       out.push(...notes);
@@ -290,24 +323,26 @@
         for (const issue of result.issues) list_.append(element("li", issue.message));
         out.push(heading("What Agentflow did not use"), list_);
       }
-      out.push(...buildRoute(each, files, kept));
-      const facts = element("dl", "", "ai-facts ai-report-facts");
-      facts.append(term(each.turn ? "Session started by" : "Requested by", each.startedBy === "agent" ? "An agent" : each.startedBy === "person" ? "You" : "Not reported"),
-        term("Harness", each.name + (each.harness && each.harness !== each.name ? " (" + each.harness + ")" : "")));
-      if (each.branch) facts.append(term("Branch", element("code", each.branch)));
-      if (each.created && !each.turn) facts.append(term("Started", clock(each.created, now())));
-      if (each.ended && !each.turn) facts.append(term("Ended", clock(each.ended, now())));
-      out.push(facts);
-      const more = element("p", "What this draft sent, its warnings and, when the answer was not usable, the model's answer are under Draft with AI. ", "ai-delegate-step ai-report-more");
-      const jump = draw.button("Show the draft", "ai-delegate-jump-link ai-report-draft");
-      jump.addEventListener("click", () => {
-        drafts.select(each.key, true);
-        find("ai-draft-item")?.scrollIntoView({block: "nearest"});
-      });
-      more.append(jump);
-      out.push(more);
       return out;
     }
+    function buildFacts(each) {
+      const out = [term(each.turn ? "Session started by" : "Requested by", each.startedBy === "agent" ? "An agent" : each.startedBy === "person" ? "You" : "Not reported"),
+        term("Harness", each.name + (each.harness && each.harness !== each.name ? " (" + each.harness + ")" : ""))];
+      if (each.branch) out.push(term("Branch", element("code", each.branch)));
+      if (each.created && !each.turn) out.push(term("Started", clock(each.created, now())));
+      if (each.ended && !each.turn) out.push(term("Ended", clock(each.ended, now())));
+      return out;
+    }
+    // The last line is the same for every report: it opens the selected one in the draft view.
+    const more = element("p", "What this draft sent, its warnings and, when the answer was not usable, the model's answer are under Draft with AI. ", "ai-delegate-step ai-report-more");
+    const jump = draw.button("Show the draft", "ai-delegate-jump-link ai-report-draft");
+    jump.addEventListener("click", () => {
+      drafts.select(selected, true);
+      find("ai-draft-item")?.scrollIntoView({block: "nearest"});
+    });
+    more.append(jump);
+    body.append(more);
+
     function renderItem() {
       const each = item(), panel = find("ai-report-item");
       panel.hidden = !each;
@@ -315,9 +350,22 @@
       put(find("ai-report-item-name"), each.title);
       setTag(find("ai-report-item-state"), each.view.label, each.view.tone);
       put(find("ai-report-item-detail"), each.view.detail);
-      const id = worker(each), files = current.files.get(id), kept = current.counts.get(id);
-      const signature = JSON.stringify([each, files, kept, Boolean(id && k.hasSession?.(id)), k.raisedAt?.(each.id) || 0, drafts.windows]);
-      if (draw.refill(body, signature, () => buildItem(each, files, kept))) find("ai-report-item-title").focus({preventScroll: true});
+      const id = worker(each), files = current.files.get(id), kept = current.counts.get(id), listed = Boolean(id && k.hasSession?.(id)), raisedAt = k.raisedAt?.(each.id) || 0;
+      // Every signature holds only what its part shows, and the report's key, so each part is the selected report's.
+      let held = draw.refill(part.notice, JSON.stringify([each.key, each.view.live, each.warnings]), () => buildNotice(each));
+      held = draw.refill(part.wrote, JSON.stringify([each.key, each.title, each.feature, each.state, each.result, drafts.windows]), () => buildWrote(each)) || held;
+      held = draw.refill(part.where, JSON.stringify([each.key, each.route, each.turn, each.startedBy, listed, raisedAt]), () => buildWhere(each, listed, raisedAt)) || held;
+      // The list of files is the one part a running session keeps changing. When the reader is in it, they stay in it.
+      const paths = part.files.querySelector(".ai-report-files"), inFiles = Boolean(paths) && document.activeElement === paths, at = paths ? paths.scrollTop : 0;
+      if (draw.refill(part.files, JSON.stringify([each.key, each.feature, id, files, kept]), () => buildFiles(each, files, kept))) {
+        const next = inFiles ? part.files.querySelector(".ai-report-files") : null;
+        if (next) {
+          next.focus({preventScroll: true});
+          next.scrollTop = at;
+        } else held = true;
+      }
+      held = draw.refill(part.facts, JSON.stringify([each.key, each.turn, each.startedBy, each.name, each.harness, each.branch, each.created, each.ended]), () => buildFacts(each)) || held;
+      if (held) find("ai-report-item-title").focus({preventScroll: true});
     }
 
     // ---- The view ----
@@ -333,7 +381,11 @@
       put(find("ai-report-summary"), any ? plural(current.items.length, "report") + (running ? " · " + running + " being written" : "") + "." : "");
       find("ai-report-summary").hidden = !any;
       find("ai-report-results").hidden = !any;
-      find("ai-report-empty").hidden = any;
+      // A daemon that sends no drafts cannot say that nothing was drafted: the view says what to do, as History and Usage do.
+      const none = find("ai-report-none");
+      put(none, current.offers ? "" : "This console's daemon does not show reports. Update Agentflow, then stop the console and open it again with agentflow ui.");
+      none.hidden = current.offers;
+      find("ai-report-empty").hidden = any || !current.offers;
       const jump = find("ai-report-jump");
       put(jump, "Reports" + (any ? " (" + current.items.length + ")" : ""));
       jump.hidden = false;

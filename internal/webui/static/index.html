@@ -477,6 +477,7 @@
           <section id="ai-report" class="panel ai-report" aria-labelledby="ai-report-title" hidden>
             <div class="section-heading"><h2 id="ai-report-title" tabindex="-1">Reports</h2></div>
             <p class="ai-report-lead">The standup summaries, end-of-day notes and CI failure triages drafted in this repository. Here you read and copy a report, copy the command that posts the notes, and see where a CI triage's work went. This page posts nothing and changes no file: a report is requested and cancelled under <button id="ai-report-request" class="ai-delegate-jump-link" type="button">Draft with AI</button>.</p>
+            <p id="ai-report-none" class="live-note" hidden></p>
             <p id="ai-report-empty" class="muted" hidden>No standup summary, end-of-day notes or CI failure triage has been drafted in this repository yet, or none is kept any longer.</p>
             <p id="ai-report-summary" class="muted ai-summary" hidden></p>
             <div id="ai-report-results" class="ai-layout ai-report-results" hidden>
@@ -540,7 +541,7 @@
             <p id="ai-history-usage-summary" class="muted ai-summary" hidden></p>
             <div id="ai-history-usage-body" class="ai-history-usage-body" tabindex="0" role="group" aria-label="Usage table" hidden></div>
             <dl id="ai-history-usage-notes" class="ai-facts ai-history-usage-notes" hidden>
-              <div><dt>Did not end well</dt><dd>The sessions that Agentflow's usage record counts as failed. This page shows that count and does not judge a session itself.</dd></div>
+              <div><dt>Did not end well</dt><dd>The sessions that ended with any code other than <code>end_turn</code> (the harness finished its turn) or <code>cancelled</code>. The answer is not judged: a draft that was not usable and ended with <code>end_turn</code> is not counted.</dd></div>
               <div><dt>Time</dt><dd>How long the sessions ran, from start to end, added up.</dd></div>
               <div><dt>Cost</dt><dd>What each harness reported, if anything: as reported, may count resumed sessions twice. Agentflow does not check the figure, adds no currencies together and never stops a session over cost.</dd></div>
               <div><dt>Context use</dt><dd>How much of its context window a harness last reported for one session, not tokens spent. It is a figure of one session, so it is not added up here: the <a href="#overview">Timeline</a> shows it on the operation that started the session.</dd></div>

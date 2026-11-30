@@ -144,14 +144,15 @@ more than one.
 | Feature | Session, Resumed session, Second opinion, Delegated session, Compare run, or a draft feature ("Commit message draft"); a feature this console does not know keeps its ID |
 | Harness | the name and the ID |
 | Sessions | how many ended |
-| Did not end well | `failed`: what the usage record counts as failed; a note under the table says so |
+| Did not end well | `failed`: the sessions that ended with any code other than `end_turn` or `cancelled`; a note under the table states the rule |
 | Time | `duration_ms`, as "5 h 12 min" or "47 min 00 s" |
 | Cost, as reported | one line for each currency: "18.42 USD from 12 of 14 sessions"; "None reported" |
 
 Four notes stand under the table; cost and context use are in the contract's words:
 
-- **Did not end well**: the sessions the usage record counts as failed; the page does
-  not judge a session itself.
+- **Did not end well**: "The sessions that ended with any code other than `end_turn` (the
+  harness finished its turn) or `cancelled`. The answer is not judged: a draft that was
+  not usable and ended with `end_turn` is not counted."
 - **Time**: how long the sessions ran, added up.
 - **Cost**: "as reported, may count resumed sessions twice"; Agentflow does not check it,
   adds no currencies together and never stops a session over cost.

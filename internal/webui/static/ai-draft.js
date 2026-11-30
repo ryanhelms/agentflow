@@ -53,7 +53,7 @@
   // typed. This is above ai.MaxPrompt: nothing that can be sent is longer.
   const maxSent = 200 << 10;
   // Bounds on what the page draws; the projection has its own.
-  const maxDrafts = 20, maxParts = 32, maxExcluded = 500, maxTargets = 64, maxCandidates = 64, maxFields = 16, maxIssues = 64, maxWords = 64, maxCommand = 70000, maxValue = 70000;
+  const maxDrafts = 20, maxParts = 32, maxExcluded = 500, maxTargets = 64, maxCandidates = 64, maxFields = 16, maxIssues = 64, maxWords = 64, maxCommand = 70000, maxValue = 70000, maxPlanWord = 4096, maxPlanWords = 256;
   const confirmFor = 5 * 60000 - 5000; // the console keeps a confirmation for five minutes
   const armAfter = 1200;               // how long Send waits after it appeared or moved
   const startWithin = 10000;           // how long "Sent" waits for the stream to show the draft
@@ -85,11 +85,20 @@
     "task.create": "agentflow task create --summary SUMMARY --description DESCRIPTION", "ac.update": "agentflow ac done ITEM --evidence EVIDENCE",
     "review.reply": "agentflow review reply THREAD_ID BODY", "eod.post": "agentflow eod post TASK=NOTE"
   };
+  // "agentflow eod post" reads a flag anywhere among its words, and --yes
+  // accepts its confirmation. So the page offers the command only when every
+  // word after "post" is KEY=NOTE with a Jira issue key (jiraKey in
+  // internal/provider/legacy/jira.go) and a note: a key starts with a
+  // letter, so no word is a flag.
+  const noteWord = /^[A-Za-z][A-Za-z0-9_-]*-[0-9]+=\s*\S/;
+  const postsNotes = words => words.length > 3 && words[1] === "eod" && words[2] === "post" && words.slice(3).every(word => noteWord.test(word));
   const effect = operation => (prepares.includes(operation)
     ? "This command only prepares: it shows what it would do and changes nothing."
     : "This command runs under your autonomy settings, and may act without asking you first.") + " This page runs nothing.";
 
   const size = n => n < 1024 ? n + (n === 1 ? " byte" : " bytes") : (n / 1024).toFixed(1) + " KiB";
+  // A feature's name inside a sentence: "a commit message draft", "a CI failure triage draft".
+  const inSentence = name => name.replace(/^[A-Z](?=[a-z])/, first => first.toLowerCase());
   function duration(ms) {
     const total = Math.round(ms / 1000), minutes = Math.floor(total / 60), seconds = total % 60;
     return [minutes ? minutes + " min" : "", seconds || !minutes ? seconds + " s" : ""].filter(Boolean).join(" ");
@@ -116,22 +125,28 @@
     exited: "The harness stopped before it finished.",
     host_lost: "The process that ran this draft stopped."
   };
+  // A CI triage that a session received is work in the worktree: the
+  // draft's text applies nothing, but that session has the worktree's files
+  // and may change them. So no state of such a draft says that nothing is
+  // applied, or that it runs in an empty folder.
+  const worked = draft => draft.feature === "ci" && Boolean(draft.route) && draft.route.target !== "draft";
   // One tag per draft. The label carries the meaning; the tone and the
-  // mark's shape repeat it.
-  function stateView(draft) {
+  // mark's shape repeat it. routed says that a session with the worktree's
+  // files received the work; the Reports view passes it for every report.
+  function stateView(draft, routed = worked(draft)) {
     const code = draft.code ? " Reason code " + draft.code + "." : "";
+    const may = " This page applies nothing, but the session that received the work may change files.";
+    const did = " This page applied nothing, but the session that received the work may have changed files.";
     switch (draft.state) {
-    case "starting": return {label: "Starting", tone: "info", live: true, detail: "Agentflow is starting the harness in an empty folder."};
-    case "running": return {label: "Writing", tone: "info", live: true, detail: "The harness is writing the draft. Nothing is applied when it finishes."};
-    case "cancelling": return {label: "Cancelling", tone: "warn", live: true, detail: "The draft is stopping. It ends within a few seconds."};
-    // A CI triage that a session received is work in the worktree: the draft's text applies nothing, but that session may have changed files.
-    case "ready": return {label: "Ready to read", tone: "ok", live: false, detail: draft.feature === "ci" && draft.route && draft.route.target !== "draft"
-      ? "The draft is ready. Read it before you rely on it. This page applied nothing, but the session that received the work may have changed files."
-      : "The draft is ready. Read it before you use it. Nothing has been applied."};
-    case "invalid": return {label: "Not usable", tone: "warn", live: false, detail: "The model answered, but nothing in its answer passed Agentflow's checks. Nothing has been applied."};
-    case "failed": return {label: "Failed", tone: "bad", live: false, detail: failures[draft.code] || "The draft failed." + code};
-    case "cancelled": return {label: "Cancelled", tone: "neutral", live: false, detail: "The draft was cancelled. Nothing was applied."};
-    default: return {label: "Unknown state", tone: "neutral", live: false, detail: "This console does not know this draft state. Update Agentflow." + code};
+    case "starting": return {label: "Starting", tone: "info", live: true, detail: !routed ? "Agentflow is starting the harness in an empty folder."
+      : (draft.route?.target === "new" ? "Agentflow is starting a session in this worktree for the work." : "The work waits for its turn in the session that received it.") + may};
+    case "running": return {label: "Writing", tone: "info", live: true, detail: routed ? "The session that received the work is writing the draft." + may : "The harness is writing the draft. Nothing is applied when it finishes."};
+    case "cancelling": return {label: "Cancelling", tone: "warn", live: true, detail: "The draft is stopping. It ends within a few seconds." + (routed ? did : "")};
+    case "ready": return {label: "Ready to read", tone: "ok", live: false, detail: routed ? "The draft is ready. Read it before you rely on it." + did : "The draft is ready. Read it before you use it. Nothing has been applied."};
+    case "invalid": return {label: "Not usable", tone: "warn", live: false, detail: "The model answered, but nothing in its answer passed Agentflow's checks." + (routed ? did : " Nothing has been applied.")};
+    case "failed": return {label: "Failed", tone: "bad", live: false, detail: (failures[draft.code] || "The draft failed." + code) + (routed ? did : "")};
+    case "cancelled": return {label: "Cancelled", tone: "neutral", live: false, detail: "The draft was cancelled." + (routed ? did : " Nothing was applied.")};
+    default: return {label: "Unknown state", tone: "neutral", live: false, detail: "This console does not know this draft state. Update Agentflow." + code + (routed ? did : "")};
     }
   }
   // A draft a session's turn wrote is cancelled only with its session, so
@@ -227,13 +242,18 @@
         // character outside the strict set a word may hold (a tab or a
         // carriage return would be pasted unseen).
         && words.every(word => typeof word === "string" && wholeLine(word.replace(/\n/g, ""), maxCommand));
-      const line = whole ? commandLine(words) : "";
+      const operation = plainCode.test(text(raw.operation)) ? raw.operation : "";
+      // The words of an end-of-day candidate must be the command that posts notes, and nothing else.
+      const odd = whole && operation === "eod.post" && !postsNotes(words);
+      const line = whole && !odd ? commandLine(words) : "";
       return {
-        operation: plainCode.test(text(raw.operation)) ? raw.operation : "", target: target(raw.target), fields,
+        operation, target: target(raw.target), fields,
         issues: found, warnings: issues(raw.warnings),
         command: !found.length && line.length <= maxCommand ? line : "",
         // Why no command is offered: the candidate's issues say it, or the page could not show it.
-        hidden: !found.length && (!line || line.length > maxCommand)
+        hidden: !found.length && (!line || line.length > maxCommand),
+        // The command is not the one its operation names, so the page does not offer it.
+        odd: !found.length && odd
       };
     }
 
@@ -305,7 +325,47 @@
       }
       return {features, drafts, offers: Array.isArray(raw.features)};
     }
-    return {state, manifest, draft, candidate, issue, route};
+    // aisession.Plan: what a new session for routed work may use (phase
+    // 10B, "start" in the answer of POST api/ai/draft). The reader decides
+    // on it, so every value is kept exactly: a "<U+XXXX>" Agentflow wrote
+    // for a hidden character stays, and a value the page cannot show as it
+    // is makes the plan incomplete, which Send refuses. A field this
+    // console does not know is kept as text, so nothing in a plan is left
+    // out without a word.
+    const planKnown = ["harness", "harness_name", "version", "command", "path", "args", "identity", "worktree", "branch", "started_by", "ceiling", "home", "env_names", "credential_env", "mcp", "mcp_skipped", "limits", "control_files", "prompt", "detached", "resumes"];
+    function plan(raw) {
+      raw = record(raw);
+      if (!raw) return null;
+      let complete = true;
+      const line = (value, max = maxPlanWord) => {
+        if (value === undefined || value === null || value === "") return "";
+        if (typeof value !== "string" || !wholeLine(value, max)) { complete = false; return exact(typeof value === "string" ? value : JSON.stringify(value), max); }
+        return value;
+      };
+      const lines = value => {
+        if (value === undefined || value === null) return [];
+        if (!Array.isArray(value) || value.length > maxPlanWords) complete = false;
+        return list(value).slice(0, maxPlanWords).map(item => line(item) || (complete = false, "\ufffd"));
+      };
+      const span = value => amount(value) ? value / 1e6 : 0;
+      const limits = record(raw.limits), by = record(raw.started_by), other = [];
+      for (const [name, value] of Object.entries(raw)) {
+        if (planKnown.includes(name) || other.length >= 32) continue;
+        other.push({name: exact(name, 64), value: exact(JSON.stringify(value) ?? "", 300)});
+      }
+      const out = {
+        harness: line(raw.harness, 64), name: line(raw.harness_name, 64), version: line(raw.version, 64), command: line(raw.command), path: line(raw.path), args: lines(raw.args),
+        identity: line(raw.identity, 256), worktree: line(raw.worktree), branch: line(raw.branch, 256), startedBy: line(by?.kind, 32), surface: line(by?.surface, 32), client: line(by?.client, 64),
+        ceiling: line(raw.ceiling, 32), home: line(raw.home, 32), env: lines(raw.env_names), credentials: lines(raw.credential_env), mcp: raw.mcp === true, mcpSkipped: line(raw.mcp_skipped, 64),
+        maxRunning: count(limits?.max_running), maxDuration: span(limits?.max_duration), idle: span(limits?.idle_timeout), ask: span(limits?.ask_timeout),
+        files: lines(raw.control_files), prompt: text(raw.prompt).slice(0, 8192), detached: raw.detached === true,
+        resumes: raw.resumes === undefined || raw.resumes === null ? "" : exact(JSON.stringify(raw.resumes), 600), other
+      };
+      // Without the program there is nothing to decide on.
+      out.complete = complete && Boolean(out.path);
+      return out;
+    }
+    return {state, manifest, draft, candidate, issue, route, plan};
   }
 
   // options: those of AgentflowAI.createAI ({root, announce, request,
@@ -643,12 +703,16 @@
       // console sends neither: the draft then runs in a fresh draft session.
       const going = record(answer.route) ? read.route(answer.route, "") : null;
       const warning = shown(answer.warning, 600);
-      confirm = {id: confirmForm.test(id) ? id : "", manifest: read.manifest(answer.manifest), route: going, warning, until: now() + confirmFor, armedAt: now() + armFor, place: "", said: ""};
+      // Phase 10B: a New route starts a session, and "start" is that session's plan.
+      const start = read.plan(answer.start);
+      confirm = {id: confirmForm.test(id) ? id : "", manifest: read.manifest(answer.manifest), route: going, warning, start, until: now() + confirmFor, armedAt: now() + armFor, place: "", said: ""};
       step = "confirm";
       note = {text: "", bad: false};
       render();
       find("ai-draft-confirm-title").focus();
-      options.announce("Nothing has been sent yet. Read what this draft would send, then choose Send or Discard." + (going ? " " + goingSentence(going) : "") + (warning ? " " + warning : ""));
+      options.announce("Nothing has been sent yet. Read what this draft would send, then choose Send or Discard." + (going ? " " + goingSentence(going, start) : "") + (warning ? " " + warning : "")
+        + (start?.files.length ? " Warning: " + plural(start.files.length, "control file") + " changed. The harness loads " + (start.files.length === 1 ? "it" : "them") + " when it starts." : "")
+        + (startBlocked(going, start) ? " " + startBlocked(going, start) : ""));
     }
 
     // ---- The reader's decision ----
@@ -660,23 +724,80 @@
     }
     // Where the draft would run, said once in the announcement and shown
     // next to Send.
-    function goingSentence(r) {
+    function goingSentence(r, start) {
       if (r.target === "session") return "It would run as a turn of the agentflow session in this worktree.";
-      if (r.target === "new") return "It would run in a new session in this worktree, which asks before every write and command.";
+      if (r.target === "new") return start ? "Send starts a new session in this worktree, not only a draft. Read what that session may use." : "It would run in a new session in this worktree, which asks before every write and command.";
       if (r.target === "draft") return "It would run in a fresh draft session that cannot change files.";
       return "It would run in a place this console does not know.";
     }
     const confirmRouteNames = {draft: "A fresh draft session", session: "A turn of this worktree's session", new: "A new session in this worktree", unknown: "A place this console does not know"};
-    function confirmRouteView(r, warning, m) {
+    // Why Send is not offered for a route that starts a session: the page must show all that the session may use.
+    function startBlocked(r, start) {
+      if (!start && r?.target !== "new") return "";
+      if (!start) return "The console did not say what the new session may use, so this page cannot start it. Run agentflow ai draft " + feature + " in a terminal instead: it shows the session before it asks you.";
+      // A plan without a route has no place on the page, so it is not shown: the same answer.
+      if (!start.complete || !r) return "This page cannot show all of what the new session may use as it is (marked \ufffd), so it cannot start it. Run agentflow ai draft " + feature + " in a terminal instead.";
+      return "";
+    }
+    const homes = {real: "Your own home folder, so the harness uses your sign-in.", isolated: "A separate, empty home folder."};
+    const codes = (values, name) => {
+      const items = element("ul", "", "ai-paths ai-draft-start-list");
+      items.setAttribute("aria-label", name);
+      for (const value of values) items.appendChild(element("li")).append(exactly(value));
+      return items;
+    };
+    // The session that Send starts, with the facts "agentflow ai draft" prints in a terminal before it asks (printStart in
+    // internal/command/ops/ai_draft.go), and every other field of the plan. All of it is text; a hidden character shows as a mark.
+    function startView(start) {
+      const out = [element("h4", "The session that Send starts", "ai-draft-start-title")];
+      // The warning comes first: these files can tell the harness what to do before it asks anything.
+      if (start.files.length) {
+        const warn = element("div", "", "ai-warn ai-draft-start-files");
+        warn.append(element("p", "Warning: " + (start.files.length === 1 ? "this control file" : "these control files") + " changed. The harness loads " + (start.files.length === 1 ? "it" : "them") + " when it starts, before it asks you anything. Read " + (start.files.length === 1 ? "it" : "them") + " first."), codes(start.files, "Changed control files"));
+        out.push(warn);
+      }
+      const facts = element("dl", "", "ai-facts ai-draft-start");
+      const sure = start.ceiling === "confirm";
+      facts.append(term("Session", sure ? "A new session in this worktree. Every write and command asks you." : "A new session in this worktree. The plan does not say that every write and command asks you."),
+        term("Ceiling", start.ceiling ? exactly(start.ceiling) : "Not reported"),
+        term("Program", start.path ? exactly(start.path) : "Not reported"),
+        term("Arguments", start.args.length ? codes(start.args, "Arguments") : "None"),
+        term("Home", homes[start.home] || (start.home ? exactly(start.home) : "Not reported")),
+        term("Variables", start.env.length ? codes(start.env, "Variables the harness gets, by name") : "None"));
+      if (start.credentials.length) facts.append(term("Sign-in variables passed to the harness", codes(start.credentials, "Sign-in variables passed to the harness")));
+      facts.append(term("MCP", start.mcp ? "Agentflow's read-only tools." : start.mcpSkipped ? element("span", "None (", "ai-draft-start-mcp") : "None."));
+      if (!start.mcp && start.mcpSkipped) facts.lastElementChild.querySelector(".ai-draft-start-mcp").append(exactly(start.mcpSkipped), ")");
+      facts.append(term("Harness", (start.name || start.harness || "Not reported") + (start.harness && start.harness !== start.name ? " (" + start.harness + ")" : "") + (start.version ? ", version " + start.version : "")));
+      if (start.command) facts.append(term("Configured command", exactly(start.command)));
+      if (start.identity) facts.append(term("Identity", exactly(start.identity)));
+      if (start.worktree) facts.append(term("Worktree", exactly(start.worktree)));
+      if (start.branch) facts.append(term("Branch", exactly(start.branch)));
+      facts.append(term("Started by", (start.startedBy === "person" ? "You" : start.startedBy === "agent" ? "An agent" : start.startedBy || "Not reported") + (start.surface ? ", from the " + start.surface : "") + (start.client ? " (" + start.client + ")" : "")));
+      const limits = [start.maxDuration ? "ends after " + duration(start.maxDuration) : "", start.idle ? "ends after " + duration(start.idle) + " without activity" : "", start.ask ? "a question waits " + duration(start.ask) + " for your answer" : "",
+        start.maxRunning ? "at most " + plural(start.maxRunning, "session") + " at a time" : ""].filter(Boolean);
+      if (limits.length) facts.append(term("Limits", limits.join("; ") + "."));
+      facts.append(term("Runs", start.detached ? "In the background, after this page closes too." : "In the foreground."));
+      if (start.resumes) facts.append(term("Continues", exactly(start.resumes)));
+      for (const entry of start.other) facts.append(term("Also in the plan: " + entry.name, exactly(entry.value)));
+      out.push(facts);
+      if (start.prompt) out.push(label("Start of the prompt (text from the request and the data it names)"), textBox(start.prompt, "Start of the session's prompt", "ai-draft-start-prompt", 8192));
+      if (start.other.length) out.push(element("p", "This console does not know the fields marked \"Also in the plan\". Update Agentflow to read them in words.", "ai-ask-fixed"));
+      return out;
+    }
+    function confirmRouteView(r, warning, m, start) {
       const out = [];
       const facts = element("dl", "", "ai-facts");
       facts.append(term("Where it will run", confirmRouteNames[r.target]));
       facts.append(term("Data goes to", m?.name || r.harness || "Not reported"));
-      facts.append(term("Asks you first", r.target === "draft" ? "Nothing to ask: a draft session gets no files, commands or tools." : r.ceiling === "confirm" || r.target === "new" ? "Every write and command." : "Anything your allow rules do not allow."));
+      // A new session's ceiling is the plan's: the page does not promise more than the plan says.
+      const asks = r.target === "new" && start && start.ceiling !== "confirm" ? "The plan does not say. Its ceiling is listed below."
+        : r.target === "draft" ? "Nothing to ask: a draft session gets no files, commands or tools." : r.ceiling === "confirm" || r.target === "new" ? "Every write and command." : "Anything your allow rules do not allow.";
+      facts.append(term("Asks you first", asks));
       if (r.reason) facts.append(term("Why there", r.reason));
       out.push(facts);
       if (r.target === "session") out.push(element("p", "It waits for the session's current turn, so the draft can take as long as that turn. Cancel draft cannot stop it: only Cancel session on that session does.", "ai-ask-fixed"));
       if (warning) out.push(element("p", warning, "ai-warn"));
+      if (start) out.push(...startView(start));
       return out;
     }
     function routeBox() {
@@ -697,18 +818,22 @@
       if (!shownNow) return;
       const m = confirm.manifest, t = now();
       const name = featureNames[feature] || "Draft";
-      put(find("ai-draft-confirm-lead"), "Nothing has been sent yet. This is everything a " + name.toLowerCase() + " draft would send from this computer. Send starts the draft. Discard sends nothing.");
+      // A route that starts a session says so first: Send does more than start a draft.
+      const starts = confirm.route?.target === "new" || Boolean(confirm.start), noStart = startBlocked(confirm.route, confirm.start);
+      put(find("ai-draft-confirm-lead"), starts
+        ? "Nothing has been sent yet. Send starts a new session in this worktree, not only a draft: that session can change files and run commands. Below is everything a " + inSentence(name) + " draft would send from this computer, and what the session may use. Discard sends nothing and starts nothing."
+        : "Nothing has been sent yet. This is everything a " + name.toLowerCase() + " draft would send from this computer. Send starts the draft. Discard sends nothing.");
       refill(find("ai-draft-confirm-body"), confirm.id + ":" + (m?.hash || ""), () => manifestView(m, true));
       const going = routeBox();
       going.hidden = !confirm.route;
       if (confirm.route) {
         going.dataset.target = confirm.route.target;
-        refill(going, confirm.id + ":" + JSON.stringify(confirm.route) + ":" + confirm.warning, () => confirmRouteView(confirm.route, confirm.warning, m));
+        refill(going, confirm.id + ":" + JSON.stringify([confirm.route, confirm.warning, confirm.start, feature]), () => confirmRouteView(confirm.route, confirm.warning, m, confirm.start));
       }
       const left = confirm.until - t, over = left <= 0;
-      const whole = Boolean(confirm.id && m && m.complete);
+      const listed = Boolean(confirm.id && m && m.complete), whole = listed && !noStart;
       const blocked = find("ai-draft-confirm-blocked");
-      put(blocked, whole ? "" : "This console cannot show the whole list of what would be sent, so it cannot send this draft. Run agentflow ai draft " + feature + " in a terminal instead.");
+      put(blocked, whole ? "" : listed ? noStart : "This console cannot show the whole list of what would be sent, so it cannot send this draft. Run agentflow ai draft " + feature + " in a terminal instead.");
       blocked.hidden = whole;
       const away = find("ai-draft-confirm-offline");
       away.hidden = !offline();
@@ -718,7 +843,7 @@
       const send = find("ai-draft-send"), discard = find("ai-draft-discard");
       // Send is described by where it runs and the warning, not only by the title.
       send.setAttribute("aria-describedby", "ai-draft-confirm-title" + (confirm.route ? " ai-draft-confirm-route" : "") + " ai-draft-confirm-status");
-      put(send.querySelector(".ai-draft-send-label"), "Send to " + (m?.name || "the harness"));
+      put(send.querySelector(".ai-draft-send-label"), (starts ? "Start a session and send to " : "Send to ") + (m?.name || "the harness"));
       if (over && !confirm.over) {
         // Said once; focus stays on a control that is still there.
         confirm.over = true;
@@ -757,7 +882,7 @@
       find("ai-draft-compose-title").focus();
     }
     async function send() {
-      if (step !== "confirm" || !confirm || !confirm.id || !confirm.manifest?.complete || !options.request) return;
+      if (step !== "confirm" || !confirm || !confirm.id || !confirm.manifest?.complete || startBlocked(confirm.route, confirm.start) || !options.request) return;
       const button = find("ai-draft-send"), t = now();
       if (confirm.until - t <= 0) return renderConfirm();
       const place = where(button);
@@ -905,7 +1030,7 @@
         line.append(pre);
         card.append(head, line, element("p", effect(item.operation), "muted ai-hint"));
       } else {
-        const why = element("p", "This console cannot show the whole command as it is, so it does not offer it. Read the draft in a terminal: ", "ai-ask-fixed");
+        const why = element("p", (item.odd ? "The command Agentflow sent for this candidate is not agentflow eod post with only KEY=NOTE words, so this console does not offer it." : "This console cannot show the whole command as it is, so it does not offer it.") + " Read the draft in a terminal: ", "ai-ask-fixed");
         why.append(element("code", "agentflow ai status " + session));
         card.append(why);
       }
