@@ -72,7 +72,10 @@
     await until(() => !page.hidden,"the AI sessions page did not open");
     // Every request the page makes from here on is counted, whatever makes it; the fixture's own are left out.
     performance.setResourceTimingBufferSize(5000);
-    const requests = () => performance.getEntriesByType("resource").filter(item => !/\/fixture\/|\/result$/.test(item.name)).length;
+    // Only requests that start after this moment count: one the console made while it opened may finish later.
+    const mark = performance.now();
+    const started = () => performance.getEntriesByType("resource").filter(item => item.startTime > mark && !/\/fixture\/|\/result$/.test(item.name));
+    const requests = () => started().length;
     // The counter counts: a request of the page's own shows in it once it has finished. Resource Timing records a request
     // when its response has been read to the end, so one whose answer is never read would not show.
     const probe = requests();
@@ -285,7 +288,7 @@
       && lines[1].textContent === "AI session " + ais(2) + " ended (end code exited). Cost: none reported." && !visible(lines[2]) && !byID("timeline-list").querySelector(".timeline-usage a"),"the timeline's usage is wrong: " + lines[0].textContent + " | " + lines[1].textContent);
 
     // The views sent nothing, and nothing made untrusted text an element.
-    check((await sent()).length === 0 && requests() === opened,"a view sent a request: " + (requests() - opened));
+    check((await sent()).length === 0 && requests() === opened,"a view sent a request: " + started().slice(opened).map(item => item.name));
     check(inert(),"untrusted text became part of the page");
   } catch (error) {
     result = error.stack || error.message;
