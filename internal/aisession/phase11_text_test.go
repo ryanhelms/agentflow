@@ -59,14 +59,18 @@ func TestPhase11ChangedNamesMarkHiddenCharacters(t *testing.T) {
 // Phase 11 P5.14: the literal text "<U+202E>" in a name is shown apart from
 // the character U+202E.
 func TestPhase11LiteralMarkerIsEscaped(t *testing.T) {
-	literal, real := Visible("a<U+202E>b", 0), Visible("a‮b", 0)
+	literal, real := VisibleRaw("a<U+202E>b", 0), VisibleRaw("a\u202eb", 0)
 	if literal == real {
 		t.Fatalf("both show as %q", real)
 	}
 	if real != "a<U+202E>b" || literal != "a<U+003C>U+202E>b" {
 		t.Errorf("real %q, literal %q", real, literal)
 	}
-	if got := Visible("a < b <U c", 0); got != "a < b <U c" {
+	if got := VisibleRaw("a < b <U c", 0); got != "a < b <U c" {
 		t.Errorf("a plain < was changed: %q", got)
+	}
+	// A reader that shows stored text again with Visible changes nothing.
+	if again := Visible(literal, 0); again != literal {
+		t.Errorf("Visible again: %q", again)
 	}
 }

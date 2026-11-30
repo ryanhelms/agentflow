@@ -1078,23 +1078,23 @@ func (h *host) ask(ctx context.Context, r *Request) Verdict {
 	}
 	moved := false
 	for _, p := range r.Paths {
-		rec.Paths = append(rec.Paths, Visible(display(p), 4096))
+		rec.Paths = append(rec.Paths, VisibleRaw(display(p), 4096))
 		res := display(p)
 		if forms, _ := h.w.forms(p); len(forms) > 1 {
 			res, moved = forms[1], true
 		}
-		rec.ResolvedPaths = append(rec.ResolvedPaths, Visible(res, 4096))
+		rec.ResolvedPaths = append(rec.ResolvedPaths, VisibleRaw(res, 4096))
 	}
 	if !moved {
 		rec.ResolvedPaths = nil
 	}
 	if c := r.Command; c != nil {
-		rec.Line, rec.Cwd, rec.EnvNames, rec.Program = Visible(c.Line, 64<<10), Visible(c.Cwd.Rel, 4096), c.EnvNames, Visible(tilde(c.Resolved), 4096)
+		rec.Line, rec.Cwd, rec.EnvNames, rec.Program = VisibleRaw(c.Line, 64<<10), VisibleRaw(c.Cwd.Rel, 4096), c.EnvNames, VisibleRaw(tilde(c.Resolved), 4096)
 		if rec.Cwd == "" {
 			rec.Cwd = "."
 		}
 		for _, e := range stateOf(ctx).env {
-			rec.Env = append(rec.Env, AskEnv{Name: Visible(e.Name, 256), Value: Visible(e.Value, MaxAgentEnvValue*9)})
+			rec.Env = append(rec.Env, AskEnv{Name: VisibleRaw(e.Name, 256), Value: VisibleRaw(e.Value, MaxAgentEnvValue*9)})
 		}
 	}
 	if r.Kind == KindWrite {

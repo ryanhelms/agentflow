@@ -118,31 +118,39 @@ func Hazard(r rune) bool {
 // command line, a working directory, an environment value): terminal
 // sequences and invalid UTF-8 are dropped, and every hazard character
 // (newline and tab included) is written as <U+XXXX>, so the person sees
-// exactly which characters are there instead of a look-alike. The text
-// "<U+" itself is written with its "<" as <U+003C>, so a name holding the
-// literal text "<U+202E>" never looks like one holding U+202E (phase 11
-// P5.14). The result is clamped to max bytes.
+// exactly which characters are there instead of a look-alike. The result
+// is clamped to max bytes. Visible leaves text it already made unchanged,
+// so a reader may apply it again to what agentflow stored.
 func Visible(s string, max int) string {
-	return Clamp(markHazards(StripTerminal(s)), max)
+	return Clamp(markHazards(StripTerminal(s), false), max)
 }
 
-// VisibleAll is Visible that drops nothing: invalid UTF-8 is shown as
+// VisibleRaw is Visible for a value that comes from outside agentflow (a
+// path, a command line, an environment value), applied once where agentflow
+// first shows or stores it: the text "<U+" itself is also written with its
+// "<" as <U+003C>, so a name holding the literal text "<U+202E>" never
+// looks like one holding U+202E (phase 11 P5.14).
+func VisibleRaw(s string, max int) string {
+	return Clamp(markHazards(StripTerminal(s), true), max)
+}
+
+// VisibleAll is VisibleRaw that drops nothing: invalid UTF-8 is shown as
 // U+FFFD and every terminal sequence's characters are marked like other
 // hazards (ESC as <U+001B>), never removed (phase 11 B.8).
 func VisibleAll(s string, max int) string {
 	if !utf8.ValidString(s) {
 		s = strings.ToValidUTF8(s, "\uFFFD")
 	}
-	return Clamp(markHazards(s), max)
+	return Clamp(markHazards(s, true), max)
 }
 
-func markHazards(s string) string {
+func markHazards(s string, literal bool) string {
 	var b strings.Builder
 	for i, r := range s {
 		switch {
 		case Hazard(r):
 			fmt.Fprintf(&b, "<U+%04X>", r)
-		case r == '<' && strings.HasPrefix(s[i+1:], "U+"):
+		case literal && r == '<' && strings.HasPrefix(s[i+1:], "U+"):
 			b.WriteString("<U+003C>")
 		default:
 			b.WriteRune(r)
