@@ -15,7 +15,9 @@ Report each harness with its `state`, version and, when it has one, its `fix`:
   `probe.status` is `ok`, or `cached` with `probe.code` `ok`.
 - `adapter_available`: the CLI is installed, but its ACP adapter is not.
 - `needs_auth`: it needs sign-in.
-- `incompatible`: it does not speak ACP version 1, or it is too old.
+- `incompatible`: it does not speak ACP version 1, it is too old, or its program has
+  a common name (such as `goose`) and its version does not match the registry (code
+  `ambiguous_name`).
 - `not_installed`: listed only with `all`.
 
 `auth.status` `unknown` means agentflow cannot tell whether the user is signed in.

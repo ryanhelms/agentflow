@@ -57,6 +57,12 @@ worktree first:
 agentflow start <task> --worktree
 ```
 
+A submodule is not a task worktree, even inside one: git keeps it as a repository
+of its own, so a session started in it is refused `primary_checkout`. Start at the
+task worktree's top folder. There, agentflow also refuses the harness's file reads
+and writes inside a submodule, because it is a nested repository. A command you
+allow can still reach it.
+
 ### Foreground and detached
 
 | Started by | Runs | Output |
@@ -65,6 +71,12 @@ agentflow start <task> --worktree
 | `ai run --detach`, `agentflow_ai_run`, or `ai run` inside an AI agent | in the background | the session ID; follow it with `ai status SESSION --follow` or the console's AI panel |
 
 `ai status --follow` reads the session store directly, so it needs no console.
+
+In the console's session view and plan, text beside a dashed line is the agent's own
+(its messages, thoughts and descriptions). Agentflow did not check it. The view also
+says, where it can tell, who wrote each prompt (you, an agent, or agentflow for draft
+work, which carries data others wrote), who asked for each turn, and which queued
+turns never ran.
 
 A session whose `session.json` is a link, a named pipe, a folder or a file that
 does not load is listed by ID only, as `invalid`, in `ai status --json` and
@@ -432,22 +444,33 @@ shown as `<U+XXXX>`, and a byte that is not valid UTF-8 as `<0xNN>`; the text
 `<U+` or `<0x` itself is shown with its `<` as `<U+003C>`, so it never looks
 like a mark. Nothing is removed: a terminal escape sequence is shown character by character, so the text
 after it is always on screen. The same holds for the program, folder, paths and
-environment values of every request, and for the paths and command lines in the
-transcript.
+environment values of every request, and for the command lines in the transcript.
+
+The transcript treats paths differently. In its records of tool calls and of file
+reads and writes, a path has known token shapes redacted, and a path that holds an
+ESC, or the 8-bit CSI or OSC character (U+009B, U+009D), is replaced whole by
+`[redacted]`. A permission request is never redacted: it always shows everything.
 
 A request for one of the harness's own tools shows the harness's description of
 the call and the name of each option it offers. Agentflow does not see what the
 tool will do, so the description may be all you read of it. Both are shown as
 the harness sent them, with the same marks: nothing is removed or redacted, and a
-newline is shown as `<U+000A>`, so the harness's words never start a line that
-looks like agentflow's own. They are the harness's words, not something
-agentflow checked. Agentflow does not show the tool's input (`rawInput`).
+newline is shown as `<U+000A>`, so no newline in them starts a new line. They are
+the harness's words, not something agentflow checked. Agentflow does not show the
+tool's input (`rawInput`).
+
+**Read the whole request, and distrust large gaps.** Ordinary spaces are shown as
+they are, and a terminal wraps a long line. A value padded with spaces can therefore
+wrap onto rows that look like agentflow's own lines. This holds for the harness's
+words, for a command line, a path or any other value in a request, and for a write's
+file text.
 
 A request is never shortened. Every value is stored and shown whole, however
 long, and every path and variable is listed, however many. `ai status`,
 `ai respond`, the prompt of a foreground run, the MCP tools and the console all
 show the whole request; in the console a long value makes the card longer,
-and no value scrolls or is clipped on its own.
+and no value scrolls or is clipped on its own. A write's change is the exception:
+it scrolls in its box ([What a write request shows](#what-a-write-request-shows)).
 **Allow once** is offered only where the whole request is shown. When the
 console cannot show a value as it is, it says so and points to `agentflow ai
 status`, where you can answer it with `agentflow ai respond`.
@@ -479,13 +502,17 @@ file, as a write's change is (below).
 A write request shows the change: the path (and where it leads, when a link
 moves it), the file's current text and the new text. In a terminal, every line
 of the file's text starts with `old| ` or `new| `, so no line of the file can
-pass for agentflow's own markers. **Allow once** is offered only when you can see the whole change:
+pass for agentflow's own markers, except where a long line wraps: only its first row
+has the prefix. **Allow once** is offered only when you can see the whole change:
 
 - The request holds at most 256 KiB of each side. A larger or binary change
   shows only **Reject** (`preview_too_large`).
 - The console's AI panel offers **Allow once** only up to 70,000 characters or
   4,000 lines a side. Allow a longer change from your terminal with
   `ai respond --allow`, which prints it in full.
+- In the console, a change longer than its box scrolls. **Allow once** works only
+  after you scrolled to its end; a line under the box says how many lines are still
+  below.
 - If the file changes after you saw the request, the write is denied
   (`changed`).
 
@@ -511,7 +538,9 @@ request that changed since is refused.
 confirmation, even when you set `autonomy.actions.ai.cancel` to `suggest`,
 because stopping is a safety action. `ai cancel` and `agentflow_ai_cancel`
 follow your autonomy policy, so they may ask first. No autonomy setting decides
-who may answer: the rules above do (there is no `ai.respond` action).
+who may answer: the rules above do (there is no `ai.respond` action). If the session
+has not stopped 10 seconds after the console says the cancel was sent, it offers to
+send the cancel again.
 
 `ai respond --allow` shows the whole request and asks y/N. It refuses inside an
 AI agent and without a terminal, and it ignores `--yes`. The pre-bash hook blocks

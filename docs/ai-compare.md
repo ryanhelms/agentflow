@@ -82,7 +82,7 @@ created stays.
 | `done` | the tests ran |
 | `failed` | a worktree or the group start failed (see the code) |
 | `cancelled` | `ai cancel aic_...` cancelled the runs |
-| `invalid` | shown by status only: the record was changed, cannot be read, or names a worktree outside your `worktree.root` (see below); nothing acts on it |
+| `invalid` | shown only by `ai compare status` and the console: the record was changed, cannot be read, or names a worktree outside your `worktree.root` (see below); nothing acts on it |
 
 ## Diffs
 
@@ -103,7 +103,8 @@ agentflow ai compare status ID --json  # the record, with each diff and test tai
 A run whose harness made tool calls with its own tools carries a warning: "2 tool calls
 ran without asking, and Agentflow's checks would not have allowed them without asking",
 with the command that shows what they did. Tool calls include commands and fetches, so
-the run's diff need not show them.
+the run's diff need not show them. In the console, the table that compares the runs
+also says which run's harness acted this way.
 
 Lines the harnesses wrote are prefixed `| `.
 
@@ -187,7 +188,10 @@ is a folder that holds `HEAD` with `objects` and `refs` or with `commondir`
 (`nested_repository`): a nested repository, a bare repository, a worktree's git folder
 or an initialized submodule would lose commits and files
 it cannot list. Move that repository out of the worktree, or remove
-the worktree yourself. An uninitialised submodule folder does not refuse.
+the worktree yourself. An uninitialised submodule folder does not refuse. agentflow
+looks again just before it removes, but a repository created in the worktree after
+that last look, as the removal runs, is not seen and is deleted with it. Do not
+discard a compare while something still writes in its worktrees.
 
 It also refuses when a worktree's `.git`, `gitdir` or `commondir` names another
 repository (`git_config`), or when the repository's `shallow` file cuts the history at
@@ -207,8 +211,8 @@ lists it `invalid`, and discard, tests and cancel refuse it. If you changed
 remove its worktrees yourself with `git worktree remove` and its branches with
 `git branch -D`.
 
-`ai compare status` lists every such record as `invalid` with its ID and code, and
-nothing from the file. A record that names another repository is listed only there. A
+`ai compare status` and the console list every such record as `invalid` with its ID
+and code, and nothing from the file. A record that names another repository is listed only there. A
 record that names no repository it can read is listed in every repository. Cancel and discard also reach a
 session of the compare that a failed start launched but did not record.
 

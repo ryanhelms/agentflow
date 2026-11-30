@@ -475,7 +475,8 @@ it touched. A failed operation says why in a sentence. An operation that waits
 has **Show in Approvals**, which moves to its request. Filter the feed by
 worktree, state and origin; it starts with this worktree. **Copy ID** copies the
 operation ID, which is on the operation's line in `~/.agentflow/audit.log` and in
-`agentflow events`. The feed keeps the 50 newest operations of the last 7 days.
+`agentflow events`. Old audit lines are deleted: at 10 MiB the log is renamed to
+`audit.log.1`, replacing the older one. The feed keeps the 50 newest operations of the last 7 days.
 It fills as Agentflow's commands start to record `op.*` events; a command that
 does not record them yet does not appear.
 

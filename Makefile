@@ -38,8 +38,9 @@ shellcheck:
 actionlint:
 	scripts/lint-workflows.sh
 
-agent-docs: ## CLAUDE.md files must only contain @AGENTS.md
+agent-docs: ## CLAUDE.md files must only contain @AGENTS.md; doc links resolve
 	scripts/check-agent-docs.sh
+	scripts/check-doc-links.sh
 
 check: vet test lint shellcheck actionlint agent-docs ## Everything CI runs locally
 	bash scripts/test-install-sh.sh

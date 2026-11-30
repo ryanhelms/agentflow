@@ -56,7 +56,9 @@ settings:
 3. Its own sign-in status command, only where agentflow has a verified one.
 
 The first two run with a scrubbed environment: no tokens, no keys, no session IDs,
-and an empty `HOME` under the agentflow home.
+and an empty `HOME` under the agentflow home. On macOS an empty `HOME` may not hide
+credentials a program keeps in the Keychain, so those two commands may still be able
+to read them. This was not tested with a real harness.
 
 ### The sign-in check uses your real home folder
 
@@ -188,7 +190,8 @@ Later layers win, field by field:
 2. Agentflow's own corrections to it.
 3. Enabled declarative plugins, which can only add new harnesses. A plugin's harness
    may not name `ssh`, `docker`, `podman`, `kubectl`, `git`, `make` or `rsync` as its
-   command or a base command (code `command`); your own override may.
+   command or a base command (code `command`); your own override may. The list holds
+   only these seven names: another remote or container tool is not refused by it.
 4. Your personal settings, which can change any harness or add one. Outside a
    temporary folder, [only you can do that](#only-a-person-adds-or-changes-a-harness).
    An override that is turned off (in `ai.harnesses.disabled`) and whose ID the

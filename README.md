@@ -473,11 +473,12 @@ Deployments and release lookup also support local JSON fixtures.
 | Task | Terminal | AI client |
 | --- | --- | --- |
 | Open the local repository console | `agentflow ui` | `agentflow_ui_open` or `/agentflow:ui` |
-| Inspect, edit and review configuration | `agentflow config OP` | `agentflow_config`, `agentflow_config_apply` |
+| Inspect, edit and review configuration | `agentflow config OP`; apply a reviewed change with `agentflow config publish` (repository) or `agentflow config save_personal` (yours) | `agentflow_config`, `agentflow_config_apply` |
 | List the settings the selected providers use, with values and sources | `agentflow config fields [--group G] [--search Q] [--modified]`, `agentflow config list --active` | `agentflow_config_fields`, `agentflow_config` with `active_only` |
 | Change settings in both layers as one confirmed save | `agentflow config set [--dry-run] [--unset KEY] KEY=VALUE...` | `agentflow_config_preview`, `agentflow_config_set` |
 | Undo (or redo) the last settings save | `agentflow config undo [--skip-conflicts]` | `agentflow_config_undo` |
 | Create a task | `agentflow task create` (`--ai --description TEXT` drafts it first) | `agentflow_ticket_create` |
+| Add a web link to a Jira issue | `agentflow task link KEY --url URL` | `agentflow_jira_remote_link` |
 | Pick up a ticket | `agentflow start` | `/agentflow:start` or "start PLAT-123" |
 | Work in a task worktree | `agentflow start KEY --worktree` | `agentflow_start` with `worktree: true` |
 | Branch from and open PRs into an integration branch such as `develop` | `worktree.base: develop` in `.agentflow/config.yml` ([Task worktrees](docs/worktrees.md#the-integration-branch)) | the same key, through `agentflow_config` |
@@ -489,7 +490,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Preview the develop → main release PR | `agentflow promote --dry-run` | – |
 | Open the develop → main release PR from a standalone terminal | `agentflow promote` | – |
 | See the ticket context | `agentflow context` | loaded automatically at session start |
-| Track acceptance criteria | `agentflow ac`, `agentflow ac done ITEM --evidence SHA`, [`agentflow ac --ai`](#draft-a-commit-pr-or-criteria-check-with---ai) | `/agentflow:ac` |
+| Track acceptance criteria | `agentflow ac`, `agentflow ac done ITEM --evidence SHA`, `agentflow ac undo ITEM`, [`agentflow ac --ai`](#draft-a-commit-pr-or-criteria-check-with---ai) | `/agentflow:ac` |
 | Check for scope drift | `agentflow scope` | `/agentflow:scope` |
 | Comment on the task | `agentflow comment [KEY] TEXT` | `/agentflow:comment` |
 | Check for overlapping PRs | `agentflow collisions` | `/agentflow:collisions` |
@@ -530,6 +531,8 @@ Deployments and release lookup also support local JSON fixtures.
 | See or follow git and configuration events | `agentflow events [--follow] [--all-repos]` | `agentflow_events` or `/agentflow:events` |
 | End-of-day task comments | `agentflow eod post KEY=NOTE` (`agentflow ai draft eod` drafts the notes) | `/agentflow:eod` |
 | Next release version | `agentflow release plan` | "what version will this ship as?" |
+| See unreleased commits by type | `agentflow release preview` | `agentflow_release_preview` |
+| Draft an architecture decision record | `agentflow adr new TITLE` | `agentflow_adr_draft` or `/agentflow:adr` |
 
 Ask Agent Commander “Open the task management provider editor for this repo.”
 One local daemon serves your checkouts. Each clone gets a stable hostname
@@ -814,6 +817,26 @@ readiness if its other checks pass. To open a PR from that branch, supply a
 conventional title with `agentflow pr --title "feat: add quota"` or the
 `agentflow_pr_open` tool's `title` input.
 
+### Settings with no section of their own
+
+Each has a control on the **Settings** page. Repository keys go in
+`.agentflow/config.yml`, personal keys in `~/.agentflow/config.yml`.
+
+| Key | Layer | What it does |
+| --- | --- | --- |
+| `commit.types` | repository | The commit types allowed. Default: those in the [commit convention](#commit-convention) |
+| `commit.ai_trailer` | repository | `false` (default) strips known AI co-author trailers; `true` keeps them |
+| `commit.breaking_paths` | repository | Path patterns (`**` allowed) whose change makes agentflow suggest `!` and a `BREAKING CHANGE` footer |
+| `policy.test_cmd`, `policy.lint_cmd` | repository | Commands the readiness check runs with `sh` when you ask (`agentflow pr --run`), 15 minutes each |
+| `flow_map` | repository | The Jira flow map: a file in the repository, or `owner/repo@ref:path`. Default `ryanhelms/agentflow@v0:flow-map.yml` |
+| `update.track`, `update.channel` | repository | The major version to follow, and `stable` (default) or `beta` |
+| `update.pin`, `update.check_every` | repository | A fixed version, for incidents only; how often to check (default `6h`) |
+| `update.auto` | personal | `false` turns automatic update checks off |
+| `jira.site`, `jira.projects`, `confluence.site` | repository | The older form of the Jira and Confluence settings, still read when that provider is selected. `confluence.site` defaults to `jira.site` |
+| `atlassian.email` | personal | Stored but not read today: `agentflow login` takes `--email`, else git's `user.email` |
+| `ai.permissions.ask`, `ai.permissions.deny` | repository | Worktree-relative path patterns whose AI session requests always ask a person, or are always denied |
+| `ai.sessions.unasked` | personal | What happens when a harness acts inside the worktree without asking: `warn` (default) records it, `cancel` stops the session. Outside the worktree the session is always cancelled |
+
 ### Draft a commit, PR or criteria check with `--ai`
 
 Once you set a harness for the feature ([Draft with AI](#draft-with-ai)), one command
@@ -1032,7 +1055,8 @@ In every agentflow home outside a fixed temporary folder (`/tmp`, `/var/folders`
 `AppData\Local\Temp`), only you can also add, change or remove a harness in
 `ai.harnesses.overrides`. An agent may change a display name, or offer a new harness
 that stays off until you switch it on. A plugin's harness may not run `ssh`,
-`docker`, `podman`, `kubectl`, `git`, `make` or `rsync`. A program found under a
+`docker`, `podman`, `kubectl`, `git`, `make` or `rsync` (that list holds only these
+seven; another remote or container tool is not on it). A program found under a
 common registry name (`goose`, `nova`, `bob`, `muse`, `cortex`, `cline`) is started
 only when its version matches the pinned registry entry, or when your own override
 names its command.
@@ -1552,7 +1576,10 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   your account's home directory. To keep settings in a separate dotfiles checkout, link
   `~/.agentflow` (or just its `config.yml`) there instead of setting `AGENTFLOW_HOME`.
   The pre-bash, commit-msg and pre-push hooks never read the home, so they enforce the
-  same rules either way.
+  same rules either way. This check, and the cache check below, see only git
+  repositories: a folder with no `.git`, such as a zip download or another version
+  control tool's checkout, is not seen as a repository, so a home or cache inside it is
+  used. Agentflow needs git by design.
 - **The binary never comes from a repository.** The launchers, the git hooks, the
   Claude Code plugin hooks, the installers and self-update find the binary in
   `${XDG_CACHE_HOME:-~/.cache}/agentflow` (Windows: `%LOCALAPPDATA%\agentflow`). A

@@ -369,6 +369,18 @@ confirmation token itself and gives the page only a short-lived confirmation ID,
 once. The draft arrives over the event stream (`ai.draft.finished`). Events carry IDs,
 codes and counts only: no drafted text.
 
+Before you send, the manifest lists each part with its source and size, not its text.
+To read a part's text first, read it at its source (your own `git diff` or the pull
+request, for example). In a command the console shows, a dashed underline marks a word
+that is one of the model's texts. Other words can carry the model's text too, so read
+the whole command before you run it. If a draft that is queued as a session's turn is
+dropped, the console says so at once: no draft is written.
+
+Asking for the same draft again before you **Send** the first is refused
+`draft_pending`: send the waiting draft, or change the request. A changed request, or
+the same request after its context changed, gets its own confirmation, and the waiting
+draft can still be sent.
+
 ## Second opinions
 
 `agentflow ai review --with H` asks a harness for findings on the branch's changes.

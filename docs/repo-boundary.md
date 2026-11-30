@@ -147,7 +147,9 @@ above are unchanged; `--harness` takes a third path:
   settings; the `~/GitHub/<name>` default is not used. With `AGENTFLOW_HOME` set, your
   account's own agentflow home must list the same path. The path must be a primary
   checkout, not this repository, and neither repository may turn sessions off
-  (`ai.sessions.disabled`).
+  (`ai.sessions.disabled`). A submodule checkout or a `--separate-git-dir` clone has a
+  `.git` file, not a folder, so it is not a primary checkout here and is refused
+  `target_not_primary`.
 - **A new worktree, made safely.** agentflow adds `<worktree root>/<target>/delegate/<id>`
   on a new `delegate/<id>` branch at `origin/<default>` (or `<default>`), without
   fetching. Every git command it runs on the other repository uses a fixed environment
@@ -183,7 +185,10 @@ above are unchanged; `--harness` takes a third path:
   any path or commit it listed changed before you answered, it removes nothing; it
   does not bind what is in the files. It also removes nothing when anything inside the
   worktree is named `.git` (`nested_repository`, a nested repository or an initialized
-  submodule): move that repository out, or remove the worktree yourself. It refuses
+  submodule): move that repository out, or remove the worktree yourself. A repository
+  created in the worktree after agentflow's last check, as the removal runs, is not
+  seen and is deleted with it, so do not discard a worktree something still writes in.
+  It refuses
   in the same way when the worktree's `.git`, `gitdir` or `commondir` names another
   repository (`git_config`), or when a `shallow` file cuts the history at a commit it
   would lose (`shallow_history`). It also removes nothing when the record no longer matches your
