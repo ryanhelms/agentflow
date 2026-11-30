@@ -208,10 +208,15 @@ func TestPostCommitPublishesCommitCreated(t *testing.T) {
 }
 
 // A hook never creates an event store in a repository that has none.
+//
+// This test and the next call deliver without the hook's budget: under load
+// the git commands that identify the worktree can outlast NotifyBudget, and
+// the event is then dropped, which would pass this test without checking it
+// and fail the next one.
 func TestDeliverNeverCreatesStore(t *testing.T) {
 	dir := gitRepo(t)
 	run(t, dir, "commit", "-q", "--allow-empty", "-m", "chore: init")
-	realDeliver(context.Background(), dir, hookRanEvent("stop", "claude", time.Now(), bus.HookPassed, ""))
+	deliver(context.Background(), dir, hookRanEvent("stop", "claude", time.Now(), bus.HookPassed, ""))
 	id, err := webui.IdentifyWorktree(context.Background(), dir)
 	if err != nil {
 		t.Fatal(err)
@@ -226,7 +231,7 @@ func TestDeliverWithoutDaemonStores(t *testing.T) {
 	dir := gitRepo(t)
 	run(t, dir, "commit", "-q", "--allow-empty", "-m", "chore: init")
 	createStore(t, dir)
-	realDeliver(context.Background(), dir, hookRanEvent("stop", "claude", time.Now(), bus.HookPassed, ""))
+	deliver(context.Background(), dir, hookRanEvent("stop", "claude", time.Now(), bus.HookPassed, ""))
 	events := stored(t, dir)
 	if len(events) != 1 || events[0].Type != bus.TypeHookRan || events[0].Source != "hook:stop" || events[0].Worktree != "main" {
 		t.Fatalf("stored %+v", events)

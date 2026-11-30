@@ -264,6 +264,16 @@ func TestDeclarativePluginWritesWaitForAPerson(t *testing.T) {
 		t.Fatalf("auto applied a plugin write without a person: %+v", in)
 	case <-time.After(50 * time.Millisecond):
 	}
+	// The host counts a delivery and an invocation when the plugin's call
+	// returns, which is after the op events it published, so the counters
+	// can lag the events; they must still reach exactly these values.
+	f.eventually("counters", func() bool {
+		st := f.status("ci-notify")
+		return st.Invocations >= 1 && st.Delivered >= 2
+	})
+	if st := f.status("ci-notify"); st.Invocations != 1 || st.Delivered != 2 {
+		t.Fatalf("counters: %+v", st)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(f.ops) != 2 || f.ops[0].Type != bus.TypeOpRequested || f.ops[1].Type != bus.TypeOpAwaitingApproval {
@@ -279,9 +289,6 @@ func TestDeclarativePluginWritesWaitForAPerson(t *testing.T) {
 		if strings.Contains(string(e.Payload), "cf_") {
 			t.Fatalf("a confirm token reached an event: %s", e.Payload)
 		}
-	}
-	if st := f.status("ci-notify"); st.Invocations != 1 || st.Delivered != 2 {
-		t.Fatalf("counters: %+v", st)
 	}
 }
 
