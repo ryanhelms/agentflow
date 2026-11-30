@@ -73,9 +73,11 @@
     // Every request the page makes from here on is counted, whatever makes it; the fixture's own are left out.
     performance.setResourceTimingBufferSize(5000);
     const requests = () => performance.getEntriesByType("resource").filter(item => !/\/fixture\/|\/result$/.test(item.name)).length;
-    // The counter counts: a request of the page's own shows in it once it has finished (Resource Timing records finished requests).
+    // The counter counts: a request of the page's own shows in it once it has finished. Resource Timing records a request
+    // when its response has been read to the end, so one whose answer is never read would not show.
     const probe = requests();
-    await fetch("style.css?counted");
+    const probed = await fetch("style.css?counted");
+    await probed.text();
     await until(() => requests() === probe + 1,"the request counter does not count a request");
     const opened = requests();
     check(box.hidden && used.hidden && byID("ai-history-jump").hidden && byID("ai-history-usage-jump").hidden,"the views show before the first state");
