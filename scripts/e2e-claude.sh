@@ -13,8 +13,9 @@
 # /agentflow:remove undoes it, a hook event is stored with no daemon running, and,
 # last, one `agentflow ai run` against the fake agent ends its turn (or your own
 # settings refuse it). Needs: go, git, jq and a logged-in `claude` CLI. The flow map
-# is this checkout's, so nothing needs GitHub. Nothing touches your real repos, caches
-# or Claude config, apart from the Claude account usage of the runs. That one AI
+# is this checkout's, so it is not fetched; with `gh` signed in, agentflow still
+# fetches its version policy from GitHub. Nothing touches your real repos, caches or
+# Claude config, apart from the Claude account usage of the runs. That one AI
 # session leaves a stub in your ~/.agentflow session store, which counts toward your
 # hourly session cap, and `agentflow doctor` asks your console daemon, if one runs,
 # for its status. Nothing starts a console.
@@ -68,8 +69,8 @@ check_reply() {
 export XDG_CACHE_HOME="$tmp/cache" AGENTFLOW_HOME="$tmp/home" AGENTFLOW_NO_UPDATE=1
 # The fixture repos use only their own hooks: no global or system git config
 # (a global core.hooksPath would replace the hooks `agentflow init` installs),
-# and no session or bypass variables inherited from the shell running this. No
-# GitHub token either: nothing here may reach GitHub.
+# and no session or bypass variables inherited from the shell running this, nor a
+# GitHub token set in it.
 printf '[init]\n\tdefaultBranch = main\n' >"$tmp/gitconfig"
 export GIT_CONFIG_GLOBAL="$tmp/gitconfig" GIT_CONFIG_NOSYSTEM=1
 unset AGENTFLOW_SESSION_REPO AGENTFLOW_ALLOW_PRIMARY GH_TOKEN GITHUB_TOKEN
@@ -140,7 +141,7 @@ git commit -q --allow-empty -m "chore(PLAT-1): init"
 "$XDG_CACHE_HOME/agentflow/current/agentflow" init --non-interactive --provider task_management=jira >/dev/null
 rm -f .claude/settings.json # load the plugin from this checkout instead of the marketplace
 # The flow map is this checkout's, read from the fixture repo: the default one is
-# fetched from GitHub. The last check asserts that nothing was fetched.
+# fetched from GitHub. The last check asserts that no flow map was fetched.
 cp "$root/flow-map.yml" flow-map.yml
 printf '\nflow_map: flow-map.yml\n' >>.agentflow/config.yml
 git add -A
@@ -625,7 +626,7 @@ no_console_for_fixtures() {
   ! grep -qsF -e "$tmp" -e "$real" "$registry"/*.json
 }
 check "no console daemon served the fixtures" no_console_for_fixtures
-# The local flow map was used: nothing was fetched from GitHub and cached.
+# The local flow map was used: no flow map was fetched from GitHub and cached.
 no_fetched_flow_map() { [ -z "$(find "$AGENTFLOW_HOME/cache" -name 'flowmap-*' 2>/dev/null)" ]; }
 check "no flow map fetched (no flowmap-* cache file)" no_fetched_flow_map
 
