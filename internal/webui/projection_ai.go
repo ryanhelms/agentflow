@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ryanhelms/agentflow/internal/ai"
+	"github.com/ryanhelms/agentflow/internal/aicompare"
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/aiwork"
 	"github.com/ryanhelms/agentflow/internal/bus"
@@ -190,9 +191,8 @@ const (
 	aiTestsNoCommand  = "not_run: no_test_command"
 )
 
-// compareFile is the part of <home>/ai/compares/<id>/compare.json (lane
-// 9.3's aicompare.Compare) the projection reads. This package does not
-// import internal/aicompare; the JSON names are the contract.
+// compareFile is the part of aicompare.Compare (compare.json) the
+// projection shows, under its JSON names.
 type compareFile struct {
 	ID        string              `json:"id"`
 	Common    string              `json:"common"`
@@ -225,28 +225,26 @@ type compareFile struct {
 var aiHarnessRule = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // aiComparesOf lists the compares of the repository whose common git
-// directory is common, newest first, from their records under home. A
-// run's state and asks come from the session store; a run lists its files
-// (files_listed) once its session ended with a diff kept (no diff_code),
-// also when nothing changed.
+// directory is common, newest first, from their records under home, as
+// ai compare status lists them (aicompare.Listed): a refused record, or
+// one naming a worktree outside the person's worktree.root, is listed as
+// invalid with its ID and code only. A run's state and asks come from the
+// session store; a run lists its files (files_listed) once its session
+// ended with a diff kept (no diff_code), also when nothing changed.
 func aiComparesOf(store aisession.Store, home, common, osHome string) []AICompare {
 	out := []AICompare{}
 	dir := filepath.Join(home, "ai", "compares")
-	ents, err := os.ReadDir(dir)
+	list, err := aicompare.Listed(aicompare.Deps{Home: home}, common)
 	if err != nil {
 		return out
 	}
 	var files []compareFile
-	for _, e := range ents {
-		if !e.IsDir() || !aisession.ValidCompareID(e.Name()) {
+	for _, c := range list {
+		var f compareFile
+		if b, err := json.Marshal(c); err != nil || json.Unmarshal(b, &f) != nil {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir, e.Name(), "compare.json"))
-		var c compareFile
-		if err != nil || json.Unmarshal(b, &c) != nil || c.ID != e.Name() || !sameDir(c.Common, common) {
-			continue
-		}
-		files = append(files, c)
+		files = append(files, f)
 	}
 	sort.SliceStable(files, func(i, j int) bool {
 		if !files[i].CreatedAt.Equal(files[j].CreatedAt) {
@@ -255,10 +253,18 @@ func aiComparesOf(store aisession.Store, home, common, osHome string) []AICompar
 		return files[i].ID < files[j].ID
 	})
 	tests := aiTestsLine()
+	shown := 0
 	for _, c := range files {
-		if len(out) == aiMaxCompares {
-			break
+		// An invalid record has no time to sort by: it is always listed and
+		// does not count toward the newest aiMaxCompares.
+		if c.State == "invalid" {
+			out = append(out, AICompare{ID: c.ID, State: c.State, Code: c.Code, Runs: []AICompareRun{}})
+			continue
 		}
+		if shown == aiMaxCompares {
+			continue
+		}
+		shown++
 		base := c.Base
 		if len(base) > 12 {
 			base = base[:12]

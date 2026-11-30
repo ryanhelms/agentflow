@@ -160,7 +160,25 @@ func Status(ctx context.Context, d Deps) ([]Compare, error) {
 	if !ok {
 		return nil, refuse(aisession.RefuseNotWorktree, "Compares are listed per repository, and this directory is not in one.", "")
 	}
-	list, err := List(d.Home, scope)
+	list, err := Listed(d, scope)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].State != StateInvalid {
+			list[i] = d.settle(d.reconcile(ctx, list[i]))
+		}
+	}
+	return list, nil
+}
+
+// Listed is the read-only part of Status: the compares of the repository
+// whose common git directory is common, newest first, with every record
+// that is refused or names a worktree outside the person's worktree.root
+// listed as invalid. It writes nothing; the console's AI projection reads
+// compares through it.
+func Listed(d Deps, common string) ([]Compare, error) {
+	list, err := List(d.Home, common)
 	if err != nil {
 		return nil, err
 	}
@@ -175,9 +193,7 @@ func Status(ctx context.Context, d Deps) ([]Compare, error) {
 				code = ref.Code
 			}
 			list[i] = Invalid(list[i].ID, code)
-			continue
 		}
-		list[i] = d.settle(d.reconcile(ctx, list[i]))
 	}
 	return list, nil
 }

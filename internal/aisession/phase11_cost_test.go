@@ -61,7 +61,9 @@ func TestPhase11NoCostInTheRepositoryStore(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		for _, bad := range []string{"4242", "USD", `"cost`} {
+		// The cost's value and keys, not "4242" alone: event IDs and
+		// timestamps can hold those digits.
+		for _, bad := range []string{"0.4242", "USD", `"cost`, `"amount"`} {
 			if strings.Contains(string(b), bad) {
 				t.Errorf("%s holds %q", path, bad)
 			}
