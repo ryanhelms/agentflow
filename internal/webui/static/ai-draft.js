@@ -1101,7 +1101,8 @@
       if (before) {
         for (const item of next.drafts) {
           const was = old.get(item.key), view = stateView(item);
-          const ending = item.state === "ready" && item.result ? ", " + plural(item.result.candidates.length, "candidate") : "";
+          // A report feature's result is said as what it is, not as "0 candidates".
+          const ending = item.state === "ready" && item.result ? ", " + ((scope.AgentflowAIReport && scope.AgentflowAIReport.said(item.result.written)) || plural(item.result.candidates.length, "candidate")) : "";
           // A turn's draft is listed once it is written, so it never "starts" here.
           if (!was && item.turn) said.push({text: item.label + " draft from turn " + item.turn + ": " + view.label.toLowerCase() + ending, always: false});
           else if (!was) said.push({text: item.label + " draft started", always: false});

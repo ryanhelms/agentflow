@@ -1,7 +1,7 @@
 # The history and usage views
 
 **History** and **Usage** are the last two panels on the AI sessions page (`#ai`), below
-the compares. History lists the ended sessions and drafts Agentflow still keeps for this
+the [reports](ai-report.md). History lists the ended sessions and drafts Agentflow still keeps for this
 repository. In it you find one, open it, or copy the command that continues it. Usage is a
 table of what the ended sessions used, for each feature and harness. The Timeline on the
 Overview page shows the usage of one session on the operation that started it. None of

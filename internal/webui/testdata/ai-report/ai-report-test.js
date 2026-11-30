@@ -69,6 +69,10 @@
     // Every request the page makes from here on is counted, whatever makes it; the fixture's own are left out.
     performance.setResourceTimingBufferSize(5000);
     const requests = () => performance.getEntriesByType("resource").filter(item => !/\/fixture\/|\/result$/.test(item.name)).length;
+    // The counter counts a request once its answer has been read to the end.
+    const probe = requests();
+    await (await fetch("style.css?counted")).text();
+    await until(() => requests() === probe + 1,"the request counter does not count a request");
     const opened = requests();
     check(box.hidden && byID("ai-report-jump").hidden,"the view shows before the first state");
 
@@ -95,6 +99,9 @@
       draft(3,"ci",{summary:"Two checks failed. " + hostile,findings},{session:ais(7),turn:2,route:routed}),draft(4,"ci",{summary:"One check failed.",findings:[findings[1]]},{route:{target:"new",harness:"claude-acp",ceiling:"confirm",reason:"x"}}),
       draft(5,"standup",{},{state:"running",draft:undefined,ended_at:undefined})],{sessions:[listed(7,{changed_files:["internal/a.go","b<U+202E>.go",hostile]})],history:[{session:ais(4),kind:"",changed_files:3}]}))]));
     await until(() => rows().length === 5,"the reports did not show");
+    // A report that arrives is announced by the draft view as what it is, never as "0 candidates".
+    await until(() => said().includes("CI failure triage draft from turn 2: ready to read, 5 findings"),"a report was not announced as what it is: " + said());
+    check(!said().includes("0 candidates"),"a report is announced as no candidates: " + said());
     // The one being written is chosen; the commit draft is not a report.
     check(byID("ai-report-jump").textContent === "Reports (5)" && byID("ai-report-summary").textContent === "5 reports · 1 being written." && row(ais(5)).getAttribute("aria-current") === "true" && tag() === "Writing" && name() === "Standup summary"
       && body.textContent.includes("The report shows here when the harness has written it.") && !body.querySelector(".ai-report-said") && !row(ais(9)) && row(ais(7) + ":2").textContent.includes("turn 2"),"the list is wrong: " + byID("ai-report-summary").textContent);
@@ -116,6 +123,7 @@
       ["low","Low","In b<U+202E>.go",false],["note","Note","About the change as a whole",false],["unknown","Unknown severity","About the change as a whole",false]]) && body.querySelector(".ai-report-detail").textContent.includes("<img src=x"),"the findings are wrong: " + JSON.stringify(found(body)));
     const route = body.querySelector(".ai-report-route");
     check(route.textContent.includes("A turn of this worktree's session") && route.textContent.includes("Turn 2 of the session") && route.textContent.includes(ais(7)) && route.querySelector(".ai-warn").textContent.startsWith("This session uses your allow rules.")
+      && byID("ai-report-item-detail").textContent.includes("the session that received the work may have changed files") && !byID("ai-report-item-detail").textContent.includes("Nothing has been applied")
       && route.textContent.includes("3 files changed in the worktree so far. The list is the whole session's, not only this turn's.") && route.querySelectorAll(".ai-report-files li").length === 3 && route.querySelector(".ai-report-files").tabIndex === 0
       && route.querySelector(".ai-report-files .ai-mark") && button("Show the session"),"where the work went is wrong: " + route.textContent);
     button("Show the session").click();
@@ -145,7 +153,8 @@
     check(aiPage.reports.selected === ais(2) && commands(body).length === 0 && body.textContent.includes("This page offers no command for these notes here."),"a command is offered on Windows");
     aiPage.drafts.windows = false;
     row(ais(7) + ":2").click();
-    check(!body.querySelector(".ai-warn") && body.querySelector(".ai-report-route").textContent.includes("The session changed no file in its worktree.") && !body.querySelector(".ai-report-files"),"an ended session without changes is wrong: " + body.querySelector(".ai-report-route").textContent);
+    // A session that asks first now may still have run this turn under your allow rules: the view says so, as the draft view does.
+    check(body.querySelector(".ai-warn").textContent.startsWith("This turn may have run under your allow rules.") && body.querySelector(".ai-report-route").textContent.includes("The session changed no file in its worktree.") && !body.querySelector(".ai-report-files"),"an ended session without changes is wrong: " + body.querySelector(".ai-report-route").textContent);
     row(ais(6)).click();
     check(button("Copy text") && button("Copy text").getAttribute("aria-label") === "Copy text: Report of the standup summary","a short report is not offered to copy");
     row(ais(8)).click();
@@ -156,7 +165,7 @@
     check(aiPage.reports.selected === ais(6) && document.activeElement === byID("ai-report-title"),"the view did not move on from a removed report");
 
     // The view announced nothing of its own, sent nothing, and nothing made untrusted text an element.
-    check(!said().includes("report"),"the view announced a report: " + said());
+    check(!said().includes("0 candidates"),"a report was announced as no candidates: " + said());
     check((await sent()).length === 0 && requests() === opened && !box.querySelector("form, input, select, textarea"),"the view sent a request or has a field: " + (requests() - opened));
     check(inert(),"untrusted text became part of the page");
   } catch (error) {

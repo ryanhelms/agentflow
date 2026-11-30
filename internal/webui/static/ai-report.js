@@ -85,6 +85,9 @@
     return [box];
   }
 
+  // What a ready draft wrote, for an announcement: "a report", "3 findings", or "" when it wrote neither.
+  const said = result => !result ? "" : result.findings.length ? result.findings.length + (result.findings.length === 1 ? " finding" : " findings") : result.report || result.summary ? "a report" : "";
+
   // Where the work went (aiwork.Route), in Agentflow's words.
   const routes = {
     draft: ["A fresh draft session", "It ran in an empty folder with no tools, so it could not change files."],
@@ -138,6 +141,9 @@
         if (!next || !reportFeatures.includes(next.feature) || seen.has(next.key)) continue;
         seen.add(next.key);
         next.view = stateView(next);
+        // The draft view's sentence says that nothing has been applied. That holds for the report's text, but a session
+        // that received the work has the worktree's files, so a report it wrote does not say it.
+        if (next.state === "ready" && next.route.target !== "draft") next.view = {...next.view, detail: "The report is ready. Read it before you rely on it. This page applied nothing, but the session that received the work may have changed files: see where the work went, below."};
         next.title = titles[next.feature];
         items.push(next);
       }
@@ -235,8 +241,12 @@
       if (each.turn) facts.append(term("Turn", "Turn " + each.turn + " of the session"));
       if (id) facts.append(term("Session", element("code", id)));
       box.append(facts);
-      if (id && each.feature === "ci" && each.startedBy === "person" && r.target === "session" && r.ceiling !== "confirm") {
-        box.append(element("p", "This session uses your allow rules. CI output is text that others can write, and it can make the session write without asking.", "ai-warn"));
+      // A session a person started keeps their allow rules for routed work (owner answer 10), as the draft view says.
+      if (r.target === "session" && each.startedBy === "person") {
+        const raised = r.ceiling === "confirm" ? k.raisedAt?.(each.id) || 0 : 0;
+        if (r.ceiling !== "confirm") box.append(element("p", "This session uses your allow rules. The data in this request was written by others and can make it write without asking.", "ai-warn"));
+        else if (raised && each.turn < raised) box.append(element("p", "This turn ran under your allow rules, before the session began to ask first. Its data was written by others and could make it write without asking.", "ai-warn"));
+        else if (!raised) box.append(element("p", "This turn may have run under your allow rules. Its data was written by others and could make it write without asking.", "ai-warn"));
       }
       if (id && k.hasSession?.(id)) {
         const open = draw.button("Show the session", "button secondary small ai-report-open");
@@ -306,7 +316,7 @@
       setTag(find("ai-report-item-state"), each.view.label, each.view.tone);
       put(find("ai-report-item-detail"), each.view.detail);
       const id = worker(each), files = current.files.get(id), kept = current.counts.get(id);
-      const signature = JSON.stringify([each, files, kept, Boolean(id && k.hasSession?.(id)), drafts.windows]);
+      const signature = JSON.stringify([each, files, kept, Boolean(id && k.hasSession?.(id)), k.raisedAt?.(each.id) || 0, drafts.windows]);
       if (draw.refill(body, signature, () => buildItem(each, files, kept))) find("ai-report-item-title").focus({preventScroll: true});
     }
 
@@ -357,5 +367,5 @@
     };
   }
 
-  scope.AgentflowAIReport = {read, parts, createReport, severities};
+  scope.AgentflowAIReport = {read, parts, said, createReport, severities};
 })(globalThis);

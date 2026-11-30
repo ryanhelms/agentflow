@@ -84,9 +84,14 @@ nothing.
 | `session` | A turn of this worktree's session | "The session already running in this worktree received it as its next turn. That session has the worktree's files and terminals.", the turn and the session ID |
 | `new` | A new session in this worktree | "Agentflow started a session for it. That session asks you before every write and command." and the session ID |
 
-- A CI triage on a session you started that does not ask first carries the warning "This
-  session uses your allow rules. CI output is text that others can write, and it can make
-  the session write without asking."
+- A report that a session you started wrote carries the draft view's warning: "This
+  session uses your allow rules. The data in this request was written by others and can
+  make it write without asking." When that session asks first by now, it reads "This turn
+  ran under your allow rules, before the session began to ask first. …" or, when the page
+  cannot tell, "This turn may have run under your allow rules. …".
+- A ready report that a session wrote does not read "Nothing has been applied.", as a
+  draft session's does. It reads "This page applied nothing, but the session that
+  received the work may have changed files: see where the work went, below."
 - **Show the session** opens that session in the stream view when the page lists it.
 - **Files the session changed** (CI triage only):
 
@@ -102,7 +107,8 @@ nothing.
 The draft view lists these drafts too: it is where they are requested, sent and
 cancelled. Its result draws the report, the summary and the findings with the same
 `parts()`, above the candidates, and no longer reads "The draft has no candidate." for a
-draft that has a report. The three features have cards with **Draft** like the others,
+draft that has a report. A ready report is announced as "Standup summary draft: ready to
+read, a report" or "…, 3 findings", not as "0 candidates". The three features have cards with **Draft** like the others,
 with the hint as their only input.
 
 ## Page states
