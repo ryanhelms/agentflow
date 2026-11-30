@@ -5,6 +5,30 @@ Conventional Commit messages by `scripts/changelog.sh`; do not edit it by hand.
 Features, fixes, performance changes, reverts and breaking changes are listed;
 docs, tests, CI and chores are not.
 
+## [0.66.0](https://github.com/ryanhelms/agentflow/compare/v0.65.0...v0.66.0) - 2026-11-30
+
+### Features
+
+- add the phase 10B history and usage projection state (#212) ([b7159a4](https://github.com/ryanhelms/agentflow/commit/b7159a4991296c8a7f7d7d1adb2f652edcab2e2b))
+- add the phase 10B report contract and fake answers (#213) ([d264fae](https://github.com/ryanhelms/agentflow/commit/d264faea59859e64147c879c26953bec253cf1db))
+- let only a person switch a harness on (#215) ([9681177](https://github.com/ryanhelms/agentflow/commit/96811773284d704aca20257b7a6c22e8dcd48358))
+- add bounded GitHub CI reads and the CI triage context (#218) ([a919b2f](https://github.com/ryanhelms/agentflow/commit/a919b2fe43ec392a461f589029f6f40b2644b9ff))
+- list and search the kept AI sessions (#217) ([6999c4e](https://github.com/ryanhelms/agentflow/commit/6999c4eff7dcb745296ae6d92768871673bdb5b5))
+- draft standup and end-of-day notes from this repository (#219) ([f64bd68](https://github.com/ryanhelms/agentflow/commit/f64bd68b98fd367e6103e2f46e96ec1da4bc0812))
+- let only a person add or change a harness (#222) ([07ade8a](https://github.com/ryanhelms/agentflow/commit/07ade8ac96199adc1bf7807abcd645df71df1476))
+- show AI history and usage in the console (#223) ([02e8870](https://github.com/ryanhelms/agentflow/commit/02e8870d349fcad7a3041199bc608d58040824e4))
+- add the shared harness file format (#225) ([dfc776c](https://github.com/ryanhelms/agentflow/commit/dfc776c1115d6dba3a70ab4953620d44ef873d77))
+- triage failed CI checks with an AI harness (#224) ([7ae7de7](https://github.com/ryanhelms/agentflow/commit/7ae7de7df96a360d59c79578db8e72f6ebbf99fc))
+- share a harness with ai harnesses add and export (#226) ([cf65511](https://github.com/ryanhelms/agentflow/commit/cf65511376eed0b94d235323832daa53d95873e7))
+- record AI usage by feature and harness (#228) ([4dad161](https://github.com/ryanhelms/agentflow/commit/4dad161a991970101cc4ee8eb276f96de47b8de8))
+- show AI reports in the console (#227) ([8e45f13](https://github.com/ryanhelms/agentflow/commit/8e45f135411680951503c56a8b60ff5a2e026e43))
+- start a new session that asks before writes for ci (#229) ([4d9d9d7](https://github.com/ryanhelms/agentflow/commit/4d9d9d79665e09215be1260a77027422d2169673))
+
+### Fixes
+
+- allow promotion previews in agent sessions (#210) ([506c590](https://github.com/ryanhelms/agentflow/commit/506c590587c4e98c06b6bd98d4c7f3fc9e62090a))
+- redact unquoted secrets before AI sees text (#221) ([00e8fe4](https://github.com/ryanhelms/agentflow/commit/00e8fe4febf01edac8970c555c88af400c41f44e))
+
 ## [0.65.0](https://github.com/ryanhelms/agentflow/compare/v0.64.0...v0.65.0) - 2026-11-29
 
 ### Features
