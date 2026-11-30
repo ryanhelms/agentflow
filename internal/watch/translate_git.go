@@ -159,6 +159,11 @@ func (g *GitTranslator) headEvent(ctx context.Context, w *worktreeGit, at time.T
 	if err != nil {
 		return bus.Event{}, false, err
 	}
+	return g.headMoved(w, at, ref, oid)
+}
+
+// headMoved returns git.head.changed when HEAD, now ref and oid, moved.
+func (g *GitTranslator) headMoved(w *worktreeGit, at time.Time, ref, oid string) (bus.Event, bool, error) {
 	if ref == w.ref && oid == w.oid {
 		return bus.Event{}, false, nil
 	}
@@ -219,18 +224,29 @@ func (g *GitTranslator) translateRepo(ctx context.Context, b Batch) ([]bus.Event
 		} else {
 			out = append(out, e)
 			// A commit on the checked-out branch writes only the branch
-			// ref, so every worktree's HEAD is resolved again.
+			// ref, so HEAD is resolved again in every worktree on a
+			// changed branch, and after a rescan in every worktree. Only
+			// those: each resolve starts git twice, and a repository with
+			// hundreds of worktrees would otherwise wait seconds for every
+			// commit (found by TestSoakManyWorktrees).
 			wts := make([]bus.WorktreeID, 0, len(r.targets))
 			for wt := range r.targets {
 				wts = append(wts, wt)
 			}
 			sort.Slice(wts, func(i, j int) bool { return wts[i] < wts[j] })
+			var ws []*worktreeGit
 			for _, wt := range wts {
-				w, ok := g.worktrees[Key{Repo: b.Target.Repo, Worktree: wt}]
-				if !ok {
+				if w, ok := g.worktrees[Key{Repo: b.Target.Repo, Worktree: wt}]; ok && (rescan || changed[w.ref]) {
+					ws = append(ws, w)
+				}
+			}
+			heads := resolveHeads(ctx, ws)
+			for i, w := range ws {
+				if heads[i].err != nil {
+					errs = append(errs, heads[i].err)
 					continue
 				}
-				h, moved, err := g.headEvent(ctx, w, at)
+				h, moved, err := g.headMoved(w, at, heads[i].ref, heads[i].oid)
 				if err != nil {
 					errs = append(errs, err)
 					continue
@@ -254,6 +270,34 @@ func (g *GitTranslator) translateRepo(ctx context.Context, b Batch) ([]bus.Event
 		}
 	}
 	return out, errors.Join(errs...)
+}
+
+// headResolvers bounds how many worktrees resolveHeads resolves at once.
+// After packed-refs changes (git gc --auto packs every loose ref) every
+// worktree's HEAD is resolved; one at a time, a repository with 200
+// worktrees held every event back for seconds (TestSoakManyWorktrees).
+const headResolvers = 8
+
+type resolvedHead struct {
+	ref, oid string
+	err      error
+}
+
+// resolveHeads resolves the HEAD of each of ws, headResolvers at a time,
+// in the order of ws.
+func resolveHeads(ctx context.Context, ws []*worktreeGit) []resolvedHead {
+	out := make([]resolvedHead, len(ws))
+	sem := make(chan struct{}, headResolvers)
+	var wg sync.WaitGroup
+	for i, w := range ws {
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			out[i].ref, out[i].oid, out[i].err = resolveHead(ctx, w.t.GitDir)
+		})
+	}
+	wg.Wait()
+	return out
 }
 
 // looseChanged updates the remembered content of one loose ref and

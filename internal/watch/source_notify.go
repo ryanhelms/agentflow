@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -20,6 +22,28 @@ var ErrOverflow = errors.New("watch: change queue overflowed")
 // buffer drops the change and reports ErrOverflow.
 const sourceBuffer = 1024
 
+// kqueue (macOS and BSD) watches every file of a watched directory with a
+// descriptor of its own. When git renames a lock file over its target
+// between fsnotify opening the lock file and registering it, the rename
+// is never reported and the descriptor stays open (found by
+// TestSoakManyWorktrees). So the Source looks again, every sweepEvery, at
+// the files it saw created, and unwatches each one that is gone. At most
+// maxSwept are remembered between sweeps.
+const (
+	sweepEvery = time.Second
+	maxSwept   = 4096
+)
+
+// perFileWatches reports whether fsnotify watches each file of a watched
+// directory itself (the kqueue backend).
+func perFileWatches() bool {
+	switch runtime.GOOS {
+	case "darwin", "freebsd", "openbsd", "netbsd", "dragonfly":
+		return true
+	}
+	return false
+}
+
 // notifySource is the Event-Driven Consumer: a Source over fsnotify
 // (inotify on Linux, kqueue on macOS and BSD, ReadDirectoryChangesW on
 // Windows). It watches directories, never single files, because git
@@ -29,6 +53,10 @@ type notifySource struct {
 	changes chan Change
 	errs    chan error
 	done    chan struct{}
+
+	mu      sync.Mutex
+	dirs    map[string]bool     // the directories added with Add
+	created map[string]struct{} // files reported created since the last sweep
 
 	closeOnce sync.Once
 }
@@ -41,8 +69,9 @@ func NewNotifySource() (Source, error) {
 	if err != nil {
 		return nil, fmt.Errorf("start file notifications: %w: %w", ErrUnsupported, err)
 	}
-	s := &notifySource{w: w, changes: make(chan Change, sourceBuffer), errs: make(chan error, 8), done: make(chan struct{})}
-	go s.pump()
+	s := &notifySource{w: w, changes: make(chan Change, sourceBuffer), errs: make(chan error, 8), done: make(chan struct{}),
+		dirs: map[string]bool{}, created: map[string]struct{}{}}
+	go s.pump(w.Events, w.Errors)
 	return s, nil
 }
 
@@ -56,6 +85,9 @@ func (s *notifySource) Add(dir string) error {
 	err := s.w.Add(dir)
 	switch {
 	case err == nil:
+		s.mu.Lock()
+		s.dirs[filepath.Clean(dir)] = true
+		s.mu.Unlock()
 		return nil
 	case errors.Is(err, fs.ErrNotExist):
 		return fmt.Errorf("watch %s: %w", dir, err)
@@ -68,6 +100,9 @@ func (s *notifySource) Add(dir string) error {
 }
 
 func (s *notifySource) Remove(dir string) error {
+	s.mu.Lock()
+	delete(s.dirs, filepath.Clean(dir))
+	s.mu.Unlock()
 	err := s.w.Remove(dir)
 	if err != nil && !errors.Is(err, fsnotify.ErrNonExistentWatch) {
 		return fmt.Errorf("unwatch %s: %w", dir, err)
@@ -89,13 +124,21 @@ func (s *notifySource) Close() error {
 
 // pump converts fsnotify events to Changes. It never blocks on a slow
 // reader: a full buffer drops the change and reports ErrOverflow once.
-func (s *notifySource) pump() {
+func (s *notifySource) pump(events <-chan fsnotify.Event, errs <-chan error) {
 	defer close(s.done)
 	defer close(s.errs)
 	defer close(s.changes)
+	var sweep <-chan time.Time
+	if perFileWatches() {
+		t := time.NewTicker(sweepEvery)
+		defer t.Stop()
+		sweep = t.C
+	}
 	for {
 		select {
-		case ev, ok := <-s.w.Events:
+		case <-sweep:
+			s.sweep()
+		case ev, ok := <-events:
 			if !ok {
 				return
 			}
@@ -104,19 +147,54 @@ func (s *notifySource) pump() {
 				continue
 			}
 			c := Change{Path: filepath.Clean(ev.Name), Kind: kind, Time: time.Now()}
+			if kind == Created && sweep != nil {
+				s.mu.Lock()
+				if len(s.created) < maxSwept {
+					s.created[c.Path] = struct{}{}
+				}
+				s.mu.Unlock()
+			}
 			select {
 			case s.changes <- c:
 			default:
 				s.report(ErrOverflow)
 			}
-		case err, ok := <-s.w.Errors:
+		case err, ok := <-errs:
 			if !ok {
 				return
+			}
+			if errors.Is(err, fs.ErrNotExist) {
+				// fsnotify (kqueue) lost a race with a file that vanished
+				// while it looked at it, such as a git lock file. Its
+				// removal is reported as a change; a rescan for it would
+				// hide which refs changed (#165).
+				continue
 			}
 			if errors.Is(err, fsnotify.ErrEventOverflow) {
 				err = fmt.Errorf("%w: %w", ErrOverflow, err)
 			}
 			s.report(err)
+		}
+	}
+}
+
+// sweep unwatches the files seen created since the last sweep that no
+// longer exist and are not directories added with Add. fsnotify has
+// already dropped most of them; Remove then reports a watch it does not
+// have, which is ignored.
+func (s *notifySource) sweep() {
+	s.mu.Lock()
+	paths := make([]string, 0, len(s.created))
+	for p := range s.created {
+		if !s.dirs[p] {
+			paths = append(paths, p)
+		}
+	}
+	s.created = map[string]struct{}{}
+	s.mu.Unlock()
+	for _, p := range paths {
+		if _, err := os.Lstat(p); errors.Is(err, fs.ErrNotExist) {
+			_ = s.w.Remove(p)
 		}
 	}
 }
