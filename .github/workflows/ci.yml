@@ -23,7 +23,26 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
-      - run: go test -race -count=1 ./...
+      - name: Tests (all packages but the console)
+        run: |
+          mapfile -t pkgs < <(go list ./... | grep -vx 'github.com/ryanhelms/agentflow/internal/webui')
+          go test -race -count=1 "${pkgs[@]}"
+      # B.16: the console's browser tests run against the runner's Chrome, and a skip fails.
+      - name: Find the runner's Chrome for the browser tests
+        run: |
+          chrome=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser) || {
+            echo "::error::no Chrome or Chromium on the runner; the browser tests need one"
+            exit 1
+          }
+          echo "AGENTFLOW_TEST_CHROME=$chrome" >> "$GITHUB_ENV"
+      - name: Console tests, browser tests included
+        run: |
+          set -o pipefail
+          go test -race -count=1 -v ./internal/webui | tee "$RUNNER_TEMP/webui.log"
+          if grep -q 'set AGENTFLOW_TEST_CHROME' "$RUNNER_TEMP/webui.log"; then
+            echo "::error::a browser test was skipped although AGENTFLOW_TEST_CHROME is set"
+            exit 1
+          fi
       - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8
         with:
           version: latest
