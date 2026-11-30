@@ -26,6 +26,7 @@ const (
 	CodeProtocolVersion = "protocol_version" // incompatible: initialize answered a version other than 1
 	CodeProtocol        = "protocol"         // incompatible: an initialize error, or not JSON-RPC
 	CodeVersionTooOld   = "version_too_old"  // incompatible: below min_version
+	CodeAmbiguousName   = "ambiguous_name"   // incompatible: an ambiguous registry name whose version does not match (R37)
 	CodeVersionUnknown  = "version_unknown"  // min_version is set but no version was read
 	CodeSignedOut       = "signed_out"       // needs_auth: the sign-in check said signed out
 	CodeAuthRequired    = "auth_required"    // needs_auth: initialize or a session answered -32000
@@ -247,7 +248,10 @@ type SignIn struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Command     string `json:"command,omitempty"`
-	Unsafe      bool   `json:"unsafe,omitempty"`
+	// PowerShell is Command for PowerShell: $env: assignments, then the
+	// command, each word quoted for PowerShell (#119.4).
+	PowerShell string `json:"powershell,omitempty"`
+	Unsafe     bool   `json:"unsafe,omitempty"`
 }
 
 // Report is one detection pass.

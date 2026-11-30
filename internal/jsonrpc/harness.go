@@ -153,8 +153,11 @@ func Run(ctx context.Context, s LaunchSpec, maxStdout int) (RunResult, error) {
 	go func() { defer readers.Done(); _, _ = io.Copy(stderr, stderrR) }()
 
 	// The exit status is read from ProcessState; Wait's error adds nothing.
+	// Whatever the child started goes with it: the rest of its group is
+	// killed once it exits, before it is reaped (#119.3).
+	grp := &group{}
 	waited := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(waited) }()
+	go func() { grp.reap(cmd.Process.Pid, true); _ = cmd.Wait(); close(waited) }()
 
 	res := RunResult{ExitCode: -1}
 	select {
@@ -164,11 +167,9 @@ func Run(ctx context.Context, s LaunchSpec, maxStdout int) (RunResult, error) {
 		}
 	case <-ctx.Done():
 		res.TimedOut = true
-		_ = killProcess(cmd.Process)
+		_ = killProcess(cmd.Process, grp)
 		<-waited
 	}
-	// Whatever the child started goes with it.
-	_ = killProcess(cmd.Process)
 
 	drained := make(chan struct{})
 	go func() { readers.Wait(); close(drained) }()

@@ -18,6 +18,9 @@ type ResolveInput struct {
 	Auth SignInStatus
 	// ProbeCode is the harness's probe code (Harness.Probe.Code).
 	ProbeCode string
+	// Ambiguous: the command is an ambiguous registry name (R37) and the
+	// version read does not match the pinned entry.
+	Ambiguous bool
 }
 
 // Resolve applies the state table ("Phase 6 detection states"); the first
@@ -34,6 +37,8 @@ func Resolve(in ResolveInput) (State, string) {
 		return StateAdapterAvailable, CodeBaseOnly
 	case !in.Found:
 		return StateNotInstalled, CodeMissing
+	case in.Ambiguous:
+		return StateIncompatible, CodeAmbiguousName
 	case r != nil && r.Status == ProbeFailed && r.Code == CodeProtocolVersion:
 		return StateIncompatible, CodeProtocolVersion
 	case r != nil && r.Status == ProbeFailed && r.Code == CodeProtocol:

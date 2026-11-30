@@ -73,6 +73,16 @@ func FixFor(in FixInput) *Fix {
 			return &Fix{Text: fmt.Sprintf("%s speaks ACP %s; agentflow needs version 1. Update %s.", name, n, name), Command: install, URL: repo}
 		case CodeProtocol:
 			return &Fix{Text: fmt.Sprintf("`%s` did not answer like an ACP agent. Check the arguments in Harness overrides on the Settings page.", cmdLine), URL: repo}
+		case CodeAmbiguousName:
+			got := "no version"
+			if h.Version != "" {
+				got = "version " + h.Version
+			}
+			want := "no pinned version"
+			if h.RegistryVersion != "" {
+				want = "version " + h.RegistryVersion
+			}
+			return &Fix{Text: fmt.Sprintf("`%s` is a common program name, and the program at %s reported %s, not %s's %s, so agentflow does not start it. If it is %s, allow it with a personal harness override for %s that names the command `%s` (Harness overrides on the Settings page).", h.Command, h.Path, got, name, want, name, h.ID, h.Command), URL: repo}
 		case CodeVersionTooOld:
 			return &Fix{Text: fmt.Sprintf("%s %s is older than %s. Update it.", name, h.Version, in.Definition.MinVersion), Command: install, URL: repo}
 		}
