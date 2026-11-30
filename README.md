@@ -1060,11 +1060,14 @@ control files that changed, and the prompt. Every file and command request the
 harness sends agentflow is checked: the never-list, the worktree boundary, your
 `ai.permissions.rules`, then your autonomy policy, and denied when nothing allows
 it. Control-file writes and secret-file reads always ask you, also through a link
-or, on macOS and Windows, a non-ASCII spelling; a command that sets its own
+or, on macOS and Windows, a spelling the file system could read as another name (any
+non-ASCII name except one of plain Latin letters such as `café.md`); a command that sets its own
 environment variables always asks and shows each value. `ai status`, `ai respond`
 and `ai cancel` see only the sessions of the repository you run them in. When
 `AGENTFLOW_HOME` points somewhere else, your own `~/.agentflow` settings still hold
-and can only make a session stricter. An agent can start a
+and can only make a session stricter: their shorter `keep_days`, `keep_transcripts`
+off, shorter `approval_window` and their `ai.sessions.modes` win, so sessions and
+transcripts can be deleted sooner. An agent can start a
 session (turn off `ai.sessions.agent_start` to stop that), but its session asks you
 for every write and command, and an agent can only reject a request, never allow
 one. **Cancel session** in the console's AI panel stops a session at once;
@@ -1185,7 +1188,8 @@ pushed there (`no_github`, `not_pushed` otherwise); no request is made without o
   [CI triage](docs/ai-ci.md)
 
 Drafts run only in a task worktree. In the primary checkout, `ai draft`, every `--ai`,
-`agentflow_ai_draft`, `ai work` and the console's Draft are refused (`primary_checkout`),
+`agentflow_ai_draft`, `ai work`, `ai review`, `agentflow_ai_review` and the console's
+Draft are refused (`primary_checkout`),
 with the feature on or off; start a task worktree first
 (`agentflow start <task> --worktree`). `ai status` still works there.
 
@@ -1507,8 +1511,9 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
 - **A second opinion posts nothing.** `ai review` and `agentflow_ai_review` ask only a
   harness you listed in `ai.features.review.harnesses` (in your account's own home too,
   when `AGENTFLOW_HOME` is another home), send the same filtered context a draft does,
-  and show the findings without posting them. Every refusal comes before anything is
-  sent. [AI drafts](docs/ai-drafts.md#second-opinions)
+  and show the findings without posting them. They are refused in the primary checkout
+  (`primary_checkout`), with `--dry-run` and `--send` too; `ai compare` still works
+  there. Every refusal comes before anything is sent. [AI drafts](docs/ai-drafts.md#second-opinions)
 - **Personal settings stay outside repositories.** The agentflow home (`AGENTFLOW_HOME`,
   `DEVFLOW_HOME`, or `~/.agentflow` under `$HOME`) holds your personal settings,
   provider definitions, approvals and plugins. A repository's environment (direnv, an

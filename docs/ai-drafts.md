@@ -382,6 +382,12 @@ asking; agentflow says so first and always asks, even when your autonomy for `ai
 `auto`. The turn is recorded as untrusted. `--send` is for you at a terminal (`needs_person`
 otherwise) and takes neither `--dry-run` nor `--json`.
 
+**Reviews run only in a task worktree.** In the primary checkout `ai review` (with
+`--dry-run`, `--show-prompt` and `--send` too) and `agentflow_ai_review` are refused
+`primary_checkout` before anything is gathered or sent: a review sends the checkout's
+changes to a harness. `ai compare` still works there, since each of its runs has a
+worktree of its own.
+
 | Task | CLI | MCP tool |
 | --- | --- | --- |
 | See what a review would send, without sending it | `agentflow ai review --with H --dry-run [--show-prompt]` | `agentflow_ai_review` with `dry_run: true` |

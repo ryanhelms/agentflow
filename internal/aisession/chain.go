@@ -182,7 +182,7 @@ func (l *neverLink) Decide(ctx context.Context, r *Request, next Next) Verdict {
 
 // mark makes r person-only when any form of any of its paths (as spelled
 // or as resolved; "Phase 7 file access") is on the list, or, on macOS and
-// Windows, has a non-ASCII component. The chain never trusts a field it
+// Windows, has a name the file system could read as another (plainName). The chain never trusts a field it
 // did not set, so the forms are worked out again here.
 func (l *neverLink) mark(r *Request, list func(string) bool, reason string) {
 	for _, p := range r.Paths {
@@ -198,13 +198,55 @@ func (l *neverLink) mark(r *Request, list func(string) bool, reason string) {
 		for _, p := range r.Paths {
 			forms, _ := l.w.forms(p)
 			for _, f := range forms {
-				if nonASCII(f) {
+				if !plainName(f) {
 					r.PersonOnly, r.Reason = true, ReasonUnicodeName
 					return
 				}
 			}
 		}
 	}
+}
+
+// plainName reports whether a slash path is safe from the file system's
+// folding on macOS and Windows (owner answer Q5, phase 11): every rune is
+// ASCII or one of plainLatin. Such a name is in NFC and in one script, and
+// no file system folds it onto another spelling: each admitted rune is a
+// precomposed or base Latin letter, none composes with what follows it
+// (there are no combining marks), and none folds (simple or full case
+// folding, the APFS and NTFS case tables) onto ASCII or onto a rune outside
+// the set. Every other non-ASCII name still asks: other scripts, mixed
+// scripts, combining marks, hidden and bidirectional characters, and the
+// letters that fold, such as U+017F (long s), U+FB02 (the fl ligature),
+// U+0131 (dotless i), U+00DF (sharp s) and U+212A (Kelvin). Go's standard
+// library has no normalization, so the set is listed rather than computed.
+func plainName(rel string) bool {
+	for _, r := range rel {
+		if r >= 0x80 && !plainLatin(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// plainLatin is the admitted set: the letters of Latin-1 Supplement and
+// Latin Extended-A, without U+00D7 and U+00F7 (signs), U+00DF (sharp s,
+// full folding gives "ss"), U+00C5 and U+00E5 (A with ring, which the
+// Angstrom sign U+212B folds and normalizes onto), U+0130 and U+0131 (dotted capital and dotless
+// i, which fold onto or from ASCII i), U+0132, U+0133, U+013F, U+0140 and
+// U+0149 (compatibility ligatures and forms) and U+017F (long s, folds to
+// s).
+func plainLatin(r rune) bool {
+	switch {
+	case r >= 0xC0 && r <= 0xFF:
+		return r != 0xD7 && r != 0xF7 && r != 0xDF && r != 0xC5 && r != 0xE5
+	case r >= 0x100 && r <= 0x17E:
+		switch r {
+		case 0x130, 0x131, 0x132, 0x133, 0x13F, 0x140, 0x149:
+			return false
+		}
+		return true
+	}
+	return false
 }
 
 // ---- 2. repository boundary ----

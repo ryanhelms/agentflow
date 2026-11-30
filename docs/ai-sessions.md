@@ -386,8 +386,13 @@ allows the request, it is denied.
   `docs/ci.yml` under a `docs` link to `.github/workflows`, asks as the real
   file does. A rule allows a path only when every form of it matches.
 - On macOS and Windows, a path with a non-ASCII character in any name below the
-  worktree always asks you (`unicode_name`): those file systems open, for
-  example, `id_rſa` as `id_rsa`, so no list can tell what it names.
+  worktree asks you (`unicode_name`): those file systems open, for example,
+  `id_rſa` as `id_rsa` and `.agentﬂow` as `.agentflow`, so no list can tell what it
+  names. A name whose non-ASCII characters are all plain Latin letters (Latin-1 and
+  Latin Extended-A, such as `docs/café.md` or `łódź.go`) follows your rules like an
+  ASCII name: it is in NFC, in one script, and no file system folds it onto another
+  name. Other scripts, mixed scripts, combining marks, hidden and bidirectional
+  characters, and letters that fold (`ſ`, `ı`, `İ`, `ß`, `å`, ligatures) still ask.
 - Right before a read or write, agentflow checks again that the path still
   leads where it did. If it changed, the request is denied (`changed`). A read
   must open the very file agentflow checked, and a write goes into the very
@@ -541,6 +546,11 @@ account's own agentflow home (`~/.agentflow`, found from your account, not from
 - **Let agents start sessions** off, the isolated home, `unasked: cancel` and
   the read-only MCP server off win.
 - The session limits and the time limits take the lower value.
+- Retention and approvals: the lower `keep_days` and `approval_window` win, and
+  `keep_transcripts` off in either home wins, so sessions, transcripts and
+  approvals can go sooner than the other home says.
+- Only your session modes (`ai.sessions.modes`) apply: agentflow cannot tell which
+  mode asks more, so the other home's modes are ignored.
 - A harness you turned off stays off.
 - Every autonomy level takes the lower one.
 - Your `deny` and `ask` rules apply first. No `allow` rule applies, neither
