@@ -34,7 +34,7 @@ func waitExited(pid int) bool {
 		case err != nil:
 			return false
 		case n == 1 && out[0].Flags&unix.EV_ERROR != 0:
-			return unix.Errno(out[0].Data) == unix.ESRCH
+			return out[0].Data == int64(unix.ESRCH)
 		case n == 1:
 			return true
 		}
