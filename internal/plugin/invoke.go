@@ -95,7 +95,7 @@ func (e *env) Invoke(ctx context.Context, r InvokeRequest) (InvokeResult, error)
 		// write").
 		if a.Gate != nil {
 			instance := e.r.h.register(a.Gate.Dir())
-			_ = describeHeld(a.Gate, out.ApprovalID, r.Command, res, instance)
+			_ = DescribeHeld(a.Gate, out.ApprovalID, r.Command, res, instance)
 		}
 		e.r.h.hold(heldCall{plugin: e.id, version: e.r.p.Version, hash: e.r.p.Hash, command: r.Command, input: append(json.RawMessage(nil), r.Input...), cause: cause,
 			target: w, approval: out.ApprovalID, expires: out.ExpiresAt})
@@ -106,15 +106,11 @@ func (e *env) Invoke(ctx context.Context, r InvokeRequest) (InvokeResult, error)
 // DescribeHeld stores on approval id what a person needs to answer it with
 // agentflow plugin approve: command, res's Detail, and the confirmation
 // summary the command's gate returned (res.Value's *app.Pending), as a
-// person at a terminal would see it. g is the plugin's gate, and res is the
-// held call's result. Without a summary the request cannot be approved.
-func DescribeHeld(g *policy.Gate, id, cmd string, res command.JSONResult) error {
-	return describeHeld(g, id, cmd, res, "")
-}
-
-// describeHeld is DescribeHeld naming host, the plugin host instance that
-// holds the write.
-func describeHeld(g *policy.Gate, id, cmd string, res command.JSONResult, host string) error {
+// person at a terminal would see it. g is the plugin's gate, res is the
+// held call's result and host the plugin host instance that holds it
+// (policy.RegisterPluginHost). Without a summary the request cannot be
+// approved, and from another host it is refused daemon_restarted.
+func DescribeHeld(g *policy.Gate, id, cmd string, res command.JSONResult, host string) error {
 	req := policy.PluginRequest{Command: cmd, Subject: res.Detail.Subject, Task: res.Detail.Task, Branch: res.Detail.Branch, Host: host}
 	if p, ok := res.Value.(*app.Pending); ok && p.Summary != nil {
 		if raw, err := json.Marshal(p.Summary); err == nil {

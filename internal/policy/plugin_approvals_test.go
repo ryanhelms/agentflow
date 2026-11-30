@@ -18,8 +18,51 @@ func pluginGate(t *testing.T, dir string) *Gate {
 	return g.WithCeiling(config.Confirm)
 }
 
+// runningHost records a running plugin host under dir and returns its ID.
+func runningHost(t *testing.T, dir string) string {
+	t.Helper()
+	id := NewPluginHostID()
+	stop, err := RegisterPluginHost(dir, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	return id
+}
+
+// P5.6, failing closed: a pending request that names no host predates host
+// IDs, so the host that held it is gone. Approving it runs nothing and
+// cancels it.
+func TestRequestWithoutAHostIsRestarted(t *testing.T) {
+	dir := t.TempDir()
+	runningHost(t, dir)
+	plug := pluginGate(t, dir)
+	d, err := plug.Check(Remote, "notify", map[string]any{"signal": "old"}, "", false)
+	if err != nil || d.Approval == nil {
+		t.Fatal(d, err)
+	}
+	id := d.Approval.OperationID
+	if err := plug.DescribePluginRequest(id, PluginRequest{Command: "notify", Summary: json.RawMessage(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	person, err := NewGate(dir, config.Autonomy{Local: config.Confirm, Remote: config.Confirm}, "cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := person.PluginRequestOf(id); err != nil || !got.DaemonRestarted {
+		t.Fatalf("not marked restarted: %+v %v", got, err)
+	}
+	if _, err := person.ApprovePluginRequest(id); !errors.Is(err, ErrDaemonRestarted) {
+		t.Fatalf("approve: %v", err)
+	}
+	if _, err := plug.Check(Remote, "notify", map[string]any{"signal": "old"}, id, false); !errors.Is(err, ErrCancelled) {
+		t.Fatalf("the request was not cancelled: %v", err)
+	}
+}
+
 func TestPersonApprovesAPluginRequestAndThePluginResumes(t *testing.T) {
 	dir := t.TempDir()
+	host := runningHost(t, dir)
 	plug := pluginGate(t, dir)
 	payload := map[string]any{"signal": "ci.failed"}
 	d, err := plug.Check(Remote, "notify", payload, "", false)
@@ -28,18 +71,18 @@ func TestPersonApprovesAPluginRequestAndThePluginResumes(t *testing.T) {
 	}
 	id := d.Approval.OperationID
 	summary := json.RawMessage(`{"notification":{"title":"CI failed\u202e","body":"line one\nline two\u0007"},"confirm_token":"cf_x","deliveries":[{"webhook_url":"https://hooks.example/x"}]}`)
-	if err := plug.DescribePluginRequest(id, PluginRequest{Plugin: "forged", Command: "notify", Subject: "notify ci.failed\u202e\x1b[31m\nsecond", Branch: "feat", Summary: summary}); err != nil {
+	if err := plug.DescribePluginRequest(id, PluginRequest{Host: host, Plugin: "forged", Command: "notify", Subject: "notify ci.failed\u202e\x1b[31m\nsecond", Branch: "feat", Summary: summary}); err != nil {
 		t.Fatal(err)
 	}
 	// Only the first description sticks.
-	if err := plug.DescribePluginRequest(id, PluginRequest{Command: "comment"}); err != nil {
+	if err := plug.DescribePluginRequest(id, PluginRequest{Host: host, Command: "comment"}); err != nil {
 		t.Fatal(err)
 	}
 	person, err := NewGate(dir, config.Autonomy{Local: config.Confirm, Remote: config.Confirm}, "cli")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := person.DescribePluginRequest(id, PluginRequest{Command: "x"}); !errors.Is(err, ErrNotRequester) {
+	if err := person.DescribePluginRequest(id, PluginRequest{Host: host, Command: "x"}); !errors.Is(err, ErrNotRequester) {
 		t.Fatalf("a person's gate described a plugin request: %v", err)
 	}
 	got, err := person.PluginRequestOf(id)
@@ -79,6 +122,7 @@ func TestPersonApprovesAPluginRequestAndThePluginResumes(t *testing.T) {
 
 func TestPluginApproveRefusesOtherRecords(t *testing.T) {
 	dir := t.TempDir()
+	host := runningHost(t, dir)
 	person, err := NewGate(dir, config.Autonomy{Local: config.Confirm, Remote: config.Confirm}, "mcp:claude")
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +175,7 @@ func TestPluginApproveRefusesOtherRecords(t *testing.T) {
 		if err != nil || w.Approval == nil {
 			t.Fatal(w, err)
 		}
-		if err := undescribed.DescribePluginRequest(w.Approval.OperationID, PluginRequest{Command: tc.command, Summary: json.RawMessage(`{}`)}); err != nil {
+		if err := undescribed.DescribePluginRequest(w.Approval.OperationID, PluginRequest{Host: host, Command: tc.command, Summary: json.RawMessage(`{}`)}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := cli.ApprovePluginRequest(w.Approval.OperationID); !errors.Is(err, ErrNotPluginWrite) {
@@ -147,7 +191,7 @@ func TestPluginApproveRefusesOtherRecords(t *testing.T) {
 	if err != nil || b.Approval == nil {
 		t.Fatal(b, err)
 	}
-	if err := bare.DescribePluginRequest(b.Approval.OperationID, PluginRequest{Command: "notify"}); err != nil {
+	if err := bare.DescribePluginRequest(b.Approval.OperationID, PluginRequest{Host: host, Command: "notify"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cli.ApprovePluginRequest(b.Approval.OperationID); !errors.Is(err, ErrNoRequestSummary) {
@@ -173,7 +217,7 @@ func TestPluginApproveRefusesOtherRecords(t *testing.T) {
 	if err != nil || p.Approval == nil {
 		t.Fatal(p, err)
 	}
-	if err := plug.DescribePluginRequest(p.Approval.OperationID, PluginRequest{Command: "notify", Summary: json.RawMessage(`{}`)}); err != nil {
+	if err := plug.DescribePluginRequest(p.Approval.OperationID, PluginRequest{Host: host, Command: "notify", Summary: json.RawMessage(`{}`)}); err != nil {
 		t.Fatal(err)
 	}
 	later := time.Now().Add(48 * time.Hour)

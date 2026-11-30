@@ -44,7 +44,8 @@ type PluginRequest struct {
 	Omitted string `json:"omitted,omitempty"`
 	// Host is the instance of the plugin host that holds the write
 	// (RegisterPluginHost). A request whose host is gone cannot be approved
-	// (ErrDaemonRestarted). Empty in records written before phase 11.
+	// (ErrDaemonRestarted). Empty in records written before phase 11, which
+	// are treated as restarted.
 	Host string `json:"host,omitempty"`
 }
 
@@ -319,7 +320,9 @@ func (g *Gate) loadPluginRecord(id string) (approvalRecord, error) {
 // request whose plugin host is gone.
 func (g *Gate) pluginApproval(r approvalRecord) PluginApproval {
 	out := pluginApproval(r)
-	if r.State == pending && out.Request.Host != "" && out.Request.Host != currentPluginHost(g.auditDir) {
+	// Fail closed: a request with no host predates host IDs, so the host
+	// that held it is gone too.
+	if r.State == pending && (out.Request.Host == "" || out.Request.Host != currentPluginHost(g.auditDir)) {
 		out.DaemonRestarted = true
 	}
 	return out
