@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -49,8 +50,8 @@ type fileStore struct {
 	now func() time.Time
 
 	mu   sync.Mutex // in-process, around the file lock
-	tmu  sync.Mutex // transcript appends
-	seqs map[ID]int64
+	tmu  sync.Mutex // transcript appends, and seqs and full
+	seqs map[ID]seqAt
 	full map[ID]bool
 }
 
@@ -62,7 +63,7 @@ func openStore(home string, now func() time.Time) (*fileStore, error) {
 	if home == "" || !filepath.IsAbs(home) {
 		return nil, errors.New("aisession: the agentflow home must be an absolute path")
 	}
-	s := &fileStore{dir: filepath.Join(home, storeDir), now: now, seqs: map[ID]int64{}, full: map[ID]bool{}}
+	s := &fileStore{dir: filepath.Join(home, storeDir), now: now, seqs: map[ID]seqAt{}, full: map[ID]bool{}}
 	if err := mkdirPrivate(filepath.Join(s.dir, sessionsDir)); err != nil {
 		return nil, err
 	}
@@ -173,6 +174,11 @@ func (s *fileStore) endLost(sess *Session, now time.Time) {
 	_ = s.write(*sess)
 	killLostHarness(s.path(sess.ID, harnessPIDFile))
 	killLostTerminals(s.path(sess.ID, terminalsFile))
+	// Phase 11 (A.2): no host is left to say so, so the store writes each
+	// queued turn the lost session drops into its transcript.
+	if dropped := s.dropQueueLocked(sess.ID, true); len(dropped) > 0 {
+		_, _ = s.Append(sess.ID, droppedItems(dropped, CodeHostLost)...)
+	}
 	s.removeEnded(sess.ID)
 }
 
@@ -315,7 +321,8 @@ func (s *fileStore) CreateGroup(ss []Session, prompt string, caps Caps) ([]Sessi
 		if sess.IsDraft() || sess.Feature != "" {
 			limit = MaxItemText // the manifest as text, not the prompt
 		}
-		if _, err := s.Append(sess.ID, Item{Kind: ItemPrompt, Text: Sanitize(prompt, limit)}); err != nil {
+		first := Item{Kind: ItemPrompt, Text: Sanitize(prompt, limit), Turn: 1, Requester: TurnRequester(sess.StartedBy)}
+		if _, err := s.Append(sess.ID, first); err != nil {
 			return nil, err
 		}
 		got, err := s.Get(sess.ID)
@@ -449,19 +456,50 @@ func (s *fileStore) Update(id ID, fn func(*Session) error) (Session, error) {
 
 // ---- transcript ----
 
-func (s *fileStore) lastSeq(id ID) int64 {
-	if seq, ok := s.seqs[id]; ok {
-		return seq
+// seqAt is the last sequence number this store wrote to a transcript and
+// the file's size just after: another process may append between this
+// store's appends, and a different size makes the store read the number
+// again.
+type seqAt struct {
+	seq  int64
+	size int64
+}
+
+// lastSeq is the largest sequence number in the transcript f, whose size
+// is size: from the cache when the file has the size this store left it
+// at, read from f otherwise. tmu and f's file lock are held.
+func (s *fileStore) lastSeq(id ID, f *os.File, size int64) int64 {
+	if c, ok := s.seqs[id]; ok && c.size == size {
+		return c.seq
 	}
 	var last int64
-	_ = scanItems(s.path(id, transcriptFile), func(it Item) bool {
-		last = it.Seq
-		return true
-	})
-	s.seqs[id] = last
+	if _, err := f.Seek(0, io.SeekStart); err == nil {
+		_ = scanItemsFrom(f, func(it Item) bool {
+			last = max(last, it.Seq)
+			return true
+		})
+	}
 	return last
 }
 
+// forgetSeq drops id's cached sequence number.
+func (s *fileStore) forgetSeq(id ID) {
+	s.tmu.Lock()
+	delete(s.seqs, id)
+	s.tmu.Unlock()
+}
+
+// maxItemLine bounds one stored transcript line (phase 11): an item whose
+// line would be longer keeps its text and loses its data, which is
+// replaced by {"cut":true}.
+const maxItemLine = 1 << 20
+
+// cutData is the data an over-long item keeps.
+var cutData = json.RawMessage(`{"cut":true}`)
+
+// Append adds items to the transcript. The transcript's file lock is held
+// for the append, across processes: the session's host and a reader that
+// ends the session lost never give two items one sequence number.
 func (s *fileStore) Append(id ID, items ...Item) ([]Item, error) {
 	if !ValidID(string(id)) {
 		return nil, ErrNoSession
@@ -469,20 +507,23 @@ func (s *fileStore) Append(id ID, items ...Item) ([]Item, error) {
 	s.tmu.Lock()
 	defer s.tmu.Unlock()
 	path := s.path(id, transcriptFile)
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := openTranscriptAppend(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, ErrNoSession
 		}
 		return nil, err
 	}
-	defer f.Close()
+	defer f.Close() // releases the lock
+	if err := filelock.Exclusive(f); err != nil {
+		return nil, err
+	}
 	info, err := f.Stat()
 	if err != nil {
 		return nil, err
 	}
 	size := info.Size()
-	seq := s.lastSeq(id)
+	seq := s.lastSeq(id, f, size)
 	var buf bytes.Buffer
 	out := make([]Item, 0, len(items))
 	for _, it := range items {
@@ -496,11 +537,17 @@ func (s *fileStore) Append(id ID, items ...Item) ([]Item, error) {
 		if err != nil {
 			return nil, err
 		}
+		if len(line) > maxItemLine {
+			it.Data = cutData
+			if line, err = json.Marshal(it); err != nil {
+				return nil, err
+			}
+		}
 		if size+int64(buf.Len()+len(line)+1) > MaxTranscript {
 			// Past the limit text is dropped and counting goes on.
 			if !s.full[id] {
 				s.full[id] = true
-				note, _ := json.Marshal(Item{Seq: seq, Time: it.Time, Kind: ItemInfo, Text: "transcript_truncated"})
+				note, _ := json.Marshal(Item{Seq: seq, Time: it.Time, Kind: ItemInfo, Text: "transcript_truncated", Turn: it.Turn, Requester: it.Requester})
 				buf.Write(note)
 				buf.WriteByte('\n')
 				seq++
@@ -518,31 +565,68 @@ func (s *fileStore) Append(id ID, items ...Item) ([]Item, error) {
 		out = append(out, it)
 	}
 	if _, err := f.Write(buf.Bytes()); err != nil {
+		delete(s.seqs, id)
 		return nil, err
 	}
-	s.seqs[id] = seq
+	s.seqs[id] = seqAt{seq: seq, size: size + int64(buf.Len())}
 	return out, nil
 }
 
 // scanItems calls fn for each transcript item until it returns false.
+// errNotRegularTranscript: something other than a regular file sits at a
+// transcript's name.
+var errNotRegularTranscript = errors.New("aisession: the transcript is not a regular file")
+
 func scanItems(path string, fn func(Item) bool) error {
-	f, err := os.Open(path)
+	// A link or a FIFO at the transcript is refused at once, never
+	// followed or waited on (phase 11).
+	f, err := openHistoryFile(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64<<10), 4<<20)
-	for sc.Scan() {
-		var it Item
-		if json.Unmarshal(sc.Bytes(), &it) != nil {
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() || extraLinks(info) {
+		return errNotRegularTranscript
+	}
+	return scanItemsFrom(f, fn)
+}
+
+// maxScanLine is the longest transcript line read; a longer one (written
+// before lines were bounded, or by something else) is skipped, and the
+// lines after it are still read.
+const maxScanLine = 4 << 20
+
+// scanItemsFrom calls fn for each item read from r until it returns false.
+func scanItemsFrom(r io.Reader, fn func(Item) bool) error {
+	br := bufio.NewReaderSize(r, 64<<10)
+	var line []byte
+	long := false
+	for {
+		chunk, err := br.ReadSlice('\n')
+		switch {
+		case long:
+		case len(line)+len(chunk) > maxScanLine:
+			long, line = true, line[:0]
+		default:
+			line = append(line, chunk...)
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
 			continue
 		}
-		if !fn(it) {
-			return nil
+		if !long && len(line) > 0 {
+			var it Item
+			if json.Unmarshal(line, &it) == nil && !fn(it) {
+				return nil
+			}
+		}
+		line, long = line[:0], false
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
 		}
 	}
-	return sc.Err()
 }
 
 func (s *fileStore) Items(id ID, since int64, max int) ([]Item, error) {
@@ -815,7 +899,7 @@ func (s *fileStore) Prune(keepDays int, keepTranscripts bool) error {
 			}
 			if now.Sub(end) > DraftKeep || keptDrafts >= MaxDraftsKept {
 				_ = os.RemoveAll(s.Dir(sess.ID))
-				delete(s.seqs, sess.ID)
+				s.forgetSeq(sess.ID)
 				continue
 			}
 			if !keepTranscripts {
@@ -835,7 +919,7 @@ func (s *fileStore) Prune(keepDays int, keepTranscripts bool) error {
 			old := now.Sub(end) > time.Duration(keepDays)*24*time.Hour
 			if old || kept >= MaxEndedKept || total+size > MaxStoreBytes {
 				_ = os.RemoveAll(s.Dir(sess.ID))
-				delete(s.seqs, sess.ID)
+				s.forgetSeq(sess.ID)
 				continue
 			}
 			if !keepTranscripts {
