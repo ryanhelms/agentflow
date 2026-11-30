@@ -120,6 +120,29 @@ func TestAuditLogNarrowsOnAppend(t *testing.T) {
 	}
 }
 
+// A hard-linked audit.log is not narrowed: the chmod would change the file
+// under its other name too.
+func TestAuditLogLeavesAHardLinkedFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file modes have no meaning on Windows")
+	}
+	dir := t.TempDir()
+	other := filepath.Join(t.TempDir(), "shared")
+	if err := os.WriteFile(other, []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(other, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(other, filepath.Join(dir, "audit.log")); err != nil {
+		t.Skipf("no hard links here: %v", err)
+	}
+	appendAuditLine(dir, []byte("x\n"))
+	if info, err := os.Stat(other); err != nil || info.Mode().Perm() != 0o644 {
+		t.Fatalf("%v %v, want 0644", info.Mode(), err)
+	}
+}
+
 // Another holder of the rotation lock never holds up an append: the line
 // is written without rotating, within a fraction of a second.
 func TestAuditLogDoesNotWaitForTheLock(t *testing.T) {

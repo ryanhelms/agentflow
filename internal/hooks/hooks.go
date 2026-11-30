@@ -129,6 +129,10 @@ func sessionStart(ctx context.Context, client, notice string, stdout io.Writer) 
 			fmt.Fprintf(stdout, "agentflow: %s is pinned to agentflow %s, older than the installed agentflow. "+
 				"Offer the developer `/agentflow:pin`, which re-pins it and opens a PR for review.\n", setup.CallerWorkflow, from)
 		}
+		if stale, err := setup.StaleLaunchers(a.Repo.Dir); err == nil && len(stale) > 0 {
+			fmt.Fprintf(stdout, "agentflow: these launcher files are from an older agentflow release: %s. "+
+				"Offer the developer `/agentflow:pin`, which replaces them and opens a PR for review.\n", strings.Join(stale, ", "))
+		}
 		worktreeNotes(ctx, a, stdout)
 	}
 	exportSessionRepo(ctx, a.Repo.Dir)
@@ -248,7 +252,6 @@ var (
 	ghMergeRe   = regexp.MustCompile(`\bgh\s+pr\s+merge\b`)
 	titleFlagRe = regexp.MustCompile(`(?:--title|-t)(?:\s+|=)("(?:[^"\\]|\\.)*"|'[^']*'|[^\s"']+)`)
 	subjFlagRe  = regexp.MustCompile(`--subject(?:\s+|=)("(?:[^"\\]|\\.)*"|'[^']*'|[^\s"']+)`)
-	msgFlagRe   = regexp.MustCompile(`(?s)(?:-m|--message)(?:\s+|=)("(?:[^"\\]|\\.)*"|'[^']*'|\$\(cat <<'?EOF'?\n.*?\nEOF\n?\s*\))`)
 )
 
 // SessionHome returns the session's home repository: CLAUDE_PROJECT_DIR, then
@@ -350,10 +353,7 @@ func preBash(ctx context.Context, stdin io.Reader, stderr io.Writer, conventionO
 	if !gitCommitRe.MatchString(cmd) {
 		return nil
 	}
-	var parts []string
-	for _, m := range msgFlagRe.FindAllStringSubmatch(cmd, -1) {
-		parts = append(parts, unquote(m[1]))
-	}
+	parts := commitMessages(cmd)
 	if len(parts) == 0 {
 		return nil // -F/editor: the commit-msg hook validates
 	}
@@ -388,10 +388,6 @@ func unquote(s string) string {
 		return strings.NewReplacer(`\"`, `"`, `\\`, `\`, `\n`, "\n").Replace(s)
 	case strings.HasPrefix(s, `'`):
 		return strings.Trim(s, `'`)
-	case strings.HasPrefix(s, "$(cat"):
-		_, body, _ := strings.Cut(s, "\n")
-		body, _, _ = strings.Cut(body, "\nEOF")
-		return body
 	}
 	return s
 }

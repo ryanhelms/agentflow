@@ -203,7 +203,7 @@ files are still replaced. `agentflow pin` refuses to run while `GIT_DIR` or `GIT
 is set, because either could point it at another checkout. `agentflow pin --check` exits 1
 when the workflow or a stock file is behind. `agentflow doctor` reports a workflow pin and
 stock launcher files that are behind, and the Claude Code session hook offers
-`/agentflow:pin` when the pin is. No Dependabot or GitHub App
+`/agentflow:pin` when either is. No Dependabot or GitHub App
 access is needed.
 
 **Removing agentflow.** Preview the affected files with `agentflow remove --dry-run`,
