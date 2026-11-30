@@ -50,6 +50,11 @@ func TestNotifySourceIgnoresVanishedFiles(t *testing.T) {
 // fsnotify starts its own watch of the new directory right after it sends
 // the Create, and that watch could overwrite the one Add made, so the
 // directory's later changes were never reported.
+//
+// This test only guards: the race needs fsnotify's goroutine to be
+// preempted at one point, so it passes without the fix almost always (it
+// lost 1 directory in 8,000 with eight copies in parallel). It fails when
+// the recheck stops working.
 func TestNotifySourceWatchesADirectoryAddedOnItsCreate(t *testing.T) {
 	s, err := NewNotifySource()
 	if err != nil {
@@ -107,5 +112,38 @@ func TestNotifySourceWatchesADirectoryAddedOnItsCreate(t *testing.T) {
 	}
 	if lost > 0 {
 		t.Fatalf("%d of %d new directories reported no change after Add", lost, runs)
+	}
+}
+
+// A recheck of a directory removed since it was added neither watches it
+// again nor reports its entries.
+func TestNotifySourceRecheckSkipsARemovedDirectory(t *testing.T) {
+	src, err := NewNotifySource()
+	if err != nil {
+		t.Skip("no notification backend:", err)
+	}
+	s := src.(*notifySource)
+	defer func() { _ = s.Close() }()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Add(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	s.readd(dir)
+	if err := os.WriteFile(filepath.Join(dir, "b"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case c := <-s.Changes():
+		t.Fatalf("change %+v from a removed directory", c)
+	case <-time.After(300 * time.Millisecond):
 	}
 }

@@ -44,7 +44,8 @@ const (
 // flags Add set: the directory is watched for its removal only, and no
 // later change in it is reported (#111: approval.resolved was lost when
 // ~/.agentflow/approvals appeared after the daemon started). So when a
-// directory the Source saw created within freshFor is added, the Source
+// directory the Source saw created within freshFor (only directories are
+// remembered, at most maxSwept) is added, the Source
 // adds it again after each of recheckAfter, which restores the flags, and
 // reports every entry in it as Created, since a change made while the
 // watch was lost was not reported. A Change is a reason to look again, so
@@ -76,7 +77,7 @@ type notifySource struct {
 	mu      sync.Mutex
 	dirs    map[string]bool      // the directories added with Add
 	created map[string]struct{}  // files reported created since the last sweep
-	fresh   map[string]time.Time // paths reported created within freshFor
+	fresh   map[string]time.Time // directories reported created within freshFor
 	recheck chan string          // directories to add again (recheckAfter)
 
 	closeOnce sync.Once
@@ -187,10 +188,17 @@ func (s *notifySource) pump(events <-chan fsnotify.Event, errs <-chan error) {
 				if strings.HasSuffix(c.Path, ".lock") && len(s.created) < maxSwept {
 					s.created[c.Path] = struct{}{}
 				}
-				if len(s.fresh) < maxSwept {
-					s.fresh[c.Path] = c.Time
-				}
 				s.mu.Unlock()
+				// Only directories can be added; a lock file never is.
+				if !strings.HasSuffix(c.Path, ".lock") {
+					if fi, err := os.Lstat(c.Path); err == nil && fi.IsDir() {
+						s.mu.Lock()
+						if len(s.fresh) < maxSwept {
+							s.fresh[c.Path] = c.Time
+						}
+						s.mu.Unlock()
+					}
+				}
 			}
 			select {
 			case s.changes <- c:
@@ -244,11 +252,14 @@ func (s *notifySource) sweep() {
 
 // readd adds dir again and reports its entries as Created (recheckAfter).
 // A directory removed with Remove since is left alone.
+//
+// It holds s.mu throughout, so a Remove either comes first and readd does
+// nothing, or comes after and unwatches what readd added. The sends do
+// not block.
 func (s *notifySource) readd(dir string) {
 	s.mu.Lock()
-	added := s.dirs[dir]
-	s.mu.Unlock()
-	if !added {
+	defer s.mu.Unlock()
+	if !s.dirs[dir] {
 		return
 	}
 	if err := s.w.Add(dir); err != nil {
