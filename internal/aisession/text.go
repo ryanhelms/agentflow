@@ -157,7 +157,10 @@ func VisibleCut(s string, max int) string {
 // locations and diff, a file item): known token shapes redacted, then
 // VisibleCut. A permission request's values are never redacted, so the
 // person sees what runs.
-func transcriptValue(s string, max int) string { return VisibleCut(Redact(s), max) }
+func transcriptValue(s string) string { return VisibleCut(Redact(s), maxTranscriptPath) }
+
+// maxTranscriptPath bounds a path in a transcript-only item.
+const maxTranscriptPath = 1024
 
 // cutMarkFor is the mark VisibleCut appends when it leaves out n bytes.
 func cutMarkFor(n int) string { return fmt.Sprintf(" [cut: %d more bytes]", n) }

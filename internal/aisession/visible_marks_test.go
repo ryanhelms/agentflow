@@ -58,7 +58,7 @@ func TestVisibleCutSaysWhatIsLeftOut(t *testing.T) {
 // (Visible) never does.
 func TestTranscriptValueRedacts(t *testing.T) {
 	tok := "ghp_" + strings.Repeat("Ab1", 8)
-	if got := transcriptValue("dir/"+tok+"\x1b.txt", 1024); strings.Contains(got, tok) || !strings.Contains(got, Redacted) || !strings.Contains(got, "<U+001B>") {
+	if got := transcriptValue("dir/" + tok + "\x1b.txt"); strings.Contains(got, tok) || !strings.Contains(got, Redacted) || !strings.Contains(got, "<U+001B>") {
 		t.Errorf("transcriptValue = %q", got)
 	}
 	if got := Visible("dir/"+tok, 0); !strings.Contains(got, tok) {

@@ -270,16 +270,16 @@ func (h *host) toolContent(ts *toolState, content []acp.ToolCallContent, locs []
 			p, _ := h.w.resolve(l.Path)
 			ts.paths = append(ts.paths, p)
 			if i < 32 {
-				ts.Locations = append(ts.Locations, transcriptValue(display(p), 1024))
+				ts.Locations = append(ts.Locations, transcriptValue(display(p)))
 			}
 		}
 	}
 	for _, c := range content {
 		switch c.Type {
 		case "diff":
-			d := toolDiff{Path: transcriptValue(c.Path, 1024), NewText: Sanitize(c.NewText, MaxItemText)}
+			d := toolDiff{Path: transcriptValue(c.Path), NewText: Sanitize(c.NewText, MaxItemText)}
 			if p, _ := h.w.resolve(c.Path); p.Rel != "" || p.Abs != "" {
-				d.Path = transcriptValue(display(p), 1024)
+				d.Path = transcriptValue(display(p))
 			}
 			if c.OldText != nil {
 				d.OldText = Sanitize(*c.OldText, MaxItemText)
@@ -508,7 +508,7 @@ func (h *host) ReadTextFile(ctx context.Context, p acp.ReadTextFileRequest) (acp
 		return acp.ReadTextFileResponse{}, cancelledErr()
 	}
 	if v.Decision != Allow {
-		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": transcriptValue(display(pth), 1024), "decision": "deny", "code": v.Code})})
+		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": transcriptValue(display(pth)), "decision": "deny", "code": v.Code})})
 		return acp.ReadTextFileResponse{}, denied(v.Code)
 	}
 	// Right before the read: the path must still lead where the chain
@@ -516,7 +516,7 @@ func (h *host) ReadTextFile(ctx context.Context, p acp.ReadTextFileRequest) (acp
 	if !h.unchanged(p.Path, pth, checked) {
 		v = deny(HandlerBoundary, VerdictChanged)
 		h.audit(r, v, "")
-		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": transcriptValue(display(pth), 1024), "decision": "deny", "code": v.Code})})
+		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": transcriptValue(display(pth)), "decision": "deny", "code": v.Code})})
 		return acp.ReadTextFileResponse{}, denied(v.Code)
 	}
 	// Read outside the turn lock (it never blocks: openRegular), and handed
@@ -536,7 +536,7 @@ func (h *host) ReadTextFile(ctx context.Context, p acp.ReadTextFileRequest) (acp
 	h.sess.Counters.BytesRead += size
 	h.mu.Unlock()
 	// Only the path and size are stored, never the content.
-	h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": transcriptValue(pth.Rel, 1024), "size": size, "decision": "allow", "code": v.Code})})
+	h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": transcriptValue(pth.Rel), "size": size, "decision": "allow", "code": v.Code})})
 	return acp.ReadTextFileResponse{Content: content}, nil
 }
 
@@ -578,7 +578,7 @@ func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (a
 		}
 	}
 	if v.Decision != Allow {
-		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "write", "path": transcriptValue(display(pth), 1024), "decision": "deny", "code": v.Code})})
+		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "write", "path": transcriptValue(display(pth)), "decision": "deny", "code": v.Code})})
 		return acp.WriteTextFileResponse{}, denied(v.Code)
 	}
 	// Checked again right before the rename: the path must still lead
@@ -602,7 +602,7 @@ func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (a
 	h.mu.Lock()
 	h.sess.Counters.BytesWritten += int64(len(p.Content))
 	h.mu.Unlock()
-	h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "write", "path": transcriptValue(pth.Rel, 1024), "size": len(p.Content), "sha256": sum, "decision": "allow", "code": v.Code})})
+	h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "write", "path": transcriptValue(pth.Rel), "size": len(p.Content), "sha256": sum, "decision": "allow", "code": v.Code})})
 	return acp.WriteTextFileResponse{}, nil
 }
 
