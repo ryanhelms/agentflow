@@ -20,8 +20,9 @@ var nextCalls = map[ai.FeatureID]NextCall{
 }
 
 // textOnly are the features whose text is the result: no operation takes it,
-// so their package has no next call.
-var textOnly = map[ai.FeatureID]bool{ai.FeatureStandup: true}
+// so their package has no next call. ci's work is the agent's own edits in
+// its worktree, which agentflow does not check; its answer is the summary.
+var textOnly = map[ai.FeatureID]bool{ai.FeatureStandup: true, featureCI: true}
 
 // Build is the Package of a work request prepared by ai.PrepareWork: only
 // what passed ai.Filter and the secret refusal, and agentflow's own words.

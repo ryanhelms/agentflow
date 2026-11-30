@@ -189,7 +189,7 @@ func TestReadActionHonoursExplicitLevel(t *testing.T) {
 
 func TestUserAIFeaturesAndDrafts(t *testing.T) {
 	var f UserAIFeatures
-	if got := f.IDs(); strings.Join(got, ",") != "commit,pr,ticket,ac,reply,standup,eod" {
+	if got := f.IDs(); strings.Join(got, ",") != "commit,pr,ticket,ac,reply,standup,eod,ci" {
 		t.Fatalf("IDs = %v", got)
 	}
 	for _, id := range f.IDs() {

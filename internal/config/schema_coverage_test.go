@@ -62,6 +62,8 @@ var loosening = map[string]Loosening{
 	"personal:ai.features.reply.harness":    LoosensEnable,
 	"personal:ai.features.standup.harness":  LoosensEnable,
 	"personal:ai.features.eod.harness":      LoosensEnable,
+	"personal:ai.features.ci.harness":       LoosensEnable,
+	"personal:ai.features.ci.logs":          LoosensEnable,
 	"personal:ai.harnesses.overrides":       LoosensEnable,
 	"personal:ai.drafts.max_duration":       LoosensEnable,
 	"personal:ai.features.review.harnesses": LoosensEnable,

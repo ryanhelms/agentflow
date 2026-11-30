@@ -145,19 +145,21 @@ func (c *Client) Annotations(ctx context.Context, repo string, checkRunID int64)
 // job, for commit sha of repo. It finds the job through documented fields
 // (the package comment), asks the log endpoint for its redirect with the
 // token, and downloads from the redirect's https address with no token,
-// asking for the last LogRange bytes. The CLI backend does not read logs
-// (ErrLogUnsupported). A job that cannot be matched, or a log that does not
-// answer as documented, is ErrLogUnavailable.
+// asking for the last LogRange bytes. The CLI backend instead runs gh's
+// documented job log command, `gh run view --job ID --log-failed`, and
+// keeps the tail of what it prints; agentflow handles no token there. A job
+// that cannot be matched, or a log that does not answer as documented, is
+// ErrLogUnavailable.
 func (c *Client) JobLogTail(ctx context.Context, repo, sha string, check FailedCheck, keep int) (LogTail, error) {
-	if c.cli != nil {
-		return LogTail{}, ErrLogUnsupported
-	}
 	if check.App != "github-actions" || check.SuiteID == 0 || keep <= 0 {
 		return LogTail{}, ErrLogUnavailable
 	}
 	job, err := c.actionsJob(ctx, repo, sha, check)
 	if err != nil {
 		return LogTail{}, err
+	}
+	if c.cli != nil {
+		return c.cli.jobLog(ctx, repo, job, keep)
 	}
 	loc, err := c.logLocation(ctx, fmt.Sprintf("/repos/%s/actions/jobs/%d/logs", repo, job))
 	if err != nil {
