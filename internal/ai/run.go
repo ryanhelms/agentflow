@@ -221,6 +221,8 @@ func assemble(ctx context.Context, a *app.App, r Request, f Feature, plan aisess
 			return Prepared{}, refuse(CodeSecretInContext, "A target's name still holds what looks like a secret, so agentflow does not send it.",
 				"Remove the secret from the task, template or review it comes from, then draft again.")
 		}
+		// The label is sent: an assignment in it is redacted, not refused.
+		t.Label = redactAssignments(t.Label)
 		targets[i] = t
 	}
 	// The manifest the person confirms and the transcript keeps shows each
@@ -259,7 +261,7 @@ func assemble(ctx context.Context, a *app.App, r Request, f Feature, plan aisess
 		}
 	}
 	if r.Feature == FeatureTicket && !text && r.Text != "" {
-		man.Text = visible(aisession.Redact(r.Text))
+		man.Text = redactAssignments(visible(aisession.Redact(r.Text)))
 	}
 	if man.Parts == nil {
 		man.Parts = []Part{}
@@ -268,9 +270,11 @@ func assemble(ctx context.Context, a *app.App, r Request, f Feature, plan aisess
 	// whole prompt and the manifest, each as it is and as aisession.Sanitize
 	// leaves it in the transcript, and the targets file as it is stored.
 	// JSON is checked string by string, so escaped quotes do not hide an
-	// assignment from the check.
+	// assignment from the check. Only the prompt is checked with the
+	// assignment rule: the manifest and the targets file hold exact IDs
+	// (a branch, a heading) that are prose.
 	rec := Record(man)
-	if SecretText(built.Prompt) || SecretText(aisession.Sanitize(built.Prompt, 0)) ||
+	if PromptSecret(built.Prompt) || PromptSecret(aisession.Sanitize(built.Prompt, 0)) ||
 		secretInJSON(rec) || secretInJSON(aisession.Sanitize(rec, 0)) || secretInJSON(string(tf)) {
 		return Prepared{}, refuse(CodeSecretInContext, "The draft still holds what looks like a secret, so agentflow does not send it.",
 			"Remove the secret from the change, the task or your hint, then draft again.")
