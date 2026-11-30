@@ -96,8 +96,9 @@ type Role int
 const (
 	// RoleOwner holds OwnerLock for the store's lifetime and is the only
 	// writer while it runs. Only the webui daemon ever opens a store as
-	// owner. Open fails with ErrOwned when another process owns the store.
-	// On open the owner truncates a partial last line left by a crash and
+	// owner. Open fails with ErrOwned when another process owns the store;
+	// it first waits briefly while an appender holds OwnerLock for one
+	// Append, so a hook's event cannot stop the daemon from opening. On open the owner truncates a partial last line left by a crash and
 	// reads the last Seq.
 	RoleOwner Role = iota + 1
 	// RoleAppender is for processes that are not the daemon (CLI, MCP
