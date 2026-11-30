@@ -156,7 +156,7 @@ func Prepare(ctx context.Context, a *app.App, o aisession.Options, r Request) (P
 	// not_worktree, not_ready, plugin_launch, the environment, the caps):
 	// the Manager's own Prepare, with the draft profile.
 	m := manager(o)
-	probe := aisession.StartRequest{Harness: harnessID, Dir: a.Repo.Dir, Detach: true, Draft: &aisession.DraftStart{Feature: string(r.Feature), MaxDuration: limit}}
+	probe := aisession.StartRequest{Harness: harnessID, Dir: a.Repo.Dir, Detach: true, Preview: r.DryRun, Draft: &aisession.DraftStart{Feature: string(r.Feature), MaxDuration: limit}}
 	plan, err := m.Prepare(ctx, probe)
 	if err != nil {
 		return Prepared{}, err
@@ -253,7 +253,7 @@ func assemble(ctx context.Context, a *app.App, r Request, f Feature, plan aisess
 		Feature: r.Feature, Harness: plan.Harness, HarnessName: plan.HarnessName, Version: plan.Version, Path: plan.Path,
 		Worktree: plan.Worktree, Branch: plan.Branch, StartedBy: plan.StartedBy, Parts: parts, Targets: shown,
 		Bytes: len(built.Prompt), PromptSHA256: built.SHA256, MaxDuration: plan.Limits.MaxDuration,
-		NeverSent: append([]string{}, NeverSent...),
+		NeverSent: append([]string{}, NeverSent...), WouldRefuse: plan.WouldRefuse,
 	}
 	// The caller's own words are shown in full, exactly as they are sent:
 	// the filtered hint and text parts, so what the person confirms is

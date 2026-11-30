@@ -230,7 +230,7 @@ place.
 | Approval | Only while the operation waits or is approved but not applied: what it waits for, when the approval expires, and **Show in Approvals**. |
 | Steps | Every event of the operation, oldest first, each with a mark, a label and its time to the second. One line that wraps; one step per line below 38 rem. "Earlier steps are not shown." leads the list when the server cut it at 12. |
 | Links | What the operation touched: commit, branch, pull request, task, document, release. A link opens in a new tab only when the state carries an `https` address; otherwise the name is plain text. A task or branch that is linked is not repeated as a fact. |
-| Operation ID | The ID in full with **Copy ID**. The same ID is on the operation's line in `~/.agentflow/audit.log` and in `agentflow events`; a browser cannot open that file, so the panel gives the ID to search for. |
+| Operation ID | The ID in full with **Copy ID**. The same ID is on the operation's line in `~/.agentflow/audit.log` and in `agentflow events`; a browser cannot open that file, so the panel gives the ID to search for. When `audit.log` reaches 10 MB (10 MiB), agentflow renames it to `audit.log.1` and deletes the older `audit.log.1`. An old operation's line is then in `audit.log.1`, or deleted. The panel's hint says so. |
 
 ### States
 

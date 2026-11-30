@@ -1,0 +1,4 @@
+$ agentflow pin
+--- stdout
+--- error
+agentflow pin: GIT_DIR is set, so git could point pin at another checkout than this one; unset GIT_DIR and GIT_WORK_TREE and run agentflow pin in the checkout to pin (env -u GIT_DIR -u GIT_WORK_TREE agentflow pin)

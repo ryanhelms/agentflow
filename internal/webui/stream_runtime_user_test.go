@@ -311,6 +311,21 @@ func TestJournalApprovalsListsOneRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// One held by the running plugin host (P5.6): only the other one, which
+	// names no host, is daemon_restarted.
+	hostID := policy.NewPluginHostID()
+	unregister, err := policy.RegisterPluginHost(u.home, hostID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unregister()
+	live, err := plugGate.Check(policy.Remote, "notify", "live", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plugGate.DescribePluginRequest(live.Approval.OperationID, policy.PluginRequest{Host: hostID, Command: "notify", Summary: json.RawMessage(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
 	// Another repository's records, and a past expiry nobody recorded.
 	elsewhere, err := policy.NewGate(u.home, config.Autonomy{Local: config.Confirm, Remote: config.Confirm}, "codex")
 	if err != nil {
@@ -330,7 +345,7 @@ func TestJournalApprovalsListsOneRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 4 {
+	if len(items) != 5 {
 		t.Fatalf("items = %+v", items)
 	}
 	byID := map[string]ApprovalItem{}
@@ -343,8 +358,11 @@ func TestJournalApprovalsListsOneRepository(t *testing.T) {
 	if it := byID[open.Approval.OperationID]; it.RequestedBy != "claude-code" {
 		t.Fatalf("open requested_by = %q", it.RequestedBy)
 	}
-	if it := byID[held.Approval.OperationID]; it.RequestedBy != "plugin:ci-notify" || it.State != bus.StatePending {
+	if it := byID[held.Approval.OperationID]; it.RequestedBy != "plugin:ci-notify" || it.State != bus.StatePending || !it.DaemonRestarted {
 		t.Fatalf("held = %+v", it)
+	}
+	if it := byID[live.Approval.OperationID]; it.State != bus.StatePending || it.DaemonRestarted {
+		t.Fatalf("live = %+v", it)
 	}
 	if it := byID[done.Approval.OperationID]; it.State != bus.StateConsumed {
 		t.Fatalf("done = %+v", it)
@@ -355,6 +373,9 @@ func TestJournalApprovalsListsOneRepository(t *testing.T) {
 	raw, _ := json.Marshal(items)
 	if strings.Count(string(raw), `"requested_by":`) != len(items) || !strings.Contains(string(raw), `"requested_by":""`) {
 		t.Fatalf("requested_by is not on every item: %s", raw)
+	}
+	if strings.Count(string(raw), `"daemon_restarted":true`) != 1 || strings.Contains(string(raw), `"daemon_restarted":false`) {
+		t.Fatalf("daemon_restarted: %s", raw)
 	}
 	if strings.Contains(string(raw), "SECRET") || strings.Contains(string(raw), "fingerprint") {
 		t.Fatalf("items leak the record: %s", raw)

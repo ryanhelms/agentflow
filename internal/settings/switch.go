@@ -106,6 +106,9 @@ func switchLink(c *check) {
 			if c.accepts(f.ID, s.To, raw) {
 				s.Kept = append(s.Kept, f.ID)
 				s.kept = append(s.kept, value(raw, true, f.Meta.Sensitive))
+				if msg := c.keptMeaning(f.ID, s.From, s.To, keys, raw); msg != "" {
+					c.diags = append(c.diags, Diagnostic{Severity: SeverityWarning, ID: f.ID, Edit: s.edit, Code: CodeReference, Message: msg})
+				}
 				continue
 			}
 			// A value an undo skips is newer than the save: never removed.
@@ -119,6 +122,31 @@ func switchLink(c *check) {
 		c.edits = append(c.edits, &edit{Edit: Edit{ID: f.ID, Op: OpUnset, implied: true}, index: -1,
 			layer: f.Layer, keys: keys, field: f, node: f.Schema, known: true})
 	}
+}
+
+// keptMeaning warns when a kept repository value changes meaning with the
+// provider (ADR "Phase 11", S.2): the same owner/name then names where other
+// data lives, such as the repository of the task files instead of the one
+// of the issues. It names the value, and both meanings.
+func (c *check) keptMeaning(id, from, to string, keys []string, raw json.RawMessage) string {
+	if keys[len(keys)-1] != "repository" {
+		return ""
+	}
+	before, _, okFrom := c.s.Catalog.Lookup(id, from)
+	after, _, okTo := c.s.Catalog.Lookup(id, to)
+	if !okFrom || !okTo || before.Provider != from || after.Provider != to {
+		return ""
+	}
+	return fmt.Sprintf("%s keeps the value %s, but it means something else now. For %s: %s For %s: %s Check that it names the repository you mean.",
+		strings.Join(keys, "."), string(canonical(raw)), from, firstSentence(before.Meta.Description), to, firstSentence(after.Meta.Description))
+}
+
+// firstSentence is s up to and with its first full stop.
+func firstSentence(s string) string {
+	if i := strings.Index(s, ". "); i >= 0 {
+		return s[:i+1]
+	}
+	return s
 }
 
 // edited reports whether the ChangeSet already edits keys, or a path above or
@@ -190,7 +218,7 @@ func requiredLink(c *check) {
 			if v.Set && string(v.JSON) != `""` && string(v.JSON) != "null" {
 				if onlyPersonal(selection(ev.cfg, s.Role), strings.TrimPrefix(f.Path, s.Role+".settings.")) {
 					c.diags = append(c.diags, Diagnostic{Severity: SeverityWarning, ID: f.ID, Edit: s.edit, Code: CodeReference,
-						Message: fmt.Sprintf("Only your own provider definitions set %s, so teammates and CI will not have it. Set it in this change too.", f.Path)})
+						Message: fmt.Sprintf("Only your own provider definitions, in your agentflow home, set %s. They are not in the repository, so teammates and CI will not have this value. Set it in this change too.", f.Path)})
 				}
 				continue
 			}

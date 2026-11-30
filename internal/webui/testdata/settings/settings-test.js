@@ -126,10 +126,15 @@
     w = make({type:"array",items:{type:"string",suggestions:["feat","fix"]}},{widget:"chips"});
     w.made.set(["feat"]);
     const adder = w.made.node.querySelector("input");
+    // The field has focus before the name is typed, as it has for a person: the used name must leave the
+    // offered names when it is added, not when the field next gets focus.
+    adder.focus();
+    check([...adder.list.options].map(option => option.value).join() === "fix","the offered names are wrong before the add");
     input(adder,"fix"); adder.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));
     check(w.last().value.join() === "feat,fix" && adder.list.options.length === 0,"chips do not add with Enter or still offer a used name");
     w.made.node.querySelector(".st-chip-remove").click();
     check(w.last().value.join() === "fix" && w.made.node.querySelector(".st-chip-remove").getAttribute("aria-label") === "Remove fix","a chip is not removed or its button is not named");
+    check([...adder.list.options].map(option => option.value).join() === "feat","a removed name is not offered again");
     w = make({type:"array",items:{type:"integer"}},{widget:"chips"});
     input(w.made.node.querySelector("input"),"429"); w.made.node.querySelector(".st-chip-add button").click();
     check(w.last().value[0] === 429,"integer chips are not numbers");

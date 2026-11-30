@@ -143,6 +143,22 @@ func strictest(u, acct *config.User) *config.User {
 		v := min(d.mine, d.ac)
 		*d.dst = &v
 	}
+	// Retention and approvals (phase 11, owner answer Q6): the shorter
+	// keep_days, keep_transcripts off when either layer has it off, and the
+	// shorter approval window, so sessions, transcripts and approvals can go
+	// sooner when the account says so.
+	days := min(s.EffectiveKeepDays(), a.EffectiveKeepDays())
+	out.AI.Sessions.KeepDays = &days
+	if !s.KeepTranscriptsOn() || !a.KeepTranscriptsOn() {
+		off := false
+		out.AI.Sessions.KeepTranscripts = &off
+	}
+	window := min(effectiveWindow(u), effectiveWindow(acct))
+	out.ApprovalWindow = &window
+	// Session modes (Q6): mode IDs are the harness's own and agentflow
+	// cannot tell which one asks more, so with an account layer only the
+	// account's modes apply; a session home's are ignored.
+	out.AI.Sessions.Modes = maps.Clone(a.Modes)
 	// Drafts (phase 8): a feature keeps its harness only when both layers
 	// name the same one, and the draft time is the lower of the two.
 	for _, id := range u.AI.Features.IDs() {
@@ -191,6 +207,15 @@ func strictest(u, acct *config.User) *config.User {
 	}
 	out.Autonomy = auto
 	return &out
+}
+
+// effectiveWindow is the approval window a layer asks for: its
+// approval_window, or the default.
+func effectiveWindow(u *config.User) time.Duration {
+	if u.ApprovalWindow != nil {
+		return *u.ApprovalWindow
+	}
+	return config.DefaultApprovalWindow
 }
 
 // accountStoreHome is the account's agentflow home when it is set and is

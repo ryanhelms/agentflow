@@ -200,7 +200,7 @@
       const button = draw.button("", "ai-row");
       button.dataset.session = each.id;
       const head = element("span", "", "ai-row-head");
-      head.append(element("strong", each.title, "ai-row-name"), stateTag(each.view.label, each.view.tone));
+      head.append(Object.assign(element("strong", each.title, "ai-row-name"), {dir: "auto"}), stateTag(each.view.label, each.view.tone));
       button.append(head, element("span", (each.ended ? "Ended " + clock(each.ended, now()) : "End not reported") + " · " + each.name, "ai-row-start"));
       if (each.line) button.append(element("span", each.line, "ai-row-path ai-history-row-prompt"));
       if (each.branch) button.append(element("code", each.branch, "ai-row-branch"));

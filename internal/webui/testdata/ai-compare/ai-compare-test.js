@@ -121,7 +121,7 @@
     await until(() => said().includes("A compare run waits for your answer. Answer it in a terminal.") && said().includes("Compare of 2 harnesses: running."),"a waiting run was not announced: " + said());
     check(cards()[0].querySelector(".ai-state").textContent === "Waiting for you" && cards()[0].textContent.includes("This page cannot show or answer this run's request.") && JSON.stringify(commands(cards()[0])) === JSON.stringify(["agentflow ai status"])
       && cards()[1].querySelector(".ai-state").textContent === "Running" && JSON.stringify(commands(cards()[1])) === JSON.stringify(["agentflow ai status " + ais(2) + " --follow"]) && row(1).textContent.includes("1 run waits for your answer")
-      && JSON.stringify(cells()) === JSON.stringify([["Claude Agent","Waiting for you","Not yet","Not yet","Not run"],["Codex CLI","Running","Not yet","Not yet","Not run"]]) && !body.querySelector("[data-decision]"),"the running compare is wrong: " + JSON.stringify(cells()));
+      && JSON.stringify(cells()) === JSON.stringify([["Claude Agent","Waiting for you","Yes, so far","Not yet","Not yet","Not run"],["Codex CLI","Running","Yes, so far","Not yet","Not yet","Not run"]]) && !body.querySelector("[data-decision]"),"the running compare is wrong: " + JSON.stringify(cells()));
     // A run that waits is said at the top of the compare, in the summary and on the way down, not only on its card.
     const waits = body.querySelector(".ai-compare-waits");
     check(visible(waits) && waits.textContent === "1 run waits for your answer. Its card below has the command that lists the request." && byID("ai-compare-summary").textContent === "1 compare · 1 running · 1 run waits for your answer."
@@ -153,7 +153,7 @@
       && left.querySelector(".ai-compare-run-facts").textContent.includes("compare/x/one"),"the compare's ID or a run's branch is not shown: " + byID("ai-compare-item-title").textContent);
     check(detail().includes("Nothing was merged, and tests have not run.") && !button("Cancel compare") && tests().includes("Tests have not run. Only you can run them, in a terminal in this repository:") && tests().includes("asks y/N")
       && tests().includes("runs code a model wrote, with your rights and without a sandbox. This page runs nothing.") && JSON.stringify(commands(body)) === JSON.stringify(["agentflow ai compare test " + aic(1),"agentflow ai discard " + aic(1)]),"the ended compare is wrong: " + JSON.stringify(commands(body)) + " | " + tests());
-    check(JSON.stringify(cells()) === JSON.stringify([["Claude Agent","Finished","3","+3 −2","Not run"],[hostile.slice(0,63) + "…","Finished","1","+1 −1","Not run"]]),"the runs at a glance are wrong: " + JSON.stringify(cells()));
+    check(JSON.stringify(cells()) === JSON.stringify([["Claude Agent","Finished","Yes","3","+3 −2","Not run"],[hostile.slice(0,63) + "…","Finished","Yes","1","+1 −1","Not run"]]),"the runs at a glance are wrong: " + JSON.stringify(cells()));
     const lines = [...left.querySelectorAll(".ai-compare-diff .ai-diff-row")];
     check(lines.length === 17 && lines.map(line => line.dataset.op).join(" ") === read && lines[6].textContent === "-old" && lines[8].textContent.startsWith("+new <img src=x") && lines[11].querySelector(".ai-mark").textContent === "<U+202E>"
       && lines[16].textContent === "+hidden � text" && left.querySelector(".ai-compare-diff").tabIndex === 0 && left.querySelector(".ai-compare-diff").getAttribute("aria-label") === "Diff of Claude Agent"
@@ -172,12 +172,21 @@
     await until(() => cards().length === 4,"the four runs did not show");
     check(left.querySelector(".ai-compare-diff") === kept && byID("ai-compare-item-name").textContent === "Compare of 4 harnesses","an update rebuilt a diff that did not change");
     const [, second, third, fourth] = cards();
+    // P9.5: at 1440 pixels four runs stand in one row; at 768 they wrap, and nothing makes the page scroll sideways.
+    const tops = () => new Set(cards().map(card => Math.round(card.getBoundingClientRect().top))).size;
+    await fetch("/fixture/emulate?width=1440&scheme=light&forced=0",{method:"POST"});
+    await until(() => innerWidth === 1440,"the window is not 1440 pixels wide");
+    check(tops() === 1 && byID("ai-compare").querySelector(".ai-compare-runs").dataset.count === "4" && document.documentElement.scrollWidth <= 1440,"four runs wrap at 1440 pixels: " + tops() + " rows");
+    await fetch("/fixture/emulate?width=768&scheme=light&forced=0",{method:"POST"});
+    await until(() => innerWidth === 768,"the window is not 768 pixels wide");
+    check(tops() > 1 && document.documentElement.scrollWidth <= 768,"four runs do not wrap at 768 pixels");
+    await fetch("/fixture/emulate?width=0&scheme=light&forced=0",{method:"POST"});
     // A compare with a run that kept no diff does not read as a green success.
     check(byID("ai-compare-item-state").dataset.tone === "warn" && detail().includes("1 run kept no diff or did not end well: its card says why."),"a compare with a run that kept no diff reads as a success: " + detail());
     check(second.querySelector(".ai-state").textContent === "No diff kept" && second.textContent.includes("The git configuration of this repository includes another file") && second.textContent.includes("Agentflow kept no diff for this run.")
       && third.querySelectorAll(".ai-compare-cut").length === 2 && third.textContent.includes("This diff is cut to fit: it is longer than Agentflow shows.") && third.textContent.includes("This page shows the first 6,000 lines of what it received.")
-      && third.textContent.includes("and 50 more files that this page does not list.") && fourth.textContent.includes("Agentflow found no file that differs from the base commit.") && fourth.textContent.includes("Nothing to show: Agentflow found no changed file.") && second.textContent.includes("Not listed: Agentflow ran no git command") && cells()[1][2] === "Not listed"
-      && cells()[2][3] === "+5,999 −0, in the part shown" && cells()[1][3] === "No diff" && /[\d.]+ KiB of [\d.]+ KiB shown/.test(third.textContent) && !/ of [\d.]+ (?:KiB|bytes) shown/.test(left.textContent),"what is cut or left out is not said: " + JSON.stringify(cells()));
+      && third.textContent.includes("and 50 more files that this page does not list.") && fourth.textContent.includes("Agentflow found no file that differs from the base commit.") && fourth.textContent.includes("Nothing to show: Agentflow found no changed file.") && second.textContent.includes("Not listed: Agentflow ran no git command") && cells()[1][3] === "Not listed"
+      && cells()[2][4] === "+5,999 −0, in the part shown" && cells()[1][4] === "No diff" && /[\d.]+ KiB of [\d.]+ KiB shown/.test(third.textContent) && !/ of [\d.]+ (?:KiB|bytes) shown/.test(left.textContent),"what is cut or left out is not said: " + JSON.stringify(cells()));
     const link = body.querySelector(".ai-compare-tests a");
     check(tests().includes("no test command is set") && tests().includes("never from the repository") && tests().includes("ai.compare.test_command") && link.getAttribute("href") === "#settings?group=ai" && commands(body.querySelector(".ai-compare-tests"))[0] === "agentflow ai compare test " + aic(1),"a missing test command is not explained: " + tests());
 
@@ -185,7 +194,7 @@
     await post("emit",delta(7,"ai.compare.changed",[entry(state([record(1,"testing",[{...finished()[0],test_code:"passed",test_output:"ok a\n"},finished()[1]],{ended_at:at(0),tests:"testing"})]))]));
     await until(() => tag() === "Testing" && cards().length === 2,"the testing state did not show");
     check(tests().includes("press Ctrl-C there") && !button("Cancel compare") && commands(body).length === 0 && cards()[0].querySelector(".ai-compare-test").textContent === "Passed" && cards()[1].textContent.includes("Not run yet in this worktree.")
-      && JSON.stringify(cells().map(line => line[4])) === JSON.stringify(["Passed","Not yet"]),"the testing compare is wrong: " + JSON.stringify(commands(body)));
+      && JSON.stringify(cells().map(line => line[5])) === JSON.stringify(["Passed","Not yet"]),"the testing compare is wrong: " + JSON.stringify(commands(body)));
     await post("emit",delta(8,"ai.compare.changed",[entry(state([record(1,"done",[{...finished()[0],test_code:"passed",test_output:"ok a\n"},{...finished()[1],test_code:"failed",test_output:"FAIL " + hostile + "\n\u001b[31mred"}],{ended_at:at(0),tests:"done"}),
       record(2,"failed",[run("one",5,{state:"failed",code:"worktree_exists"})],{code:"worktree_exists"}),record(3,"cancelled",[run("one",6,{code:"cancelled"}),run("two",7,{test_code:"timeout"}),run("three",8,{test_code:"refused"})]),record(4,"sleeping",[],{code:"zzz"})]))]));
     // A compare whose tests failed does not read as a green success.
@@ -200,7 +209,9 @@
     check(document.activeElement === byID("ai-compare-item-title") && tag() === "Failed" && detail().includes("started nothing more") && detail().includes("already exists") && detail().includes("what was created is kept")
       && cards()[0].textContent.includes("This run did not start.") && tests().includes("Tests have not run.") && JSON.stringify(commands(body)) === JSON.stringify(["agentflow ai discard " + aic(2)]),"the failed compare is wrong: " + detail());
     // A run that did not start, and a compare that failed: the page does not say that Agentflow looked for changes, or that every worktree exists.
-    check(cards()[0].textContent.includes("Not listed: this run did not start.") && cards()[0].textContent.includes("Nothing to show: this run did not start.") && !cards()[0].textContent.includes("found no") && cells()[0][2] === "Not listed"
+    // A run that never started asked nothing: the glance table says so instead of "Yes".
+    check(cells()[0][2] === "Did not start","a run that did not start reads as having asked first: " + JSON.stringify(cells()));
+    check(cards()[0].textContent.includes("Not listed: this run did not start.") && cards()[0].textContent.includes("Nothing to show: this run did not start.") && !cards()[0].textContent.includes("found no") && cells()[0][3] === "Not listed"
       && body.querySelector("#ai-compare-keep-title").textContent === "What was created is kept" && body.textContent.includes("Each worktree and branch that was created before the failure stays"),"a run that did not start is said to have changed nothing: " + cards()[0].textContent);
     await post("emit",delta(9,"ai.compare.changed",[entry(state([record(5,"running",[run("one",9,{state:"running",code:""})]),record(1,"done",finished()),record(2,"failed",[run("one",5,{state:"failed",code:"worktree_exists"})],{code:"worktree_exists"}),record(3,"cancelled",[run("one",6,{code:"cancelled"}),run("two",7,{test_code:"timeout"}),run("three",8,{test_code:"refused"})]),record(4,"sleeping",[],{code:"zzz"})]))]));
     await until(() => rows().length === 5,"the new compare did not show");
@@ -244,6 +255,16 @@
       record(6,"running",[run("one",4,{state:"running",code:"",unasked:1}),run("two",5,{state:"running",code:""})])]))]));
     await until(() => rows().length === 2 && cards().length === 3,"the runs that acted without asking did not show");
     const [acted, asked, unnamed] = cards();
+    // P9.6: the glance table says which run acted without asking, the console says it once, and a run's two tags stay together.
+    check(cells()[0][2] === "No: 2 tool calls without asking" && cells()[1][2] === "Yes" && cells()[2][2] === "No: 1 tool call without asking"
+      && [...body.querySelectorAll(".ai-compare-table thead th")].map(cell => cell.textContent)[2] === "Asked first","the glance table does not say which run acted without asking: " + JSON.stringify(cells()));
+    await until(() => said().includes("Compare run Claude Agent acted without asking Agentflow first"),"a run that acted without asking was not announced: " + said());
+    check(said().split("acted without asking Agentflow first").length === 3,"the runs that acted without asking were not announced once each: " + said());
+    // P9.3: a run's name is isolated on an inline element; its heading keeps the page's direction.
+    check(acted.querySelector(".ai-compare-run-name > bdi").dir === "auto" && !acted.querySelector(".ai-compare-run-name").hasAttribute("dir") && getComputedStyle(acted.querySelector(".ai-compare-run-name")).direction === "ltr","a run's name is not isolated inline");
+    const pair = [...acted.querySelectorAll(".ai-compare-run-head .ai-state")];
+    check(pair.length === 2 && pair[0].parentNode === pair[1].parentNode && pair[0].parentNode.classList.contains("ai-compare-run-tags")
+      && pair[1].getBoundingClientRect().left - pair[0].getBoundingClientRect().right < 24,"a run's two tags sit apart");
     const warned = "The harness made 2 tool calls with its own tools, and Agentflow's checks would not have allowed them without asking. Agentflow could not stop the actions themselves. This run's diff shows only files in this worktree; what the harness did may be elsewhere. See what it did with the command below before you rely on this run or run its tests.";
     check(acted.querySelector(".ai-unasked").textContent === "Ran without asking" && acted.dataset.tone === "warn" && acted.querySelector(".ai-compare-run-head .ai-warn").textContent === warned
       && JSON.stringify(commands(acted)) === JSON.stringify(["agentflow ai status " + ais(1)]) && acted.textContent.includes("To see what it did, in a terminal in this repository:")
@@ -277,6 +298,32 @@
     check(!visible(note()) && !body.querySelector(".ai-unasked, .ai-warn") && cards()[0].dataset.tone !== "warn" && !detail().includes("without asking"),"the warning stayed after the count went away");
     await post("emit",delta(24,"ai.compare.changed",[entry(state([record(1,"done",finished())]))]));
     await until(() => rows().length === 1,"the compares did not go away");
+
+    // An invalid record (#298): the ID and the code only. The page names the code, says that nothing acts on the
+    // compare, and offers no cancel, no test command and no discard command for it.
+    const before = commands().length;
+    await post("emit",delta(25,"ai.compare.changed",[entry(state([record(1,"done",finished()),{id:aic(7),state:"invalid",code:"record_changed",runs:[]},{id:aic(8),state:"invalid",code:"outside_worktree_root",runs:[]},{id:aic(9),state:"invalid",code:"<b>new",runs:[]}]))]));
+    await until(() => rows().length === 4,"the invalid compares are not listed");
+    check(row(7).querySelector(".ai-row-name").textContent === "Compare with an invalid record" && row(7).querySelector(".ai-state").textContent === "Invalid record" && row(7).querySelector(".ai-state").dataset.tone === "bad"
+      && !row(7).querySelector(".ai-row-start") && row(7).querySelector(".ai-compare-row-id").textContent === aic(7),"an invalid compare's row is wrong: " + row(7).textContent);
+    row(7).click();
+    await until(() => tag() === "Invalid record","the invalid compare did not open");
+    check(detail().startsWith("Agentflow refused this compare's record, so it shows no runs and will not cancel, test or discard it.") && detail().includes("is not this compare's own") && detail().endsWith("Reason code record_changed.")
+      && byID("ai-compare-item-title").textContent === "Compare with an invalid record " + aic(7),"the invalid compare does not say its code or that nothing acts on it: " + detail());
+    check(!cards().length && !button("Cancel compare") && !visible(body.querySelector(".ai-compare-tests")) && !visible(body.querySelector(".ai-compare-glance"))
+      && !commands(byID("ai-compare-item")).length && !body.textContent.includes("Started by"),"an invalid compare shows runs, tests, a cancel or a command: " + body.textContent);
+    row(8).click();
+    await until(() => detail().endsWith("Reason code outside_worktree_root."),"the second invalid code has no text");
+    check(detail().includes("outside the folder") && detail().includes("Set worktree.root back") && detail().includes("with git") && detail().includes("keeps them"),"outside_worktree_root does not say what to do: " + detail());
+    row(9).click();
+    await until(() => detail().endsWith("The reason code cannot be shown."),"a malformed code was shown as given: " + detail());
+    check(commands().length <= before,"an invalid compare added a command");
+    // As the console sends it (#298): twenty valid compares, then the invalid record with empty fields and a zero time. It is still listed.
+    const sentInvalid = {id:aic(7),base:"",branch:"",state:"invalid",code:"record_changed",started_by:"",created_at:"0001-01-01T00:00:00Z",tests:"",runs:[]};
+    const fullList = R.state({compares:[...Array.from({length:20},(_, n) => ({id:"aic_" + String(n).padStart(16,"0"),state:"done",runs:[]})),sentInvalid]});
+    check(fullList.items.length === 21 && fullList.items[20].state === "invalid" && fullList.items[20].view.label === "Invalid record" && fullList.full === true,"a full list of compares hides an invalid record: " + fullList.items.length);
+    await post("emit",delta(26,"ai.compare.changed",[entry(state([record(1,"done",finished())]))]));
+    await until(() => rows().length === 1,"the invalid compares did not go away");
 
     // The page sent only the cancels, and nothing made untrusted text an element.
     const all = await sent();

@@ -59,6 +59,7 @@ func newDraftRigWith(t *testing.T, s acptest.Script, sessions aisessiontest.Sett
 		s.Log = log
 	}
 	args := acptest.Install(t, bin, "fake-draft", s)
+	aisessiontest.QuickExit(t, filepath.Join(bin, "fake-draft"))
 	if sessions.Overrides == nil {
 		sessions.Overrides = map[string]harnessdef.Definition{}
 	}
@@ -343,31 +344,53 @@ func TestDraftConcurrentStarts(t *testing.T) {
 	}
 }
 
-// A draft may run for the primary checkout; an ai run session may not.
+// Owner answer 9 and phase 11 A.7: neither a draft (a second opinion
+// aside) nor an ai run session runs in the primary checkout, and the
+// session start checks it again: a worktree that became the primary
+// checkout after the draft was asked for is refused primary_checkout.
 func TestDraftPrimaryCheckout(t *testing.T) {
 	r := newDraftRig(t, acptest.Draft(), aisessiontest.Settings{AgentStart: true})
 	_, primary := aisessiontest.Worktree(t)
 	req := aisession.StartRequest{Harness: "drafter", Dir: primary, Detach: true, Draft: &aisession.DraftStart{Feature: "commit", Prompt: draftPrompt, Record: "m", Targets: []byte("{}")}}
-	plan, err := r.m.Prepare(person(context.Background()), req)
-	if err != nil {
-		t.Fatalf("draft in the primary checkout: %v", err)
+	if _, err := r.m.Prepare(person(context.Background()), req); refusal(t, err) != aisession.RefusePrimaryCheckout {
+		t.Errorf("draft plan in the primary checkout: %v", err)
 	}
-	if plan.MCP || plan.MCPSkipped != aisession.KindDraft || plan.Prompt != "" {
-		t.Errorf("plan: mcp %v %q prompt %q", plan.MCP, plan.MCPSkipped, plan.Prompt)
+	if _, err := r.m.Start(person(context.Background()), req); refusal(t, err) != aisession.RefusePrimaryCheckout {
+		t.Errorf("draft start in the primary checkout: %v", err)
 	}
 	req.Draft = nil
 	req.Prompt = "x"
 	if _, err := r.m.Prepare(person(context.Background()), req); refusal(t, err) != aisession.RefusePrimaryCheckout {
 		t.Errorf("ai run in the primary checkout: %v", err)
 	}
-	s, err := r.m.Start(person(context.Background()), aisession.StartRequest{Harness: "drafter", Dir: primary, Detach: true,
-		Draft: &aisession.DraftStart{Feature: "commit", Prompt: draftPrompt, Record: "m", Targets: []byte("{}")}})
-	if err != nil {
+	// Asked for in a worktree, which then becomes the primary checkout:
+	// its .git turns into the repository itself.
+	wt := r.wt
+	if _, err := r.m.Prepare(person(context.Background()), aisession.StartRequest{Harness: "drafter", Dir: wt, Detach: true,
+		Draft: &aisession.DraftStart{Feature: "commit", Prompt: draftPrompt, Record: "m", Targets: []byte("{}")}}); err != nil {
+		t.Fatalf("draft plan in the worktree: %v", err)
+	}
+	common := strings.TrimSpace(gitOut(t, wt, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+	if err := os.Remove(filepath.Join(wt, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	if end := r.d.Wait(t, s.ID, 60*time.Second); end.Code != aisession.CodeEndTurn {
-		t.Errorf("draft in the primary checkout ended %q", end.Code)
+	if err := os.Symlink(common, filepath.Join(wt, ".git")); err != nil {
+		t.Fatal(err)
 	}
+	_, err := r.m.Start(person(context.Background()), aisession.StartRequest{Harness: "drafter", Dir: wt, Detach: true,
+		Draft: &aisession.DraftStart{Feature: "commit", Prompt: draftPrompt, Record: "m", Targets: []byte("{}")}})
+	if refusal(t, err) != aisession.RefusePrimaryCheckout {
+		t.Errorf("a worktree that became the primary checkout: %v", err)
+	}
+}
+
+func gitOut(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
+	if err != nil {
+		t.Fatalf("git %v: %v", args, err)
+	}
+	return string(out)
 }
 
 // The answer is capped: past 256 KiB of message text the draft is

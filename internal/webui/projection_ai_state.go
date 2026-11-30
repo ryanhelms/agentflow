@@ -151,6 +151,10 @@ type AISession struct {
 	// turns run so far and the follow-ups queued.
 	Turns  int `json:"turns"`
 	Queued int `json:"queued"`
+	// Feature is the draft feature the session was started for (phase 11
+	// UI review): its first prompt is then the request Agentflow built, not
+	// the person's own words. Empty for an ai run session. Display data only.
+	Feature string `json:"feature,omitempty"`
 }
 
 type AIUsage struct {
@@ -174,6 +178,22 @@ type AIItem struct {
 	Kind     string    `json:"kind"` // as aisession.Item.Kind
 	Text     string    `json:"text,omitempty"`
 	ToolCall string    `json:"tool_call,omitempty"`
+	// Phase 11 (A.1, B.12): the prompt turn the item belongs to (0 in a
+	// transcript stored before phase 11) and who asked for it: person,
+	// agent or console (aisession.TurnRequester). Display data only: never
+	// used to decide what an agent may do.
+	Turn      int    `json:"turn,omitempty"`
+	Requester string `json:"requester,omitempty"`
+	// Dropped is set on the record of a queued turn that was dropped
+	// (phase 11 A.2): which turn, and why.
+	Dropped *AIDroppedTurn `json:"dropped,omitempty"`
+}
+
+// AIDroppedTurn is a queued turn that never ran: its number and the code
+// that ended the session or the queue.
+type AIDroppedTurn struct {
+	Turn int    `json:"turn"`
+	Code string `json:"code"`
 }
 
 type AIToolCall struct {

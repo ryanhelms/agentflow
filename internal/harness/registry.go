@@ -176,14 +176,21 @@ func Compose(l Layers) ([]Layered, []Problem) {
 		taken[p.ID] = true
 		apply(harnessdef.LayerPlugin, source, p.ID, p.Definition, true)
 	}
-	for _, id := range sortedDefKeys(l.Personal) {
-		apply(harnessdef.LayerPersonal, SourcePersonal, id, l.Personal[id], true)
-	}
-
 	disabled := map[string]bool{}
 	for _, id := range l.Disabled {
 		disabled[id] = true
 	}
+	for _, id := range sortedDefKeys(l.Personal) {
+		// R35, at load: an override saved turned off (as an agent's new
+		// harness ID is) whose ID a plugin or the registry defines too is
+		// left out, so it never merges over that definition.
+		if disabled[id] && byID[id] != nil {
+			add(SourcePersonal, id, harnessdef.CodeIDTaken, fmt.Sprintf("harness %q (%s): the override is turned off and its ID is also defined by %s, so agentflow leaves the override out; the harness stays off while its ID is in ai.harnesses.disabled", id, SourcePersonal, strings.Join(byID[id].Sources, ", ")))
+			continue
+		}
+		apply(harnessdef.LayerPersonal, SourcePersonal, id, l.Personal[id], true)
+	}
+
 	out := make([]Layered, 0, len(byID))
 	for id, v := range byID {
 		if !disabled[id] {

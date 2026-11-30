@@ -220,6 +220,11 @@ type LaunchSpec struct {
 	StderrLimit   int
 	Limits        Limits
 	ShutdownGrace time.Duration
+	// KillGroupOnExit kills what is left of the child's process group once
+	// the child exits, before it is reaped (a probe: nothing the harness
+	// started outlives it). Where a child cannot be waited for without
+	// reaping it, nothing is killed after it exits.
+	KillGroupOnExit bool
 	// Handler answers the child's requests.
 	Handler Handler
 }

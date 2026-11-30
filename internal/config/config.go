@@ -7,7 +7,9 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -142,8 +144,25 @@ type User struct {
 // creates checkouts and which go.work it writes into them.
 type Worktree struct {
 	// Root holds <root>/<repo>/<branch>. Default ~/.worktrees.
-	Root   string  `yaml:"root,omitempty"`
+	Root string `yaml:"root,omitempty"`
+	// Base is the integration branch: `agentflow start` branches from
+	// origin/<base> and `agentflow pr` proposes it. Empty means the remote's
+	// default branch.
+	Base   string  `yaml:"base,omitempty"`
 	GoWork *GoWork `yaml:"go_work,omitempty"`
+}
+
+// worktreeBaseRe is the branch name form worktree.base accepts: plain path
+// segments that cannot start with '-' or '.', so the value can never be read as
+// a git option or reach outside refs/heads.
+var worktreeBaseRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$`)
+
+// ValidWorktreeBase reports whether b may be used as worktree.base.
+func ValidWorktreeBase(b string) bool {
+	// HEAD and refs/... would name git state other than a branch.
+	return len(b) <= 200 && worktreeBaseRe.MatchString(b) && !strings.Contains(b, "..") &&
+		!strings.HasSuffix(b, ".lock") && !strings.HasSuffix(b, ".") &&
+		b != "HEAD" && !strings.HasPrefix(b, "refs/")
 }
 
 // GoWork describes the go.work written into each task worktree.
@@ -221,6 +240,9 @@ func resolveRepo(c *Repo, extra map[string]yaml.Node, found bool, project defini
 	}
 	if err != nil {
 		return nil, found, fmt.Errorf(".agentflow/config.yml: %w", err)
+	}
+	if c.Worktree.Base != "" && !ValidWorktreeBase(c.Worktree.Base) {
+		return nil, found, fmt.Errorf(".agentflow/config.yml: worktree.base %q is not a branch name: use letters, digits, '.', '_', '-' and '/', not starting with '-' or '.'", c.Worktree.Base)
 	}
 	c.Providers = providers
 	return c, found, nil

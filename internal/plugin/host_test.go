@@ -3,6 +3,7 @@ package plugin_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -264,6 +265,16 @@ func TestDeclarativePluginWritesWaitForAPerson(t *testing.T) {
 		t.Fatalf("auto applied a plugin write without a person: %+v", in)
 	case <-time.After(50 * time.Millisecond):
 	}
+	// The host counts a delivery and an invocation when the plugin's call
+	// returns, which is after the op events it published, so the counters
+	// can lag the events; they must still reach exactly these values.
+	f.eventually("counters", func() bool {
+		st := f.status("ci-notify")
+		return st.Invocations >= 1 && st.Delivered >= 2
+	})
+	if st := f.status("ci-notify"); st.Invocations != 1 || st.Delivered != 2 {
+		t.Fatalf("counters: %+v", st)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(f.ops) != 2 || f.ops[0].Type != bus.TypeOpRequested || f.ops[1].Type != bus.TypeOpAwaitingApproval {
@@ -279,9 +290,6 @@ func TestDeclarativePluginWritesWaitForAPerson(t *testing.T) {
 		if strings.Contains(string(e.Payload), "cf_") {
 			t.Fatalf("a confirm token reached an event: %s", e.Payload)
 		}
-	}
-	if st := f.status("ci-notify"); st.Invocations != 1 || st.Delivered != 2 {
-		t.Fatalf("counters: %+v", st)
 	}
 }
 
@@ -372,4 +380,65 @@ func TestDeclarativeAnnotateAndFailedAction(t *testing.T) {
 	f.eventually("action dead letter", func() bool {
 		return len(f.failed) == 1 && f.failed[0].EventID == bad.ID && f.failed[0].Code == plugin.ReasonAction
 	})
+}
+
+// P5.4 (decision D7): with an unreadable personal config.yml, Reload starts
+// no plugin, holds every plugin write and records why; running plugins keep
+// running. When the file reads again, plugins return to their configured
+// state and writes are no longer held.
+func TestUnreadablePersonalConfigHoldsWrites(t *testing.T) {
+	f := newFixture(t, nil)
+	f.install(ciNotify(), true)
+	f.start()
+	f.waitState("ci-notify", bus.PluginRunning)
+
+	f.layers.SetErr(errors.New("yaml: line 3: did not find expected key"))
+	second := ciNotify()
+	second.ID = "ci-notify-2"
+	f.install(second, true)
+	if err := f.h.Reload(context.Background()); err == nil {
+		t.Fatal("Reload hid the unreadable file")
+	}
+	why := f.h.ConfigProblem()
+	if !strings.Contains(why, "config.yml cannot be read") || f.status("ci-notify").Held != why {
+		t.Fatalf("the reason is not recorded: %q / %+v", why, f.status("ci-notify"))
+	}
+	if f.status("ci-notify").State != bus.PluginRunning {
+		t.Fatal("a running plugin was stopped")
+	}
+	if st := f.status("ci-notify-2"); st.State == bus.PluginRunning {
+		t.Fatal("a plugin started while the file could not be read")
+	}
+	// Its write is held for a person, and even approved it does not run.
+	f.publish(ciUpdated("failure", "success"))
+	f.eventually("held", func() bool { return len(f.h.Held()) == 1 })
+	id := f.h.Held()[0]
+	person, err := policy.NewGate(f.gateDir, config.Autonomy{Local: config.Confirm, Remote: config.Confirm}, "cli")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := person.ApprovePluginRequest(id); err != nil {
+		t.Fatal(err)
+	}
+	f.publish(resolved(id, bus.StateApproved))
+	noRun(t, f)
+	if len(f.h.Held()) != 1 {
+		t.Fatal("the approved write was dropped")
+	}
+
+	// Once the file reads again, the approved write runs and the new
+	// plugin starts.
+	f.layers.SetErr(nil)
+	if err := f.h.Reload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if f.h.ConfigProblem() != "" || f.status("ci-notify").Held != "" {
+		t.Fatal("the reason outlived the problem")
+	}
+	select {
+	case <-f.ran:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the approved write never ran")
+	}
+	f.waitState("ci-notify-2", bus.PluginRunning)
 }

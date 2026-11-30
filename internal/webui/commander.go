@@ -46,16 +46,58 @@ func commanderSocket() string {
 	return absolute
 }
 
+// commanderStall bounds each wait on the Agent Commander service: to
+// connect, for the response headers, and for each read or write of a
+// body. It is not a bound on the whole exchange: the run list carries
+// every worktree's transcripts and can take long to stream on a busy
+// machine, though it keeps arriving (#193). Callers bound the whole
+// exchange with ctx where a person waits on it. Tests shorten it.
+var commanderStall = 15 * time.Second
+
+// commanderExchange bounds a console request's whole exchange with Agent
+// Commander: the activity list, or a reply with the list it checks first.
+const commanderExchange = 20 * time.Second
+
+// stallConn gives every read and write its own commanderStall deadline,
+// so a service that stops sending ends the request, and one that keeps
+// sending does not.
+type stallConn struct {
+	net.Conn
+	stall time.Duration
+}
+
+func (c stallConn) Read(p []byte) (int, error) {
+	if err := c.SetReadDeadline(time.Now().Add(c.stall)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Read(p)
+}
+
+func (c stallConn) Write(p []byte) (int, error) {
+	if err := c.SetWriteDeadline(time.Now().Add(c.stall)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(p)
+}
+
 func (caller commanderBinding) request(ctx context.Context, method, path string, input any, readResponse func(*json.Decoder) error) error {
 	socket := caller.Socket
 	if !filepath.IsAbs(socket) {
 		return errors.New("expected an absolute Agent Commander socket path")
 	}
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-	}}
+	stall := commanderStall
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			conn, err := (&net.Dialer{Timeout: stall}).DialContext(ctx, "unix", socket)
+			if err != nil {
+				return nil, err
+			}
+			return stallConn{Conn: conn, stall: stall}, nil
+		},
+		ResponseHeaderTimeout: stall,
+	}
 	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	var body io.Reader
 	if input != nil {
 		b, err := json.Marshal(input)
@@ -93,12 +135,28 @@ func (caller commanderBinding) request(ctx context.Context, method, path string,
 	}
 	decoder := json.NewDecoder(resp.Body)
 	if err := readResponse(decoder); err != nil {
-		return err
+		return commanderReadError(ctx, err)
 	}
 	if _, err := decoder.Token(); err != io.EOF {
 		return errors.New("unexpected trailing data in Agent Commander response")
 	}
 	return nil
+}
+
+// commanderReadError replaces an error from reading the response body
+// that came from the connection: a net.OpError includes the private socket
+// path, which must stay out of activity responses.
+func commanderReadError(ctx context.Context, err error) error {
+	var op *net.OpError
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		return errors.New("the Agent Commander service stopped sending its response")
+	case errors.As(err, &op):
+		return errors.New("lost the connection to the Agent Commander service")
+	}
+	return err
 }
 
 // Agent Commander includes historical transcripts for every worktree in the
@@ -228,7 +286,11 @@ func (s *server) replyToWorker(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusForbidden, map[string]any{"error": commanderReconnect, "commander_reconnect": true})
 		return
 	}
-	items, _, err := caller.activity(r.Context(), s.repo.Dir)
+	// A person waits on this, and other writes wait on writeMu: bound the
+	// whole exchange with Agent Commander, as the activity handler does.
+	ctx, cancel := context.WithTimeout(r.Context(), commanderExchange)
+	defer cancel()
+	items, _, err := caller.activity(ctx, s.repo.Dir)
 	if errors.Is(err, errCommanderDenied) {
 		problem(w, 403, err.Error())
 		return
@@ -263,7 +325,7 @@ func (s *server) replyToWorker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var result struct{ ID, Status, Answer string }
-	err = caller.request(r.Context(), http.MethodPost, "/v1/requests/"+url.PathEscape(in.Request)+"/reply", map[string]string{"answer": in.Answer}, func(decoder *json.Decoder) error {
+	err = caller.request(ctx, http.MethodPost, "/v1/requests/"+url.PathEscape(in.Request)+"/reply", map[string]string{"answer": in.Answer}, func(decoder *json.Decoder) error {
 		return decoder.Decode(&result)
 	})
 	if errors.Is(err, errCommanderDenied) {

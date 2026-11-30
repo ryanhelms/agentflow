@@ -235,3 +235,29 @@ func TestOverlayRefusesUnknownKeys(t *testing.T) {
 		t.Fatal("unknown key accepted")
 	}
 }
+
+// R35 at load: an override that is turned off and whose ID a plugin also
+// defines is left out with id_taken; the plugin's definition stands. An
+// override that is turned on, or whose ID no other layer has, still applies.
+func TestDisabledOverrideOfAPluginIDIsLeftOut(t *testing.T) {
+	plugin := []PluginHarness{{Plugin: "acme", ID: "acme-agent", Definition: harnessdef.Definition{Name: "Acme", Command: "acme-agent"}}}
+	personal := map[string]harnessdef.Definition{
+		"acme-agent": {Command: "other-agent"},
+		"mine":       {Name: "Mine", Command: "mine"},
+	}
+	compose := func(disabled ...string) ([]Layered, []Problem) {
+		return Compose(Layers{Plugins: plugin, Personal: personal, Disabled: disabled})
+	}
+	_, problems := compose("acme-agent", "mine")
+	if !slices.ContainsFunc(problems, func(p Problem) bool { return p.ID == "acme-agent" && p.Code == harnessdef.CodeIDTaken }) {
+		t.Errorf("no id_taken: %+v", problems)
+	}
+	if slices.ContainsFunc(problems, func(p Problem) bool { return p.ID == "mine" }) {
+		t.Errorf("an override of a new ID was refused: %+v", problems)
+	}
+	defs, _ := compose("mine")
+	i := slices.IndexFunc(defs, func(d Layered) bool { return d.ID == "acme-agent" })
+	if i < 0 || defs[i].Definition.Command != "other-agent" {
+		t.Errorf("a turned-on override no longer applies: %+v", defs)
+	}
+}

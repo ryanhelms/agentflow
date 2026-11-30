@@ -26,3 +26,33 @@ func processStart(pid int) (string, bool) {
 }
 
 func killGroup(pid int) { _ = syscall.Kill(-pid, syscall.SIGKILL) }
+
+// groupMembers are the processes of process group pgid, as ps lists them.
+func groupMembers(pgid int) []int {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/bin/ps", "-A", "-o", "pid=,pgid=").Output()
+	if err != nil {
+		return nil
+	}
+	var pids []int
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Fields(line)
+		if len(f) != 2 || f[1] != strconv.Itoa(pgid) {
+			continue
+		}
+		if pid, err := strconv.Atoi(f[0]); err == nil {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
+}
+
+// processSID is the POSIX session ID of pid.
+func processSID(pid int) (int, bool) {
+	sid, err := syscall.Getsid(pid)
+	if err != nil || sid <= 0 {
+		return 0, false
+	}
+	return sid, true
+}

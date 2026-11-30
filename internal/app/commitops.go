@@ -281,9 +281,10 @@ func (a *App) commitCandidate(ctx context.Context, msg string, paths []string, t
 	return CommitResult{Status: "committed", SHA: sha, Message: strings.SplitN(msg, "\n", 2)[0], Files: candidate.Files}, nil
 }
 
-// LintBranch validates every commit on the branch since it left the default branch.
+// LintBranch validates every commit on the branch since it left its base
+// (worktree.base when set, otherwise the default branch).
 func (a *App) LintBranch(ctx context.Context) (map[string][]commit.Issue, error) {
-	base := a.Repo.BaseRef(ctx)
+	base := a.baseRef(ctx)
 	out, err := a.Repo.Git(ctx, "log", "--format=%h%x00%B%x01", base+"..HEAD")
 	if err != nil {
 		return nil, err

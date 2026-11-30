@@ -52,6 +52,12 @@ func childEnvPlugin(args []string) int {
 
 // realHost is a host over the real launcher, running the test binary in
 // child mode for every process plugin.
+//
+// Its After shortens only the restart backoff. It once shortened the ping
+// interval too, so the host pinged every 10 ms: after a kill, four failed
+// pings could end the instance as "ping" before the host saw the child's
+// exit as "crashed" (#220). The tests here do not use pings, so the
+// interval is longer than any backoff and stays real.
 func realHost(t *testing.T, mode string) (*fixture, func() []jsonrpc.Process) {
 	f := newFixture(t, nil)
 	var (
@@ -73,7 +79,13 @@ func realHost(t *testing.T, mode string) (*fixture, func() []jsonrpc.Process) {
 	f.h = plugin.NewHost(plugin.Options{Source: f.src, Layers: f.layers, Bus: f.bus, Home: f.home, Launch: launch,
 		Served:  func() []plugin.Worktree { return []plugin.Worktree{{Repo: repo, ID: tree, Root: "/r", Main: true}} },
 		Environ: plugin.DefaultOptions(plugin.Options{}).Environ, InitializeTimeout: 10 * time.Second,
-		After: func(time.Duration) <-chan time.Time { return time.After(10 * time.Millisecond) }})
+		PingInterval: time.Hour,
+		After: func(d time.Duration) <-chan time.Time {
+			if d > plugin.RestartMax {
+				return time.After(d) // the ping interval
+			}
+			return time.After(10 * time.Millisecond) // a restart backoff
+		}})
 	t.Cleanup(f.h.Stop)
 	return f, func() []jsonrpc.Process {
 		pmu.Lock()

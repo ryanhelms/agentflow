@@ -1,7 +1,9 @@
 package ops
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -22,7 +24,7 @@ type startIn struct {
 	Worktree     bool   `json:"worktree,omitempty" jsonschema:"create a git worktree instead of switching branch (automatic when there are uncommitted changes)"`
 	ConfirmToken string `json:"confirm_token,omitempty" jsonschema:"token from a needs_confirmation response, after the user agreed"`
 
-	yes bool // --yes, command line only
+	yes, asJSON bool // --yes and --json, command line only
 }
 
 type taskCreateIn struct {
@@ -57,6 +59,7 @@ func init() {
 			Flags: func(fs *flag.FlagSet, in *startIn) {
 				fs.BoolVar(&in.Worktree, "worktree", false, "create a worktree")
 				fs.BoolVar(&in.yes, "yes", false, "skip the confirmation prompt")
+				fs.BoolVar(&in.asJSON, "json", false, "print JSON")
 			},
 			// Like the legacy command: the first positional argument is the
 			// key and any further ones are ignored.
@@ -68,7 +71,8 @@ func init() {
 			},
 			Interspersed: true,
 			Run:          runStart,
-			Usage: "  start KEY [--worktree]         branch or worktree for KEY; apply supported start effects.\n" +
+			Usage: "  start KEY [--worktree] [--json]\n" +
+				"                                 branch or worktree for KEY; apply supported start effects.\n" +
 				"                                 Worktrees go to <worktree.root>/<repo>/<branch> (default ~/.worktrees)\n" +
 				"                                 with a git-excluded .agentflow/worktree.yml and, if configured, go.work",
 			Section: command.SectionWork,
@@ -201,6 +205,10 @@ func init() {
 func runStart(ctx context.Context, call command.CLICall[startIn], in startIn) error {
 	a := call.App
 	if in.Key == "" {
+		if in.asJSON {
+			// The picker prints a table, so --json takes the key.
+			return errors.New("usage: agentflow start KEY --json [--worktree] [--yes]")
+		}
 		items, err := a.MyWork(ctx)
 		if err != nil {
 			return err
@@ -219,7 +227,7 @@ func runStart(ctx context.Context, call command.CLICall[startIn], in startIn) er
 		in.Key = items[idx-1].Key
 	}
 	var started *app.StartResult
-	err := call.Env.Confirm(in.yes, func(token string) (any, error) {
+	run := func(token string) (any, error) {
 		next := in
 		next.ConfirmToken = token
 		out, err := call.Invoke(ctx, next)
@@ -230,11 +238,52 @@ func runStart(ctx context.Context, call command.CLICall[startIn], in startIn) er
 			started = r
 		}
 		return out, err
-	})
+	}
+	var err error
+	if in.asJSON {
+		err = startJSON(call.Env, in.yes, run)
+	} else {
+		err = call.Env.Confirm(in.yes, run)
+	}
 	if started != nil && started.Worktree != "" && started.Next != "" {
 		fmt.Fprintf(os.Stderr, "Worktree: %s\n%s\n", started.Worktree, started.Next)
 	}
 	return err
+}
+
+// startJSON is the confirmation flow of `agentflow start --json`. Everything a
+// person reads goes to standard error, so standard output holds one document:
+// what agentflow_start returns from the last call.
+func startJSON(env command.CLIEnv, yes bool, run func(token string) (any, error)) error {
+	out, err := run("")
+	if err != nil {
+		return err
+	}
+	p, ok := out.(*app.Pending)
+	if !ok || p.Status != "needs_confirmation" {
+		return env.Print(out, nil)
+	}
+	if !yes {
+		release, err := p.OpenPrompt()
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
+	taskPrintPolicy(p)
+	enc := json.NewEncoder(os.Stderr)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(p.Summary); err != nil {
+		return errors.Join(err, p.Cancel())
+	}
+	if !yes {
+		fmt.Fprint(os.Stderr, "Proceed? [y/N]: ")
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "y") {
+			return errors.Join(errors.New("cancelled"), p.Cancel())
+		}
+	}
+	return env.Print(run(p.ConfirmToken))
 }
 
 // runTaskCreate prints an automatic result or handles the approval preview.

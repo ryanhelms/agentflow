@@ -36,6 +36,11 @@ agentflow ai draft commit                     # asks you to confirm, then waits 
 agentflow ai draft pr --json                  # the draft as JSON
 ```
 
+`--dry-run` sends nothing and starts nothing. When `AGENTFLOW_HOME` is a temporary home
+and your own account's home routes the feature to another harness, a real draft is
+refused (`feature_off_account`); the dry run still shows the manifest and names that
+refusal at its end (`would_refuse` in JSON).
+
 `--ai` on `commit`, `pr`, `ac`, `task create` and `review reply` makes a draft and
 then runs that command's normal flow after you accept it. It is for a person at a
 terminal only.
@@ -351,9 +356,10 @@ cut to its limit. A token shape or an assignment's value in a drafted field beco
 The session transcript records only how much text the harness sent; its words are
 kept in the draft result alone. A mention or link in text that would be posted gives a warning.
 
-The text output prefixes every drafted line with `| `, so drafted text cannot look like
-agentflow's own lines. Its "use it" line is quoted so that bash, zsh and fish read every
-word as text. On Windows no paste-ready line is printed: use the candidate's fields as
+The text output prefixes every drafted line with `| `, so drafted text cannot pass for
+agentflow's own lines, except where a long line wraps: only its first row has the
+prefix. Its "use it" line is quoted so that bash, zsh and fish read every word as text
+(the quoting has tests, but was never run in a real fish). On Windows no paste-ready line is printed: use the candidate's fields as
 the command's own flags, or read its `cli` words with `--json`. A draft that is not `ready` exits with status 1.
 
 ## In the console
@@ -363,6 +369,19 @@ available. **Draft** shows the manifest; **Send** confirms it. The console keeps
 confirmation token itself and gives the page only a short-lived confirmation ID, used
 once. The draft arrives over the event stream (`ai.draft.finished`). Events carry IDs,
 codes and counts only: no drafted text.
+
+Before you send, the manifest lists each part with its source and size, not its text.
+To read a part's text first, read it at its source (your own `git diff` or the pull
+request, for example). In a command the console shows, a dashed underline marks a word
+that is one of the model's texts. Other words can carry the model's text too, so read
+the whole command before you run it. If you send a draft from the console as a queued
+turn of a session and the session drops that turn, the console says so at once: no
+draft is written.
+
+Asking for the same draft again before you **Send** the first is refused
+`draft_pending`: send the waiting draft, or change the request. A changed request, or
+the same request after its context changed, gets its own confirmation, and the waiting
+draft can still be sent.
 
 ## Second opinions
 
@@ -374,13 +393,21 @@ other write follows from it.
 With `--send`, after the findings are shown, agentflow sends them to the `ai run`
 session active in the worktree as its next turn, through `ai send`: its summary and
 question, your autonomy for `ai.run`, its audit line and events. The findings are fenced
-as data with an instruction to check each one, and cut to fit `ai send`'s 4 KiB. The reviewer stays a separate harness: a review by the
+as data with an instruction to check each one, and cut to fit `ai send`'s 4 KiB. When
+findings do not fit, the turn says how many were left out and that you can read them
+all with `agentflow ai status SESSION`, and agentflow prints the same. The reviewer stays a separate harness: a review by the
 session that wrote the change would not be a second opinion. Nothing is sent with no
 active session, to a delegated or compare session, or when you answer no. In a session
 you started the findings run under your allow rules, so they can make it write without
 asking; agentflow says so first and always asks, even when your autonomy for `ai.run` is
 `auto`. The turn is recorded as untrusted. `--send` is for you at a terminal (`needs_person`
 otherwise) and takes neither `--dry-run` nor `--json`.
+
+**Reviews run only in a task worktree.** In the primary checkout `ai review` (with
+`--dry-run`, `--show-prompt` and `--send` too) and `agentflow_ai_review` are refused
+`primary_checkout` before anything is gathered or sent: a review sends the checkout's
+changes to a harness. `ai compare` still works there, since each of its runs has a
+worktree of its own.
 
 | Task | CLI | MCP tool |
 | --- | --- | --- |

@@ -63,17 +63,35 @@ type CIDraft struct {
 
 var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
+// noGitHubRefusal is no_github with a message for its cause (phase 11
+// B.17, decision D11: the code stays no_github).
+func noGitHubRefusal(cause string) error {
+	msg, fix := "This repository has no remote named origin on GitHub, so there are no GitHub checks to read.",
+		"Push the branch to a GitHub repository named origin, or carry on without CI triage."
+	switch cause {
+	case originProviderNotGitHub:
+		msg = "This repository's code-hosting provider is not GitHub, so there are no GitHub checks to read."
+		fix = "Set providers.code_hosting.provider to github (or auto) if the repository is on GitHub, or carry on without CI triage."
+	case originDetectFailed:
+		msg = "agentflow could not read or check this repository's remotes, so it cannot tell which GitHub repository's checks to read."
+		fix = "Run agentflow doctor to see what the remote detection says, fix it, then ask again."
+	case originNotGitHub:
+		msg = "The remote named origin is not a GitHub.com repository, so there are no GitHub checks to read."
+		fix = "Point origin at the GitHub.com repository, or carry on without CI triage."
+	}
+	return deliveryRefusal("no_github", msg, fix)
+}
+
 // CIDraftContext reads what a CI triage sends. Its refusals, in order:
-// no_github (no remote named origin on GitHub; checked before any client
+// no_github (no GitHub origin, with a message per cause; checked before any client
 // is made, so no gh is looked up or installed), not_pushed (HEAD is not the
 // commit of the branch's remote-tracking ref) and no_failed_checks.
 func (a *App) CIDraftContext(ctx context.Context, git DraftGit, o CIOptions) (*CIDraft, error) {
 	// R15: the remote named origin, as the reports read it, never the pull
 	// request target (upstream in a fork).
-	repo, ok := a.reportOrigin(ctx)
-	if !ok {
-		return nil, deliveryRefusal("no_github", "This repository has no remote named origin on GitHub, so there are no GitHub checks to read.",
-			"Push the branch to a GitHub repository named origin, or carry on without CI triage.")
+	repo, cause := a.reportOriginCause(ctx)
+	if cause != "" {
+		return nil, noGitHubRefusal(cause)
 	}
 	out, err := a.Repo.Git(ctx, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	head := strings.TrimSpace(out)

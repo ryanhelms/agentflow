@@ -20,7 +20,12 @@
 // and the shared parts from the delegated-session view (ai-delegate.js).
 (function (scope) {
   const compareForm = /^aic_[0-9a-f]{16}$/;
-  const compareStates = ["creating", "running", "ended", "testing", "done", "failed", "cancelled"];
+  // invalid: Agentflow refused the compare's record. Its state carries the ID and a code only, and no run.
+  const compareStates = ["creating", "running", "ended", "testing", "done", "failed", "cancelled", "invalid"];
+  const invalidCodes = {
+    record_changed: "Its record names a worktree, a branch or a harness that is not this compare's own.",
+    outside_worktree_root: "Its record names a worktree outside the folder where Agentflow puts this repository's compares, for example after your worktree folder setting changed. Set worktree.root back to what it was, or remove the worktrees and their branches yourself with git. Agentflow keeps them until you do."
+  };
   const sessionStates = ["starting", "initializing", "creating", "running", "waiting", "cancelling", "ended"];
   const runStates = [...sessionStates, "failed", "cancelled"];
   const testStates = ["done", "testing", "not_run: needs_person", "not_run: no_test_command"];
@@ -99,6 +104,9 @@
     }
     case "failed": return {label: "Failed", tone: "bad", live: false, detail: "Agentflow could not create a worktree or start a session, so it started nothing more. " + (item.code ? failureText(k, item.code, "this repository") + " " : "") + "Nothing is undone: what was created is kept."};
     case "cancelled": return {label: "Cancelled", tone: "neutral", live: false, detail: "The compare was cancelled. Its worktrees and branches are kept."};
+    // The code is always named: it is what the terminal prints for this compare too.
+    case "invalid": return {label: "Invalid record", tone: "bad", live: false, detail: "Agentflow refused this compare's record, so it shows no runs and will not cancel, test or discard it. "
+      + (invalidCodes[item.code] ? invalidCodes[item.code] + " " : "") + (item.code ? "Reason code " + item.code + "." : "The reason code cannot be shown.")};
     default: return {label: "Unknown state", tone: "neutral", live: false, detail: "This console does not know this compare state. Update Agentflow." + code};
     }
   }
@@ -171,12 +179,19 @@
     function state(raw) {
       raw = record(raw);
       if (!raw) return null;
+      // The console sends its newest compares and, after them, every invalid record. An invalid record does not
+      // count toward the newest ones, so a full list never hides it; the page keeps at most as many of each.
       const items = [], seen = new Set();
+      let valid = 0, invalid = 0;
       for (const entry of list(raw.compares)) {
         const next = compare(entry);
-        if (next && !seen.has(next.id) && items.length < maxCompares) { seen.add(next.id); items.push(next); }
+        if (!next || seen.has(next.id)) continue;
+        if (next.state === "invalid" ? invalid >= maxCompares : valid >= maxCompares) continue;
+        if (next.state === "invalid") invalid++; else valid++;
+        seen.add(next.id);
+        items.push(next);
       }
-      return {items, offers: Array.isArray(raw.compares), full: list(raw.compares).length >= maxCompares};
+      return {items, offers: Array.isArray(raw.compares), full: valid >= maxCompares};
     }
     return {state, compare, run};
   }
@@ -198,7 +213,7 @@
     const item = () => current?.items.find(entry => entry.id === selected) || null;
     const offline = () => live.state === "offline";
     const settings = () => options.settingsRoute ? options.settingsRoute("ai") : "#settings?group=ai";
-    const title = entry => "Compare of " + plural(entry.runs.length, "harness", "harnesses");
+    const title = entry => entry.state === "invalid" ? "Compare with an invalid record" : "Compare of " + plural(entry.runs.length, "harness", "harnesses");
 
     // ---- The parts of the selected compare, built once ----
 
@@ -255,7 +270,8 @@
       button.append(head);
       if (entry.waiting) button.append(element("span", plural(entry.waiting, "run waits", "runs wait") + " for your answer", "ai-row-asks"));
       if (entry.acted) button.append(element("span", plural(entry.acted, "run") + " acted without asking", "ai-row-asks ai-row-unasked"));
-      button.append(element("span", startedText(entry), "ai-row-start"), element("span", entry.runs.map(run => run.name).join(", "), "ai-row-path"));
+      // An invalid record gives no start and no runs to name.
+      if (entry.state !== "invalid") button.append(element("span", startedText(entry), "ai-row-start"), element("span", entry.runs.map(run => run.name).join(", "), "ai-row-path"));
       button.append(element("code", entry.id, "ai-row-branch ai-compare-row-id"));
       if (entry.branch) button.append(element("code", entry.branch, "ai-row-branch"));
       if (entry.id === selected) button.setAttribute("aria-current", "true");
@@ -317,7 +333,8 @@
       const table = element("table", "", "ai-compare-table");
       table.append(element("caption", "The runs at a glance"));
       const head = table.createTHead().insertRow();
-      for (const name of ["Harness", "Run", "Changed files", "Lines in the diff", "Tests"]) {
+      // "Asked first" says which run's harness acted with its own tools without asking Agentflow (phase 11 P9.6).
+      for (const name of ["Harness", "Run", "Asked first", "Changed files", "Lines in the diff", "Tests"]) {
         const cell = element("th", name);
         cell.scope = "col";
         head.append(cell);
@@ -328,7 +345,8 @@
         const name = element("th", run.name);
         name.scope = "row";
         const partial = run.cut || run.clipped ? ", in the part shown" : "";
-        row.append(name, element("td", run.view.label), element("td", run.view.live ? "Not yet" : run.unlisted ? "Not listed" : number(run.files.length + run.moreFiles)),
+        const asked = element("td", run.unasked ? "No: " + plural(run.unasked, "tool call") + " without asking" : run.state === "failed" ? "Did not start" : run.view.live ? "Yes, so far" : "Yes", run.unasked ? "ai-compare-unasked" : "");
+        row.append(name, element("td", run.view.label), asked, element("td", run.view.live ? "Not yet" : run.unlisted ? "Not listed" : number(run.files.length + run.moreFiles)),
           element("td", run.view.live ? "Not yet" : run.rows.length ? "+" + number(run.added) + " −" + number(run.removed) + partial : "No diff"), element("td", testLabel(entry, run)));
       }
       const out = [table];
@@ -340,9 +358,15 @@
 
     function buildHead(run) {
       const head = element("header", "", "ai-compare-run-head");
-      const name = element("h5", run.name, "ai-compare-run-name");
-      head.append(name, stateTag(run.view.label, run.view.tone));
-      if (run.unasked) head.append(stateTag("Ran without asking", "warn", "ai-unasked"));
+      // A harness name is data: isolated with its own direction, on an inline element, so the heading stays
+      // at the start of its line whatever the name's direction is.
+      const name = element("h5", "", "ai-compare-run-name");
+      name.append(Object.assign(element("bdi", run.name), {dir: "auto"}));
+      // The run's tags stay together at the end of the line, however wide the card is.
+      const tags = element("span", "", "ai-compare-run-tags");
+      tags.append(stateTag(run.view.label, run.view.tone));
+      if (run.unasked) tags.append(stateTag("Ran without asking", "warn", "ai-unasked"));
+      head.append(name, tags);
       const out = [head];
       if (run.harness !== run.name) out.push(element("p", "Harness ID " + run.harness, "ai-compare-run-id"));
       out.push(element("p", run.view.detail, "ai-session-detail"));
@@ -489,10 +513,13 @@
       put(unasked, acted.length ? unaskedText(acted) + " " + (one ? "Its card" : "Each one's card") + " below says more. See what " + (one ? "it" : "they") + " did before you rely on " + before + "." : "");
       unasked.hidden = !acted.length;
       let held = draw.refill(tests, JSON.stringify([entry.id, entry.state, entry.tests, view.live, entry.runs.map(run => run.test)]), () => buildTests(entry));
-      held = draw.refill(glance, JSON.stringify([entry.id, entry.state, entry.moreRuns, entry.runs.map(run => [run.name, run.view.label, run.view.live, run.files.length + run.moreFiles, run.unlisted, run.added, run.removed, run.rows.length, run.cut, run.clipped, run.test])]), () => buildGlance(entry)) || held;
+      held = draw.refill(glance, JSON.stringify([entry.id, entry.state, entry.moreRuns, entry.runs.map(run => [run.name, run.view.label, run.view.live, run.unasked, run.files.length + run.moreFiles, run.unlisted, run.added, run.removed, run.rows.length, run.cut, run.clipped, run.test])]), () => buildGlance(entry)) || held;
       side.hidden = !entry.runs.length;
+      // An invalid record has no runs, no tests and no start to show: its tag, its sentence and its ID are all there is.
+      tests.hidden = glance.hidden = entry.state === "invalid";
       held = renderRuns(entry, fresh) || held;
       held = draw.refill(facts, JSON.stringify([entry.id, entry.base, entry.branch, entry.startedBy, entry.created, entry.ended]), () => {
+        if (entry.state === "invalid") return [term("Compare", element("code", entry.id))];
         const out = [term("Compare", element("code", entry.id)), term("Started by", entry.startedBy === "agent" ? "An agent. Agentflow asks you before anything its runs do through it, except reading inside their worktree. A harness can also act with its own tools, which Agentflow cannot stop." : entry.startedBy === "person" ? "You" : "Not reported")];
         if (entry.base) out.push(term("Base commit", element("code", entry.base), " Every run started from it. Changes that were not committed then are not in the runs."));
         if (entry.branch) out.push(term("Branch", element("code", entry.branch)));
@@ -554,6 +581,9 @@
         if (entry.waiting > heard) said.push({text: "A compare run waits for your answer. Answer it in a terminal" + (open() ? "" : ". The AI sessions page shows the command"), always: true});
         if (!was) said.push({text: title(entry) + " started"});
         else if (was.view.label !== entry.view.label) said.push({text: title(entry) + ": " + entry.view.label.toLowerCase()});
+        // A run that acted without asking is said on every page, once per run: the reader should look before relying on it.
+        const earlier = new Set(unaskedRuns(was || {runs: []}).map(run => run.harness));
+        for (const run of unaskedRuns(entry)) if (was && !earlier.has(run.harness)) said.push({text: "Compare run " + run.name + " acted without asking Agentflow first", always: true});
       }
       for (const id of [...told.keys()]) if (!next.items.some(entry => entry.id === id)) told.delete(id);
       current = next;

@@ -77,6 +77,7 @@ running · 1 run waits for your answer.").
 | `done` | Done; **Tests failed** when a test did not pass | `--ok` only when every run has a diff, passed and asked first; `--warn` when a run has no test result, kept no diff, did not end well or acted without asking; `--bad` for Tests failed | read each test's result beside its diff; copy the discard command |
 | `failed` | Failed | `--bad` | read why; copy the discard command |
 | `cancelled` | Cancelled | neutral | copy the discard command |
+| `invalid` | Invalid record | `--bad` | nothing: the page shows the compare's ID, the reason code and its sentence (`record_changed`, `outside_worktree_root`), says that nothing acts on the compare, and offers no cancel, no test and no command |
 | a state this console does not know | Unknown state | neutral | read the reason code |
 
 A compare never reads as a green success over a failed test, a run without a diff or a
@@ -214,3 +215,9 @@ commands, Cancel and its refusal, a part that survives an update, a lost connect
 that the view sends nothing but the cancel. No test starts a harness, a session, a
 worktree or a test command. The fixture for a design review is the one of the
 [delegated-session view](ai-delegate.md): `TestAIPhase9Demo`.
+
+## Phase 11 changes
+
+- From 85 rem on, three or four runs stand in one row.
+- The glance table has an **Asked first** column, a run that starts to act without asking is announced once, and a run's two tags are one group.
+- An invalid record does not count toward the newest compares the page lists, so a full list never hides it.

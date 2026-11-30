@@ -271,6 +271,14 @@ func (a *App) startProviderTask(ctx context.Context, key string, worktree bool, 
 		res.Worktree = a.taskWorktreePath(ctx, branch)
 	}
 	s := map[string]any{"key": res.Key, "task_ref": ref.String(), "summary": task.Title, "branch": branch, "worktree": res.Worktree != "", "worktree_path": res.Worktree, "repo": a.Repo.Dir}
+	if a.Cfg != nil && a.Cfg.Worktree.Base != "" {
+		// Named only when worktree.base is set, so that summaries without it stay as they
+		// were. The branch starts at the confirmed commit (see ensureTaskBranch).
+		ref, commit := a.baseStart(ctx)
+		s["start_point"] = ref
+		s["start_commit"] = commit
+		res.confirmedRef, res.confirmedCommit = ref, commit
+	}
 	class := policy.Local
 	var plan TransitionResult
 	var assignment provider.TaskAssignment
@@ -350,14 +358,21 @@ func (a *App) ensureTaskBranch(ctx context.Context, ref provider.Ref, res *Start
 		}
 		return fmt.Errorf("branch %s already bound; resume start from its worktree", res.Branch)
 	}
-	base := a.Repo.BaseRef(ctx)
+	base := a.baseRef(ctx)
+	start := base
+	if res.confirmedCommit != "" {
+		start = res.confirmedCommit
+	}
 	if res.Worktree != "" {
-		err = a.Repo.AddWorktree(ctx, res.Worktree, res.Branch, base)
+		err = a.Repo.AddWorktree(ctx, res.Worktree, res.Branch, start)
 	} else {
-		err = a.Repo.CreateBranch(ctx, res.Branch, base)
+		err = a.Repo.CreateBranch(ctx, res.Branch, start)
 	}
 	if err != nil {
 		return err
+	}
+	if res.confirmedCommit != "" {
+		res.StartPoint, res.StartCommit = res.confirmedRef, res.confirmedCommit
 	}
 	if res.Worktree != "" {
 		if err := a.prepareWorktree(ctx, res, ref.String(), base); err != nil {

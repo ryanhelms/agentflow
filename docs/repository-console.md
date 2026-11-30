@@ -39,7 +39,8 @@ the URL. On subsequent starts it tries the remembered port first to keep
 bookmarks and browser drafts at the same address. Use `--port N` to
 choose a specific port when starting the daemon. `agentflow ui --status`
 reports the listening port. `agentflow ui --stop` stops the daemon for all
-clones. The next eligible launch starts it again. An ordinary `agentflow ui`
+clones. Both also find a daemon started while the machine had another host
+name (macOS changes it when the network changes); `--stop` stops every one. The next eligible launch starts it again. An ordinary `agentflow ui`
 returns to your shell and leaves the daemon running when the terminal closes.
 Use `--foreground` to supervise a new daemon from the terminal and stop it
 with Ctrl+C.
@@ -87,11 +88,13 @@ over its private, encrypted control channel. Agents are also blocked from
 running `agentflow ui --no-open` and `ui --serve-child` directly; that is a cheap
 check that a script or a command built at run time gets around.
 
-When agentflow opens the browser for you, the opener gets a fixed environment
-(the system `PATH`, your account's real home, and the display variables), never
-the caller's, so a variable such as `BROWSER` cannot choose the program that
-receives the link. The link is briefly visible in the process list while the
-browser opens.
+When agentflow opens the browser for you, the opener gets an environment built from a
+fixed list (the system `PATH` and your account's real home), not the caller's, so a
+variable such as `BROWSER` cannot choose the program that receives the link. The
+display and locale variables do pass from the caller. On Linux, `DISPLAY`,
+`WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS` and `XDG_CURRENT_DESKTOP` choose the
+desktop and its helper, so a process running as you can steer where the link opens.
+The link is briefly visible in the process list while the browser opens.
 
 This stops ordinary agent behaviour. It does not stop a program running as you
 that deliberately fakes a terminal (a pseudo-terminal) and removes the variables
@@ -165,7 +168,8 @@ agentflow config undo
   the repository diff. Nothing is written.
 - A save is checked again, gated once and always confirmed, also under `auto`.
   Loosening edits (a higher autonomy level, a longer approval window, automatic
-  PR publication, coordinator merges, fewer protected branches) are listed first.
+  PR publication, coordinator merges, fewer protected branches, turning SecOps
+  off or leaving it no finding sources) are listed first.
 - A save that changes `autonomy.*` or `approval_window`, or loosens policy, is
   gated by `console.autonomy` as well as `console.settings`; the stricter rule
   wins.
@@ -176,13 +180,20 @@ agentflow config undo
   Confluence site, the Asana project, a fixture's file) must be in the same save.
   The preview lists the removals. The confirmation summary has them under
   `removes` and what stays under `keeps`. `config undo` restores them.
+- A kept `repository` value that means something else for the new provider (the
+  repository of the issues, then the repository of the task files) is named in a
+  warning, with both meanings.
 - A required setting that only your own `~/.agentflow/providers/` definitions give
   is accepted with a warning: teammates and CI would not have it.
+- Removing a setting keeps the comments of the settings that stay. A comment
+  directly above or beside the removed setting goes with it.
 - Undo holds one record per worktree. After another save, Undo can no longer bring
   back what an earlier switch removed; take it from version control instead.
 - All layers are written or none. If a layer file changes between the
   confirmation and the save, the save fails with `operation_changed`; preview
-  again.
+  again. So does a save whose settings folder (the agentflow home, the
+  repository's `.agentflow` or the journal folder) was replaced, for a link or
+  another folder, after the check: nothing is written through it.
 - Personal edits apply at once: running consoles and MCP servers reload on the
   `config.layer.changed` event. Provider selections apply after agent sessions
   restart.
@@ -198,6 +209,18 @@ agentflow config undo
   redoes the save. A `--mode worktree` save is undone only from the worktree
   that wrote it. When GitHub cannot be reached to check the pull request, the
   undo reverts the personal part alone and says so.
+- Some saves only a person may make, in Settings or with `config set` or
+  `config undo` in their own terminal. Anyone else is refused `needs_person`,
+  whatever token or approval they hold:
+  - taking a harness off `ai.harnesses.disabled`;
+  - turning on a plugin whose manifest adds a harness, or a plugin agentflow
+    cannot check (not installed, or the plugin registry cannot be read);
+  - adding, changing or removing an entry of `ai.harnesses.overrides`, other
+    than its display names, in any agentflow home but a temporary one under
+    `/tmp`, `/private/tmp` or `/var/folders` (Windows: your account's
+    `AppData\Local\Temp`). `TMPDIR` and `TEMP` do not count. An agent may still
+    offer a new harness that stays switched off; an offer whose ID another layer
+    already uses is refused `id_taken`.
 - Personal YAML never leaves your machine: previews and the console show field
   values only.
 
@@ -454,7 +477,8 @@ it touched. A failed operation says why in a sentence. An operation that waits
 has **Show in Approvals**, which moves to its request. Filter the feed by
 worktree, state and origin; it starts with this worktree. **Copy ID** copies the
 operation ID, which is on the operation's line in `~/.agentflow/audit.log` and in
-`agentflow events`. The feed keeps the 50 newest operations of the last 7 days.
+`agentflow events`. Old audit lines are deleted: at 10 MiB the log is renamed to
+`audit.log.1`, replacing the older one. The feed keeps the 50 newest operations of the last 7 days.
 It fills as Agentflow's commands start to record `op.*` events; a command that
 does not record them yet does not appear.
 

@@ -17,6 +17,7 @@ import (
 	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/jsonrpc"
 	"github.com/ryanhelms/agentflow/internal/plugin/manifest"
+	"github.com/ryanhelms/agentflow/internal/policy"
 )
 
 // HostSource is the bus.Event Source of lifecycle and delivery events.
@@ -92,6 +93,10 @@ type Host struct {
 	installed map[string]manifest.Installed
 	disabled  map[bus.RepoID]map[string]bool
 	stopped   bool
+	// configProblem is why the personal config.yml cannot be read, or "".
+	// While it is set no plugin starts, running plugins keep running, and
+	// every plugin write is held (decision D7).
+	configProblem string
 
 	// limits are each plugin ID's rate limits, kept across restarts so a
 	// crashing plugin cannot reset its budget.
@@ -99,6 +104,10 @@ type Host struct {
 	limits   map[string]*rateLimits
 
 	held heldCalls // plugin writes waiting for a person (resume.go)
+	// instance names this host in the requests of its held writes; an
+	// approval after it is gone is refused daemon_restarted (R40).
+	instance   string
+	registered map[string]func() // agentflow home -> unregister
 
 	// calls are the calls on goroutines no runner waits for: resumes of held
 	// calls and process plugins' command.invoke. begin adds to it.
@@ -176,6 +185,9 @@ func (h *Host) Start(ctx context.Context) error {
 	h.mu.Lock()
 	h.ctx = ctx
 	h.mu.Unlock()
+	// A new instance replaces any earlier host's record, so an approval of
+	// a write that host held is refused daemon_restarted.
+	h.register(h.o.Home)
 	if err := h.watchApprovals(ctx); err != nil {
 		return err
 	}
@@ -201,7 +213,25 @@ func (h *Host) Reload(ctx context.Context) error {
 	}
 	personal, err := h.o.Layers.Personal(ctx)
 	if err != nil {
+		// Start nothing and hold every write until the file reads again;
+		// running plugins keep running, since an editor's partial write
+		// would otherwise stop them all.
+		h.mu.Lock()
+		h.configProblem = "the personal config.yml cannot be read, so no plugin starts and every plugin write is held until it can: " + err.Error()
+		h.mu.Unlock()
 		return err
+	}
+	h.mu.Lock()
+	wasHeld := h.configProblem != ""
+	h.configProblem = ""
+	h.mu.Unlock()
+	if wasHeld {
+		// Writes approved while the file could not be read run now.
+		defer func() {
+			for _, id := range h.Held() {
+				h.settleSoon(runCtx, id)
+			}
+		}()
 	}
 	h.refreshDisabled(ctx)
 	seen := map[string]bool{}
@@ -255,6 +285,14 @@ func (h *Host) Reload(ctx context.Context) error {
 	return nil
 }
 
+// ConfigProblem is why the host holds every plugin write and starts no
+// plugin (the personal config.yml cannot be read), or "".
+func (h *Host) ConfigProblem() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.configProblem
+}
+
 // remove stops a plugin that left the registry and forgets it.
 func (h *Host) remove(id string) {
 	h.mu.Lock()
@@ -304,6 +342,36 @@ func (h *Host) Stop() {
 	}
 	wg.Wait()
 	h.drain()
+	h.mu.Lock()
+	registered := h.registered
+	h.registered = nil
+	h.mu.Unlock()
+	for _, unregister := range registered {
+		unregister()
+	}
+}
+
+// register records this host's instance as the running plugin host under
+// the agentflow home home, once. A failure leaves the record out, so an
+// approval of a write held here is refused daemon_restarted: fail closed.
+func (h *Host) register(home string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.instance == "" {
+		h.instance = policy.NewPluginHostID()
+	}
+	if home == "" || h.stopped {
+		return h.instance
+	}
+	if _, ok := h.registered[home]; !ok {
+		if unregister, err := policy.RegisterPluginHost(home, h.instance); err == nil {
+			if h.registered == nil {
+				h.registered = map[string]func(){}
+			}
+			h.registered[home] = unregister
+		}
+	}
+	return h.instance
 }
 
 // begin admits one call that Stop waits for; the caller runs done when it
@@ -360,6 +428,7 @@ func (h *Host) Status() []Status {
 	for _, st := range h.status {
 		c := *st
 		c.Subscriptions = append([]string{}, st.Subscriptions...)
+		c.Held = h.configProblem
 		out = append(out, c)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -405,6 +474,9 @@ func (h *Host) transition(p manifest.Installed, to bus.PluginState, code string,
 }
 
 func (h *Host) publishGlobal(t bus.Type, payload any) {
+	if h.o.Bus == nil {
+		return // a host without a bus publishes nothing, as resume does
+	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return

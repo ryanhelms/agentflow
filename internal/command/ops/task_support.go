@@ -98,6 +98,15 @@ func taskAsk(prompt string) string {
 // taskPrintApproval shows what a person approves: the policy line and the
 // reason on standard error, the reviewed payload on standard output.
 func taskPrintApproval(env command.CLIEnv, p *app.Pending) error {
+	taskPrintPolicy(p)
+	if p.Status == "awaiting_approval" {
+		return env.Print(p, nil)
+	}
+	return env.Print(p.Summary, nil)
+}
+
+// taskPrintPolicy writes the policy line and the reason on standard error.
+func taskPrintPolicy(p *app.Pending) {
 	if p.Policy != nil {
 		fmt.Fprintf(os.Stderr, "Agentflow %s: %s (%s)", p.Policy.Action, p.Policy.Level, p.Policy.Source)
 		if p.Approval != nil {
@@ -106,10 +115,6 @@ func taskPrintApproval(env command.CLIEnv, p *app.Pending) error {
 		fmt.Fprintln(os.Stderr)
 	}
 	fmt.Fprintln(os.Stderr, p.Reason)
-	if p.Status == "awaiting_approval" {
-		return env.Print(p, nil)
-	}
-	return env.Print(p.Summary, nil)
 }
 
 // taskParseInterleaved parses flags that may appear before, between or after

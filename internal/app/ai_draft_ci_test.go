@@ -124,6 +124,14 @@ func TestCIGatherNoGitHub(t *testing.T) {
 			})
 			_, err := a.CIDraftContext(t.Context(), deliveryGit(a), ciOptions(true))
 			deliveryCode(t, err, "no_github")
+			// Phase 11 B.17: the message names the cause; the code stays.
+			want := "no remote named origin"
+			if remote != "" {
+				want = "is not a GitHub.com repository"
+			}
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("the message does not name the cause %q: %v", want, err)
+			}
 			if got := rec.paths(); len(got) > 0 {
 				t.Fatalf("requests: %v", got)
 			}

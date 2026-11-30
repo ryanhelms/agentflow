@@ -61,7 +61,7 @@ func defaultOptions() options {
 //
 // RoleOwner and RoleAppender create the directory and repo-id when they are
 // missing. RoleOwner takes OwnerLock for the store's lifetime (ErrOwned when
-// another process holds it), truncates a partial last line left by a crash,
+// another process still holds it after the appenders' short lock wait), truncates a partial last line left by a crash,
 // reads the last Seq and applies retention. RoleReader never writes: it
 // fails with an error matching os.ErrNotExist when no store exists yet.
 //
@@ -148,12 +148,12 @@ func openDir(ctx context.Context, dir string, role Role, opt options, global boo
 	if role != RoleOwner {
 		return s, nil
 	}
-	lock, ok, err := lockOwner(s.dir)
+	// An appender holds OwnerLock only for one Append, so the owner waits
+	// as long as an appender would; only a lock held for longer (another
+	// owner) is ErrOwned.
+	lock, err := waitLock(ctx, s.dir, opt.lockWait)
 	if err != nil {
 		return nil, err
-	}
-	if !ok {
-		return nil, ErrOwned
 	}
 	w, err := loadWriter(s.dir)
 	if err != nil {
@@ -231,6 +231,29 @@ func lockOwner(dir string) (*os.File, bool, error) {
 	return f, true, nil
 }
 
+// waitLock takes OwnerLock, retrying for up to wait while another process
+// holds it. It returns ErrOwned when the lock stays held.
+func waitLock(ctx context.Context, dir string, wait time.Duration) (*os.File, error) {
+	deadline := time.Now().Add(wait)
+	for pause := time.Millisecond; ; pause = min(2*pause, 20*time.Millisecond) {
+		f, ok, err := lockOwner(dir)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			return f, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, ErrOwned
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(pause):
+		}
+	}
+}
+
 // fileStore is the file-backed Store and Follower of one repository.
 type fileStore struct {
 	dir  string
@@ -295,25 +318,9 @@ func (s *fileStore) Append(ctx context.Context, e bus.Event) (bus.Event, error) 
 // appendLocked is an appender's Append: take OwnerLock, load the active
 // segment, append, release.
 func (s *fileStore) appendLocked(ctx context.Context, e bus.Event) (bus.Event, error) {
-	deadline := time.Now().Add(s.opt.lockWait)
-	var lock *os.File
-	for wait := time.Millisecond; ; wait = min(2*wait, 20*time.Millisecond) {
-		f, ok, err := lockOwner(s.dir)
-		if err != nil {
-			return bus.Event{}, err
-		}
-		if ok {
-			lock = f
-			break
-		}
-		if time.Now().After(deadline) {
-			return bus.Event{}, ErrOwned
-		}
-		select {
-		case <-ctx.Done():
-			return bus.Event{}, ctx.Err()
-		case <-time.After(wait):
-		}
+	lock, err := waitLock(ctx, s.dir, s.opt.lockWait)
+	if err != nil {
+		return bus.Event{}, err
 	}
 	defer func() { _ = lock.Close() }()
 	w, err := loadWriter(s.dir)

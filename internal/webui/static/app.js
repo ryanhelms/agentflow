@@ -488,7 +488,8 @@ const liveTopics = ["*/" + worktreeID + "/git.**","*/" + worktreeID + "/config.*
   "*/*/plugin.annotation.added",
   // The ai state follows the sessions of every worktree (ADR, "Phase 7 AI projection"),
   // and this repository's delegations and compares (ADR, "Phase 9 AI projection and console routes").
-  "*/*/ai.session.**","*/*/ai.delegate.**","*/*/ai.compare.**"];
+  // A draft that finishes changes the ai state with an ai.draft.* event alone (ADR, "Phase 8").
+  "*/*/ai.session.**","*/*/ai.delegate.**","*/*/ai.compare.**","*/*/ai.draft.**"];
 const live = AgentflowEvents.connect({
   endpoint: new URL("api/events",location.href).href,
   credential: () => session,
@@ -942,6 +943,7 @@ function replyForm(entry) {
   send.type = "submit";
   const message = element("p","","muted");
   message.setAttribute("role","status");
+  message.setAttribute("aria-live","polite");
   let approval = "";
   input.addEventListener("input",() => {
     approval = "";

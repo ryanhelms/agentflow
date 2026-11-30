@@ -18,7 +18,19 @@ async function showWorktrees() {
           const item = document.createElement("li");
           const link = document.createElement("a");
           link.href = worktree.path + location.hash;
-          link.textContent = worktree.root;
+          // A path is data, read left to right: isolated with that direction, so a right-to-left folder name
+          // can reorder neither the text around the path nor the path's own folders.
+          const root = document.createElement("bdi");
+          root.dir = "ltr";
+          // Each folder is isolated too: two right-to-left folders in a row would otherwise be drawn swapped.
+          String(worktree.root).split("/").forEach((folder, index) => {
+            if (index) root.append("/");
+            if (!folder) return;
+            const name = document.createElement("bdi");
+            name.textContent = folder;
+            root.append(name);
+          });
+          link.append(root);
           item.append(link);
           document.getElementById("worktrees").append(item);
         }

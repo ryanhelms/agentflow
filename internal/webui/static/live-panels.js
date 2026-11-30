@@ -49,7 +49,9 @@
       id: entry.operation_id, action: text(entry.action), klass: text(entry.class), client: text(entry.client), source: text(entry.policy_source),
       issued: time(entry.issued_at), expires: time(entry.expires_at), state: text(entry.state), expired: entry.expired === true,
       // "plugin:<id>" when a plugin's write asked (phase 5). Older states have no such field.
-      requestedBy: text(entry.requested_by)
+      requestedBy: text(entry.requested_by),
+      // A plugin's request whose plugin run is gone: the console daemon restarted (phase 11 R40).
+      restarted: entry.daemon_restarted === true
     });
     const items = value => list(value).map(record).filter(entry => entry && text(entry.operation_id)).map(item);
     return {open: items(raw.open), recent: items(raw.recent)};
@@ -393,7 +395,9 @@
     function updateApproval(row, item, flash) {
       const due = expiry(item);
       const open = item.state === "pending" || item.state === "approved";
-      const [label, tone] = open && due.state === "expired" ? approvalStates.expired : approvalStates[item.state] || [words(item.state) || "Unknown", ""];
+      // A plugin's request that the daemon's restart left behind waits for nothing.
+      const gone = item.restarted && item.state === "pending" && due.state !== "expired";
+      const [label, tone] = open && due.state === "expired" ? approvalStates.expired : gone ? ["Daemon restarted", "bad"] : approvalStates[item.state] || [words(item.state) || "Unknown", ""];
       fact(row, "action", actionName(item.action), {flash});
       fact(row, "status", label, {state: tone, flash});
       // The countdown changes every second; it is never highlighted.
@@ -405,9 +409,11 @@
       const approve = asker && item.state === "pending" && due.state !== "expired" ? scope.AgentflowPlugins.approveCommand(item.id) : "";
       const part = row.querySelector("[data-part=plugin]");
       part.hidden = !approve || !options.command;
-      if (!part.hidden && part.dataset.shown !== approve) {
-        part.dataset.shown = approve;
-        part.replaceChildren(element("p", "A plugin asked for this write. To approve it, run this in your own terminal."), options.command(approve, "Approve command"));
+      if (!part.hidden && part.dataset.shown !== approve + (gone ? "!" : "")) {
+        part.dataset.shown = approve + (gone ? "!" : "");
+        part.replaceChildren(...(gone
+          ? [element("p", "The console daemon restarted after this plugin asked, so the write that waited is gone. Approving it runs nothing: this command refuses the request and cancels it."), options.command(approve, "Command that cancels the request")]
+          : [element("p", "A plugin asked for this write. To approve it, run this in your own terminal."), options.command(approve, "Approve command")]));
       }
       // The rule and the ID help answer an open request; an outcome needs neither.
       fact(row, "source", open && item.source ? "Rule " + item.source : "");
@@ -435,7 +441,7 @@
     }
 
     function waiting(state) {
-      return state.open.filter(item => item.state === "pending" && expiry(item).state !== "expired").length;
+      return state.open.filter(item => item.state === "pending" && !item.restarted && expiry(item).state !== "expired").length;
     }
 
     function showApprovals(raw, flash = false) {

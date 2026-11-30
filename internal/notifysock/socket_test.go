@@ -443,6 +443,37 @@ func TestBackPressure(t *testing.T) {
 	}
 }
 
+// stoppingAcceptor holds each event until the daemon's context ends, then
+// fails it for that reason, as a daemon's bus does while it stops.
+type stoppingAcceptor struct{ entered chan struct{} }
+
+func (a stoppingAcceptor) Accept(ctx context.Context, _ bus.Event) (bus.Event, error) {
+	close(a.entered)
+	<-ctx.Done()
+	return bus.Event{}, ctx.Err()
+}
+
+// A daemon that stops while it accepts an event closes the connection
+// without an answer: the producer sees ErrNoDaemon, the documented
+// fallback, and never a rejection of a valid event (soak finding, phase 11).
+func TestStoppingDaemonIsNoDaemon(t *testing.T) {
+	a := stoppingAcceptor{entered: make(chan struct{})}
+	d := startDaemon(t, shortPrefix(t), a)
+	c, err := notifysock.Dial(context.Background(), d.locator())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	errs := make(chan error, 1)
+	go func() { errs <- c.Send(context.Background(), normalized()) }()
+	<-a.entered
+	d.stop(t)
+	err = <-errs
+	if !errors.Is(err, notifysock.ErrNoDaemon) || errors.Is(err, notifysock.ErrRejected) {
+		t.Fatalf("send while the daemon stops: %v", err)
+	}
+}
+
 // When the daemon restarts at the same endpoint, the next Send dials again.
 func TestClientRedials(t *testing.T) {
 	ctx := context.Background()

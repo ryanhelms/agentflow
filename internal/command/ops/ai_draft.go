@@ -69,7 +69,7 @@ type aiDraftIn struct {
 func (in aiDraftIn) request() ai.Request {
 	return ai.Request{Feature: ai.FeatureID(in.Feature), Paths: in.Paths, Text: in.Text, Template: in.Template,
 		TemplateRevision: in.TemplateRevision, Project: in.Project, Type: in.Type, LinkTo: in.LinkTo,
-		Key: in.Key, Thread: in.Thread, Hint: in.Hint, Since: draftSince(in.since, in.SinceHours), Check: in.Check}
+		Key: in.Key, Thread: in.Thread, Hint: in.Hint, Since: draftSince(in.since, in.SinceHours), Check: in.Check, DryRun: in.DryRun}
 }
 
 // draftSince is a draft's window: --since, else since_hours. Hours no
@@ -357,7 +357,7 @@ func aiDraftNew(ctx context.Context, a *app.App, o aisession.Options, in aiDraft
 	}
 	foreground := in.foreground && isPerson(ctx)
 	m := aiManagerOf(o)
-	req := aisession.StartRequest{Harness: harnessID, Dir: a.Repo.Dir, Detach: !foreground,
+	req := aisession.StartRequest{Harness: harnessID, Dir: a.Repo.Dir, Detach: !foreground, Preview: in.DryRun,
 		Work: &aisession.WorkStart{Feature: in.Feature, Prompt: p.Prompt(), Targets: p.Targets()}}
 	plan, err := m.Prepare(ctx, req)
 	if err != nil {
@@ -366,6 +366,9 @@ func aiDraftNew(ctx context.Context, a *app.App, o aisession.Options, in aiDraft
 	man := p.Manifest
 	man.Harness, man.HarnessName, man.Version, man.Path = plan.Harness, plan.HarnessName, plan.Version, plan.Path
 	man.MaxDuration = plan.Limits.MaxDuration
+	if man.WouldRefuse == nil {
+		man.WouldRefuse = plan.WouldRefuse
+	}
 	summary := AIDraftSummary{Manifest: man, Route: rt, Start: &plan}
 	if in.DryRun {
 		return summary, nil
@@ -750,6 +753,14 @@ func printManifest(w io.Writer, m ai.Manifest) {
 		fmt.Fprintln(w, prefixLines(m.Text, "  | "))
 	}
 	fmt.Fprintf(w, "Prompt:    %d bytes, sha256 %s\n", m.Bytes, m.PromptSHA256)
+	if r := m.WouldRefuse; r != nil {
+		// Phase 11 P8.3: a dry run shows its manifest even where a real
+		// draft is refused; it says so.
+		fmt.Fprintf(w, "A real draft would be refused (%s): %s\n", printable(r.Code), printable(r.Message))
+		if r.Fix != "" {
+			fmt.Fprintf(w, "  Fix: %s\n", printable(r.Fix))
+		}
+	}
 	fmt.Fprintf(w, "Time limit: %s\n", m.MaxDuration)
 	fmt.Fprintf(w, "Never sent: %s\n", strings.Join(m.NeverSent, "; "))
 }

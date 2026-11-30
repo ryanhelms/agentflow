@@ -336,19 +336,24 @@ func askFiles(t *testing.T, r *rig, id aisession.ID) []string {
 }
 
 // A write's preview lives only in its 0600 ask file, which is removed when
-// the ask expires, while the session goes on. It waits the shortest ask
-// timeout (30 s) for real: moving the clock further would make the host's
-// heartbeat look lost.
+// the ask expires, while the session goes on. The shortest ask timeout is
+// 30 s. The test moves the clock 15 s and waits the other 15 s for real:
+// the heartbeat file's time is real, so moving the clock 30 s would make
+// the host's heartbeat look lost (HeartbeatLost 30 s). 15 s plus one
+// heartbeat interval (5 s) leaves 10 s of margin.
 func TestWritePreviewRemovedOnExpiry(t *testing.T) {
 	skipNotUnix(t)
 	if testing.Short() {
-		t.Skip("waits 30 s for the ask to expire")
+		t.Skip("waits 15 s for the ask to expire")
 	}
+	const jump = 15 * time.Second
+	var offset atomic.Int64
+	now := func() time.Time { return time.Now().Add(time.Duration(offset.Load())) }
 	shortest := config.MinAIAskTimeout
-	r := newRig(t, aisessiontest.Script{Steps: []aisessiontest.Step{
+	r := newRigWith(t, aisessiontest.Script{Steps: []aisessiontest.Step{
 		call(acp.MethodWriteTextFile, map[string]any{"sessionId": "$SESSION", "path": "$CWD/late.txt", "content": previewMarker}),
 		{WaitCancel: true},
-	}}, aisessiontest.Settings{Sessions: config.UserAISessions{AskTimeout: &shortest}})
+	}}, aisessiontest.Settings{Sessions: config.UserAISessions{AskTimeout: &shortest}}, func(o *aisession.Options) { o.Now = now })
 	ctx := person(context.Background())
 	s := r.start(t, ctx, "write")
 	a := r.waitAsk(t, s.ID)
@@ -359,7 +364,8 @@ func TestWritePreviewRemovedOnExpiry(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("ask file: %v %v", info, err)
 	}
-	deadline := time.Now().Add(shortest + 30*time.Second)
+	offset.Store(int64(jump))
+	deadline := time.Now().Add(shortest - jump + 30*time.Second)
 	for len(askFiles(t, r, s.ID)) != 0 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}

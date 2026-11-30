@@ -131,7 +131,10 @@
   };
 
   const lists = () => view === "empty" ? {delegations: [], compares: []} : view === "old" ? {} : view === "four" ? {delegations: [], compares: [four]}
-    : {delegations: [creating, waiting, finished, failed], compares: [running, done, ended, cancelled]};
+    // The last two are records Agentflow refused: the console sends their ID and code only.
+    : {delegations: [creating, waiting, finished, failed], compares: [running, done, ended, cancelled,
+      {id: "aic_" + "e".repeat(16), state: "invalid", code: "outside_worktree_root", base: "", branch: "", started_by: "", created_at: "0001-01-01T00:00:00Z", tests: "", runs: []},
+      {id: "aic_" + "f".repeat(16), state: "invalid", code: "record_changed", base: "", branch: "", started_by: "", created_at: "0001-01-01T00:00:00Z", tests: "", runs: []}]};
   const entry = () => ({projection: "ai", repo, state: {sessions: [], running: view ? 0 : 3, max_running: 4, drafts: [], features: [], ...lists()}});
   const delta = type => emit(frame("delta", {event: {id: "e" + seq, type, repo, seq}, states: [entry()]}));
 

@@ -20,3 +20,7 @@ func setProcessGroup(cmd *exec.Cmd) {
 }
 
 func isWindows() bool { return false }
+
+// openNoBlock opens a FIFO without waiting for a writer, so a pipe planted
+// where git keeps a file is refused instead of blocking.
+const openNoBlock = syscall.O_NONBLOCK
