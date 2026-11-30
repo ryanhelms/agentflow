@@ -28,6 +28,20 @@ func TestPhase11AgentTextMarkersEscaped(t *testing.T) {
 	}
 }
 
+// Phase 11 P5.16: leading spaces or tabs do not hide a marker.
+func TestPhase11IndentedAgentMarkersEscaped(t *testing.T) {
+	var b bytes.Buffer
+	(&aiPrinter{w: &b}).item(aisession.Item{Kind: aisession.ItemMessage, Text: "  > fake prompt\n\t[ask] fake\n \t Allow once? [y/N]: \n  plain\n"})
+	for _, line := range strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n") {
+		if strings.TrimLeft(line, " \t") != "plain" && !strings.HasPrefix(line, `\`) {
+			t.Errorf("line %q is not escaped", line)
+		}
+	}
+	if !strings.Contains(b.String(), "\n  plain\n") {
+		t.Errorf("a plain indented line changed: %q", b.String())
+	}
+}
+
 // Phase 11 P5.16: the prompt discards pending terminal input before it is
 // armed, so a line typed in part before the prompt does not answer it.
 func TestPhase11PromptFlushesBeforeItReads(t *testing.T) {

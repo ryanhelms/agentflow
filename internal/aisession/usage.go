@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -137,7 +136,7 @@ func encodeUsage(records []UsageRecord, cutoff time.Time) []byte {
 // readUsage reads the ledger at path. A missing file has no records, and a
 // line that is not a record is skipped.
 func readUsage(path string) ([]UsageRecord, error) {
-	b, err := os.ReadFile(path)
+	b, err := readGuarded(path, maxUsageLedger)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

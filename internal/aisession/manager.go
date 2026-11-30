@@ -690,7 +690,7 @@ func (s *fileStore) validClaim(id ID, token string) bool {
 			token, _ = t.(string)
 		}
 	}
-	want, err := os.ReadFile(s.path(id, claimTokenFile))
+	want, err := readGuarded(s.path(id, claimTokenFile), 4096)
 	if err != nil || token == "" {
 		return false
 	}
@@ -701,7 +701,7 @@ func (s *fileStore) validClaim(id ID, token string) bool {
 // repoIDOf reads the repository's bus repository ID from its event store
 // (<common>/agentflow/events/repo-id), or "" when it has none yet.
 func repoIDOf(common string) string {
-	b, err := os.ReadFile(filepath.Join(common, "agentflow", "events", "repo-id"))
+	b, err := readGuarded(filepath.Join(common, "agentflow", "events", "repo-id"), 4096)
 	if err != nil {
 		return ""
 	}

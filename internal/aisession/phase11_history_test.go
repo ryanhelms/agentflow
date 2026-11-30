@@ -23,14 +23,32 @@ func TestPhase11HistoryHidesASplitKey(t *testing.T) {
 		body = append(body, line.String())
 	}
 	body = append(body, "Zm9vYmFy==")
-	key := "-----BEGIN RSA " + "PRIVATE KEY-----\n" + strings.Join(body, "\n") + "\n-----END RSA " + "PRIVATE KEY-----"
-	text := "Here is the key:\n" + key + "\nand then a needle after it."
+	for _, form := range []struct{ name, pre, post, nl string }{
+		{"plain", "", "", "\n"},
+		{"indented", "    ", "", "\n"},
+		{"tab indented", "\t", "", "\n"},
+		{"trailing spaces", "", "   ", "\n"},
+		{"JSON-escaped newlines", "", "", `\n`},
+		{"CRLF", "", "", "\r\n"},
+		{"JSON-escaped CRLF", "", "", `\r\n`},
+	} {
+		lines := make([]string, len(body))
+		for i, l := range body {
+			lines[i] = form.pre + l + form.post
+		}
+		key := "-----BEGIN RSA " + "PRIVATE KEY-----" + form.nl + strings.Join(lines, form.nl) + form.nl + "-----END RSA " + "PRIVATE KEY-----"
+		text := "Here is the key:\n" + key + "\nand then a needle after it."
+		testSplitKey(t, form.name, body, text, strings.TrimSuffix(key, form.nl+"-----END RSA "+"PRIVATE KEY-----"))
+	}
+}
+
+func testSplitKey(t *testing.T, form string, body []string, text, noEnd string) {
 	for _, n := range []int{2, 3, 10} {
 		for _, withEnd := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%d chunks, end line %v", n, withEnd), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s, %d chunks, end line %v", form, n, withEnd), func(t *testing.T) {
 				full := text
 				if !withEnd {
-					full = "Here is the key:\n" + strings.TrimSuffix(key, "\n-----END RSA "+"PRIVATE KEY-----")
+					full = "Here is the key:\n" + noEnd
 				}
 				r := newHistoryRig(t)
 				var items []Item
