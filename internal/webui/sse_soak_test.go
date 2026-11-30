@@ -1,12 +1,15 @@
 package webui
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -89,6 +92,57 @@ func newSoakStreamFixture(t *testing.T) (*streamFixture, bus.RepoID) {
 	return f, repo
 }
 
+// openStuck is streamFixture.open with an unbuffered frame channel and a
+// small read buffer, so a client that stops reading stops taking frames
+// off the connection (open's 4096-frame channel would take them all).
+func openStuck(t *testing.T, f *streamFixture, repo bus.RepoID) *sseClient {
+	t.Helper()
+	s := f.srv[repo]
+	req, err := http.NewRequest(http.MethodGet, s.origin+EventStreamPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+grantToken(s.session, "tab/v1", time.Now().Add(time.Hour)))
+	tr := &http.Transport{ReadBufferSize: 512, DisableCompression: true}
+	t.Cleanup(tr.CloseIdleConnections)
+	resp, err := (&http.Client{Transport: tr}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("stream status %d", resp.StatusCode)
+	}
+	c := &sseClient{resp: resp, frames: make(chan sseFrame)}
+	go func() {
+		defer close(c.frames)
+		br := bufio.NewReaderSize(resp.Body, 512)
+		var cur sseFrame
+		for {
+			line, err := br.ReadString('\n')
+			if err != nil {
+				return
+			}
+			line = strings.TrimSuffix(line, "\n")
+			switch {
+			case line == "":
+				if cur.event != "" {
+					c.frames <- cur
+				}
+				cur = sseFrame{}
+			case strings.HasPrefix(line, "event: "):
+				cur.event = strings.TrimPrefix(line, "event: ")
+			case strings.HasPrefix(line, "id: "), line == "id:":
+				cur.id, cur.hasID = strings.TrimPrefix(strings.TrimPrefix(line, "id:"), " "), true
+			case strings.HasPrefix(line, "data: "):
+				cur.data = strings.TrimPrefix(line, "data: ")
+			}
+		}
+	}()
+	return c
+}
+
 func soakHeap() uint64 {
 	runtime.GC()
 	var m runtime.MemStats
@@ -104,18 +158,18 @@ func soakHeap() uint64 {
 func TestSoakSSEOverflow(t *testing.T) {
 	sc := soakScale(t)
 	defer sc.done(t, time.Minute)
-	total := sc.pick(5_000, 100_000)
+	total := sc.pick(10_000, 100_000)
 	f, repo := newSoakStreamFixture(t)
 	baseHeap := soakHeap()
 
 	reader, _ := f.open(repo, "")
 	reader.expect(t, FrameSnapshot)
-	stopped, _ := f.open(repo, "")
+	stopped := openStuck(t, f, repo)
 	snap := stopped.expect(t, FrameSnapshot)
 	lastID := snap.id
-	// From here on nobody reads stopped.frames: its reader goroutine
-	// fills the channel and then the connection, and the server's writes
-	// to it block.
+	// From here on nobody reads stopped.frames, which has no buffer: its
+	// reader goroutine holds one frame, the connection fills, and the
+	// server's writes to it block.
 
 	// The reading client keeps reading while the events flow.
 	var mu sync.Mutex
@@ -138,6 +192,26 @@ func TestSoakSSEOverflow(t *testing.T) {
 			mu.Unlock()
 		}
 	}()
+	// waitReader waits until the reading client has seen event n.
+	waitReader := func(n int, why string) {
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			mu.Lock()
+			h := readerHead
+			mu.Unlock()
+			if h >= uint64(n) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the reading client stopped at %d of %d %s", h, n, why)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	// The publisher waits for the reading client after every pace events,
+	// half its listener's queue, so that client never falls behind on its
+	// own: every update the stopped client loses, it loses by not reading.
+	const pace = listenerBuffer / 2
 	ctx := context.Background()
 	var heapPeak uint64
 	for i := 1; i <= total; i++ {
@@ -148,21 +222,18 @@ func TestSoakSSEOverflow(t *testing.T) {
 		if i == total/2 {
 			heapPeak = soakHeap()
 		}
-	}
-	// The reading client reaches the head although the other one is stuck.
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		mu.Lock()
-		h := readerHead
-		mu.Unlock()
-		if h == uint64(total) {
-			break
+		if i%pace == 0 {
+			waitReader(i, "while another client was stuck")
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the reading client stopped at %d of %d while another client was stuck", h, total)
-		}
-		time.Sleep(5 * time.Millisecond)
 	}
+	// The reading client reaches the head although the other one is stuck,
+	// and loses nothing.
+	waitReader(total, "while another client was stuck")
+	mu.Lock()
+	if readerResyncs != 0 {
+		t.Errorf("the reading client got %d resyncs while another client was stuck", readerResyncs)
+	}
+	mu.Unlock()
 	heapPeak = max(heapPeak, soakHeap())
 	if growth := int64(heapPeak) - int64(baseHeap); growth > 64<<20 {
 		t.Errorf("heap grew %d MiB", growth>>20)
@@ -217,8 +288,6 @@ read:
 	}
 	stopped.resp.Body.Close()
 	t.Logf("reader: %d frames, %d resyncs; stopped client: %d gaps closed by resync, dropped %v", readerFrames, readerResyncs, gaps, dropped)
-	// The reading client's resyncs come from the publisher outrunning it;
-	// they are as many with no stuck client (measured: 6 and 153).
 	if gaps == 0 && !dropped {
 		t.Error("the stopped client never overflowed; the test did not stress the stream")
 	}
