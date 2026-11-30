@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -312,16 +313,15 @@ func (p *ACPProber) run(ctx context.Context, f Found, timeout time.Duration) Pro
 		StderrLimit:   DefaultProbeStderr,
 		Limits:        jsonrpc.Limits{MaxFrame: jsonrpc.DefaultMaxFrame, CallTimeout: timeout},
 		ShutdownGrace: grace,
-		Handler:       nil, // every request from the agent: -32601
+		// What the harness started goes with it, killed before the
+		// harness is reaped so its group ID cannot be another's (#119.3).
+		KillGroupOnExit: true,
+		Handler:         nil, // every request from the agent: -32601
 	})
 	if err != nil {
 		return fail(CodeLaunch) // the error may name a path: never kept
 	}
-	pid := proc.PID()
-	defer func() {
-		_ = proc.Stop()
-		probeKillGroup(pid)
-	}()
+	defer func() { _ = proc.Stop() }()
 
 	resp, err := acp.Initialize(ctx, proc.Conn(), p.request())
 	if err == nil {
@@ -332,7 +332,7 @@ func (p *ACPProber) run(ctx context.Context, f Found, timeout time.Duration) Pro
 		}
 		rec.Status, rec.Code = ProbeOK, CodeOK
 		rec.ACP = acpInfo(resp)
-		rec.SignIn = signInGuidance(resp.AuthMethods, filepath.Base(f.Path), f.Definition.Args)
+		rec.SignIn = signInGuidance(resp.AuthMethods, filepath.Base(f.Path), f.Definition.Args, f.Definition.ConfigEnv)
 		return rec
 	}
 	var rerr *jsonrpc.Error
@@ -423,8 +423,9 @@ const (
 // ("Phase 6 fix text", Sign-in guidance): sanitized text, at most
 // MaxSignInMethods, and for a terminal method the command to run in the
 // person's own terminal, omitted (Unsafe) when any part fails the rules.
-// command is the found command's file name, never its path.
-func signInGuidance(methods []acp.AuthMethod, command string, defArgs []string) []SignIn {
+// command is the found command's file name, never its path. allowEnv are
+// the variables a copied command may set (the definition's config_env).
+func signInGuidance(methods []acp.AuthMethod, command string, defArgs, allowEnv []string) []SignIn {
 	var out []SignIn
 	for _, m := range methods {
 		if len(out) == MaxSignInMethods {
@@ -441,8 +442,8 @@ func signInGuidance(methods []acp.AuthMethod, command string, defArgs []string) 
 		case signInTerminal:
 			s.Type = signInTerminal
 			s.Description = acpText(m.Description, MaxDescriptionLen)
-			if cmd, ok := signInCommand(command, defArgs, m.Args, m.Env); ok {
-				s.Command = cmd
+			if cmd, ps, ok := signInCommand(command, defArgs, m.Args, m.Env, allowEnv); ok {
+				s.Command, s.PowerShell = cmd, ps
 			} else {
 				s.Unsafe = true
 			}
@@ -455,37 +456,65 @@ func signInGuidance(methods []acp.AuthMethod, command string, defArgs []string) 
 }
 
 // signInCommand builds "NAME=value command args... methodArgs..." for a
-// terminal method, or reports it unsafe.
-func signInCommand(command string, defArgs, args []string, env map[string]string) (string, bool) {
+// terminal method, and the same for PowerShell, or reports it unsafe. Only
+// the variables in allowEnv are kept (#119.4, an allow list): any other
+// the agent names is left out of the command.
+func signInCommand(command string, defArgs, args []string, env map[string]string, allowEnv []string) (posix, powershell string, ok bool) {
 	name := strings.TrimSuffix(command, ".exe")
 	if !harnessdef.ValidCommandName(name) || harnessdef.RefusedLauncher(name) {
-		return "", false
+		return "", "", false
 	}
 	if len(args) > MaxSignInArgs || !probeArgsOK(defArgs) {
-		return "", false
+		return "", "", false
 	}
 	for _, a := range args {
 		if !harnessdef.ValidArg(a) {
-			return "", false
+			return "", "", false
 		}
 	}
-	var prefix []string
+	var keys []string
 	for k, v := range env {
-		if !signInEnvName(k) || harnessdef.LaunchSafetyName(k) || len(v) > MaxSignInEnvValue || !harnessdef.ValidArg(v) {
-			return "", false
+		if !slices.Contains(allowEnv, k) {
+			continue
 		}
-		prefix = append(prefix, k+"="+shellWord(v))
+		if !signInEnvName(k) || harnessdef.LaunchSafetyName(k) || len(v) > MaxSignInEnvValue || !harnessdef.ValidArg(v) {
+			return "", "", false
+		}
+		keys = append(keys, k)
 	}
-	sort.Strings(prefix)
-	words := append([]string{}, prefix...)
+	sort.Strings(keys)
+	var words, ps []string
+	for _, k := range keys {
+		words = append(words, k+"="+shellWord(env[k]))
+		ps = append(ps, "$env:"+k+" = "+psQuote(env[k])+";")
+	}
 	words = append(words, name)
-	for _, a := range defArgs {
+	ps = append(ps, "&", psQuote(name))
+	for _, a := range append(slices.Clone(defArgs), args...) {
 		words = append(words, shellWord(a))
+		ps = append(ps, psQuote(a))
 	}
-	for _, a := range args {
-		words = append(words, shellWord(a))
+	return strings.Join(words, " "), strings.Join(ps, " "), true
+}
+
+// psQuote quotes s as a PowerShell verbatim string. s passed the arg rule,
+// so it has no quote of its own to double.
+func psQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
+// signInPowerShellSafe re-checks a stored PowerShell command as
+// signInCommandSafe does the other.
+func signInPowerShellSafe(cmd string) bool {
+	if cmd == "" || len(cmd) > 4096 {
+		return false
 	}
-	return strings.Join(words, " "), true
+	for _, r := range cmd {
+		if r != ' ' && r != '\'' && r != '$' && r != ';' && r != '&' && !shellSafe(r, "._=:/@+,-") {
+			return false
+		}
+	}
+	return true
 }
 
 func signInEnvName(s string) bool {

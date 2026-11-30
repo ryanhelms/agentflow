@@ -1022,9 +1022,14 @@ show the version command and the command that probe runs. Package runners,
 interpreters and shells are never run, also with a version in the name (`python3.12`).
 `ai.harnesses.disabled` lists the harnesses agentflow ignores, and only you can take
 one off it: in Settings, or with `config set` or `config undo` in your own terminal.
-In your own `~/.agentflow` (or `~/.devflow`), only you can also add, change or remove
-a harness in `ai.harnesses.overrides`. An agent may change a display name, or offer a new harness
-that stays off until you switch it on.
+In every agentflow home outside a fixed temporary folder (`/tmp`, `/var/folders`,
+`AppData\Local\Temp`), only you can also add, change or remove a harness in
+`ai.harnesses.overrides`. An agent may change a display name, or offer a new harness
+that stays off until you switch it on. A plugin's harness may not run `ssh`,
+`docker`, `podman`, `kubectl`, `git`, `make` or `rsync`. A program found under a
+common registry name (`goose`, `nova`, `bob`, `muse`, `cortex`, `cline`) is started
+only when its version matches the pinned registry entry, or when your own override
+names its command.
 [AI harnesses](docs/harnesses.md) explains the states, the checks and the
 overrides. Adding or removing an override, or changing anything in it but `name` and
 `base_name`, is a loosening change, because it can change what agentflow runs: the Save

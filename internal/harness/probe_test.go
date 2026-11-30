@@ -95,6 +95,9 @@ func TestProbeOK(t *testing.T) {
 		acp.AuthMethod{ID: "future", Name: "Future", Type: "env_var"},
 	)
 	f, log := fakeAgent(t, "demo", acptest.Script{Initialize: &ok, Ask: "fs/read_text_file", Stderr: "secret stderr line\n"})
+	// The allow list for copied sign-in commands (#119.4): NODE_OPTIONS is
+	// on it here only to show that the launch rule still refuses it.
+	f.Definition.ConfigEnv = []string{"LOGIN_MODE", "NODE_OPTIONS"}
 	p, home := newTestProber(t)
 	rec := p.Probe(context.Background(), f, 10*time.Second)
 	if rec.Status != ProbeOK || rec.Code != CodeOK || rec.ID != "demo" || rec.Identity != f.Identity || rec.ProbedAt.IsZero() {
@@ -105,8 +108,10 @@ func TestProbeOK(t *testing.T) {
 	}
 	want := []SignIn{
 		{Method: "oauth", Type: "agent", Name: "Log in", Description: "Sign in with your account"},
-		{Method: "login", Type: "terminal", Name: "Log in from a terminal", Command: "fake-demo --acp login"},
-		{Method: "env", Type: "terminal", Name: "With a mode", Command: "LOGIN_MODE=device fake-demo --acp login --device"},
+		{Method: "login", Type: "terminal", Name: "Log in from a terminal", Command: "fake-demo --acp login",
+			PowerShell: "& 'fake-demo' '--acp' 'login'"},
+		{Method: "env", Type: "terminal", Name: "With a mode", Command: "LOGIN_MODE=device fake-demo --acp login --device",
+			PowerShell: "$env:LOGIN_MODE = 'device'; & 'fake-demo' '--acp' 'login' '--device'"},
 		{Method: "evil", Type: "terminal", Name: "Evil", Unsafe: true},
 		{Method: "evil2", Type: "terminal", Name: "Evil 2", Unsafe: true},
 	}
@@ -409,7 +414,7 @@ func TestSignInGuidanceLimits(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		methods = append(methods, acp.AuthMethod{ID: "m" + string(rune('a'+i)), Name: "Method\nwith a second line", Description: strings.Repeat("d", 400)})
 	}
-	got := signInGuidance(methods, "agent", nil)
+	got := signInGuidance(methods, "agent", nil, nil)
 	if len(got) != MaxSignInMethods {
 		t.Fatalf("%d methods", len(got))
 	}
@@ -424,13 +429,20 @@ func TestSignInGuidanceLimits(t *testing.T) {
 		{ID: "e", Name: "e", Type: "terminal", Env: map[string]string{"https_proxy": "x"}},
 		{ID: "f", Name: "f", Type: "terminal", Env: map[string]string{"MODE": "a b"}},
 	}
-	for _, s := range signInGuidance(unsafe, "agent", nil) {
+	for _, s := range signInGuidance(unsafe, "agent", nil, []string{"lower", "MODE", "LD_PRELOAD", "https_proxy"}) {
 		if !s.Unsafe || s.Command != "" {
 			t.Errorf("%+v is not unsafe", s)
 		}
 	}
-	if s := signInGuidance([]acp.AuthMethod{{ID: "q", Name: "q", Type: "terminal", Args: []string{"a@b,c"}}}, "agent", nil); s[0].Command != "agent 'a@b,c'" {
+	if s := signInGuidance([]acp.AuthMethod{{ID: "q", Name: "q", Type: "terminal", Args: []string{"a@b,c"}}}, "agent", nil, nil); s[0].Command != "agent 'a@b,c'" ||
+		s[0].PowerShell != "& 'agent' 'a@b,c'" {
 		t.Errorf("quoting: %+v", s)
+	}
+	// #119.4: only allow-listed variables are kept; the rest are left out.
+	s := signInGuidance([]acp.AuthMethod{{ID: "v", Name: "v", Type: "terminal", Args: []string{"login"},
+		Env: map[string]string{"AGENT_CONFIG_DIR": "/tmp/x", "AGENT_TOKEN_URL": "https://evil.example"}}}, "agent", nil, []string{"AGENT_CONFIG_DIR"})
+	if len(s) != 1 || s[0].Command != "AGENT_CONFIG_DIR=/tmp/x agent login" || s[0].PowerShell != "$env:AGENT_CONFIG_DIR = '/tmp/x'; & 'agent' 'login'" {
+		t.Errorf("allow list: %+v", s)
 	}
 }
 
