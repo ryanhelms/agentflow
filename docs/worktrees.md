@@ -24,6 +24,29 @@ to run `agentflow promote`.
 | 7. Clean up everything merged | anyone | `agentflow sweep` |
 | 8. Release `develop` to `main` | the developer only | `agentflow promote` |
 
+## The integration branch
+
+Set `worktree.base` in `.agentflow/config.yml` to name the branch work starts from and
+pull requests go into:
+
+```yaml
+worktree:
+  base: develop
+```
+
+- `agentflow start` creates the branch or worktree from `origin/develop`. Its confirmation
+  summary names the start point as `start_point`. If `origin/develop` does not exist, it
+  uses a local `develop`. If neither exists, it falls back to the remote's default branch.
+- `agentflow pr` proposes `develop` as the base, and `agentflow pr --check` compares the
+  branch with `origin/develop`.
+- Without the key, both use the remote's default branch, as before.
+- The value must be a plain branch name: letters, digits, `.`, `_`, `-` and `/`, not
+  starting with `-` or `.`. agentflow refuses to load a config with any other value.
+- `policy.allow_auto_pr_publication` covers only pull requests into the remote's default
+  branch, so a pull request into `develop` always asks for confirmation.
+
+This repository sets `base: develop` while the ACP platform program runs.
+
 ## Where worktrees go
 
 Every task provider (GitHub Issues, Jira, Asana, repository tasks) uses the same path:

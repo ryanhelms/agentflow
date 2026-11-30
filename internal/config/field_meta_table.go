@@ -499,6 +499,9 @@ func (b *tableBuilder) repository() {
 	b.add(l, "worktree.root", "", ctl(groupWorktrees, WidgetFilePicker, "Repository worktree root",
 		"Directory that holds new task worktrees, as root/repository/branch, for everyone who works in this repository.",
 		withApplies(AppliesNewWorktrees), dir("home")))
+	b.add(l, "worktree.base", "", ctl(groupWorktrees, WidgetBranchPicker, "Integration branch",
+		"Branch that agentflow start branches new work from and agentflow pr proposes as the pull request base. Empty uses the remote's default branch.",
+		withApplies(AppliesNewWorktrees), withPlaceholder("develop")))
 	b.add(l, "worktree.go_work.use", "", ctl(groupWorktrees, WidgetChips, "go.work modules",
 		"Module directories, relative to the worktree root, that the go.work file in each new worktree uses.",
 		withApplies(AppliesNewWorktrees), withAdvanced()))

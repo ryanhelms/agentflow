@@ -477,6 +477,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Create a task | `agentflow task create` (`--ai --description TEXT` drafts it first) | `agentflow_ticket_create` |
 | Pick up a ticket | `agentflow start` | `/agentflow:start` or "start PLAT-123" |
 | Work in a task worktree | `agentflow start KEY --worktree` | `agentflow_start` with `worktree: true` |
+| Branch from and open PRs into an integration branch such as `develop` | `worktree.base: develop` in `.agentflow/config.yml` ([Task worktrees](docs/worktrees.md#the-integration-branch)) | the same key, through `agentflow_config` |
 | Regenerate the worktree's `go.work` | `agentflow worktree go-work` | `agentflow_worktree_go_work` |
 | Clean up after the PR merges | `agentflow finish [BRANCH]` | `/agentflow:finish` |
 | Finish merged worktrees, report the rest | `agentflow sweep [--all-repos]` | `/agentflow:sweep` |
@@ -911,7 +912,9 @@ It verifies the approved tree and message before Git moves the branch.
 
 To let an agent open a draft or ready PR while keeping standalone pushes under
 review, add this repository setting to `.agentflow/config.yml` on the target
-repository’s default branch and bring that change into your checkout.
+repository’s default branch and bring that change into your checkout. The setting
+applies only to pull requests into that default branch. When `worktree.base` names
+another branch, every pull request asks for confirmation.
 
 ```yaml
 policy:

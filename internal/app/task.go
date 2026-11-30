@@ -309,16 +309,22 @@ func (a *App) Start(ctx context.Context, key string, worktree bool, token string
 		res.Worktree = a.taskWorktreePath(ctx, branch)
 		summary["worktree_path"] = res.Worktree
 	}
+	if a.Cfg != nil && a.Cfg.Worktree.Base != "" {
+		// Named only when worktree.base is set, so that summaries without it stay as they were.
+		summary["start_point"] = a.baseRef(ctx)
+	}
 	if col != nil && len(col.OthersOnTicket) > 0 {
 		summary["warning"] = "others already have work on this ticket: " + strings.Join(col.OthersOnTicket, ", ")
 	}
 	desktop := writes != nil && writes.Assignment.Binding.Owner == "agentflow"
-	if p, err := a.gate(policy.Remote, "start", summary, token, desktop || token != "", []string{"git switch -c " + branch + " origin/" + a.Repo.DefaultBranch(ctx)}, writes.expiresAt()); p != nil || err != nil {
+	if p, err := a.gate(policy.Remote, "start", summary, token, desktop || token != "", []string{"git switch -c " + branch + " origin/" + a.integrationBranch(ctx)}, writes.expiresAt()); p != nil || err != nil {
 		return p, err
 	}
 	_, _ = a.Repo.Git(ctx, "fetch", "--quiet", "origin")
 	start := "origin/" + a.Repo.DefaultBranch(ctx)
-	if _, err := a.Repo.Git(ctx, "rev-parse", "--verify", "--quiet", start); err != nil {
+	if a.Cfg != nil && a.Cfg.Worktree.Base != "" {
+		start = a.baseRef(ctx)
+	} else if _, err := a.Repo.Git(ctx, "rev-parse", "--verify", "--quiet", start); err != nil {
 		start = "HEAD"
 	}
 	if worktree {
@@ -456,7 +462,7 @@ func (a *App) ScopeCheck(ctx context.Context) (*contextx.Drift, error) {
 		files = append(files, c.Path)
 	}
 	var anchors []string
-	if out, err := a.Repo.Git(ctx, "diff", "--name-only", a.Repo.BaseRef(ctx)+"...HEAD"); err == nil {
+	if out, err := a.Repo.Git(ctx, "diff", "--name-only", a.baseRef(ctx)+"...HEAD"); err == nil {
 		anchors = contextx.Areas(strings.Fields(out))
 	}
 	diff, _ := a.Repo.Git(ctx, "diff", "--no-color", "HEAD")
@@ -611,4 +617,27 @@ func (a *App) Keys(ctx context.Context, rng string) ([]string, error) {
 		return nil, err
 	}
 	return a.keysInMessages(msgs, false)
+}
+
+// integrationBranch is the branch new work starts from and pull requests
+// propose: the repository's worktree.base, or the remote's default branch.
+func (a *App) integrationBranch(ctx context.Context) string {
+	if a.Cfg != nil && a.Cfg.Worktree.Base != "" {
+		return a.Cfg.Worktree.Base
+	}
+	return a.Repo.DefaultBranch(ctx)
+}
+
+// baseRef is the ref this branch's work is compared against:
+// origin/<worktree.base> or <worktree.base> when the key is set and one
+// exists, otherwise the repository's BaseRef.
+func (a *App) baseRef(ctx context.Context) string {
+	if a.Cfg != nil && a.Cfg.Worktree.Base != "" {
+		for _, ref := range []string{"origin/" + a.Cfg.Worktree.Base, a.Cfg.Worktree.Base} {
+			if _, err := a.Repo.Git(ctx, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
+				return ref
+			}
+		}
+	}
+	return a.Repo.BaseRef(ctx)
 }
