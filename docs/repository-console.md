@@ -166,7 +166,7 @@ agentflow config undo
 - A save is checked again, gated once and always confirmed, also under `auto`.
   Loosening edits (a higher autonomy level, a longer approval window, automatic
   PR publication, coordinator merges, fewer protected branches, turning SecOps
-  off) are listed first.
+  off or leaving it no finding sources) are listed first.
 - A save that changes `autonomy.*` or `approval_window`, or loosens policy, is
   gated by `console.autonomy` as well as `console.settings`; the stricter rule
   wins.
