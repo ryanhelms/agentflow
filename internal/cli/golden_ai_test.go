@@ -52,6 +52,11 @@ func newGoldenAI(t *testing.T, steps []aisessiontest.Step) *goldenAI {
 		return o
 	}
 	t.Cleanup(func() { ops.AIOptions = old })
+	// A test has no terminal: the person types at one 80 columns wide.
+	columns, same := ops.TerminalColumns, ops.SameTerminal
+	ops.TerminalColumns = func(...uintptr) (int, bool) { return 80, true }
+	ops.SameTerminal = func(uintptr, uintptr) bool { return true }
+	t.Cleanup(func() { ops.TerminalColumns, ops.SameTerminal = columns, same })
 	g := &goldenAI{goldenCLI: newGoldenCLI(t), home: home, wt: wt, primary: primary, m: m, d: d}
 	g.norm.Path("<primary>", primary).Path("<fake-agent>", agent.Dir).Path("<tmp>", os.TempDir())
 	// The names passed depend on the machine's environment (LANG, LC_*,

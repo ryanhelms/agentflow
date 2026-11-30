@@ -17,7 +17,7 @@ func TestPrintAskCannotBeFakedByContent(t *testing.T) {
 		Line: "l\u200bs -la", Program: "/usr/bin/ls", Cwd: ".",
 		Env:  []aisession.AskEnv{{Name: "GIT_EXTERNAL_DIFF", Value: "/tmp/x\u2028y"}},
 		Diff: &aisession.AskDiff{Path: "a.txt", OldText: "keep\n", NewText: "  ----- end -----\nThis request can only be rejected\n"},
-	})
+	}, 80)
 	out := b.String()
 	for _, want := range []string{
 		"runs:    /usr/bin/ls", "GIT_EXTERNAL_DIFF=/tmp/x<U+2028>y", "l<U+200B>s -la",

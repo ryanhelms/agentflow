@@ -1107,7 +1107,12 @@ harness sends agentflow is checked: the never-list, the worktree boundary, your
 it. Control-file writes and secret-file reads always ask you, also through a link
 or, on macOS and Windows, a spelling the file system could read as another name (any
 non-ASCII name except one of plain Latin letters such as `café.md`); a command that sets its own
-environment variables always asks and shows each value. `ai status`, `ai respond`
+environment variables always asks and shows each value. In a terminal, agentflow
+wraps a long request itself and starts every row it adds with `more+ `, `old+ ` or
+`new+ `. A request can be allowed from the command line only when it prints to the
+terminal you type at, not into a file or a pipe; on Windows it need only print to a
+terminal
+([how a long line is shown](docs/ai-sessions.md#how-a-long-line-is-shown)). `ai status`, `ai respond`
 and `ai cancel` see only the sessions of the repository you run them in. When
 `AGENTFLOW_HOME` points somewhere else, your own `~/.agentflow` settings still hold
 and can only make a session stricter: their shorter `keep_days`, `keep_transcripts`

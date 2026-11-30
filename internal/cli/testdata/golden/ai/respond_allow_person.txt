@@ -2,7 +2,7 @@ $ agentflow ai respond <session-1> <ask-2> --allow --json
 --- stdin
 y
 --- stdout
-Allow once? [y/N]: {
+{
   "session": "<session-1>",
   "ask": "<ask-2>",
   "decision": "allow",
@@ -17,3 +17,4 @@ Request <ask-2>: fs_write, because: gate
   ----- new (each line starts with "new| ") -----
   new| hello from the agent
   ----- end -----
+Allow once? [y/N]: 
