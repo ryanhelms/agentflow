@@ -83,3 +83,15 @@ func TestLastCheckRefusesUnredactedPrompt(t *testing.T) {
 		t.Fatalf("prepared: %v", err)
 	}
 }
+
+// An escape right before a token shape does not hide it from the shown
+// answer: Redact runs before Sanitize strips the escape.
+func TestShownAnswerRedactsTokenAfterEscape(t *testing.T) {
+	aitest.Use(t, &aitest.Feature{})
+	tf := targetsFile(t, nil, map[string]any{"paths": []string{"a.go"}})
+	tok := "gh" + "p_" + strings.Repeat("Q", 24)
+	d := finish(t, tf, "end_turn", "not json \x1b"+tok+" end")
+	if strings.Contains(d.Answer, strings.Repeat("Q", 24)) || !strings.Contains(d.Answer, "end") {
+		t.Errorf("shown %q", d.Answer)
+	}
+}

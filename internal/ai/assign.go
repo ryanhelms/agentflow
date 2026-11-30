@@ -25,16 +25,6 @@ import (
 var assignNameRe = regexp.MustCompile(`(?i)([A-Za-z0-9_.\-]*(?:password|passwd|secret|token|api[ _.\-]?key|access[ _.\-]?key|private[ _.\-]?key|credential)[A-Za-z0-9_.\-]*)` +
 	`\\?["']?[ \t]*(:=|=>|==|::|[:=])[ \t]*`)
 
-// hiddenRe is what never joins or breaks a word for the match: a
-// <U+XXXX> code (as visible and aisession.Visible write a hidden
-// character, and 'U+XXXX' as labelText leaves it in a part's name), with
-// the rest of a terminal sequence an escape code starts, and a raw
-// terminal sequence. The two-byte escapes (ESC and one letter)
-// leave their letter, which can only lengthen a name.
-var hiddenRe = regexp.MustCompile(`[<']U\+001B[>'](?:\[[0-?]*[ -/]*[@-~]|\][^\n]*?(?:[<']U\+0007[>']|[<']U\+001B[>']\\)|[ -/]+[0-~])?` +
-	`|[<']U\+[0-9A-Fa-f]{4,6}[>']` +
-	`|\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|[ -/]+[0-~])?`)
-
 // redactAssignments replaces the value of every assignment (=, :=, :, or
 // => with a quoted value) to a secret-sounding name with [redacted],
 // quoted or bare. The match reads s without its hidden characters and
@@ -46,6 +36,9 @@ var hiddenRe = regexp.MustCompile(`[<']U\+001B[>'](?:\[[0-?]*[ -/]*[@-~]|\][^\n]
 // count-like names (keepValue). The result is a fixed point.
 func redactAssignments(s string) string {
 	plain, at := withoutHidden(s)
+	if !hasKeyword(plain) {
+		return s
+	}
 	var b strings.Builder
 	last := 0 // bytes of s written
 	for pos := 0; pos < len(plain); {
@@ -76,22 +69,35 @@ func redactAssignments(s string) string {
 	return b.String()
 }
 
+// hasKeyword reports whether s holds a stem of every keyword of
+// assignNameRe, a cheap test that skips the expression on most text.
+func hasKeyword(s string) bool {
+	l := strings.ToLower(s)
+	for _, k := range []string{"passw", "secret", "token", "key", "credential"} {
+		if strings.Contains(l, k) {
+			return true
+		}
+	}
+	return false
+}
+
 // assignmentSecret reports whether s holds an assignment
 // redactAssignments would redact: the last check on a built prompt, where
 // every part has already been redacted, so a hit means a bypass.
 func assignmentSecret(s string) bool { return redactAssignments(s) != s }
 
-// withoutHidden is s with hiddenRe's matches and raw hazard characters
-// (other than newline and tab) removed, and the offset in s of each byte
-// of the result.
+// withoutHidden is s without what never joins or breaks a word for the
+// match, and the offset in s of each byte of the result. Removed: raw
+// hazard characters other than newline and tab, raw terminal sequences,
+// and <U+XXXX> codes (as visible and aisession.Visible write a hidden
+// character, or 'U+XXXX' as labelText leaves them in a part's name) with
+// the rest of a terminal sequence an escape code starts (hiddenAt).
 func withoutHidden(s string) (string, []int) {
-	spans := hiddenRe.FindAllStringIndex(s, -1)
 	var b strings.Builder
 	at := make([]int, 0, len(s))
 	for i := 0; i < len(s); {
-		if len(spans) > 0 && i >= spans[0][0] {
-			i = max(i, spans[0][1])
-			spans = spans[1:]
+		if n := hiddenAt(s, i); n > 0 {
+			i += n
 			continue
 		}
 		r, n := utf8.DecodeRuneInString(s[i:])
@@ -108,6 +114,98 @@ func withoutHidden(s string) (string, []int) {
 	return b.String(), at
 }
 
+// hiddenAt is the length of the code or terminal sequence at s[i], or 0.
+// It is a scanner with bounded steps, never a regular expression, so it
+// stays linear on hostile text: a CSI takes at most 32 parameter and 8
+// intermediate bytes, and an OSC string counts only with its BEL or ST
+// within 512 bytes, so an unterminated one hides nothing after its escape.
+// A two-byte escape (ESC and one letter) leaves its letter, which can
+// only lengthen a name.
+func hiddenAt(s string, i int) int {
+	esc := 0                            // the length of an escape at i
+	code := func(j int) (string, int) { // a <U+XXXX> or 'U+XXXX' code at j
+		if j+3 >= len(s) || s[j] != '<' && s[j] != '\'' || s[j+1] != 'U' || s[j+2] != '+' {
+			return "", 0
+		}
+		k := j + 3
+		for k < len(s) && k-j-3 < 6 && isHex(s[k]) {
+			k++
+		}
+		if n := k - j - 3; n < 4 || k >= len(s) || s[k] != '>' && s[k] != '\'' {
+			return "", 0
+		}
+		return strings.ToUpper(s[j+3 : k]), k + 1 - j
+	}
+	if s[i] == 0x1b {
+		esc = 1
+	} else {
+		hex, n := code(i)
+		if n == 0 {
+			return 0
+		}
+		if hex != "001B" {
+			return n
+		}
+		esc = n
+	}
+	j := i + esc
+	if j >= len(s) {
+		return esc
+	}
+	raw := esc == 1
+	switch s[j] {
+	case '[':
+		k := j + 1
+		for k < len(s) && k-j-1 < 32 && s[k] >= '0' && s[k] <= '?' {
+			k++
+		}
+		for m := 0; k < len(s) && m < 8 && s[k] >= ' ' && s[k] <= '/'; m++ {
+			k++
+		}
+		if k < len(s) && s[k] >= '@' && s[k] <= '~' {
+			return k + 1 - i
+		}
+	case ']':
+		for k := j + 1; k < len(s) && k-j-1 <= 512; k++ {
+			if raw {
+				switch {
+				case s[k] == 0x07:
+					return k + 1 - i
+				case s[k] == 0x1b && k+1 < len(s) && s[k+1] == '\\':
+					return k + 2 - i
+				case s[k] == 0x1b || s[k] == '\n':
+					return esc
+				}
+				continue
+			}
+			if s[k] == '\n' {
+				return esc
+			}
+			if s[k] == '<' || s[k] == '\'' {
+				hex, n := code(k)
+				switch {
+				case hex == "0007":
+					return k + n - i
+				case hex == "001B" && k+n < len(s) && s[k+n] == '\\':
+					return k + n + 1 - i
+				}
+				return esc
+			}
+		}
+	default:
+		k := j
+		for k < len(s) && k-j < 8 && s[k] >= ' ' && s[k] <= '/' {
+			k++
+		}
+		if k > j && k < len(s) && s[k] >= '0' && s[k] <= '~' {
+			return k + 1 - i
+		}
+	}
+	return esc
+}
+
+func isHex(c byte) bool { return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
+
 // urlUser reports whether the name at i is a URL's user name
 // (https://x-access-token:...@host), whose password ends at @ or /.
 func urlUser(s string, i int) bool { return i >= 3 && s[i-3:i] == "://" }
@@ -121,8 +219,7 @@ func assignValue(s string, i int, url bool) (start, end int, quoted bool) {
 	for _, q := range []string{`\"`, `"`, `'`} {
 		if strings.HasPrefix(rest, q) {
 			closing := strings.Index(rest[len(q):], q)
-			nl := strings.IndexByte(rest[len(q):], '\n')
-			if closing < 0 || nl >= 0 && nl < closing {
+			if closing < 0 || strings.IndexByte(rest[len(q):len(q)+closing], '\n') >= 0 {
 				return i, i, false
 			}
 			return i + len(q), i + len(q) + closing, true
