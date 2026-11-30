@@ -138,6 +138,9 @@
     // The same report reads the same in the draft view, which no longer says that it has no candidate.
     button("Show the draft").click();
     const item = byID("ai-draft-item-body");
+    // The draft view does not say that nothing was applied of a CI triage a session received; of a draft session's it still does.
+    check(byID("ai-draft-item-detail").textContent.includes("the session that received the work may have changed files") && !byID("ai-draft-item-detail").textContent.includes("Nothing has been applied")
+      && AgentflowAIDraft.stateView({state:"ready",feature:"ci",route:{target:"draft"}}).detail.endsWith("Nothing has been applied.") && AgentflowAIDraft.stateView({state:"ready",feature:"commit",route:{target:"session"}}).detail.endsWith("Nothing has been applied."),"the draft view says that nothing was applied: " + byID("ai-draft-item-detail").textContent);
     check(aiPage.drafts.selected === ais(4) && document.activeElement === byID("ai-draft-item-title") && item.querySelector(".ai-report-said") && item.querySelectorAll(".ai-report-finding").length === 1 && !item.textContent.includes("The draft has no candidate."),"the draft view does not show the findings");
     aiPage.drafts.select(ais(1),true);
     check(item.querySelector(".ai-report-text").textContent.includes("<script>") && !item.textContent.includes("0 candidates") && !item.textContent.includes("The draft has no candidate.") && byID("ai-draft-item-name").textContent.includes("Standup summary"),"the draft view does not show the report: " + item.textContent.slice(0,200));

@@ -228,6 +228,22 @@ func HomeNotices() []string {
 	return slices.Clone(homeNotes.list)
 }
 
+// AccountAgentflowHomes are the folders that can be the agentflow home of the
+// OS account's own home: ~/.agentflow and the legacy ~/.devflow, whether or
+// not they exist. AccountAgentflowHome picks the one in use, which changes
+// when a folder is made or removed, so a rule that guards the account's own
+// settings covers both.
+func AccountAgentflowHomes() ([]string, error) {
+	account, err := accountHome()
+	if err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(account) {
+		return nil, errors.New("the account has no absolute home directory")
+	}
+	return []string{filepath.Join(account, ".agentflow"), filepath.Join(account, ".devflow")}, nil
+}
+
 // isAccountFolder reports whether dir is ~/.agentflow or ~/.devflow of the
 // OS account, after following links.
 func isAccountFolder(dir, account string) bool {

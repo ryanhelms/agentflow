@@ -124,7 +124,10 @@
     case "starting": return {label: "Starting", tone: "info", live: true, detail: "Agentflow is starting the harness in an empty folder."};
     case "running": return {label: "Writing", tone: "info", live: true, detail: "The harness is writing the draft. Nothing is applied when it finishes."};
     case "cancelling": return {label: "Cancelling", tone: "warn", live: true, detail: "The draft is stopping. It ends within a few seconds."};
-    case "ready": return {label: "Ready to read", tone: "ok", live: false, detail: "The draft is ready. Read it before you use it. Nothing has been applied."};
+    // A CI triage that a session received is work in the worktree: the draft's text applies nothing, but that session may have changed files.
+    case "ready": return {label: "Ready to read", tone: "ok", live: false, detail: draft.feature === "ci" && draft.route && draft.route.target !== "draft"
+      ? "The draft is ready. Read it before you rely on it. This page applied nothing, but the session that received the work may have changed files."
+      : "The draft is ready. Read it before you use it. Nothing has been applied."};
     case "invalid": return {label: "Not usable", tone: "warn", live: false, detail: "The model answered, but nothing in its answer passed Agentflow's checks. Nothing has been applied."};
     case "failed": return {label: "Failed", tone: "bad", live: false, detail: failures[draft.code] || "The draft failed." + code};
     case "cancelled": return {label: "Cancelled", tone: "neutral", live: false, detail: "The draft was cancelled. Nothing was applied."};

@@ -11,6 +11,7 @@ states, and "owner decisions" the three rules below. The view follows
 | File | Holds |
 | --- | --- |
 | `static/ai-draft.js` | the view: the readers, the features, the request, the list of what would be sent, the drafts and the candidates |
+| `static/ai-report.js` | `read()` and `parts()`: a report, a summary and findings in a draft's result |
 | `static/ai-panel.js` | one line: it creates the view as `drafts` and hands it the helpers that clean text |
 | `static/index.html` | `#ai-draft` and the script tag |
 | `static/app.js` | feeds the view the `ai` state, the stream's state and the page change; `request` puts a refusal's body on the error |
@@ -83,7 +84,7 @@ list reads "This build of Agentflow has no draft feature yet."
 
 | Feature | Inputs |
 | --- | --- |
-| Commit message, PR title and body, Acceptance-criteria check | the hint |
+| Commit message, PR title and body, Acceptance-criteria check, Standup summary, End-of-day notes, CI failure triage | the hint |
 | Ticket | the description (required, at most 16,384 bytes) and the hint. Agentflow uses your default task template |
 | Review replies | one thread ID (optional; empty means every open thread) and the hint |
 
@@ -172,6 +173,22 @@ Every draft shows who requested it, the harness, the worktree, the branch, the t
 ID, and a closed **What this draft sent** with the same list as above. It also shows the
 draft's warnings, and "The harness asked 2 times for a file, a command or a tool. A draft
 gets none, so Agentflow refused."
+
+## A report, a summary and findings
+
+Three features write a report instead of, or beside, candidates (phase 10B): **Standup
+summary** (one text), **End-of-day notes** (one `eod.post` candidate, shown as any other
+candidate) and **CI failure triage** (a summary and findings). The draft's result shows
+the report, the summary and the findings above the candidates, in the same dashed box
+under **Written by the model. …**, drawn by `AgentflowAIReport.parts()` of
+`static/ai-report.js`, so they read as in the [reports view](ai-report.md). Such a draft
+does not read "The draft has no candidate.", and it is announced as "Standup summary
+draft: ready to read, a report" or "…, 3 findings".
+
+A ready CI failure triage that a session received reads "The draft is ready. Read it
+before you rely on it. This page applied nothing, but the session that received the work
+may have changed files." instead of "Nothing has been applied.": the session that got
+the failure data has the worktree's files.
 
 ## A candidate
 

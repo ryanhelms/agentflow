@@ -993,6 +993,9 @@ show the version command and the command that probe runs. Package runners,
 interpreters and shells are never run, also with a version in the name (`python3.12`).
 `ai.harnesses.disabled` lists the harnesses agentflow ignores, and only you can take
 one off it: in Settings, or with `config set` or `config undo` in your own terminal.
+In your own `~/.agentflow` (or `~/.devflow`), only you can also add, change or remove
+a harness in `ai.harnesses.overrides`. An agent may change a display name, or offer a new harness
+that stays off until you switch it on.
 [AI harnesses](docs/harnesses.md) explains the states, the checks and the
 overrides. Adding or removing an override, or changing anything in it but `name` and
 `base_name`, is a loosening change, because it can change what agentflow runs: the Save
@@ -1386,7 +1389,11 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   and its arguments must be plain words or flags, never a path, host or URL.
   A settings save removes an ID from `ai.harnesses.disabled` only for a person: an
   agent's `config set` or `config undo` that would is refused (`needs_person`),
-  whatever token it holds.
+  whatever token it holds. The same holds in your own `~/.agentflow` or `~/.devflow` for adding,
+  changing or removing a harness in `ai.harnesses.overrides`; an agent may only change
+  display names, or add a new ID that the same save lists as disabled, with a bare
+  command name, plain arguments and no sign-in or credential field. A save that
+  would leave a `config.yml` that does not load is refused for everyone.
   [AI harnesses](docs/harnesses.md)
 - **AI sessions.** A session runs only in the worktree of the process that starts it,
   never in the primary checkout. It gets a listed environment without tokens, keys,

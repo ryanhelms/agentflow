@@ -143,7 +143,7 @@
         next.view = stateView(next);
         // The draft view's sentence says that nothing has been applied. That holds for the report's text, but a session
         // that received the work has the worktree's files, so a report it wrote does not say it.
-        if (next.state === "ready" && next.route.target !== "draft") next.view = {...next.view, detail: "The report is ready. Read it before you rely on it. This page applied nothing, but the session that received the work may have changed files: see where the work went, below."};
+        if (next.state === "ready" && next.route.target !== "draft") next.view = {...next.view, detail: "The draft is ready. Read it before you rely on it. This page applied nothing, but the session that received the work may have changed files: see where the work went, below."};
         next.title = titles[next.feature];
         items.push(next);
       }

@@ -90,8 +90,10 @@ nothing.
   ran under your allow rules, before the session began to ask first. …" or, when the page
   cannot tell, "This turn may have run under your allow rules. …".
 - A ready report that a session wrote does not read "Nothing has been applied.", as a
-  draft session's does. It reads "This page applied nothing, but the session that
-  received the work may have changed files: see where the work went, below."
+  draft session's does. It reads "The draft is ready. Read it before you rely on it. This
+  page applied nothing, but the session that received the work may have changed files:
+  see where the work went, below." The draft view says the same of a CI triage that a
+  session received.
 - **Show the session** opens that session in the stream view when the page lists it.
 - **Files the session changed** (CI triage only):
 
