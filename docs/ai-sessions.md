@@ -556,12 +556,13 @@ account's own agentflow home (`~/.agentflow`, found from your account, not from
 - The session limits and the time limits take the lower value.
 - Retention: the lower `keep_days` wins, and `keep_transcripts` off in either home
   wins, so sessions and transcripts can go sooner than the other home says.
-  `approval_window` is not taken from your own home yet: confirmations, such as the
-  one for `ai run` or `ai review`, use the window of the home the command runs with.
 - Only your session modes (`ai.sessions.modes`) apply: agentflow cannot tell which
   mode asks more, so the other home's modes are ignored.
 - A harness you turned off stays off.
 - Every autonomy level takes the lower one.
+- The confirmations of the `ai` commands themselves (`ai run`, `ai review` and the
+  rest) expire within your `approval_window` (5 minutes when you set none) when it
+  is shorter than the other home's. Other actions keep the other home's window.
 - Your `deny` and `ask` rules apply first. No `allow` rule applies, neither
   yours nor one in the other home, so a rule there cannot skip a request your
   settings ask about.
