@@ -78,10 +78,11 @@ created stays.
 | `creating` | the record is written; worktrees and sessions are being created |
 | `running` | the sessions run |
 | `ended` | every run ended; each has its diff |
-| `testing` | your test command runs, one worktree at a time; if that process stops without finishing, the compare is `ended` again |
+| `testing` | your test command runs, one worktree at a time; if that process stops without finishing, the compare is `ended` again. Removing its `testing.lock` does not end it: the record names the testing process, and the compare stays `testing` until that process ends or every run's time limit (your `test_timeout` now, plus a minute) has passed |
 | `done` | the tests ran |
 | `failed` | a worktree or the group start failed (see the code) |
 | `cancelled` | `ai cancel aic_...` cancelled the runs |
+| `invalid` | shown by status only: the record was changed, cannot be read, or names a worktree outside your `worktree.root` (see below); nothing acts on it |
 
 ## Diffs
 
@@ -194,7 +195,21 @@ a commit the removal would lose (`shallow_history`). Remove such a worktree your
 
 Discard, tests and cancel act only on what the compare made. A record whose run names
 any other worktree or branch (`compare.json` is in a folder a harness could write) is
-refused with `record_changed`, and nothing acts on it. Cancel and discard also reach a
+refused with `record_changed`, and nothing acts on it. So is a record that is not a
+regular file, or that agentflow cannot read. `ai discard` holds the testing lock while it removes,
+so no `ai compare test` starts meanwhile.
+
+Each run's worktree must also be exactly
+`<worktree.root>/<repository>/compare/<id>/<harness>-<id>` under your `worktree.root`
+as it is now. Otherwise the compare is refused with `outside_worktree_root`: status
+lists it `invalid`, and discard, tests and cancel refuse it. If you changed
+`worktree.root` after the compare started, set it back to discard the compare, or
+remove its worktrees yourself with `git worktree remove` and its branches with
+`git branch -D`.
+
+`ai compare status` lists every such record as `invalid` with its ID and code, and
+nothing from the file. A record that names another repository is listed only there. A
+record that names no repository it can read is listed in every repository. Cancel and discard also reach a
 session of the compare that a failed start launched but did not record.
 
 ## Events

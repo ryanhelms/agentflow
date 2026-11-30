@@ -19,6 +19,7 @@ import (
 	"github.com/ryanhelms/agentflow/internal/command"
 	"github.com/ryanhelms/agentflow/internal/command/commandtest"
 	"github.com/ryanhelms/agentflow/internal/command/ops"
+	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/gitx"
 )
 
@@ -205,6 +206,16 @@ func TestAICompareTestPersonOnly(t *testing.T) {
 	}
 }
 
+// compareRoot is the worktree.root compareFixture set.
+func compareRoot(t *testing.T, f *fixture) string {
+	t.Helper()
+	u, err := config.LoadUserAt(f.app.Home)
+	if err != nil || u.Worktree.Root == "" {
+		t.Fatalf("no worktree.root: %v", err)
+	}
+	return u.Worktree.Root
+}
+
 // endedCompare writes an ended compare of two runs whose worktrees exist,
 // as aicompare leaves one once both sessions ended.
 func endedCompare(t *testing.T, f *fixture) aicompare.ID {
@@ -220,7 +231,16 @@ func endedCompare(t *testing.T, f *fixture) aicompare.ID {
 	id := aicompare.ID("aic_00112233445566ff")
 	c := aicompare.Compare{ID: id, Common: common, From: f.dir, Base: strings.TrimSpace(head), State: aicompare.StateEnded,
 		StartedBy: aisession.Requester{Kind: aisession.RequesterPerson, Surface: aisession.SurfaceTerminal}}
-	root := filepath.Join(t.TempDir(), "repo", "compare", string(id))
+	// The runs sit where a compare of this repository puts them under the
+	// person's worktree.root (phase 11 P9.12).
+	if err := os.MkdirAll(compareRoot(t, f), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	wtRoot, err := filepath.EvalSymlinks(compareRoot(t, f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(wtRoot, filepath.Base(filepath.Dir(common)), "compare", string(id))
 	for _, h := range []string{"editor", "editor2"} {
 		wt := filepath.Join(root, h+"-"+string(id))
 		if _, err := plainGit(t.Context(), f.dir, "worktree", "add", "-q", "-b", "compare/"+string(id)+"/"+h, wt, c.Base); err != nil {
@@ -264,7 +284,7 @@ func TestForegroundCompareTestsAreAudited(t *testing.T) {
 		}
 	}
 	t.Setenv("PATH", bin) // a test binary's session PATH holds only temporary entries
-	cfg := "worktree:\n  root: " + t.TempDir() + "\nai:\n  compare:\n    test_command: faketest\n"
+	cfg := "worktree:\n  root: " + compareRoot(t, f) + "\nai:\n  compare:\n    test_command: faketest\n"
 	if err := os.WriteFile(filepath.Join(f.app.Home, "config.yml"), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +332,7 @@ func fileExists(p string) bool {
 // ai cancel takes a compare ID, through the same gate as a session's cancel.
 func TestAICancelTakesACompareID(t *testing.T) {
 	f, _ := compareFixture(t)
-	if err := os.WriteFile(filepath.Join(f.app.Home, "config.yml"), []byte("autonomy: {local: confirm}\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(f.app.Home, "config.yml"), []byte("autonomy: {local: confirm}\nworktree:\n  root: "+compareRoot(t, f)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	id := endedCompare(t, f)
@@ -408,5 +428,16 @@ func TestPrintCompareViewUnasked(t *testing.T) {
 		if strings.Count(out.String(), "Warning:") != 2 || !strings.Contains(out.String(), want) {
 			t.Errorf("want %q in:\n%s", want, out.String())
 		}
+	}
+}
+
+// An invalid record prints its ID, the state and the code, and nothing of
+// the file (phase 11 P9.11, P9.12).
+func TestCompareListInvalidRow(t *testing.T) {
+	var b strings.Builder
+	ops.PrintCompareList(&b, app.AICompareList{Compares: []aicompare.Compare{aicompare.Invalid("aic_0123456789abcdef", aicompare.CodeOutsideRoot)}})
+	want := "aic_0123456789abcdef  invalid   (outside_worktree_root)  nothing acts on it; agentflow ai compare status aic_0123456789abcdef says why\n"
+	if b.String() != want {
+		t.Errorf("got %q\nwant %q", b.String(), want)
 	}
 }
