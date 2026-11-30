@@ -1,0 +1,169 @@
+name: Agentflow promotion request
+run-name: "Promote ${{ inputs.head_branch }} @ ${{ inputs.head_sha }} to ${{ inputs.base_branch }} @ ${{ inputs.base_sha }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      head_branch:
+        description: Integration branch
+        required: true
+        type: string
+      head_sha:
+        description: Exact integration commit
+        required: true
+        type: string
+      base_branch:
+        description: Release branch
+        required: true
+        type: string
+      base_sha:
+        description: Exact release commit
+        required: true
+        type: string
+      bootstrap:
+        description: First promotion with no release-branch policy
+        required: true
+        type: boolean
+      ttl_seconds:
+        description: Seconds to allow for review
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: agentflow-promotion-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  HEAD_BRANCH: ${{ inputs.head_branch }}
+  HEAD_SHA: ${{ inputs.head_sha }}
+  BASE_BRANCH: ${{ inputs.base_branch }}
+  BASE_SHA: ${{ inputs.base_sha }}
+  BOOTSTRAP: ${{ inputs.bootstrap }}
+  TTL: ${{ inputs.ttl_seconds }}
+
+jobs:
+  preview:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    env:
+      REQUESTER_ID: ${{ vars.AGENTFLOW_PROMOTION_REQUESTER_ID }}
+    outputs:
+      deadline: ${{ steps.candidate.outputs.deadline }}
+      environment_id: ${{ steps.candidate.outputs.environment_id }}
+    steps:
+      - id: candidate
+        name: Verify and display the exact candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$REQUESTER_ID" =~ ^[1-9][0-9]*$ && "$REQUESTER_ID" == "$GITHUB_ACTOR_ID" ]]
+          [[ "$BASE_BRANCH" == main || "$BASE_BRANCH" == master ]]
+          [[ "$GITHUB_REF" == "refs/heads/$BASE_BRANCH" && "$GITHUB_SHA" == "$BASE_SHA" ]]
+          [[ "$HEAD_BRANCH" != "$BASE_BRANCH" && "$HEAD_BRANCH" != refs/heads/* ]]
+          [[ "$HEAD_BRANCH" =~ ^[A-Za-z0-9._/-]+$ ]]
+          git check-ref-format "refs/heads/$HEAD_BRANCH"
+          [[ "$HEAD_SHA" =~ ^[a-f0-9]{40}$ && "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$TTL" =~ ^[1-9][0-9]{0,4}$ && "$TTL" -le 86400 ]]
+          environment=$(gh api "repos/$GITHUB_REPOSITORY/environments/agentflow-promotion")
+          jq -e '
+            (.deployment_branch_policy.custom_branch_policies == true) and
+            any(.protection_rules[];
+              .type == "required_reviewers" and .prevent_self_review == true and (.reviewers | length > 0))
+          ' <<<"$environment" >/dev/null
+          environment_id=$(jq -er '.id | numbers | select(. > 0)' <<<"$environment")
+          policies=$(gh api "repos/$GITHUB_REPOSITORY/environments/agentflow-promotion/deployment-branch-policies")
+          jq -e --arg base "$BASE_BRANCH" '
+            (.total_count == (.branch_policies | length)) and
+            all(.branch_policies[]; .type == "branch" and (.name == "main" or .name == "master")) and
+            any(.branch_policies[]; .name == $base)
+          ' <<<"$policies" >/dev/null
+          head_path=$(jq -rn --arg branch "$HEAD_BRANCH" '$branch | @uri')
+          head=$(gh api "repos/$GITHUB_REPOSITORY/branches/$head_path" --jq '.commit.sha')
+          [[ "$head" == "$HEAD_SHA" ]]
+          base=$(gh api "repos/$GITHUB_REPOSITORY/branches/$BASE_BRANCH")
+          jq -e --arg sha "$BASE_SHA" '.protected == true and .commit.sha == $sha' <<<"$base" >/dev/null
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/trees/$BASE_SHA")
+          policy_tree=$(jq -er 'if .truncated == false then first(.tree[] | select(.path == ".agentflow") | .sha) // "" else error("incomplete tree") end' <<<"$tree")
+          policy_sha="$BASE_SHA"
+          has_config=false
+          if [[ -n "$policy_tree" ]]; then
+            children=$(gh api "repos/$GITHUB_REPOSITORY/git/trees/$policy_tree")
+            has_config=$(jq -er 'if .truncated == false then any(.tree[]; .path == "config.yml") | tostring else error("incomplete tree") end' <<<"$children")
+          fi
+          if [[ "$BOOTSTRAP" == true && "$has_config" == false ]]; then
+            policy_sha="$HEAD_SHA"
+          elif [[ "$BOOTSTRAP" != false || "$has_config" != true ]]; then
+            echo "::error::Bootstrap does not match the release branch configuration"
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/contents/.agentflow/config.yml?ref=$policy_sha" --jq '.content' |
+            base64 --decode |
+            ruby -ryaml -e 'p = YAML.safe_load(STDIN.read).fetch("policy", {}); exit(p["allow_agent_promotion"] == true && ![p.dig("max_autonomy", "remote"), p.dig("max_autonomy", "actions", "promote")].include?("suggest") ? 0 : 1)'
+          {
+            printf 'deadline=%s\n' "$(( $(date +%s) + TTL ))"
+            printf 'environment_id=%s\n' "$environment_id"
+          } >> "$GITHUB_OUTPUT"
+          {
+            printf 'Repository: %s\n\n' "$GITHUB_REPOSITORY"
+            printf 'Integration branch: <code>%s</code> at <code>%s</code>\n\n' "$HEAD_BRANCH" "$HEAD_SHA"
+            printf 'Release branch: <code>%s</code> at <code>%s</code>\n\n' "$BASE_BRANCH" "$BASE_SHA"
+            printf 'First promotion: %s\n\n' "$BOOTSTRAP"
+            printf 'Title: chore(release): promote %s to %s\n\n' "$HEAD_BRANCH" "$BASE_BRANCH"
+            printf 'Body: Promotes the approved integration commit. A developer must merge this PR with a merge commit.\n\n'
+            printf '[Compare these commits](https://github.com/%s/compare/%s...%s)\n' "$GITHUB_REPOSITORY" "$BASE_SHA" "$HEAD_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  open:
+    if: github.run_attempt == 1
+    needs: preview
+    runs-on: ubuntu-latest
+    environment: agentflow-promotion
+    steps:
+      - name: Verify GitHub recorded approval for this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENVIRONMENT_ID: ${{ needs.preview.outputs.environment_id }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/approvals" |
+            jq -e --arg actor "$GITHUB_ACTOR_ID" --arg environment "$ENVIRONMENT_ID" '
+              any(.[]; .state == "approved" and .user.type == "User" and .user.id != null and
+                (.user.id | tostring) != $actor and
+                any(.environments[]; (.id | tostring) == $environment and .name == "agentflow-promotion"))
+            ' >/dev/null
+      - name: Open only the approved pull request
+        env:
+          GH_TOKEN: ${{ secrets.AGENTFLOW_PROMOTION_TOKEN }}
+          DEADLINE: ${{ needs.preview.outputs.deadline }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?configure the protected environment credential}"
+          [[ "$DEADLINE" =~ ^[0-9]+$ && "$(date +%s)" -lt "$DEADLINE" ]]
+          head_path=$(jq -rn --arg branch "$HEAD_BRANCH" '$branch | @uri')
+          head=$(gh api "repos/$GITHUB_REPOSITORY/branches/$head_path" --jq '.commit.sha')
+          base=$(gh api "repos/$GITHUB_REPOSITORY/branches/$BASE_BRANCH" --jq '.commit.sha')
+          [[ "$head" == "$HEAD_SHA" && "$base" == "$BASE_SHA" ]] || {
+            echo "::error::A candidate branch moved. Request a new review."
+            exit 1
+          }
+          pr=$(gh api --method POST "repos/$GITHUB_REPOSITORY/pulls" \
+            -f "head=$HEAD_BRANCH" -f "base=$BASE_BRANCH" \
+            -f "title=chore(release): promote $HEAD_BRANCH to $BASE_BRANCH" \
+            -f "body=Promotes the approved integration commit. A developer must merge this PR with a merge commit.")
+          if ! jq -e --arg head "$HEAD_SHA" --arg base "$BASE_SHA" --arg repo "$GITHUB_REPOSITORY" \
+            --arg from "$HEAD_BRANCH" --arg to "$BASE_BRANCH" '
+              .head.sha == $head and .base.sha == $base and .head.ref == $from and .base.ref == $to and
+              (.head.repo.full_name | ascii_downcase) == ($repo | ascii_downcase) and
+              (.base.repo.full_name | ascii_downcase) == ($repo | ascii_downcase)
+            ' <<<"$pr" >/dev/null; then
+            number=$(jq -er '.number' <<<"$pr")
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -f state=closed >/dev/null
+            echo "::error::A candidate branch moved during creation. The pull request was closed."
+            exit 1
+          fi
+          jq -r '.html_url' <<<"$pr" >> "$GITHUB_STEP_SUMMARY"

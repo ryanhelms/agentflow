@@ -44,19 +44,15 @@ func TestGateConfirmFlow(t *testing.T) {
 func TestForbidden(t *testing.T) {
 	prot := config.DefaultProtected
 	cases := map[string]bool{
-		"agentflow promote --approve op_test":               true,
-		"agentflow promote --from develop -approve=op_test": true,
-		"agentflow promote --confirm-token op_test":         false,
-		"agentflow promote --dry-run":                       false,
-		"git push --force origin PLAT-1-x":                  true,
-		"git push -f":                                       true,
-		"git push origin +PLAT-1:PLAT-1":                    true,
-		"git push origin --delete PLAT-1-x":                 true,
-		"gh pr merge 12 --squash":                           true,
-		"git push origin main":                              true,
-		"git push origin HEAD:release/1.2":                  true,
-		"git push -u origin PLAT-1-gpu-quota":               false,
-		"git status && git log --oneline":                   false,
+		"git push --force origin PLAT-1-x":    true,
+		"git push -f":                         true,
+		"git push origin +PLAT-1:PLAT-1":      true,
+		"git push origin --delete PLAT-1-x":   true,
+		"gh pr merge 12 --squash":             true,
+		"git push origin main":                true,
+		"git push origin HEAD:release/1.2":    true,
+		"git push -u origin PLAT-1-gpu-quota": false,
+		"git status && git log --oneline":     false,
 	}
 	for cmd, want := range cases {
 		if got := Forbidden(cmd, prot, "PLAT-1-gpu-quota") != ""; got != want {

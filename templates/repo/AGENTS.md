@@ -28,11 +28,8 @@ selected provider. An omitted provider or `none` disables the role.
      the remote release policy, use `agentflow promote` to request the PR. If the
      release branch has no configuration, Agentflow instead verifies the opt-in
      on the remote integration revision and offers a bootstrap request.
-     Show the exact plan and the returned `--approve` command to the user.
-     The user must approve in a standalone terminal. For a bootstrap, the user
-     must use `--bootstrap` and type the requested phrase. Once the user approves,
-     repeat the original command with `--confirm-token OP_ID`. The user merges the
-     release PR.
+     Show the exact plan and GitHub Actions URL to the user. The user approves the
+     protected environment and merges the resulting release PR.
 - Work only in this repository. Never close, create, merge, push or otherwise change
   another repository, with `gh -R`, `git -C`, `cd` or any other route; reading it is
   fine. The pre-bash, pre-commit and pre-push hooks refuse such commands. Hand the work

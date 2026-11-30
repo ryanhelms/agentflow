@@ -192,7 +192,7 @@ func (a *App) promotionResult(ctx context.Context, from, to string, dryRun bool)
 }
 
 // Promote previews or opens a release pull request. An agent uses the
-// repository's opt-in and a separately approved operation ID.
+// repository's opt-in to request approval through GitHub Actions.
 func (a *App) Promote(ctx context.Context, from, to string, dryRun bool, token string, gh worktree.GH) (any, error) {
 	res, err := a.promotionResult(ctx, from, to, dryRun)
 	if err != nil {

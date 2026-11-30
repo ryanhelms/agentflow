@@ -489,7 +489,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Start an AI session in a new worktree of a listed repository (always confirmed first) | `agentflow delegate --repo NAME --harness ID TASK` | `agentflow_delegate` with `harness` |
 | Preview the develop → main release PR | `agentflow promote --dry-run` | – |
 | Open the develop → main release PR from a standalone terminal | `agentflow promote` | – |
-| Request a release PR from an agent session with repository opt-in | `agentflow promote`, then `agentflow promote --confirm-token OP_ID` after developer approval | [Approval and first-promotion bootstrap](docs/worktrees.md#agent-requested-promotion-prs) |
+| Request a release PR from an agent session with repository opt-in | `agentflow promote`, then approve the exact request in GitHub Actions | [Approval and first-promotion bootstrap](docs/worktrees.md#agent-requested-promotion-prs) |
 | See the ticket context | `agentflow context` | loaded automatically at session start |
 | Track acceptance criteria | `agentflow ac`, `agentflow ac done ITEM --evidence SHA`, `agentflow ac undo ITEM`, [`agentflow ac --ai`](#draft-a-commit-pr-or-criteria-check-with---ai) | `/agentflow:ac` |
 | Check for scope drift | `agentflow scope` | `/agentflow:scope` |
@@ -1644,30 +1644,14 @@ agentflow offers other repos.
 > CI also runs on pushes to `develop`, and the coordinator merges them there. Releases
 > still come only from `main`.
 
-- **Phase-gate auto-promotion.** When a phase passes its gate, the coordinator tags the
-  `develop` commit `develop-pN`. The `auto-promote` workflow
-  ([.github/workflows/auto-promote.yml](.github/workflows/auto-promote.yml)) then merges
-  that commit into `main` with a merge commit, `chore(release): promote develop to main
-  (develop-pN)`, and dispatches the release workflow. It does nothing, and fails with an
-  error, unless all of these hold:
-  - the commit is on `develop`;
-  - `ci` passed on a push to `develop` for exactly that commit (it waits up to 30 minutes);
-  - no commit since `main` is breaking (`!` or a `BREAKING CHANGE:` footer); the owner
-    promotes breaking changes by hand with `agentflow promote`;
-  - `main` has nothing `develop` lacks except `chore(release): vX.Y.Z` commits and earlier
-    promotion merges;
-  - the commit merges into `main` without conflicts. `develop` never edits `CHANGELOG.md`,
-    the README version marker or the plugin manifest versions, which only releases change.
-
-  Try it without merging:
+- **Promotion preview.** The [auto-promote workflow](.github/workflows/auto-promote.yml)
+  checks a candidate without changing any remote refs. It verifies the exact
+  `develop` commit passed CI, checks the release history, and previews the merge
+  and next version. The owner merges the release PR into `main`.
 
   ```bash
-  gh workflow run auto-promote.yml -f ref=develop-p1 -f dry_run=true
+  gh workflow run auto-promote.yml -f ref=develop-p11
   ```
-
-  The dry run runs every check and prints the commits it would merge and the version the
-  release would get. To stop auto-promotion, disable the `auto-promote` workflow in the
-  Actions tab, or stop pushing `develop-p*` tags. Nothing needs deleting.
 
 - **Single branch.** Every push to `main` derives the next version from the commit types
   since the last `vX.Y.Z` tag (`bin/next-version.sh`). The release workflow generates the

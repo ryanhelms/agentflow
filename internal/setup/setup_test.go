@@ -308,7 +308,7 @@ func TestRefreshAgentInstructionsUpdatesPromotionGuidance(t *testing.T) {
 	got := string(data)
 	if err != nil || !strings.HasPrefix(got, before) || !strings.HasSuffix(got, after) ||
 		strings.Contains(got, obsolete) || !strings.Contains(got, "`policy.allow_agent_promotion`") ||
-		!strings.Contains(got, "`--bootstrap`") || !strings.Contains(got, "The user merges") {
+		!strings.Contains(got, "GitHub Actions URL") || !strings.Contains(got, "protected environment and merges") {
 		t.Fatalf("refreshed promotion guidance: %v\n%s", err, data)
 	}
 }

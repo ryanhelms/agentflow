@@ -54,8 +54,8 @@ Work
                                  session there, or a new one in its checkout; --harness starts
                                  an AI session over ACP in a new worktree there (always asks)
                                  finish merged worktrees; report dirty, unpushed, stale and orphaned ones
-  promote [--from develop] [--to main] [--dry-run] [--yes] [--approve ID [--bootstrap] | --confirm-token ID]
-                                 preview or open a release PR; agents require repository opt-in and developer approval
+  promote [--from develop] [--to main] [--dry-run] [--yes]
+                                 preview or open a release PR; agent requests require repository opt-in and GitHub approval
   context [KEY]                  ticket bundle for the current branch
   ac [list] [KEY] [--json]       acceptance criteria checklist with local done state
   ac --ai [KEY]                  draft criteria checks against the branch; asks before each tick

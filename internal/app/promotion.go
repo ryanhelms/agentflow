@@ -5,9 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
+	"regexp"
+	"strconv"
 	"strings"
-	"unicode"
+	"time"
 
 	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/gh"
@@ -25,13 +26,21 @@ type PromotionPlan struct {
 	Bootstrap bool   `json:"bootstrap,omitempty"`
 }
 
-type promotionReview struct {
-	Approval policy.Approval `json:"approval"`
-	Summary  PromotionPlan   `json:"summary"`
+type PromotionRequest struct {
+	Status string        `json:"status"`
+	Plan   PromotionPlan `json:"summary"`
+	RunID  int64         `json:"run_id"`
+	URL    string        `json:"url"`
 }
 
+const promotionWorkflow = "agentflow-promotion.yml"
+
+const agentPromotionBody = "Promotes the approved integration commit. A developer must merge this PR with a merge commit."
+
+var promotionBranch = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+
 func (a *App) promotionPlan(ctx context.Context, res PromoteResult) (PromotionPlan, *gh.Client, *policy.Gate, error) {
-	plan := PromotionPlan{PromoteResult: res, Body: promoteBody}
+	plan := PromotionPlan{PromoteResult: res, Body: agentPromotionBody}
 	local, _, err := config.LoadRepoCore(a.Repo.Dir)
 	if err != nil {
 		return plan, nil, nil, err
@@ -39,13 +48,11 @@ func (a *App) promotionPlan(ctx context.Context, res PromoteResult) (PromotionPl
 	if !local.Policy.AllowAgentPromotion {
 		return plan, nil, nil, errors.New("policy.allow_agent_promotion is disabled in this checkout")
 	}
-	if !slices.Contains(policy.ReleaseBranches, res.Base) {
+	if res.Base != "main" && res.Base != "master" {
 		return plan, nil, nil, errors.New("agent promotion must target main or master, where only a person can merge")
 	}
 	for _, branch := range []string{res.Head, res.Base} {
-		if strings.HasPrefix(branch, "refs/heads/") || strings.ContainsFunc(branch, func(r rune) bool {
-			return unicode.IsControl(r) || unicode.In(r, unicode.Cf)
-		}) {
+		if strings.HasPrefix(branch, "refs/heads/") || !promotionBranch.MatchString(branch) {
 			return plan, nil, nil, fmt.Errorf("invalid promotion branch %q", branch)
 		}
 		if _, err := a.Repo.Git(ctx, "check-ref-format", "refs/heads/"+branch); err != nil {
@@ -125,91 +132,53 @@ func (p *PromotionPlan) reviewedPolicy(ctx context.Context, client *gh.Client) (
 	return reviewed, nil
 }
 
-func (a *App) agentPromotion(ctx context.Context, res PromoteResult, id string) (any, error) {
+func (a *App) agentPromotion(ctx context.Context, res PromoteResult, token string) (any, error) {
+	if token != "" {
+		return nil, errors.New("local approval tokens cannot authorize agent promotions; review the request in GitHub Actions")
+	}
 	plan, client, gate, err := a.promotionPlan(ctx, res)
 	if err != nil {
 		return nil, err
+	}
+	if policy.IsSessionClient(gate.Client) {
+		return nil, policy.ErrSessionReadOnly
+	}
+	rule := gate.Explain(policy.Remote, "promote", nil, true)
+	if rule.Level == config.Suggest {
+		d := policy.Decision{Outcome: policy.SuggestOnly, Policy: &rule, Reason: "policy limits agent promotion requests to suggestions"}
+		return PendingDecision(gate, d, plan, nil), nil
+	}
+	if gate.PreviewOnly {
+		d := policy.Decision{Outcome: policy.Prepared, Policy: &rule, Reason: "informational preview only"}
+		return PendingDecision(gate, d, plan, nil), nil
 	}
 	existing, err := client.PRForBranches(ctx, plan.Repository, plan.Head, plan.Base)
 	if err != nil {
 		return nil, err
 	}
 	if existing != nil {
+		if existing.HTMLURL == "" || existing.Head.SHA != plan.HeadSHA || existing.Base.SHA != plan.BaseSHA {
+			return nil, errors.New("existing promotion pull request does not match the exact candidate")
+		}
 		res.URL, res.Exists = existing.HTMLURL, true
 		return res, nil
 	}
-	d, err := gate.CheckPromotion(plan, id)
-	if err != nil {
-		return nil, err
-	}
-	if p := PendingDecision(gate, d, plan, nil); p != nil {
-		if p.Approval != nil {
-			command := "agentflow promote --from " + shellQuote(plan.Head) + " --to " + shellQuote(plan.Base)
-			flag := " --approve "
-			if p.Approval.State == "approved" {
-				flag = " --confirm-token "
-			}
-			command += flag + shellQuote(p.Approval.OperationID)
-			if plan.Bootstrap && p.Approval.State == "pending" {
-				command += " --bootstrap"
-			}
-			p.Commands = []string{command}
-		}
-		return p, nil
-	}
-	if err := plan.recheck(ctx, client); err != nil {
-		return nil, err
-	}
-	pr, err := client.CreatePR(ctx, plan.Repository, plan.Title, plan.Body, plan.Head, plan.Base, false)
-	if err == nil && (pr.HTMLURL == "" || pr.Head.Ref != plan.Head || pr.Head.SHA != plan.HeadSHA || pr.Base.Ref != plan.Base || pr.Base.SHA != plan.BaseSHA) {
-		err = fmt.Errorf("github returned a pull request with an unverified revision (%q); review it before merging", pr.HTMLURL)
-	}
+	runID, err := client.WorkflowDispatch(ctx, plan.Repository, promotionWorkflow, plan.Base, map[string]string{
+		"head_branch": plan.Head,
+		"head_sha":    plan.HeadSHA,
+		"base_branch": plan.Base,
+		"base_sha":    plan.BaseSHA,
+		"bootstrap":   strconv.FormatBool(plan.Bootstrap),
+		"ttl_seconds": strconv.FormatInt(int64(min(rule.Window, 24*time.Hour)/time.Second), 10),
+	})
 	a.audit(policy.Remote, "promote", plan, err)
 	if err != nil {
 		return nil, err
 	}
-	res.URL = pr.HTMLURL
-	return res, nil
-}
-
-// GitHub creates the PR from mutable branch names. Check both refs immediately
-// before the request and verify the revisions in its response.
-func (p PromotionPlan) recheck(ctx context.Context, cli *gh.Client) error {
-	for _, ref := range []struct{ branch, sha string }{{p.Head, p.HeadSHA}, {p.Base, p.BaseSHA}} {
-		sha, err := cli.BranchSHA(ctx, p.Repository, ref.branch)
-		if err != nil {
-			return err
-		}
-		if sha != ref.sha {
-			return fmt.Errorf("promotion branch %q changed; request a new approval", ref.branch)
-		}
-	}
-	return nil
-}
-
-// ReviewAgentPromotion checks a standing request or records the decision made
-// by the developer after the CLI showed that exact plan.
-func (a *App) ReviewAgentPromotion(ctx context.Context, from, to, id, decision string, bootstrap bool) (any, error) {
-	if name := AgentEnvironment(); name != "" {
-		return nil, fmt.Errorf("promotion review requires a developer terminal (%s is set)", name)
-	}
-	res, err := a.promotionResult(ctx, from, to, false)
-	if err != nil {
-		return nil, err
-	}
-	plan, _, gate, err := a.promotionPlan(ctx, res)
-	if err != nil {
-		return nil, err
-	}
-	if plan.Bootstrap != bootstrap {
-		if plan.Bootstrap {
-			return nil, errors.New("the release branch has no repository policy; review this request with --bootstrap")
-		}
-		return nil, errors.New("--bootstrap requires a release branch without a repository policy")
-	}
-	review, err := gate.ReviewPromotion(id, plan, decision)
-	if err != nil {
-		return nil, err
-	}
-	return promotionReview{Approval: review, Summary: plan}, nil
+	return PromotionRequest{
+		Status: "awaiting_approval",
+		Plan:   plan,
+		RunID:  runID,
+		URL:    fmt.Sprintf("https://github.com/%s/actions/runs/%d", plan.Repository, runID),
+	}, nil
 }

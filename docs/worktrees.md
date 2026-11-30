@@ -4,12 +4,10 @@ Each task gets one GitHub issue, one linked Git worktree and one pull request in
 integration branch (`develop`). A coordinator merges the PR. The worktree and its branches
 are removed after the merge. `main` only receives release promotions.
 
-The agentflow repository itself uses a `develop` integration branch while the ACP platform
-program runs ([plans/acp-platform/](plans/acp-platform/)). Program PRs target `develop`,
-only the coordinator merges them. At a passing phase gate the coordinator tags the
-`develop` commit `develop-pN`, and the `auto-promote` workflow merges it into `main` and
-releases it if CI passed and nothing is breaking. Breaking changes still wait for the owner
-to run `agentflow promote`.
+The agentflow repository uses `develop` as its integration branch. Program PRs
+target `develop`, where the coordinator merges them. Phase tags such as
+`develop-p11` are checkpoints. The owner merges a release PR into `main` after
+reviewing its exact contents.
 
 ## The lifecycle
 
@@ -186,56 +184,50 @@ than `CODEX_HOME`.
 
 ### Agent-requested promotion PRs
 
-The repository policy `allow_agent_promotion` is off by default. For the regular
-workflow, enable it in `.agentflow/config.yml` in both the checkout and the target
-release branch. `agentflow init --guidance-only` refreshes the managed instructions in
-an existing repository's `AGENTS.md`.
+The repository policy `allow_agent_promotion` is off by default. An owner can enable
+it in `.agentflow/config.yml` in both the checkout and the release branch:
 
 ```yaml
 policy:
   allow_agent_promotion: true
 ```
 
-This route supports same-repository promotions into `main` or `master` on GitHub.com.
-Both branches must be protected by the checkout and release policies. Any applicable
-`suggest` ceiling still stops the write, and an `auto` ceiling still requires a
-developer's approval for this operation.
+This supports same-repository promotions into `main` or `master` on GitHub.com.
+Both branches must be protected in the checkout and remote policy. A `suggest`
+ceiling prevents the request. The owner installs the
+[Agentflow promotion workflow](../.github/workflows/agentflow-promotion.yml) on the
+release branch and the repository's default branch before enabling the feature.
 
-1. The agent runs `agentflow promote --from develop --to main` and gets an operation ID
-   and a command for the developer.
-2. The developer runs `agentflow promote --from develop --to main --approve OP_ID` in a
-   standalone terminal. Agentflow displays the repository, branches, commit IDs, title,
-   and body. Answer `y` to approve, or `n` to decline. Agent input and `--yes` cannot
-   supply this decision.
-3. The agent runs `agentflow promote --from develop --to main --confirm-token OP_ID`
-   before the approval expires. The ID can authorize one creation request. If either
-   branch changed, request a fresh approval. The developer still reviews and merges
-   the release PR.
+- Create the `agentflow-promotion` GitHub Actions environment. Require designated
+  human reviewers, enable **Prevent self-review**, disable administrator bypass,
+  and allow only the exact release branch names as branch deployment policies.
+- Keep the owner sign-in outside the agent's execution environment. Use a separate,
+  repository-scoped GitHub App identity for agent requests with Actions write and
+  Contents read. Keep its permissions limited to the repositories and workflows
+  whose agent dispatch has been reviewed. Set the repository variable
+  `AGENTFLOW_PROMOTION_REQUESTER_ID` to the GitHub actor ID of that identity.
+- Store the PR creation credential only as the environment secret
+  `AGENTFLOW_PROMOTION_TOKEN`. It needs Pull requests write and Contents read.
+  Protect the release branch and release tags on GitHub with no agent bypass. Only
+  the developer merges the PR. If a release workflow needs to write version tags
+  or a release metadata commit, give that specific trusted publisher the necessary
+  access after a human merge.
+- Ensure every other workflow the agent can dispatch is safe for that identity.
+  Preserve the approved release branch and workflow definitions through GitHub
+  rules, including during the first promotion.
 
-#### First promotion into a release branch without configuration
+The agent runs `agentflow promote --from develop --to main` and gives the developer
+the returned GitHub Actions URL. The developer reviews the repository, both commits
+and their comparison in the run before approving the protected environment. The job
+opens the PR using the environment credential after approval and rechecks both
+branches. If either branch moves before creation, request a new approval. If the
+creation response returns a different revision, the job attempts to close the PR and
+fails. The developer reviews the resulting PR and merges it with a merge commit.
 
-When the release commit has no `.agentflow/config.yml`, Agentflow can offer a
-bootstrap request. It verifies the file is absent in the exact remote release
-commit's Git tree and reads the opt-in and protected-branch policy from the exact
-remote integration commit. The checkout must also opt in. A configuration file
-that omits or disables the setting, or whose contents cannot be verified, blocks
-the bootstrap.
-
-The developer runs the returned `agentflow promote --from develop --to main
---approve OP_ID --bootstrap` command in a standalone terminal. After reviewing the
-repository, branches, both revisions, title, and body, type `bootstrap OP_ID` with
-that request's operation ID. A plain `y` or `--yes` cannot authorize it. The
-authorization lets the agent create that single PR using `--confirm-token OP_ID`.
-The developer still reviews and merges it. Once the release branch receives the
-configuration, later requests use the regular approval flow.
-
-GitHub creates a PR using branch names. Agentflow checks both revisions immediately
-before creation and checks the response. If a branch moves during creation and the
-response differs from the approved revisions, Agentflow reports the PR URL for manual
-review.
-
-`AGENTFLOW_ALLOW_PROMOTE` is no longer a CLI override for opening a release PR from an
-agent environment.
+If the exact release commit has no repository configuration, the workflow treats
+the request as a first promotion and also checks the remote integration commit opts
+in. The developer sees that status in the run summary. The workflow and protected
+environment still have to exist before any agent request.
 
 ## Enforcement with local hooks
 
