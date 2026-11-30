@@ -179,3 +179,22 @@ Each item has an assertion in a browser test, named in the last column.
 | R.6 | The Settings "Review and save" dialog is not audited. | **deferred** to the last pull request: the matrix needs a demo state with the dialog open. |
 | R.7 | The Timeline hint writes "agentflow" where the page writes "Agentflow". | **deferred** to the last pull request, with the written review of the Overview page. |
 | R.8 | The picker's heading sits close to the list. | **deferred** to the last pull request, with the written review of the picker. |
+
+## From the design review of #301
+
+| # | Finding | State |
+| --- | --- | --- |
+| S.1 | P9.1 and P9.2 were fixed in the sessions stream only. The delegated session's stream has its own renderer. | **fixed**: it draws the agent's words as the sessions page does, and its hint says the same. `ai-delegate/ai-delegate-test.js` asserts it. |
+| S.2 | A turn's prompt was a plain box, while the hint said every other line is Agentflow's. | **fixed**: a prompt stands in a box that says who wrote it; an agent's prompt has the agent's dashed line; the hint names prompts. `ai/ai-phase11-test.js`. |
+| S.3 | P8.5: the command's marks missed a text that starts with "-", and marked "commit" for a text "it". | **fixed**: a word is marked when it is one of the model's texts, whole, or `KEY=TEXT` with one. The sentence under the box says that other words can carry the model's text too. The console is not told which words the model wrote. `ai-draft/ai-draft-test.js`. |
+| S.4 | One sentence went to a status line and to the announcer (the late cancel, the dropped turn). | **fixed**: the status line says it, once. The assertions moved to the status line. |
+| S.5 | "Keep it running" forgot that a cancel was sent; the second question did not say why it was asked. | **fixed**: the offer stays, and the question starts "The first cancel has not stopped it." |
+| S.6 | "Asked first: Yes" for a run that never started. | **fixed**: "Did not start". |
+| S.7 | `dir="auto"` on a block heading right-aligned a right-to-left name. | **fixed**: the direction is on the name's own inline element. |
+| S.8 | The "Invalid record" tag had 4.49:1 in the dark theme. | **fixed**: the dark theme's `--bad` is lighter (4.6:1 or more as tag text on every dark surface). |
+| S.9 | Two right-to-left folders in a row were drawn swapped in the picker. | **fixed** in the picker: each folder is isolated. **Deferred** for paths elsewhere, which are set as one text in many places. |
+| S.10 | Every terminal sign-in method said the same line, and a broken one no longer said so. | **fixed**: a method whose command broke a rule says so, then points to the command above. |
+| S.11 | The left-out files list was a Tab stop below 38 rem, where it does not scroll. | **fixed**; not asserted, because the fixture has four files and the list scrolls from six. |
+| S.12 | Names inside sentences, such as the "Send to NAME" button. | **deferred**, as P9.3 says. |
+| S.13 | CI: Chrome's first start took the fixture's whole 30 s, so opening the tab failed. | **changed**: Chrome's start has its own allowance of 90 s, apart from the fixture's limit, and the test takes the page Chrome already has instead of making a tab. Not reproduced locally. |
+

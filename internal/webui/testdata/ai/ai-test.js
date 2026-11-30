@@ -184,7 +184,10 @@
     check(!filters.hasAttribute("action") && !filters.hasAttribute("method") && !filters.hasAttribute("target") && fields.every(node => !node.name && !node.hasAttribute("form"))
       && !page.querySelector("button:not([type=button]), input[type=submit], input[type=image], [formaction], button[form]"),"a form or a control of the page can submit");
     check(![...page.querySelectorAll("button")].some(node => /^(start|run|resume|delete|remove)\b|new session/i.test(node.textContent)),"the page has a control that starts, runs, resumes or deletes");
-    const address = location.href, requests = performance.getEntriesByType("resource").length;
+    // Only the page's own requests count. A request of this test to the fixture, or the event stream connecting
+    // again, can finish during the wait below and is no request of the filters (that made this check flaky).
+    const made = () => performance.getEntriesByType("resource").filter(item => !item.name.includes("/fixture/") && !item.name.includes("/api/events")).map(item => item.name);
+    const address = location.href, requests = made().length;
     for (const node of fields.filter(node => node.tagName === "SELECT")) {
       node.selectedIndex = node.options.length - 1;
       node.dispatchEvent(new Event("change",{bubbles:true}));
@@ -196,7 +199,7 @@
     byID("ai-history-reset").click();
     await new Promise(resolve => setTimeout(resolve,700));
     byID("live-announcer").textContent = "";
-    check(location.href === address && performance.getEntriesByType("resource").length === requests && (await sent()).length === 0,"operating the filters changed the address or made a request");
+    check(location.href === address && made().length === requests && (await sent()).length === 0,"operating the filters changed the address or made a request: " + location.href + " | " + made().slice(requests).join(" "));
 
     // Sessions that arrive live are announced, the waiting requests first.
     await post("emit",snapshot(3,[entry(state([running(),finished,failed]))]));
@@ -219,7 +222,7 @@
     const facts = byID("ai-session-facts").textContent;
     check(facts.includes("An agent (claude)") && facts.includes("Everything except reading inside the worktree asks you first") && facts.includes("~/wt/one") && facts.includes("issue-1")
       && byID("ai-session-details").textContent.includes(id(1)) && byID("ai-session-details").textContent.includes("Claude Agent (claude-acp)") && byID("ai-session-details").textContent.includes("uses your sign-in"),"the session facts are wrong: " + facts);
-    check(byID("ai-prompt-body").textContent === "Add a greeting.\n<b>bold</b>" && byID("ai-plan-count").textContent === "1 of 3 done" && byID("ai-plan-list").children.length === 3
+    check(byID("ai-prompt-body").querySelector(".ai-prompt-text").textContent === "Add a greeting.\n<b>bold</b>" && byID("ai-prompt-body").querySelector(".ai-prompt-by").textContent.startsWith("An agent wrote this prompt.") && byID("ai-plan-count").textContent === "1 of 3 done" && byID("ai-plan-list").children.length === 3
       && byID("ai-plan-list").children[1].textContent === "In progressChange <i>Hello</i>High priority" && byID("ai-plan-list").children[1].dataset.state === "in_progress","the prompt or the plan is wrong: " + byID("ai-plan-list").textContent);
     const totals = byID("ai-totals").textContent;
     check(totals.includes("45,200 of 200,000 tokens") && totals.includes("0.42 USD, reported by the harness. Agentflow does not check it.") && totals.includes("3 asked you · 1 allowed · 0 rejected") && totals.includes("1 tool call ran without asking you."),"the totals are wrong: " + totals);
@@ -524,7 +527,7 @@
     await until(() => row(1).querySelector(".ai-row-asks").textContent === "1 request waits for your answer","the list did not follow the stream");
     check(row(2).getAttribute("aria-current") === "true" && byID("ai-session-name").textContent === "Gemini CLI" && cards().length === 0 && byID("ai-nav-count").textContent === "1","an update changed the reader's session");
     row(3).click();
-    check(byID("ai-session-state").textContent === "Failed" && byID("ai-session-detail").textContent.includes("needs a sign-in") && !byID("ai-items-none").hidden && byID("ai-prompt-body").textContent === "x","the failed session is wrong");
+    check(byID("ai-session-state").textContent === "Failed" && byID("ai-session-detail").textContent.includes("needs a sign-in") && !byID("ai-items-none").hidden && byID("ai-prompt-body").querySelector(".ai-prompt-text").textContent === "x","the failed session is wrong");
 
     // A session that is gone leaves the page without taking focus with it.
     byID("ai-session-title").focus();

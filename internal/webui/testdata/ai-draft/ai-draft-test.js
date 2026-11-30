@@ -277,7 +277,7 @@
       && cards[0].querySelector(".ai-said-label").textContent.startsWith("Written by the model.") && cards[0].querySelector(".ai-draft-warnings").textContent.includes("has a link"),"the model's words are not shown as its own text: " + cards[0].textContent.slice(0,300));
     check(command.textContent === "agentflow commit --prepare -m " + message.split("'").map(piece => "'" + piece + "'").join("\"'\"") && command.children.length === 1 && command.firstElementChild.className === "ai-draft-model" && command.firstElementChild.children.length === 0
       && command.firstElementChild.textContent === message.split("'").map(piece => "'" + piece + "'").join("\"'\"") && getComputedStyle(command.firstElementChild).textDecorationStyle === "dashed"
-      && command.closest(".ai-draft-candidate").querySelector(".ai-draft-model-note").textContent.startsWith("The parts with a dashed underline are the model's words.") && !command.closest(".ai-said")
+      && command.closest(".ai-draft-candidate").querySelector(".ai-draft-model-note").textContent === "A dashed underline marks a word that is one of the model's texts above. Other words can carry the model's text too: read the whole command before you run it." && !command.closest(".ai-said")
       && [...cards[0].querySelectorAll("button")].map(node => node.textContent).join() === "Copy text,Copy command" && cards[0].textContent.includes("run it in bash, zsh or fish")
       && cards[0].textContent.includes("This command only prepares: it shows what it would do and changes nothing. This page runs nothing.") && !cards[0].textContent.includes("as it always does"),"the command to copy is wrong: " + command.textContent);
     // On Windows no line is safe to paste: the text can be copied, the command cannot.
@@ -383,6 +383,21 @@
     // The page sent only the three requests, and nothing made the model's or the repository's text an element.
     check((await drafted()).every(item => item.route === "draft" || item.route === "confirm") && (await drafted("confirm")).length === 2 && (await others()).length === 1 && (await others())[0].route === "cancel","the page sent another request");
     check(inert(),"untrusted text became part of the page");
+
+    // P8.5: which words of a command are marked as the model's. A text that starts with "-" is marked, a short text does
+    // not mark a word it is only part of ("it" in "commit"), and the sentence never claims that every word is marked.
+    const body_ = "- reject them first --yes";
+    const flagged = record(9,"pr","ready",{ended_at:at(0),draft:{session:id(9),feature:"pr",state:"ready",finished:at(0),note:"x",candidates:[
+      {operation:"pr.prepare",tool:"agentflow_pr_prepare",input:null,cli:["agentflow","commit","--prepare","--title","it","--body",body_],fields:[{name:"title",label:"Title",value:"it"},{name:"body",label:"Body",value:body_}]},
+      {operation:"commit.prepare",tool:"agentflow_commit_prepare",input:null,cli:["agentflow","commit","--prepare","-m","other words"],fields:[{name:"message",label:"Message",value:"a text the command does not carry whole"}]}]}});
+    await post("emit",delta(40,"ai.draft.finished",[entry(state([flagged]))]));
+    await until(() => rows().length === 1 && Boolean(row(9)),"the last draft did not arrive");
+    row(9).click();
+    await until(() => byID("ai-draft-item-body").querySelectorAll(".ai-draft-command code").length === 2,"its commands did not show");
+    const [marks, plain] = [...byID("ai-draft-item-body").querySelectorAll(".ai-draft-command code")];
+    check([...marks.querySelectorAll(".ai-draft-model")].map(node => node.textContent).join("|") === "it|'- reject them first --yes'" && marks.textContent === "agentflow commit --prepare --title it --body '- reject them first --yes'","the model's words in the command are marked wrongly: " + [...marks.querySelectorAll(".ai-draft-model")].map(node => node.textContent).join("|"));
+    const notes_ = [...byID("ai-draft-item-body").querySelectorAll(".ai-draft-model-note")].map(node => node.textContent);
+    check(!plain.querySelector(".ai-draft-model") && notes_[0].includes("Other words can carry the model's text too") && notes_[1] === "This command can carry the model's text. Read the whole command before you run it.","the sentence under the command claims more than the marks show: " + notes_.join(" | "));
   } catch (error) {
     result = error.stack || error.message;
   }

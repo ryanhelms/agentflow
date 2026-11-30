@@ -209,6 +209,8 @@
     check(document.activeElement === byID("ai-compare-item-title") && tag() === "Failed" && detail().includes("started nothing more") && detail().includes("already exists") && detail().includes("what was created is kept")
       && cards()[0].textContent.includes("This run did not start.") && tests().includes("Tests have not run.") && JSON.stringify(commands(body)) === JSON.stringify(["agentflow ai discard " + aic(2)]),"the failed compare is wrong: " + detail());
     // A run that did not start, and a compare that failed: the page does not say that Agentflow looked for changes, or that every worktree exists.
+    // A run that never started asked nothing: the glance table says so instead of "Yes".
+    check(cells()[0][2] === "Did not start","a run that did not start reads as having asked first: " + JSON.stringify(cells()));
     check(cards()[0].textContent.includes("Not listed: this run did not start.") && cards()[0].textContent.includes("Nothing to show: this run did not start.") && !cards()[0].textContent.includes("found no") && cells()[0][3] === "Not listed"
       && body.querySelector("#ai-compare-keep-title").textContent === "What was created is kept" && body.textContent.includes("Each worktree and branch that was created before the failure stays"),"a run that did not start is said to have changed nothing: " + cards()[0].textContent);
     await post("emit",delta(9,"ai.compare.changed",[entry(state([record(5,"running",[run("one",9,{state:"running",code:""})]),record(1,"done",finished()),record(2,"failed",[run("one",5,{state:"failed",code:"worktree_exists"})],{code:"worktree_exists"}),record(3,"cancelled",[run("one",6,{code:"cancelled"}),run("two",7,{test_code:"timeout"}),run("three",8,{test_code:"refused"})]),record(4,"sleeping",[],{code:"zzz"})]))]));
@@ -258,6 +260,8 @@
       && [...body.querySelectorAll(".ai-compare-table thead th")].map(cell => cell.textContent)[2] === "Asked first","the glance table does not say which run acted without asking: " + JSON.stringify(cells()));
     await until(() => said().includes("Compare run Claude Agent acted without asking Agentflow first"),"a run that acted without asking was not announced: " + said());
     check(said().split("acted without asking Agentflow first").length === 3,"the runs that acted without asking were not announced once each: " + said());
+    // P9.3: a run's name is isolated on an inline element; its heading keeps the page's direction.
+    check(acted.querySelector(".ai-compare-run-name > bdi").dir === "auto" && !acted.querySelector(".ai-compare-run-name").hasAttribute("dir") && getComputedStyle(acted.querySelector(".ai-compare-run-name")).direction === "ltr","a run's name is not isolated inline");
     const pair = [...acted.querySelectorAll(".ai-compare-run-head .ai-state")];
     check(pair.length === 2 && pair[0].parentNode === pair[1].parentNode && pair[0].parentNode.classList.contains("ai-compare-run-tags")
       && pair[1].getBoundingClientRect().left - pair[0].getBoundingClientRect().right < 24,"a run's two tags sit apart");

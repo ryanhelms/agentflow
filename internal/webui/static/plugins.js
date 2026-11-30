@@ -304,10 +304,11 @@
     function buildCard(plugin) {
       const card = element("li", "", "pg-card panel");
       const title = element("h2", "", "pg-name");
-      title.dir = "auto"; // a plugin's name is data: isolated, with its own direction
       title.id = "plugin-" + plugin.id + "-name";
       title.tabIndex = -1;
       title.append(slot("name", {marked: true, klass: "fact"}));
+      // The name is data: its text is isolated with its own direction. The heading itself keeps the page's.
+      title.querySelector(".fact-text").dir = "auto";
       const head = element("div", "", "pg-head");
       head.append(title, slot("status", {klass: "tag"}));
       card.setAttribute("aria-labelledby", title.id);

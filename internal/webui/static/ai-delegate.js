@@ -245,12 +245,15 @@
       }
       openButton.addEventListener("click", () => {
         if (!target.can) return;
-        mine = {id: target.id, step: "confirm", message: ""};
+        // again: a first cancel was sent and stopped nothing.
+        const again = mine.id === target.id && (mine.step === "late" || mine.again);
+        put(question, (again ? "The first cancel has not stopped it. " : "") + names.question);
+        mine = {id: target.id, step: "confirm", message: "", again};
         render();
         no.focus({preventScroll: true});
       });
       no.addEventListener("click", () => {
-        mine = {id: "", step: "", message: ""};
+        mine = mine.again ? {id: mine.id, step: "late", message: "Nothing has stopped yet. You can send the cancel again."} : {id: "", step: "", message: ""};
         render();
         openButton.focus({preventScroll: true});
       });
@@ -271,7 +274,7 @@
             if (mine !== sent) return;
             mine = {id, step: "late", message: "Nothing has stopped yet. You can send the cancel again."};
             if (target.id !== id || !target.can) return;
-            options.announce(mine.message);
+            // The status line is a live region: it says this once. The announcer would say it again.
             render();
           }, retryAfter);
         } catch (error) {
@@ -353,7 +356,7 @@
     entries.setAttribute("aria-labelledby", "ai-delegate-stream-title");
     stream.append(none, entries);
     const latest = draw.button("", "button secondary small ai-latest");
-    did.append(element("p", "Messages, thoughts and descriptions here are the agent's own text, shown as plain text. Agentflow did not check them, and no address in them is a link. The other lines are Agentflow's notes.", "muted ai-hint"), cut, stream, latest);
+    did.append(element("p", "Text beside a dashed line is the agent's own: its messages, thoughts and descriptions, shown as plain text. Agentflow did not check it, and no address in it is a link. Every other line is Agentflow's note.", "muted ai-hint"), cut, stream, latest);
     const changed = part("Changed files", "ai-delegate-changed-title");
     const changedBody = element("div");
     changed.append(changedBody);
@@ -587,11 +590,11 @@
       node.dataset.kind = entry.kind;
       delete node.dataset.tone;
       if (entry.kind === "message") {
-        out.push(element("p", block(entry.text, 300000), "ai-message"));
+        out.push(k.agentData("div", "The agent wrote", element("p", block(entry.text, 300000), "ai-message")));
       } else if (entry.kind === "thought") {
         const thought = element("details", "", "ai-more");
         thought.dataset.key = "thought";
-        thought.append(element("summary", "Thought"), element("p", block(entry.text, 300000), "ai-message ai-thought"));
+        thought.append(element("summary", "Thought"), k.agentData("div", "The agent's thought", element("p", block(entry.text, 300000), "ai-message ai-thought")));
         out.push(thought);
       } else if (entry.kind === "tool" && entry.call) {
         const call = entry.call;
@@ -603,8 +606,9 @@
         else if (call.asked) head.append(element("span", "Asked first", "tag"));
         out.push(head);
         if (call.title) {
-          const title = element("p", "", "ai-agent-line");
-          title.append(element("span", "The agent's description: ", "ai-said-inline"), call.title);
+          // As on the sessions page: the agent's own line, with an emoji written out.
+          const title = k.agentData("p", "The agent's description:", k.quoted(call.title, 300));
+          title.classList.add("ai-agent-line");
           out.push(title);
         }
         if (call.unasked) out.push(element("p", "The harness did this with its own tools, and Agentflow's checks would not have allowed it without asking. Agentflow could not stop it. Review the changes in the worktree.", "ai-warn"));
@@ -627,7 +631,9 @@
         if (tone) node.dataset.tone = tone;
         const line = element("p", "", "ai-event");
         const label = entry.kind === "tool" ? "Tool call" : itemLabels[entry.kind] || itemLabels.unknown;
-        line.append(element("span", label, "ai-kind"), " ", entry.text || (entry.kind === "plan" ? "The plan changed." : entry.kind === "tool" ? "Its details are no longer kept." : ""));
+        // A mode's name, a tool call whose details are gone and an update of an unknown kind carry the agent's words.
+        const agents = ["mode", "tool", "unknown"].includes(entry.kind) && entry.text;
+        line.append(element("span", label, "ai-kind"), " ", agents ? k.agentData("span", "", k.quoted(entry.text, 1000)) : entry.text || (entry.kind === "plan" ? "The plan changed." : entry.kind === "tool" ? "Its details are no longer kept." : ""));
         out.push(line);
       }
       node.replaceChildren(...out);

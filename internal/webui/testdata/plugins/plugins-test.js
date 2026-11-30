@@ -170,7 +170,7 @@
     await fetch("/fixture/emulate?width=0&scheme=light&forced=0",{method:"POST"});
     await until(() => innerWidth !== 360,"the window did not go back");
     // P9.3: a plugin's name is isolated with its own direction.
-    check(card("timeline-notes").querySelector(".pg-name").dir === "auto","a plugin's name is not isolated");
+    check(card("timeline-notes").querySelector(".pg-name .fact-text").dir === "auto" && !card("timeline-notes").querySelector(".pg-name").hasAttribute("dir"),"a plugin's name is not isolated, or its heading takes the name's direction");
     const approveButtons = [...asks.querySelectorAll("button")];
     check(approveButtons.length === 1 && approveButtons[0].textContent === "Copy" && approveButtons[0].getAttribute("aria-label") === "Copy the command: agentflow plugin approve " + opID,"the card has a control other than Copy for the approval");
     approveButtons[0].click();

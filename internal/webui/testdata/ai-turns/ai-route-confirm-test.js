@@ -191,8 +191,9 @@
     await post("emit",delta(5,"ai.session.ended",[entry(state([session({state:"ended",code:"cancelled",ended_at:at(0),turns:2,items:[session().items[0],older,dropped]})],[]))]));
     await until(() => note().startsWith("The queued turn never ran"),"the page still waits for a dropped turn: " + note());
     check(note().includes("No draft was written") && byID("ai-draft-status").dataset.state === "bad","the dropped turn is not explained: " + note());
-    // The announcer writes a frame after the page changed.
-    await until(() => said().includes("The queued turn never ran"),"the dropped turn is not announced: " + said());
+    // The line is said by its own live region, once: it is not also sent to the announcer.
+    await new Promise(resolve => setTimeout(resolve,200));
+    check(byID("ai-draft-status").getAttribute("role") === "status" && byID("ai-draft-status").getAttribute("aria-live") === "polite" && !said().includes("The queued turn never ran"),"the dropped turn is not said once, by its status line: " + said());
     // The sessions page shows the record in the stream, with the turn, the reason and who asked.
     const gone = [...byID("ai-items").children].filter(node => node.dataset.kind === "dropped");
     check(gone.length === 2 && gone[1].dataset.tone === "warn" && gone[1].textContent === "Never ran Turn 3 was queued and never ran: the session was cancelled first. Asked from this console. Nothing waits for it any longer."

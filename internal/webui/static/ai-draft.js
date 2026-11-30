@@ -388,6 +388,13 @@
     let pending = null; // a draft this page sent that the stream has not shown: {feature, at, known}
     let lastRaw = null; // the ai state last shown, for the dropped turns of a session
     const unasked = new Set(); // drafts this page started without a question (autonomy "auto")
+    // A list of files left out scrolls at 38 rem and wider. Only then is it a stop for the Tab key.
+    const narrow = matchMedia("(max-width: 38rem)");
+    function focusable(paths) {
+      if (paths.dataset.long === "true" && !narrow.matches) { paths.tabIndex = 0; paths.setAttribute("aria-label", paths.dataset.label); }
+      else { paths.removeAttribute("tabindex"); paths.removeAttribute("aria-label"); }
+    }
+    narrow.addEventListener("change", () => { for (const paths of options.root.querySelectorAll(".ai-draft-excluded")) focusable(paths); });
     const autoNote = "The draft started without a question, because your autonomy settings allow that. What it sent is listed on the draft.";
     // After Send the list goes away and the page gets shorter. The line that says what happened stays in view,
     // so the reader is not left at an arbitrary place (phase 11 P8.5).
@@ -509,10 +516,11 @@
           const what = wide;
           what.append(element("p", "Left out of " + part.label + ", content not sent (" + plural(count, "file") + "):", "ai-draft-part-note"));
           const paths = element("ul", "", "ai-draft-excluded");
-          if (part.excluded.length > 5) {
-            paths.tabIndex = 0;
-            paths.setAttribute("aria-label", "Files left out of " + part.label);
-          }
+          // The list takes focus where it scrolls, so the keyboard can scroll it: with more than five files, and
+          // not below 38 rem, where it is as long as its content.
+          paths.dataset.label = "Files left out of " + part.label;
+          paths.dataset.long = String(part.excluded.length > 5);
+          focusable(paths);
           for (const entry of part.excluded) {
             const item = element("li");
             item.append(exactly(entry.path), element("span", entry.reason, "ai-draft-reason"));
@@ -1057,8 +1065,10 @@
         // does not show them as if Agentflow had written them (phase 11 P8.5).
         const code = element("code");
         const texts = item.fields.map(entry => entry.value.replace(/\r\n?/g, "\n")).filter(Boolean);
-        // The program's name and a flag are never the model's, whatever a short text happens to match.
-        const models = (word, index) => index > 0 && !word.startsWith("-") && texts.some(value => word === value || word.includes(value));
+        // A word is marked when it is one of the texts above, whole, or KEY=TEXT with such a text (a note for a
+        // task). The console is not told which words the model wrote, so nothing is guessed from a part of a
+        // word, and the sentence under the box does not claim that every word of the model is marked.
+        const models = (word, index) => index > 0 && texts.some(value => word === value || (word.includes("=") && word.slice(word.indexOf("=") + 1) === value));
         let any = false;
         item.words.forEach((word, index) => {
           if (index) code.append(" ");
@@ -1070,7 +1080,8 @@
         pre.append(code);
         line.append(pre);
         card.append(head, line);
-        if (any) card.append(element("p", "The parts with a dashed underline are the model's words. The quotes around them make the shell read them as text.", "muted ai-hint ai-draft-model-note"));
+        card.append(element("p", any ? "A dashed underline marks a word that is one of the model's texts above. Other words can carry the model's text too: read the whole command before you run it."
+          : "This command can carry the model's text. Read the whole command before you run it.", "muted ai-hint ai-draft-model-note"));
         card.append(element("p", effect(item.operation), "muted ai-hint"));
       } else {
         const why = element("p", (item.odd ? "The command Agentflow sent for this candidate is not agentflow eod post with only KEY=NOTE words, so this console does not offer it." : "This console cannot show the whole command as it is, so it does not offer it.") + " Read the draft in a terminal: ", "ai-ask-fixed");
@@ -1208,6 +1219,7 @@
     }
     function render() {
       if (!current) return;
+      for (const paths of options.root.querySelectorAll(".ai-draft-excluded")) focusable(paths);
       find("ai-draft").hidden = false;
       if ((step === "compose" || step === "preparing") && !offered(feature)) {
         step = "";
@@ -1266,8 +1278,8 @@
       // so the page stops waiting for its draft and says so. Every queued turn is dropped together.
       if (pending?.host && droppedIn(raw, pending.host) > pending.gone) {
         pending = null;
+        // The status line is a live region: it says this once. The announcer would say it again.
         note = {text: "The queued turn never ran: the session ended or dropped its queue first. No draft was written. The session's stream says why.", bad: true};
-        options.announce(note.text);
       }
       // A draft this page sent arrives as one the page has not seen, for the feature it asked.
       const born = pending && next.drafts.find(item => !pending.known.has(item.key) && item.feature === pending.feature);

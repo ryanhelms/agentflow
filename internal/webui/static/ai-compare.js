@@ -345,7 +345,7 @@
         const name = element("th", run.name);
         name.scope = "row";
         const partial = run.cut || run.clipped ? ", in the part shown" : "";
-        const asked = element("td", run.unasked ? "No: " + plural(run.unasked, "tool call") + " without asking" : run.view.live ? "Yes, so far" : "Yes", run.unasked ? "ai-compare-unasked" : "");
+        const asked = element("td", run.unasked ? "No: " + plural(run.unasked, "tool call") + " without asking" : run.state === "failed" ? "Did not start" : run.view.live ? "Yes, so far" : "Yes", run.unasked ? "ai-compare-unasked" : "");
         row.append(name, element("td", run.view.label), asked, element("td", run.view.live ? "Not yet" : run.unlisted ? "Not listed" : number(run.files.length + run.moreFiles)),
           element("td", run.view.live ? "Not yet" : run.rows.length ? "+" + number(run.added) + " −" + number(run.removed) + partial : "No diff"), element("td", testLabel(entry, run)));
       }
@@ -358,8 +358,10 @@
 
     function buildHead(run) {
       const head = element("header", "", "ai-compare-run-head");
-      const name = element("h5", run.name, "ai-compare-run-name");
-      name.dir = "auto"; // a harness name is data: isolated, with its own direction
+      // A harness name is data: isolated with its own direction, on an inline element, so the heading stays
+      // at the start of its line whatever the name's direction is.
+      const name = element("h5", "", "ai-compare-run-name");
+      name.append(Object.assign(element("bdi", run.name), {dir: "auto"}));
       // The run's tags stay together at the end of the line, however wide the card is.
       const tags = element("span", "", "ai-compare-run-tags");
       tags.append(stateTag(run.view.label, run.view.tone));

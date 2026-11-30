@@ -135,6 +135,13 @@
       && body.querySelector('.ai-item[data-kind="tool"]').textContent.includes("Asked first") && body.querySelector('.ai-item[data-kind="unasked"]').textContent.includes("Ran without asking")
       && body.textContent.includes("[agentflow delegate from home] Fix it.") && body.textContent.includes("Agentflow asks before anything a delegated session does through it, except reading inside its worktree") && body.textContent.includes("A harness can also act with its own tools, which Agentflow cannot stop.") && inert(),"the running session is wrong");
     check(body.querySelector(".ai-delegate-asks").hidden && !body.querySelector("[data-decision]") && commands(body).length === 0,"a running session shows a request or a command");
+    // P9.1 and P9.2, as on the sessions page: the agent's words stand in a container of their own with a dashed line,
+    // a tool call's description is the agent's, and no note of Agentflow stands in that container.
+    const agents = node => node.closest('.ai-agent-data[data-author="agent"]');
+    const spoken = body.querySelector(".ai-stream .ai-message"), described = body.querySelector('.ai-item[data-kind="tool"] .ai-agent-line');
+    check(agents(spoken) && agents(spoken).querySelector(".ai-agent-by").textContent === "The agent wrote" && getComputedStyle(agents(spoken)).borderInlineStartStyle === "dashed"
+      && agents(described) === described && described.textContent.startsWith("The agent's description: Edit ") && ![...body.querySelectorAll(".ai-stream .ai-kind, .ai-stream .ai-state, .ai-stream .tag, .ai-stream .ai-event")].some(agents)
+      && body.textContent.includes("Text beside a dashed line is the agent's own") && !body.textContent.includes("The other lines are Agentflow's notes."),"the delegated session's stream does not mark the agent's words");
     // A tool call's change opens in place and survives the next update.
     const change = body.querySelector('.ai-item[data-kind="tool"] details');
     change.open = true;

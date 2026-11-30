@@ -78,7 +78,11 @@ func runBrowserFixtureWithin(t *testing.T, limit time.Duration, path string, con
 	mux.HandleFunc("POST /fixture/emulate", emulate.serve)
 	mux.HandleFunc("POST /fixture/shot", emulate.shot)
 	srv.Start()
-	ctx, cancel := context.WithTimeout(t.Context(), limit)
+	// Chrome's start has its own allowance, apart from the fixture's limit: the
+	// first start on a CI runner is cold and has taken more than 30 s, which
+	// used to leave the checks no time at all. The limit counts from the moment
+	// the tab is open.
+	ctx, cancel := context.WithTimeout(t.Context(), browserStart+limit)
 	defer cancel()
 	// The profile is not a t.TempDir: Chrome's helper processes can still be
 	// writing to it when the test ends (#245), and TempDir's cleanup then fails.
@@ -108,6 +112,8 @@ func runBrowserFixtureWithin(t *testing.T, limit time.Duration, path string, con
 	tab := openFixtureTab(t, ctx, profile, srv.URL+path)
 	defer tab.close()
 	emulate.attach(tab)
+	running := time.NewTimer(limit)
+	defer running.Stop()
 	select {
 	case status := <-result:
 		if status != "passed" {
@@ -115,10 +121,16 @@ func runBrowserFixtureWithin(t *testing.T, limit time.Duration, path string, con
 		}
 	case <-done:
 		t.Fatalf("Chromium exited before reporting fixture results: %v", exitErr)
+	case <-running.C:
+		t.Fatal("timed out waiting for Chromium to run the local fixture")
 	case <-ctx.Done():
 		t.Fatal("timed out waiting for Chromium to run the local fixture")
 	}
 }
+
+// browserStart is how long Chrome may take to start and open a tab, before a
+// fixture's own time limit begins.
+const browserStart = 90 * time.Second
 
 // removeProfile removes a browser profile, retrying for up to 10 s while
 // Chrome's last helper processes exit. A profile it still cannot remove is
@@ -139,20 +151,24 @@ func removeProfile(t *testing.T, profile string) {
 	}
 }
 
-// openFixtureTab opens a blank tab, connects to its debugging socket and
-// sends the tab to the fixture. Opening the blank tab is retried, because a
-// busy machine can leave Chrome's debugging port unanswered for seconds; a
-// second blank tab is harmless, where a second fixture tab would run the
-// checks twice against one fixture.
+// openFixtureTab connects to a tab's debugging socket and sends the tab to
+// the fixture. It takes the page Chrome opened at its start (about:blank on
+// the command line), and asks for a new blank tab only when there is none:
+// listing tabs is cheap, where making one waits for the browser's main thread
+// and timed out on a loaded CI runner. Every step is retried until Chrome
+// answers or browserStart has passed. A second blank tab is harmless, where a
+// second fixture tab would run the checks twice against one fixture.
 func openFixtureTab(t *testing.T, ctx context.Context, profile, fixture string) *cdpConn {
 	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, browserStart)
+	defer cancel()
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()
-	var last error
+	last := errors.New("no debugging port yet")
 	for {
 		select {
 		case <-ctx.Done():
-			t.Fatalf("Chromium did not open a tab on its local debugging port: %v", last)
+			t.Fatalf("Chromium did not open a tab on its local debugging port within %s: %v", browserStart, last)
 		case <-tick.C:
 		}
 		b, err := os.ReadFile(filepath.Join(profile, "DevToolsActivePort"))
@@ -161,10 +177,17 @@ func openFixtureTab(t *testing.T, ctx context.Context, profile, fixture string) 
 		if err != nil || parseErr != nil || port == 0 {
 			continue
 		}
-		socket, err := newBlankTab(ctx, "http://127.0.0.1:"+line+"/json/new?"+url.QueryEscape("about:blank"))
+		origin := "http://127.0.0.1:" + line
+		socket, err := firstPage(ctx, origin)
 		if err != nil {
 			last = err
 			continue
+		}
+		if socket == "" {
+			if socket, err = newBlankTab(ctx, origin+"/json/new?"+url.QueryEscape("about:blank")); err != nil {
+				last = err
+				continue
+			}
 		}
 		tab, err := dialCDP(ctx, socket)
 		if err != nil {
@@ -183,6 +206,38 @@ func openFixtureTab(t *testing.T, ctx context.Context, profile, fixture string) 
 		}
 		return tab
 	}
+}
+
+// firstPage returns the debugging socket of a page Chrome already has, or ""
+// when it has none. One attempt has 5 s.
+func firstPage(ctx context.Context, origin string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/json/list", nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("list the tabs: %s", resp.Status)
+	}
+	var targets []struct {
+		Type   string `json:"type"`
+		Socket string `json:"webSocketDebuggerUrl"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&targets); err != nil {
+		return "", fmt.Errorf("list the tabs: %w", err)
+	}
+	for _, target := range targets {
+		if target.Type == "page" && target.Socket != "" {
+			return target.Socket, nil
+		}
+	}
+	return "", nil
 }
 
 // newBlankTab asks Chrome for a new tab and returns its debugging socket
