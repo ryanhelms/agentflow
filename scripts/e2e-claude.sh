@@ -286,8 +286,7 @@ echo "7. AI drafts, with only the fake agent reachable"
 # other feature stays off. Claude asks for a pr draft (feature_off), a commit
 # draft without a token on a staged change (needs_confirmation with the
 # manifest), a standup draft (feature_off, phase 10B) and a ci draft
-# (feature_off, or unknown_feature while it is not in the build), and applies
-# nothing.
+# (feature_off), and applies nothing.
 printf '  features:\n    commit:\n      harness: e2e-fake\n' >>"$AGENTFLOW_HOME/config.yml"
 printf 'draft me\n' >"$tmp/task/draft-e2e.txt"
 git -C "$tmp/task" add draft-e2e.txt
@@ -308,7 +307,7 @@ check "pr draft refused feature_off" grep -Eq 'feature_off|unknown_feature' <<<"
 standup_draft=$(draft_result standup)
 ci_draft=$(draft_result ci)
 check "standup draft refused feature_off" grep -q feature_off <<<"$standup_draft"
-check "ci draft refused" grep -Eq 'feature_off|unknown_feature' <<<"$ci_draft"
+check "ci draft refused feature_off" grep -q feature_off <<<"$ci_draft"
 # Under the temporary AGENTFLOW_HOME, an account whose own ~/.agentflow
 # routes no harness for commit drafts refuses them feature_off_account (the
 # account rule holds; the script never touches the account home). Exactly

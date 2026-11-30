@@ -6,9 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/agentflow/internal/acp/acptest"
 	"github.com/ryanhelms/agentflow/internal/ai"
-	"github.com/ryanhelms/agentflow/internal/config"
 )
 
 // The phase 10B inputs belong to their own features.
@@ -39,24 +37,13 @@ func TestSinceAndCheckInputs(t *testing.T) {
 	}
 }
 
-// ci is a known ID that its lane has not registered: every way in refuses it
-// as not in this build, and nothing lists it (ADR "Phase 10B amendments from
-// the lanes", row 9).
-func TestCIKnownButNotInThisBuild(t *testing.T) {
-	r := newRig(t, acptest.Draft(), config.UserAIFeatures{})
-	if want := []ai.FeatureID{"commit", "pr", "ticket", "ac", "reply", "standup", "eod"}; !slices.Equal(ai.IDs(), want) {
+// ci is in the order, last (ADR "Phase 10B report features"); the
+// features package registers it (TestEveryFeatureIsRegistered).
+func TestCIInTheOrder(t *testing.T) {
+	if want := []ai.FeatureID{"commit", "pr", "ticket", "ac", "reply", "standup", "eod", "ci"}; !slices.Equal(ai.IDs(), want) {
 		t.Errorf("IDs = %v", ai.IDs())
 	}
 	if !ai.Known(ai.FeatureCI) {
 		t.Fatal("ci is not a known feature ID")
-	}
-	req := ai.Request{Feature: ai.FeatureCI}
-	_, prepare := ai.Prepare(person(), r.a, r.o, req)
-	_, work := ai.PrepareWork(person(), r.a, req)
-	_, turn := ai.PrepareTurn(person(), r.a, r.o, req)
-	for name, err := range map[string]error{"draft": prepare, "work": work, "turn": turn, "check": ai.Check(person(), r.a, req)} {
-		if err == nil || code(t, err) != ai.CodeUnknownFeature || !strings.Contains(err.Error(), "CI failure triage drafts are not in this build") {
-			t.Errorf("%s: %v", name, err)
-		}
 	}
 }

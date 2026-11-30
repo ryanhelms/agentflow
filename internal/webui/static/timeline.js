@@ -39,6 +39,37 @@
     } catch { return ""; }
   }
 
+  // What the AI session an operation started used (ADR, "Phase 10B usage").
+  // The harness is shown only as an ID of the fixed form; cost is its own
+  // figure and is read only with a currency code.
+  const sessionForm = /^ais_[0-9a-f]{32}$/, currencyForm = /^[A-Z]{3}$/, endCode = /^[a-z0-9][a-z0-9_.-]{0,63}$/, harnessForm = /^[a-z][a-z0-9-]{0,63}$/;
+  // A cost or a time beyond these is not a figure one line can show: the cost reads as none, the time stops at the cap.
+  const maxAmount = 1e9, maxDuration = 100000 * 3600000;
+  function usageOf(raw) {
+    raw = record(raw);
+    if (!raw || !sessionForm.test(text(raw.session))) return null;
+    const cost = raw.cost_reported === true && typeof raw.cost_amount === "number" && Number.isFinite(raw.cost_amount) && raw.cost_amount >= 0 && raw.cost_amount <= maxAmount && currencyForm.test(text(raw.cost_currency));
+    return {session: raw.session, harness: harnessForm.test(text(raw.harness)) ? raw.harness : "", code: endCode.test(text(raw.code)) ? raw.code : "", duration: Math.min(number(raw.duration_ms), maxDuration),
+      used: number(raw.context_used), size: number(raw.context_size), amount: cost ? raw.cost_amount : -1, currency: cost ? raw.cost_currency : ""};
+  }
+  function ranFor(ms) {
+    const total = Math.round(ms / 1000);
+    if (total < 1) return "under 1 s";
+    const hours = Math.floor(total / 3600), minutes = Math.floor(total % 3600 / 60), seconds = total % 60;
+    if (hours) return hours + " h " + String(minutes).padStart(2, "0") + " min";
+    return minutes ? minutes + " min " + String(seconds).padStart(2, "0") + " s" : seconds + " s";
+  }
+  // One line under the operation. Context use is what the harness last
+  // reported of its context window, not tokens spent; cost is its own claim.
+  function usageText(usage) {
+    const count = value => value.toLocaleString("en-US");
+    let line = "AI session " + usage.session + (usage.harness ? " on harness " + usage.harness : "") + (usage.duration ? " ran for " + ranFor(usage.duration) : "") + (usage.code ? (usage.duration ? "" : " ended") + " (end code " + usage.code + ")" : "") + ".";
+    if (usage.used) line += " Context use: " + count(usage.used) + (usage.size ? " of " + count(usage.size) + " (" + Math.min(100, Math.round(usage.used / usage.size * 100)) + "%)" : "") + ", as the harness last reported it, not tokens spent.";
+    const places = usage.amount > 0 && usage.amount < 0.01 ? 4 : 2;
+    line += usage.amount < 0 ? " Cost: none reported." : " Cost: " + usage.amount.toLocaleString("en-US", {minimumFractionDigits: places, maximumFractionDigits: places}) + " " + usage.currency + ", as the harness reported it.";
+    return line;
+  }
+
   function timelineState(raw) {
     raw = record(raw);
     if (!raw) return null;
@@ -73,6 +104,7 @@
           return true;
         }).slice(-maxAnnotations).map(note => ({id: note.event_id, plugin: pluginID.test(text(note.plugin)) ? note.plugin : "", text: pluginText(note.text),
           url: outbound(text(note.url)), level: pick(note.level, annotationLevels, "info"), at: time(note.time)})),
+        usage: usageOf(op.usage),
         truncated: op.truncated === true
       });
     }
@@ -315,7 +347,7 @@
       copy.type = "button";
       copy.addEventListener("click", () => copyID(op.id));
       audit.append(element("span", "Operation ID"), " ", element("code", op.id), " ", copy);
-      row.append(head, slot("subject", {tag: "p", klass: "timeline-subject"}), facts, slot("reason", {tag: "p", klass: "row-note"}), approval, steps, notes, links, audit);
+      row.append(head, slot("subject", {tag: "p", klass: "timeline-subject"}), facts, slot("reason", {tag: "p", klass: "row-note"}), slot("usage", {tag: "p", klass: "timeline-usage"}), approval, steps, notes, links, audit);
       return row;
     }
 
@@ -401,6 +433,7 @@
       const reason = codeText(op.state, op.code);
       fact(row, "reason", reason, {flash});
       row.querySelector("[data-fact=reason]").dataset.tone = op.state === "failed" ? "bad" : "";
+      fact(row, "usage", op.usage ? usageText(op.usage) : "", {flash});
       const waiting = op.state === "awaiting_approval" || op.state === "approved";
       row.querySelector("[data-part=approval]").hidden = !waiting;
       fact(row.querySelector("[data-part=approval]"), "approval", waiting ? waitingText(op) : "");

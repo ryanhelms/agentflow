@@ -97,7 +97,7 @@ Work
   ai draft FEATURE [--path P]... [--text TEXT | --text -] [--template NAME --template-revision REV] [--project P] [--type T]
            [--link-to REF] [--key KEY] [--thread ID] [--since D] [--check NAME] [--hint TEXT] [--dry-run [--show-prompt]]
            [--yes] [--json]
-                                 draft text for commit, pr, ticket, ac, reply, standup or eod with your harness; shows what it sends first
+                                 draft text for commit, pr, ticket, ac, reply, standup or eod, or triage ci, with your harness; shows what it sends first
   ai send SESSION [--yes] [--json] PROMPT
                                  queue a follow-up turn on a running AI session of this repository; asks first
   ai resume SESSION [--detach] [--yes] [--json] PROMPT
@@ -106,7 +106,7 @@ Work
                                  ask a harness you listed for a second opinion on the branch; shows what it sends first, posts nothing
   ai work FEATURE [--path P]... [--text TEXT | --text -] [--template NAME --template-revision REV] [--project P] [--type T]
            [--link-to REF] [--key KEY] [--thread ID] [--since D] [--check NAME] [--hint TEXT] [--json]
-                                 the context and instructions for commit, pr, ticket, ac, reply, standup or eod, for you to write the text yourself
+                                 the context and instructions for commit, pr, ticket, ac, reply, standup, eod or ci, for you to do the work yourself
   ai status [SESSION] [--follow] [--since SEQ] [--json]
                                  AI sessions and their waiting requests, or one session's transcript
   ai history [SESSION] [--grep TEXT] [--harness H] [--kind K] [--limit N] [--json]

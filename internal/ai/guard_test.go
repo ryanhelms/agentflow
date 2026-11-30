@@ -187,7 +187,7 @@ func checkManager(t *testing.T, file string, fn *ast.FuncDecl) {
 // (a function or variable) must be on the list. The types the ai package
 // names are listed here.
 func isFuncLike(name string) bool {
-	return !slices.Contains([]string{"App", "SecretHit", "Pending"}, name)
+	return !slices.Contains([]string{"App", "SecretHit", "Pending", "CIDraft", "CIDraftCheck", "CIOptions"}, name)
 }
 
 // checkFunc checks the calls in fn on its *app.App parameters and

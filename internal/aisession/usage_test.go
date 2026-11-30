@@ -139,9 +139,9 @@ func TestUsageRetention(t *testing.T) {
 	}
 	hostile := endedSession(common, time.Hour)
 	hostile.Usage = &aisession.Usage{Used: 1, Size: 2, CostAmount: 1e308, CostCurrency: "USD"}
-	hostile.HarnessName = "Demo‮\nsecond line"
+	hostile.HarnessName = "Demo\u202e\nsecond line"
 	records := record(hostile)
-	if len(records) != 1 || records[0].CostReported || records[0].CostAmount != 0 || records[0].CostCurrency != "" || strings.ContainsAny(records[0].HarnessName, "‮\n") {
+	if len(records) != 1 || records[0].CostReported || records[0].CostAmount != 0 || records[0].CostCurrency != "" || strings.ContainsAny(records[0].HarnessName, "\u202e\n") {
 		t.Errorf("hostile record kept as %+v", records)
 	}
 	if since, err := aisession.ReadUsage(home, common, time.Now().Add(-time.Minute)); err != nil || len(since) != 0 {

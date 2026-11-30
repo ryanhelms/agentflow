@@ -10,7 +10,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -65,16 +64,17 @@ type CIDraft struct {
 var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 // CIDraftContext reads what a CI triage sends. Its refusals, in order:
-// no_github (origin is not a GitHub repository; checked before any client
+// no_github (no remote named origin on GitHub; checked before any client
 // is made, so no gh is looked up or installed), not_pushed (HEAD is not the
 // commit of the branch's remote-tracking ref) and no_failed_checks.
 func (a *App) CIDraftContext(ctx context.Context, git DraftGit, o CIOptions) (*CIDraft, error) {
-	d, err := a.githubRemotes(ctx)
-	if err != nil || d.Source == nil {
-		return nil, deliveryRefusal("no_github", "The branch's remote is not a GitHub repository, so there are no GitHub checks to read.",
-			"Push the branch to a GitHub repository, or carry on without CI triage.")
+	// R15: the remote named origin, as the reports read it, never the pull
+	// request target (upstream in a fork).
+	repo, ok := a.reportOrigin(ctx)
+	if !ok {
+		return nil, deliveryRefusal("no_github", "This repository has no remote named origin on GitHub, so there are no GitHub checks to read.",
+			"Push the branch to a GitHub repository named origin, or carry on without CI triage.")
 	}
-	repo := d.Source.URL.Path
 	out, err := a.Repo.Git(ctx, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
 	head := strings.TrimSpace(out)
 	if err != nil || !fullSHA.MatchString(head) {
@@ -83,7 +83,7 @@ func (a *App) CIDraftContext(ctx context.Context, git DraftGit, o CIOptions) (*C
 	branch := a.Repo.Branch(ctx)
 	tracking := ""
 	if branch != "" {
-		ref := "refs/remotes/" + d.Source.Name + "/" + branch
+		ref := "refs/remotes/origin/" + branch
 		if out, err := a.Repo.Git(ctx, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
 			tracking = strings.TrimSpace(out)
 		}
@@ -133,12 +133,9 @@ func (a *App) CIDraftContext(ctx context.Context, git DraftGit, o CIOptions) (*C
 		}
 		if o.Logs && f.App == "github-actions" {
 			tail, err := c.JobLogTail(ctx, repo, head, f, max(1, o.LogBytes))
-			switch {
-			case err == nil:
+			if err == nil {
 				dc.Log, dc.LogCut = stripTerminalCodes(tail.Text), tail.Cut
-			case errors.Is(err, gh.ErrLogUnsupported):
-				dc.LogNote = "agentflow reads job logs only with a GitHub token, not through the GitHub CLI."
-			default:
+			} else {
 				dc.LogNote = "agentflow could not read this job's log."
 			}
 		}

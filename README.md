@@ -521,6 +521,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Ask a harness you listed for a second opinion on the branch (always confirmed first; nothing is posted) | `agentflow ai review --with H [--hint TEXT] [--dry-run [--show-prompt]]` | `agentflow_ai_review` or `/agentflow:ai` |
 | Address review comments | `agentflow review`, `agentflow review reply THREAD_ID BODY` (`reply --ai [THREAD_ID]` drafts replies) | `/agentflow:review` |
 | Check CI, deploys, ticket | `agentflow status` | `/agentflow:status` |
+| Explain why the head commit's CI checks failed, and fix them in the session working here | `agentflow ai draft ci [--check NAME]`; `agentflow ai work ci` (an agent fixes them itself) | `agentflow_ai_work`, `agentflow_ai_draft` or `/agentflow:ai` |
 | Standup | `agentflow standup` (every repository); `agentflow ai draft standup` (this repository, written by your harness) | `/agentflow:standup` |
 | See or follow git and configuration events | `agentflow events [--follow] [--all-repos]` | `agentflow_events` or `/agentflow:events` |
 | End-of-day task comments | `agentflow eod post KEY=NOTE` (`agentflow ai draft eod` drafts the notes) | `/agentflow:eod` |
@@ -734,6 +735,28 @@ Every name, path, diff and test output is shown as plain text, and no address in
 a link.
 [Delegated-session view design](docs/design/ui/ai-delegate.md) ·
 [Compare view design](docs/design/ui/ai-compare.md)
+
+**History** and **Usage**, at the end of the same page, show what Agentflow kept and
+what the sessions used. Both update over the event stream and send nothing.
+
+- History lists this repository's ended sessions and drafts, newest first. You filter
+  them by kind, harness and how they ended, and **Find** looks through the ID, the
+  harness, the branch and the start of the prompt. It does not search what a session
+  said: the panel shows `agentflow ai history --grep "TEXT"` to copy. A session the
+  page still lists opens in the stream view; any other shows
+  `agentflow ai status SESSION` to copy.
+- The page resumes nothing and deletes nothing. A session that can be resumed shows
+  `agentflow ai resume SESSION "PROMPT"` to copy; any other says why it cannot.
+- Usage is a table for each feature and harness: the sessions, how many did not end
+  well, the time and the cost. Cost is what the harness reported, for each currency:
+  as reported, may count resumed sessions twice. Agentflow enforces no cost.
+- The Timeline shows, on the operation that started a session, how long it ran, its
+  context use (what the harness last reported of its context window, not tokens spent)
+  and its reported cost.
+
+A harness's name, a branch and a prompt are shown as plain text, and no address in them
+is a link.
+[History and usage views design](docs/design/ui/ai-history.md)
 
 The **Configuration** page edits the other registered files (provider
 definitions, release units, the flow map, task templates). Add and reorder
@@ -1068,7 +1091,7 @@ what agentflow cannot control.
 ### Draft with AI
 
 `ai draft FEATURE` asks a harness to write text: `commit`, `pr`, `ticket`, `ac`,
-`reply`, `standup` or `eod`. A draft is a candidate only: agentflow never applies it, and
+`reply`, `standup`, `eod` or `ci`. A draft is a candidate only: agentflow never applies it, and
 you run the operation with its fields through that operation's own checks. Every
 feature is off until you set its harness in your personal settings:
 
@@ -1076,7 +1099,7 @@ feature is off until you set its harness in your personal settings:
 ai:
   features:
     commit:
-      harness: claude-acp   # off when empty; pr, ticket, ac, reply, standup and eod have their own
+      harness: claude-acp   # off when empty; pr, ticket, ac, reply, standup, eod and ci have their own
   drafts:
     max_duration: 3m        # 30s to 15m
 ```
@@ -1107,6 +1130,23 @@ terminal.
 - `--since 48h` (`since_hours` for the MCP tools) changes the window of both.
 - `agentflow standup` is unchanged: it reads every repository and sends nothing to a
   model. [What each draft sends](docs/ai-drafts.md#standup-and-end-of-day-drafts)
+
+**CI triage reads only HEAD's checks on `origin`.** `ai draft ci` explains why the
+failed GitHub checks of HEAD's exact commit failed: their output and annotations and the
+branch's changes, all as filtered data. It needs a GitHub remote named `origin` and HEAD
+pushed there (`no_github`, `not_pushed` otherwise); no request is made without one.
+
+- The end of each failed GitHub Actions job's log (32 KiB, at most three) is sent only
+  with `ai.features.ci.logs: true` in your settings, and in your own agentflow home's
+  when `AGENTFLOW_HOME` names another. Off by default. With a `gh` login, `gh run view
+  --log-failed` reads it, and gh may keep downloaded run logs on this machine; agentflow
+  does not control that.
+- CI output is written by others (a branch, its dependencies, someone else's pull
+  request) and can try to steer the session that fixes it. agentflow itself writes
+  nothing: an agent's `ai work ci` gives it the fix to make in its own worktree, and your
+  own `ai draft ci` with an agentflow session active here goes to that session as its
+  next turn, under its own rules. With no session active it is refused `no_session` for
+  now. [CI triage](docs/ai-ci.md)
 
 Drafts run only in a task worktree. In the primary checkout, `ai draft`, every `--ai`,
 `agentflow_ai_draft`, `ai work` and the console's Draft are refused (`primary_checkout`),
@@ -1385,8 +1425,11 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   would leave a `config.yml` that does not load is refused for everyone.
   A shared harness file is untrusted input: `ai harnesses add` holds it to a plugin's
   rules, refuses every sign-in, credential and configuration variable field, always
-  asks, and adds the harness switched off. `ai harnesses export` leaves sign-in fields
-  out and refuses an absolute command; it does not look for secrets in arguments.
+  asks, and adds the harness switched off; the question says when a harness you have
+  runs the same command or has the same name. An agent can answer that question itself,
+  so the switch, which only you have, is the protection. `ai harnesses export` leaves
+  sign-in fields out and refuses an absolute command and an argument that holds an
+  absolute or `~` path or a common credential shape; it cannot find every secret.
   [AI harnesses](docs/harnesses.md)
 - **AI sessions.** A session runs only in the worktree of the process that starts it,
   never in the primary checkout. It gets a listed environment without tokens, keys,

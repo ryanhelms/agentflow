@@ -93,6 +93,9 @@ func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 			return nil, refuse(CodeSecretInContext, "A part's name still holds what looks like a secret, so agentflow does not send it.",
 				"Remove the secret from where the part comes from, then draft again.")
 		}
+		// A name is prose ("API key: stored in vault"): an assignment in it
+		// is redacted, never refused, so the prompt passes the last check.
+		p.Label, p.Source = redactAssignments(p.Label), redactAssignments(p.Source)
 		t := p.Text
 		if !utf8.ValidString(t) {
 			t = strings.ToValidUTF8(t, "�")
@@ -107,8 +110,10 @@ func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 		}
 		// 3. Hidden characters made visible.
 		t = visible(t)
-		// 4. Known token shapes.
-		red := aisession.Redact(t)
+		// 4. Known token shapes, and the values of assignments to
+		// secret-sounding names (redactAssignments reads past the codes
+		// step 3 wrote).
+		red := redactAssignments(aisession.Redact(t))
 		p.Redacted += max(0, strings.Count(red, aisession.Redacted)-strings.Count(t, aisession.Redacted))
 		t = red
 		// 6 (per part). The feature's caps.
@@ -121,7 +126,7 @@ func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 				p.Cut = p.Cut || len(cut) > 0
 			}
 			if total > 0 && len(t) > total {
-				t, p.Cut = cutText(t, total), true
+				t, p.Cut = cutPart(p.Kind, t, total), true
 			}
 		}
 		// The left-out names as the manifest shows them: hidden characters
@@ -143,26 +148,40 @@ func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 		p.Bytes = len(t)
 		out = append(out, p)
 	}
-	// 6. MaxData over all parts: the largest are cut first.
+	// 6. MaxData over all parts: the largest are cut first, the diffs
+	// before any other part, so CI checks and logs keep their room.
+	// A part cut to nothing (spent) is passed over, so the next largest
+	// is cut while the total is still over; the loop ends when every part
+	// is spent.
+	spent := map[int]bool{}
 	for {
 		total := 0
-		largest := -1
+		largest, largestDiff := -1, -1
 		for i, p := range out {
 			total += len(p.Text)
+			if spent[i] {
+				continue
+			}
 			if largest < 0 || len(p.Text) > len(out[largest].Text) {
 				largest = i
+			}
+			if p.Kind == PartDiff && len(p.Text) > 0 && (largestDiff < 0 || len(p.Text) > len(out[largestDiff].Text)) {
+				largestDiff = i
 			}
 		}
 		if total <= MaxData || largest < 0 {
 			break
 		}
+		if largestDiff >= 0 {
+			largest = largestDiff
+		}
 		over := total - MaxData
 		p := &out[largest]
 		keep := max(0, len(p.Text)-over-64)
-		p.Text, p.Cut = cutText(p.Text, keep), true
+		p.Text, p.Cut = cutPart(p.Kind, p.Text, keep), true
 		p.Bytes = len(p.Text)
 		if keep == 0 {
-			break
+			spent[largest] = true
 		}
 	}
 	return out, nil
@@ -183,10 +202,18 @@ func ShownLine(s string, max int) string {
 }
 
 // SecretText reports whether s looks like it holds a secret: the scanner
-// finds one, or a known token shape would be redacted.
+// finds one, or a known token shape would be redacted. It does not use the
+// assignment rule, so prose in a name, a JSON key or a target never
+// refuses a draft; PromptSecret adds that rule for the built prompt.
 func SecretText(s string) bool {
 	return app.ContainsSecret(s) || aisession.Redact(s) != s
 }
+
+// PromptSecret is the last check on a built prompt: SecretText, or an
+// assignment redactAssignments would still redact. Every part, name and
+// target label was redacted before the build, so a hit is a bypass and
+// refuses the draft.
+func PromptSecret(s string) bool { return SecretText(s) || assignmentSecret(s) }
 
 // secretInJSON reports whether s, or any string in it when it is JSON,
 // looks like a secret. JSON that does not decode is checked as text.
@@ -598,6 +625,33 @@ func capFiles(diff string, perFile int) (string, []Exclusion) {
 		b.WriteString(f.text)
 	}
 	return b.String(), cut
+}
+
+// cutPart is cutText, except that a log keeps its end, where a failure
+// is reported (cutTail).
+func cutPart(kind PartKind, t string, keep int) string {
+	if kind == PartLog {
+		return cutTail(t, keep)
+	}
+	return cutText(t, keep)
+}
+
+// cutTail keeps at most keep bytes of t's end, from the start of a line,
+// after a line saying how much was left out.
+func cutTail(t string, keep int) string {
+	if len(t) <= keep {
+		return t
+	}
+	note := func(n int) string { return fmt.Sprintf("[cut: %d bytes left out]\n", n) }
+	room := max(0, keep-len(note(len(t))))
+	tail := t[len(t)-room:]
+	for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
+		tail = tail[1:]
+	}
+	if i := strings.IndexByte(tail, '\n'); i >= 0 && (len(tail) == len(t) || t[len(t)-len(tail)-1] != '\n') {
+		tail = tail[i+1:]
+	}
+	return note(len(t)-len(tail)) + tail
 }
 
 // cutText keeps at most keep bytes of t, cut at a line boundary, and adds

@@ -10,6 +10,8 @@
 .timeline-subject { margin-top: .1rem; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .timeline-row .row-note { color: var(--text-muted); }
 .timeline-row .row-note[data-tone=bad] { color: var(--bad); }
+/* What the AI session an operation started used: the harness's own figures, so it reads quieter than Agentflow's facts. */
+.timeline-usage { margin-top: .15rem; color: var(--text-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .timeline-approval { margin-top: var(--s-1); padding: var(--s-1) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .timeline-row[data-state=approved] .timeline-approval { border-inline-start-color: var(--ok); background: var(--ok-bg); }
 /* A text button: it moves within the page or copies, so it is not a link. */

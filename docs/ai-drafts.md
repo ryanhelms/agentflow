@@ -239,7 +239,8 @@ Agentflow filters the context before it builds the prompt:
   before the draft's diffs begin is not recognised: a commit draft sees only the
   staged change, so a staged rename of such a file is sent;
 - it shows hidden and control characters as visible codes;
-- it redacts token shapes it knows;
+- it redacts token shapes it knows, and the value of an assignment to a
+  secret-sounding name (see "Which assignments are redacted" below);
 - it cuts each part to its size limit, and refuses a prompt larger than the limit
   (`too_large`);
 - it refuses the draft (`secret_in_context`) when a secret is still found after
@@ -256,6 +257,58 @@ Never sent: environment values, credentials and tokens agentflow holds, the agen
 home and the session store, `.git` contents other than what the diff shows, remote
 URLs, whole files, files outside the worktree, other worktrees and repositories,
 approval tokens and IDs, your configuration, and author e-mail addresses.
+
+### Which assignments are redacted
+
+Assignment redaction is a help, not a guarantee. Agentflow redacts the value of an
+assignment when the name holds password, passwd, secret, token, api key, access key,
+private key or credential anywhere in it:
+
+- `=`, `:=` and `:`, with the value quoted or not: `AWS_SECRET_ACCESS_KEY=...` becomes
+  `AWS_SECRET_ACCESS_KEY=[redacted]`, and `password: hunter2` becomes
+  `password: [redacted]`;
+- after `=>`, only a quoted value: `password => '[redacted]'`;
+- a hidden character or a terminal colour code in the name or the value does not stop
+  it (`pass<U+200B>word=...`).
+
+A value without quotes ends at a space, a quote, a comma, `&`, `|`, `;`, `<`, `>`, a
+backtick or `$(`, so a command after it stays readable. In a URL such as
+`https://x-access-token:...@github.com`, it ends at `@`.
+
+It keeps these values:
+
+- placeholders: `$VAR`, `${{ ... }}`, `<...>`, `***` and an empty value;
+- calls such as `getToken()` and `os.Getenv(...)`;
+- `nil`, `null`, `none`, `true`, `false` and `undefined`;
+- numbers given to count-like names: names that end in `tokens`, or in `_`, `-` or `.`
+  and a word such as `length`, `ttl`, `limit` or `max` (`max_tokens: 1024`,
+  `TOKEN_TTL=3600`).
+
+It does not treat `==` as an assignment.
+
+Agentflow applies it to every part of the context, to part and target names, to a
+ticket's text in the manifest, and to the harness's answer. Text in a name is
+redacted, never refused. The last check on the built prompt uses it too, so an
+assignment that reaches the prompt unredacted refuses the draft (`secret_in_context`).
+
+Session transcripts, permission questions, `ai compare` diffs and the prompts you type
+for `ai run`, `ai send` and `ai resume` redact token shapes only. The `agentflow commit`
+secret check does not use this rule and has not changed.
+
+Shapes it does not catch:
+
+- a value on the next line (`password:` and then the value below it);
+- credentials in a URL whose user name has no keyword (`https://user:pass@host`);
+- `Authorization: Bearer ...` headers;
+- flags with a space before the value (`--password hunter2`);
+- names without one of the keywords (`PASSPHRASE=...`, `DB_PASS=...`);
+- the part of a value after `&`, `|`, `;`, `<`, `>`, a backtick or `$(`
+  (`password=p&ss` sends `&ss`);
+- a value written as a call (`password=Hunter2(x)`), or one of the kept words;
+- a quoted value after `==` (`password == 'hunter2'`);
+- a name right after a broken terminal code (`ESC[TOKEN=...`): the code takes the
+  name's first letter;
+- a secret a harness writes in pieces across separate transcript chunks.
 
 ## How a draft runs
 
@@ -292,7 +345,8 @@ A candidate never carries a confirmation token.
 Agentflow reads exactly one JSON object from the answer and ignores any key it does not
 know (`unknown_field` warning). Fields that agentflow fixes, such as a commit's paths,
 always come from your request, never from the answer. Each text field is cleaned and
-cut to its limit. A secret in a drafted field empties that candidate
+cut to its limit. A token shape or an assignment's value in a drafted field becomes
+`[redacted]` (`redacted` warning). A secret in a drafted field empties that candidate
 (`secret_in_draft`), and an answer that looks like it holds a secret is never shown.
 The session transcript records only how much text the harness sent; its words are
 kept in the draft result alone. A mention or link in text that would be posted gives a warning.
