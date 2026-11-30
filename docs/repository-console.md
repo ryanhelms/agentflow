@@ -198,6 +198,18 @@ agentflow config undo
   redoes the save. A `--mode worktree` save is undone only from the worktree
   that wrote it. When GitHub cannot be reached to check the pull request, the
   undo reverts the personal part alone and says so.
+- Some saves only a person may make, in Settings or with `config set` or
+  `config undo` in their own terminal. Anyone else is refused `needs_person`,
+  whatever token or approval they hold:
+  - taking a harness off `ai.harnesses.disabled`;
+  - turning on a plugin whose manifest adds a harness, or a plugin agentflow
+    cannot check (not installed, or the plugin registry cannot be read);
+  - adding, changing or removing an entry of `ai.harnesses.overrides`, other
+    than its display names, in any agentflow home but a temporary one under
+    `/tmp`, `/private/tmp` or `/var/folders` (Windows: your account's
+    `AppData\Local\Temp`). `TMPDIR` and `TEMP` do not count. An agent may still
+    offer a new harness that stays switched off; an offer whose ID another layer
+    already uses is refused `id_taken`.
 - Personal YAML never leaves your machine: previews and the console show field
   values only.
 

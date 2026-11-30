@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/ryanhelms/agentflow/internal/harness"
 	"github.com/ryanhelms/agentflow/internal/harness/acpregistry"
 	"github.com/ryanhelms/agentflow/internal/harness/harnessdef"
+	"github.com/ryanhelms/agentflow/internal/plugin"
 	"github.com/ryanhelms/agentflow/internal/plugin/manifest"
 	"github.com/ryanhelms/agentflow/internal/policy"
 )
@@ -207,7 +209,17 @@ func (s *Service) personOnly(ctx context.Context, p *plan) error {
 				"Ask the person to remove it in Settings, or to run agentflow config set or config undo in their own terminal")
 		}
 	}
-	if id := s.overrideNeedingPerson(p, was, next); id != "" {
+	if msg := s.pluginHarnessNeedingPerson(was, next); msg != "" {
+		return refuse(msg,
+			"Ask the person to turn it on in Settings, or to run agentflow config set in their own terminal")
+	}
+	id, taken := s.overrideNeedingPerson(p, was, next)
+	if taken {
+		return &app.AIRefusal{Refusal: &aisession.Refusal{Code: harnessdef.CodeIDTaken,
+			Message: "this save offers the harness " + harnessdef.SafeID(id) + ", but another layer already defines that ID",
+			Fix:     "Give the new harness an ID that no registry entry, agentflow overlay or plugin uses"}}
+	}
+	if id != "" {
 		return refuse("only a person may add or change a harness: this save changes ai.harnesses.overrides."+harnessdef.SafeID(id),
 			"Ask the person to make the change in Settings, or to run agentflow config set or config undo in their own terminal. "+
 				"Without them you may only change display names, or add a new harness ID that the same save lists in ai.harnesses.disabled, "+
@@ -216,28 +228,80 @@ func (s *Service) personOnly(ctx context.Context, p *plan) error {
 	return nil
 }
 
+// pluginHarnessNeedingPerson says why only a person may make this save, or
+// "": it turns on a plugin whose manifest adds a harness (ADR "Phase 11
+// owner decisions", Q2, which matches R32: switching a harness on is
+// person-only, and a plugin harness is a program the person did not pick).
+// It covers every home, as R32 does. A plugin that is neither installed in
+// the home's registry nor compiled in may add a harness once installed, and
+// a registry that cannot be read may hold one, so both count as adding one.
+func (s *Service) pluginHarnessNeedingPerson(was, next *config.User) string {
+	var on []string
+	for id, p := range next.Plugins {
+		if p.Enabled && !was.Plugins[id].Enabled {
+			on = append(on, id)
+		}
+	}
+	if len(on) == 0 {
+		return ""
+	}
+	slices.Sort(on)
+	reg, err := manifest.ReadRegistry(s.Home)
+	if err != nil {
+		return "only a person may turn on a plugin that adds a harness: this save turns on " + harnessdef.SafeID(on[0]) +
+			", and the plugin registry cannot be read to tell whether it adds one"
+	}
+	installed := map[string]manifest.Installed{}
+	for _, p := range reg.Plugins {
+		installed[p.ID] = p
+	}
+	builtin := map[string]bool{}
+	for _, b := range plugin.Builtins() {
+		builtin[b.Manifest.ID] = true
+	}
+	for _, id := range on {
+		p, ok := installed[id]
+		switch {
+		case ok && len(p.Manifest.Extensions.Harness) > 0:
+			return "only a person may turn on a plugin that adds a harness: this save turns on " + harnessdef.SafeID(id) +
+				", which adds the harness " + harnessdef.SafeID(p.Manifest.Extensions.Harness[0].ID)
+		case !ok && !builtin[id]:
+			return "only a person may turn on a plugin that is not installed: this save turns on " + harnessdef.SafeID(id) +
+				", which could add a harness when it is installed"
+		}
+	}
+	return ""
+}
+
 // Only a person adds, changes or removes a harness in
 // personal:ai.harnesses.overrides of the account's own agentflow home: an
 // override chooses the program agentflow runs and what that program
 // receives. Display names are the exception, and so is the way an agent
-// offers a harness (offered). A home that is not the account's own, such as a
-// temporary one of a test or a demo, is not covered.
+// offers a harness (offered). Which homes count is writesAccountFile's: the
+// account's own, and every other home but a temporary one of a test or a
+// demo.
 
 // overrideNeedingPerson returns the first harness ID, in order, whose
 // override this save changes in a way only a person may, or "". p's personal
-// file is the one read, and was and next are the two parsed files.
-func (s *Service) overrideNeedingPerson(p *plan, was, next *config.User) string {
+// file is the one read, and was and next are the two parsed files. taken is
+// true when the change would offer a new harness but another layer already
+// defines its ID (ADR "Phase 11 restrictive readings", R35): that is refused
+// id_taken, not needs_person, because a person must pick another ID too.
+func (s *Service) overrideNeedingPerson(p *plan, was, next *config.User) (id string, taken bool) {
 	old, cur := was.AI.Harnesses.Overrides, next.AI.Harnesses.Overrides
 	changed := changedOverrides(old, cur)
 	if len(changed) == 0 || !s.writesAccountFile(p) {
-		return ""
+		return "", false
 	}
 	for _, id := range changed {
-		if !s.offered(id, old, cur, next.AI.Harnesses.Disabled) {
-			return id
+		switch s.offered(id, old, cur, next.AI.Harnesses.Disabled) {
+		case offerTaken:
+			return id, true
+		case offerNot:
+			return id, false
 		}
 	}
-	return ""
+	return "", false
 }
 
 // changedOverrides are the sorted IDs whose entry is added, removed, or
@@ -259,21 +323,37 @@ func changedOverrides(was, next map[string]harnessdef.Definition) []string {
 	return ids
 }
 
+// offer is what offered finds.
+type offer int
+
+const (
+	offerNot   offer = iota // not an offer: only a person may make the change
+	offerOK                 // an offer anyone who may save settings may make
+	offerTaken              // an offer, but another layer defines the ID (R35)
+)
+
 // offered reports whether the change to id only offers a new harness: the
 // entry is new, nothing else defines the ID, and the file as written lists it
 // in ai.harnesses.disabled, so it stays off until a person takes it off the
 // list. The entry must also pass the rules of a shared harness file (R23),
 // which are those of the plugin layer: a bare command name that is no refused
 // launcher, plain arguments, and no status_*, credential_env or config_env
-// field. When what else defines the ID cannot be read, it is not offered.
-func (s *Service) offered(id string, was, next map[string]harnessdef.Definition, disabled []string) bool {
+// field. An offer whose ID another layer defines is offerTaken. When what
+// else defines the ID cannot be read, it is not an offer.
+func (s *Service) offered(id string, was, next map[string]harnessdef.Definition, disabled []string) offer {
 	_, existed := was[id]
 	d, exists := next[id]
 	if existed || !exists || !slices.Contains(disabled, id) || harnessdef.Validate(id, d, harnessdef.LayerPlugin) != nil {
-		return false
+		return offerNot
 	}
 	defined, err := s.definedHarnesses()
-	return err == nil && !defined[id]
+	switch {
+	case err != nil:
+		return offerNot
+	case defined[id]:
+		return offerTaken
+	}
+	return offerOK
 }
 
 // loadOverlay is agentflow's overlay; tests replace it.
@@ -341,18 +421,53 @@ func (s *Service) definedHarnesses() (map[string]bool, error) {
 	return out, nil
 }
 
-// writesAccountFile reports whether the personal file this save writes is the
-// account's own: the home is ~/.agentflow or ~/.devflow of the account
-// (config.AccountAgentflowHomes), or the file is, or links to, the config.yml
-// of one of them. When that cannot be told, it is.
+// writesAccountFile reports whether the person-only rule for harness
+// overrides covers the personal file this save writes (ADR "Phase 11
+// restrictive readings", R34). The account's own homes always count:
+// ~/.agentflow or ~/.devflow of the account (config.AccountAgentflowHomes),
+// or a file that is, or links to, the config.yml of one of them. Any other
+// home counts too, unless both it and the file, links followed, sit inside a
+// fixed temporary folder (tempRoots), as the mktemp home of a test or a demo
+// does. A permanently moved AGENTFLOW_HOME is therefore covered. When the
+// account cannot be found, every home is.
 func (s *Service) writesAccountFile(p *plan) bool {
 	homes, err := config.AccountAgentflowHomes()
 	if err != nil {
 		return true
 	}
-	return slices.ContainsFunc(homes, func(home string) bool {
+	if slices.ContainsFunc(homes, func(home string) bool {
 		return samePlace(s.Home, home) || samePlace(p.files.personal.abs, filepath.Join(home, "config.yml"))
-	})
+	}) {
+		return true
+	}
+	roots := tempRoots(filepath.Dir(homes[0]))
+	return !underAny(s.Home, roots) || !underAny(p.files.personal.abs, roots)
+}
+
+// tempRoots are the fixed temporary folders whose homes the person-only
+// override rule leaves out, for the account whose home folder is account:
+// /tmp, /private/tmp and /var/folders (macOS), or the account's own
+// AppData\Local\Temp on Windows. TMPDIR and TEMP are never read: a
+// repository's environment can set them (R34). Tests replace it.
+var tempRoots = func(account string) []string {
+	if runtime.GOOS == "windows" {
+		return []string{filepath.Join(account, "AppData", "Local", "Temp")}
+	}
+	return []string{"/tmp", "/private/tmp", "/var/folders", "/private/var/folders"}
+}
+
+// underAny reports whether p, links followed, is inside one of roots, links
+// followed too, compared without case as on macOS and Windows. A root itself
+// does not count, only what is inside it.
+func underAny(p string, roots []string) bool {
+	real := strings.ToLower(followLinks(p))
+	for _, root := range roots {
+		rel, err := filepath.Rel(strings.ToLower(followLinks(root)), real)
+		if err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+			return true
+		}
+	}
+	return false
 }
 
 // samePlace reports whether a and b lead to the same file or folder, links
