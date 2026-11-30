@@ -74,9 +74,11 @@ func TestAIStateCompareRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	common := filepath.Join(t.TempDir(), ".git")
+	common := filepath.Join(t.TempDir(), "repo", ".git")
 	caps := aisession.Caps{MaxRunning: 10, PerWorktree: 10, StartsPerHour: 100, DraftsPerWorktree: 10, DraftsPerHour: 100}
 	id := "aic_0123456789abcdef"
+	root := compareRoot(t, home)
+	wt := func(h string) string { return filepath.Join(root, "repo", "compare", id, h+"-"+id) }
 	ids := map[string]aisession.ID{"a": "ais_a123456789abcdef0123456789abcdef", "b": "ais_b123456789abcdef0123456789abcdef", "c": "ais_c123456789abcdef0123456789abcdef"}
 	for h, sid := range ids {
 		if _, err := st.Create(aisession.Session{ID: sid, Repo: "home", Worktree: t.TempDir(), Harness: h, Compare: id}, "p", caps); err != nil {
@@ -98,9 +100,9 @@ func TestAIStateCompareRuns(t *testing.T) {
 	}
 	rec := map[string]any{"id": id, "common": common, "branch": "feature", "base": strings.Repeat("b", 40), "state": "running",
 		"runs": []map[string]any{
-			{"harness": "a", "session": ids["a"], "branch": "compare/" + id + "/a", "files": []string{}, "diff_bytes": 0},
-			{"harness": "b", "session": ids["b"], "branch": "compare/" + id + "/b", "diff_code": "git_include", "unasked": 3},
-			{"harness": "c", "session": ids["c"], "branch": "compare/" + id + "/c"},
+			{"harness": "a", "session": ids["a"], "branch": "compare/" + id + "/a", "worktree": wt("a"), "files": []string{}, "diff_bytes": 0},
+			{"harness": "b", "session": ids["b"], "branch": "compare/" + id + "/b", "worktree": wt("b"), "diff_code": "git_include", "unasked": 3},
+			{"harness": "c", "session": ids["c"], "branch": "compare/" + id + "/c", "worktree": wt("c")},
 		}}
 	b, _ := json.Marshal(rec)
 	dir := filepath.Join(home, "ai", "compares", id)
@@ -132,5 +134,63 @@ func TestAIStateCompareRuns(t *testing.T) {
 	}
 	if other := aiComparesOf(st, aisession.StoreHome(st), filepath.Join(t.TempDir(), ".git"), t.TempDir()); len(other) != 0 {
 		t.Errorf("another repository sees %+v", other)
+	}
+}
+
+// compareRoot sets a resolved temporary worktree.root in home's settings
+// and returns it.
+func compareRoot(t *testing.T, home string) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "config.yml"), []byte("worktree:\n  root: "+root+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// #281: the console lists compares as ai compare status does: a refused
+// record, and one whose runs lie outside the person's worktree.root, are
+// listed as invalid with their ID and code only, never left out.
+func TestAIStateCompareInvalidRecords(t *testing.T) {
+	home := t.TempDir()
+	st, err := aisession.OpenStore(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	common := filepath.Join(t.TempDir(), "repo", ".git")
+	root := compareRoot(t, home)
+	write := func(id string, rec map[string]any) {
+		t.Helper()
+		b, _ := json.Marshal(rec)
+		dir := filepath.Join(home, "ai", "compares", id)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "compare.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(id, base string) map[string]any {
+		return map[string]any{"harness": "a", "branch": "compare/" + id + "/a", "worktree": filepath.Join(base, "repo", "compare", id, "a-"+id)}
+	}
+	const changed, outside, good = "aic_1111111111111111", "aic_2222222222222222", "aic_3333333333333333"
+	write(changed, map[string]any{"id": changed, "common": common, "state": "ended", "runs": []map[string]any{{"harness": "a", "branch": "main", "worktree": "/elsewhere"}}})
+	write(outside, map[string]any{"id": outside, "common": common, "state": "ended", "runs": []map[string]any{run(outside, t.TempDir())}})
+	write(good, map[string]any{"id": good, "common": common, "state": "ended", "runs": []map[string]any{run(good, root)}})
+	got := map[string]AICompare{}
+	for _, c := range aiComparesOf(st, aisession.StoreHome(st), common, t.TempDir()) {
+		got[c.ID] = c
+	}
+	if c := got[changed]; c.State != "invalid" || c.Code != "record_changed" || len(c.Runs) != 0 {
+		t.Errorf("a changed record: %+v", c)
+	}
+	if c := got[outside]; c.State != "invalid" || c.Code != "outside_worktree_root" || len(c.Runs) != 0 {
+		t.Errorf("a record outside worktree.root: %+v", c)
+	}
+	if c := got[good]; c.State != "ended" || len(c.Runs) != 1 {
+		t.Errorf("a valid record: %+v", c)
 	}
 }
