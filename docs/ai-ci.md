@@ -52,7 +52,10 @@ longer than that is not sent at all, because its end is unknown.
 
 Each check and each log is its own part of the prompt, and each part goes through the
 same filter as every other draft: paths of your machine are shortened, hidden
-characters are shown as codes, and known token shapes are redacted.
+characters are shown as codes, and known token shapes are redacted. Since #221 the
+value of an assignment to a secret-sounding name is redacted too, quoted or not
+(`AWS_SECRET_ACCESS_KEY=...`, `api-key: ...`); placeholders such as `$VAR`,
+`${{ secrets.X }}` and `<token>` are left as they are.
 A secret the filter finds after that refuses the draft (`secret_in_context`). The caps
 are 8 KiB per check, 32 KiB per log (the end is kept) and 64 KiB of changes. When the
 prompt would pass its limit, the changes are cut before the checks and logs. Use
