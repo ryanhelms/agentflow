@@ -116,6 +116,24 @@ func TestNativeGitHubCreateBindsRepositoryPayloadAndConnection(t *testing.T) {
 	}
 }
 
+func TestNativeGitHubAutomaticCreate(t *testing.T) {
+	a, fallback := issueApp(t)
+	a.Cfg.Policy.AllowAutoTicketCreate = true
+	a.Gate.Autonomy.Remote = config.Auto
+	f := &taskWriteFixture{
+		read: func(native.Call) (json.RawMessage, error) {
+			return json.RawMessage(`{"items":[{"full_name":"Org/Repo","id":55}]}`), nil
+		},
+		write: func(native.Call) (json.RawMessage, error) {
+			return json.RawMessage(`{"structuredContent":{"id":"1234","url":"https://github.com/Org/Repo/issues/99"}}`), nil
+		},
+	}
+	out, err := a.CreateTicket(taskWriteContext(t, f), "Org/Repo", "", "Pilot", "Description", "", "")
+	if err != nil || !reflect.DeepEqual(out, map[string]string{"key": "org/repo#99"}) || f.writes != 1 || len(fallback.writes) != 0 {
+		t.Fatalf("automatic create %+v, %v, native writes %d, fallback writes %v", out, err, f.writes, fallback.writes)
+	}
+}
+
 func TestNativeGitHubCommentFallbackAndUncertainWrite(t *testing.T) {
 	a, fallback := issueApp(t)
 	a.Gate.Autonomy.Remote = config.Auto

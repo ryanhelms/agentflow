@@ -41,7 +41,7 @@ func runTask(ctx context.Context, args []string) error {
 		return err
 	}
 	interactive := term.IsTerminal(int(os.Stdin.Fd()))
-	a.Gate.PreviewOnly = *dry || (!*yes && !interactive)
+	a.Gate.PreviewOnly = *dry || (!*yes && !interactive && !a.TicketCreationIsAutomatic())
 	if interactive {
 		ctx = app.WithJiraWriteCLI(ctx)
 	}
@@ -54,7 +54,7 @@ func runTask(ctx context.Context, args []string) error {
 	}
 	p, ok := out.(*app.Pending)
 	if !ok {
-		return errors.New("expected task create preview")
+		return printJSON(out)
 	}
 	if *dry {
 		return printJSON(p.Summary)

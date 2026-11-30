@@ -2511,7 +2511,7 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Create a task with confirmation and an optional related task. Repository publication can return a pending review PR.",
+    "description": "Create a task with an optional related task, subject to approval policy. Repository publication can return a pending review PR.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

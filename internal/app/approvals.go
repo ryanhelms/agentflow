@@ -19,6 +19,26 @@ type ActionPolicy struct {
 	Includes []string `json:"includes,omitempty"`
 }
 
+// autoTicketCreate applies only to ordinary task creation directly in a
+// configured provider. File publishing and SecOps use their own write gates.
+func autoTicketCreate(repo *config.Repo) bool {
+	if repo == nil || !repo.Policy.AllowAutoTicketCreate || !repo.Providers.TaskManagement.Configured {
+		return false
+	}
+	switch repo.Providers.TaskManagement.Provider {
+	case "github-issues", "jira", "asana":
+		return true
+	default:
+		return false
+	}
+}
+
+// TicketCreationIsAutomatic reports whether the current gate permits an
+// ordinary ticket creation without a confirmation prompt.
+func (a *App) TicketCreationIsAutomatic() bool {
+	return autoTicketCreate(a.Cfg) && a.Gate.Explain(policy.Remote, "ticket_create", nil, false).Level == config.Auto
+}
+
 func ExplainPolicy(user *config.User, repo *config.Repo, action string) ([]ActionPolicy, error) {
 	return explainPolicy(user, repo, user, repo, action)
 }
@@ -40,8 +60,13 @@ func explainPolicy(user *config.User, repo *config.Repo, publicationUser *config
 			item.Includes = []string{"push"}
 			actionUser, actionRepo = publicationUser, publicationRepo
 		}
-		for _, class := range spec.Classes {
-			item.Rules = append(item.Rules, config.ResolveOperationAutonomy(actionUser, actionRepo, class, name, item.Includes, spec.Mandatory)...)
+		if name == "ticket_create" && autoTicketCreate(repo) {
+			item.Classes = []string{"remote"}
+			item.Mandatory = false
+			item.Confirmation = ""
+		}
+		for _, class := range item.Classes {
+			item.Rules = append(item.Rules, config.ResolveOperationAutonomy(actionUser, actionRepo, class, name, item.Includes, item.Mandatory)...)
 		}
 		result = append(result, item)
 	}

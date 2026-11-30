@@ -67,6 +67,28 @@ A declined interactive prompt or an unanswered prompt at end of input cancels
 its request. A worker stops waiting when the reported state is `cancelled`,
 `consumed` or `expired`.
 
+## Automatic issue creation
+
+A repository can enable automatic issue and task creation in `.agentflow/config.yml`.
+
+```yaml
+policy:
+  allow_auto_ticket_create: true
+```
+
+The setting defaults to `false`. With GitHub Issues, Jira, or Asana explicitly
+configured as `task_management.provider`, the opt-in lets
+`agentflow task create` and `agentflow_ticket_create` use the normal remote
+autonomy rules. A write proceeds without a confirmation prompt when the
+effective `ticket_create` level is `auto`. Personal action preferences and
+repository ceilings still govern `confirm` and `suggest`. Run
+`agentflow policy explain ticket_create` to see the decision.
+
+The CLI can create automatically with noninteractive input when the effective
+policy is `auto`. When policy requires confirmation, pass `--yes` to approve
+creation in noninteractive mode. Pass `--dry-run` to preview the resolved task.
+File-backed task creation and SecOps triage retain their own confirmation rules.
+
 ## PR publication and its branch push
 
 A PR preview covers the source repository and branch, the exact commit,

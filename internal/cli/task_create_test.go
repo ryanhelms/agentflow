@@ -208,3 +208,69 @@ func TestTaskCreationCLIAndMCP(t *testing.T) {
 		})
 	}
 }
+
+func TestNoninteractiveAutomaticTicketCreate(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("AGENTFLOW_HOME", t.TempDir())
+	t.Setenv("GH_TOKEN", "fixture")
+	t.Setenv("GITHUB_RUN_ID", "")
+	t.Setenv("AGENTFLOW_OPERATION_ID", "")
+	publicationGit(t, "init", "--quiet", "--template=", "-b", "main")
+	if err := os.Mkdir(".agentflow", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writePublicationFile(t, filepath.Join(os.Getenv("AGENTFLOW_HOME"), "config.yml"), "autonomy: {remote: auto}\n")
+
+	pipe, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	defer pipe.Close()
+	oldStdin := os.Stdin
+	os.Stdin = pipe
+	defer func() { os.Stdin = oldStdin }()
+
+	writes := 0
+	oldTransport := http.DefaultTransport
+	http.DefaultTransport = taskTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method != "POST" || r.URL.String() != "https://api.github.com/repos/org/repo/issues" {
+			t.Fatalf("unexpected provider call: %s %s", r.Method, r.URL)
+		}
+		writes++
+		rec := httptest.NewRecorder()
+		_, _ = rec.WriteString(`{"number":42,"state":"open"}`)
+		return rec.Result(), nil
+	})
+	defer func() { http.DefaultTransport = oldTransport }()
+
+	const providerYAML = "task_management: {provider: github-issues, settings: {repository: org/repo}}\n"
+	const optIn = "allow_auto_ticket_create: true"
+	for _, tc := range []struct {
+		name, policy string
+		flags        []string
+		want         string
+		wantError    string
+		wantWrites   int
+	}{
+		{name: "default", want: "Add quota", wantError: "--yes"},
+		{name: "repository confirm", policy: optIn + ", max_autonomy: {remote: confirm}", want: "Add quota", wantError: "--yes"},
+		{name: "repository suggest", policy: optIn + ", max_autonomy: {actions: {ticket_create: suggest}}", want: "Add quota", wantError: "suggest"},
+		{name: "dry run", policy: optIn, flags: []string{"--dry-run", "--yes"}, want: "Add quota"},
+		{name: "automatic", policy: optIn, want: "org/repo#42", wantWrites: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writePublicationFile(t, ".agentflow/config.yml", providerYAML+"policy: {"+tc.policy+"}\n")
+			before := writes
+			out, err := taskCLI(t, append([]string{"--summary", "Add quota"}, tc.flags...)...)
+			if tc.wantError == "" && err != nil || tc.wantError != "" && (err == nil || !strings.Contains(err.Error(), tc.wantError)) {
+				t.Fatalf("CLI returned %s, %v, expected error containing %q", out, err, tc.wantError)
+			}
+			if !strings.Contains(out, tc.want) || writes-before != tc.wantWrites {
+				t.Fatalf("CLI returned %s with %d writes", out, writes-before)
+			}
+		})
+	}
+}

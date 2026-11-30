@@ -135,7 +135,7 @@ func init() {
 			Section: command.SectionWork,
 			Order:   2100,
 		},
-		MCP: &command.MCP{Tool: "agentflow_ticket_create", Description: "Create a task with confirmation and an optional related task. Repository publication can return a pending review PR.",
+		MCP: &command.MCP{Tool: "agentflow_ticket_create", Description: "Create a task with an optional related task, subject to approval policy. Repository publication can return a pending review PR.",
 			Annotations: command.RemoteWrite, WriteHost: command.WriteHostTasks},
 		Policy: command.Policy{Class: policy.Remote, Action: "ticket_create"},
 		Token:  func(in *taskCreateIn) *string { return &in.ConfirmToken },
@@ -237,11 +237,10 @@ func runStart(ctx context.Context, call command.CLICall[startIn], in startIn) er
 	return err
 }
 
-// runTaskCreate is `agentflow task create`: a preview first, then the
-// approval a person or --yes gives, then the creation.
+// runTaskCreate prints an automatic result or handles the approval preview.
 func runTaskCreate(ctx context.Context, call command.CLICall[taskCreateIn], in taskCreateIn) error {
 	interactive := term.IsTerminal(int(os.Stdin.Fd()))
-	call.App.Gate.PreviewOnly = in.dryRun || (!in.yes && !interactive)
+	call.App.Gate.PreviewOnly = in.dryRun || (!in.yes && !interactive && !call.App.TicketCreationIsAutomatic())
 	if interactive {
 		ctx = app.WithJiraWriteCLI(ctx)
 	}
@@ -256,7 +255,7 @@ func runTaskCreate(ctx context.Context, call command.CLICall[taskCreateIn], in t
 	}
 	p, ok := out.(*app.Pending)
 	if !ok {
-		return errors.New("expected task create preview")
+		return call.Env.Print(out, nil)
 	}
 	if in.dryRun {
 		return call.Env.Print(p.Summary, nil)

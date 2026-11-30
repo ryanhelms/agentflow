@@ -891,8 +891,13 @@ policy:
 
 A repo action ceiling can tighten its class ceiling. `suggest` returns commands
 for you to run, `confirm` requires your approval, and `auto` lets Agentflow carry
-out an authorized operation. Task creation, release publication and other writes
-with mandatory review still require confirmation when set to `auto`.
+out an authorized operation. Task creation requires confirmation by default.
+To let direct issue and task creation follow remote autonomy, set
+`policy.allow_auto_ticket_create: true` in `.agentflow/config.yml` and configure
+GitHub Issues, Jira, or Asana as the task provider. Release publication and other
+writes with mandatory review still require confirmation when set to `auto`.
+[Issue creation policy](docs/operations.md#automatic-issue-creation)
+
 The default review window is five minutes. Configured windows accept one minute
 through one hour, subject to the repo maximum.
 
