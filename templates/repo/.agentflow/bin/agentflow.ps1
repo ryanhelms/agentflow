@@ -95,6 +95,9 @@ function Get-AgentflowActive([string]$CacheRoot) {
   if (!$local -or $CacheRoot.TrimEnd('\', '/') -ne (Join-Path $local 'agentflow').TrimEnd('\', '/')) {
     $why = Get-AgentflowInsideRepository $CacheRoot
   }
+  if (!$why -and (Test-Path -LiteralPath (Join-Path $active '.git'))) {
+    $why = "cannot be checked (its version folder $active holds a .git)"
+  }
   if (!$why) {
     foreach ($item in @($active, (Join-Path $active 'agentflow.exe'))) {
       $info = Get-Item -LiteralPath $item -Force -ErrorAction SilentlyContinue

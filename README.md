@@ -198,9 +198,12 @@ installed; commit it in a PR. It also replaces `.agentflow/bin/agentflow`,
 release's files, but only where a file is byte-for-byte a stock file from an older agentflow
 release. It warns about a changed file (line endings that git converted count as a
 change), a link or a linked folder and leaves it alone, and it never creates a missing
-file. `agentflow pin --check` exits 1 when the workflow or a
-stock file is behind. `agentflow doctor` reports a workflow pin that is behind, and the
-Claude Code session hook offers `/agentflow:pin` when it is. No Dependabot or GitHub App
+file. A caller workflow that is a link is left alone with a warning, and the launcher
+files are still replaced. `agentflow pin` refuses to run while `GIT_DIR` or `GIT_WORK_TREE`
+is set, because either could point it at another checkout. `agentflow pin --check` exits 1
+when the workflow or a stock file is behind. `agentflow doctor` reports a workflow pin and
+stock launcher files that are behind, and the Claude Code session hook offers
+`/agentflow:pin` when the pin is. No Dependabot or GitHub App
 access is needed.
 
 **Removing agentflow.** Preview the affected files with `agentflow remove --dry-run`,
@@ -1508,7 +1511,8 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   editor or AI-client setting) can set those variables, so agentflow ignores a home that
   sits inside a git repository: any checkout, linked worktree or git directory, after
   following links and `..`, and a home whose location cannot be checked. It then uses
-  `~/.agentflow` of your OS account (looked up from the account, not `$HOME`) and prints
+  `~/.agentflow` of your OS account (looked up from the account, not `$HOME`: in
+  `/etc/passwd`, then through `/usr/bin/getent` for LDAP or SSSD accounts) and prints
   a warning on stderr, also shown by the session-start hook, that names the variable
   and how to fix it. Your account's own `~/.agentflow` is always used, also when it is a
   link into a dotfiles checkout, and so is a home inside a repository whose root is
@@ -1527,8 +1531,9 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   the account, not `$HOME`; on Windows the account's local application data folder) and
   prints a warning on stderr. A cache folder reached through a link is used by its real
   path, and a dangling link counts as impossible to check. A `current` link that points
-  into a repository is not run either; a version folder directly in the cache is, even
-  when your account's home is inside another repository. The check reads only the file
+  into a repository is not run either, nor is a version folder that holds a `.git`; a
+  version folder directly in the cache is, even when your account's home is inside
+  another repository. The check reads only the file
   system, never `git`, so `GIT_DIR` and the other git variables do not change it. A cache
   inside a repository whose root is your account's home directory (a dotfiles checkout)
   is still used. Every other cache location keeps the same layout. A repository that can

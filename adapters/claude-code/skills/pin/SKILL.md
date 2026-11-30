@@ -12,6 +12,7 @@ keeps itself on the latest verified release.
    workflow is pinned to, which one is installed, and which launcher files are stock files from
    an older release. Stop if nothing is behind. Pass on any warning about a changed file or a
    link as it is: pin leaves those alone, and I decide whether to replace them by hand.
+   If pin refuses because `GIT_DIR` or `GIT_WORK_TREE` is set, tell me; do not unset them for me.
 2. Link the release notes for the versions in between:
    `gh release list --repo ryanhelms/agentflow --limit 10`, and point out any breaking
    (`!`) changes to the reusable workflows.

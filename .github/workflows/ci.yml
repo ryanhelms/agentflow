@@ -68,13 +68,12 @@ jobs:
         with:
           go-version-file: go.mod
       # Packages left out until their Windows failures are fixed:
-      #   internal/update, internal/setup (#244); internal/harness, internal/harness/harnessdef (#242);
-      #   internal/cli (#243).
+      #   internal/harness, internal/harness/harnessdef (#242); internal/cli (#243).
       - name: Go tests on Windows
         run: >-
           go test -count=1
           ./internal/aisession/...
-          ./internal/setup/initproviders
+          ./internal/update/... ./internal/setup/...
           ./internal/harness/acpregistry ./internal/harness/harnesstest
 
   convention:
