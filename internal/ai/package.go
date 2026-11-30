@@ -112,12 +112,12 @@ func PrepareTurn(ctx context.Context, a *app.App, o aisession.Options, r Request
 	if _, acct, err := o.Layers(); err != nil {
 		return Prepared{}, err
 	} else if acct != nil && acct.AI.Features.Harness(string(r.Feature)) != h {
-		off := refuse(CodeFeatureOffAccount, "Your own agentflow home does not route this feature to the same harness, so agentflow does not draft with it.",
-			"Set the feature's harness in Settings in your own agentflow home, or carry on without AI.")
+		off := &aisession.Refusal{Code: CodeFeatureOffAccount, Message: "Your own agentflow home does not route this feature to the same harness, so agentflow does not draft with it.",
+			Fix: "Set the feature's harness in Settings in your own agentflow home, or carry on without AI."}
 		if !r.DryRun {
 			return Prepared{}, off
 		}
-		wouldRefuse, _ = off.(*aisession.Refusal)
+		wouldRefuse = off
 	}
 	limit := DefaultDraftDuration
 	if a.User != nil {

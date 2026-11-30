@@ -111,7 +111,10 @@ func (o Options) workDirs(ctx context.Context, root string) ([]string, error) {
 	return dirs, nil
 }
 
-func refuse(code, msg, fix string) error { return &Refusal{Code: code, Message: msg, Fix: fix} }
+func refuse(code, msg, fix string) error { return refusalOf(code, msg, fix) }
+
+// refusalOf is refuse as a *Refusal, for a preview that keeps it.
+func refusalOf(code, msg, fix string) *Refusal { return &Refusal{Code: code, Message: msg, Fix: fix} }
 
 // worktreeOf finds the worktree that contains dir and its git directories.
 func worktreeOf(ctx context.Context, dir string) (root, gitDir, common, branch string, err error) {
@@ -172,12 +175,12 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 			return nil, refuse(RefuseTooLarge, "The work's prompt is larger than agentflow sends.", "Draft with less context.")
 		}
 		if acct := m.o.accountLayer(); acct != nil && !draftHarnessListed(acct, r.Work.Feature, r.Harness) {
-			off := refuse(RefuseFeatureOffAccount, "Your own agentflow home does not route this feature to the same harness, so agentflow does not start it.",
+			off := refusalOf(RefuseFeatureOffAccount, "Your own agentflow home does not route this feature to the same harness, so agentflow does not start it.",
 				draftFix(r.Work.Feature))
 			if !previewOnly(r, strict) {
 				return nil, off
 			}
-			wouldRefuse, _ = off.(*Refusal)
+			wouldRefuse = off
 		}
 	}
 	// Phase 10A resume: the old record's checks first; the session runs
@@ -231,12 +234,12 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 			acct = m.o.listLayer() // R2: an absent account home lists no harness
 		}
 		if acct != nil && !draftHarnessListed(acct, r.Draft.Feature, r.Harness) {
-			off := refuse(RefuseFeatureOffAccount, "Your own agentflow home does not route this feature to the same harness, so agentflow does not draft with it.",
+			off := refusalOf(RefuseFeatureOffAccount, "Your own agentflow home does not route this feature to the same harness, so agentflow does not draft with it.",
 				draftFix(r.Draft.Feature))
 			if !previewOnly(r, strict) || r.Draft.Feature == FeatureReview {
 				return nil, off
 			}
-			wouldRefuse, _ = off.(*Refusal)
+			wouldRefuse = off
 		}
 		if r.Draft.Feature == FeatureReview && !draftHarnessListed(user, r.Draft.Feature, r.Harness) {
 			return nil, refuse(RefuseNotReady, fmt.Sprintf("Your settings do not list the harness %s for second opinions.", harnessText(r.Harness)),
