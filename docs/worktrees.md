@@ -205,7 +205,9 @@ release branch and the repository's default branch before enabling the feature.
 - Create the `agentflow-promotion` GitHub Actions environment. Require designated
   human reviewers, enable **Prevent self-review**, disable administrator bypass,
   and allow only the exact release branch names as branch deployment policies.
-- Keep the owner sign-in outside the agent's execution environment. Use a separate,
+- Keep the owner sign-in outside the agent's execution environment. An agent with
+  access to the owner's GitHub credentials can open a release PR directly, change
+  repository protections, or merge as the owner. Use a separate,
   repository-scoped GitHub App identity for agent requests with Actions write and
   Contents read. Keep its permissions limited to the repositories and workflows
   whose agent dispatch has been reviewed. Set the repository variable
