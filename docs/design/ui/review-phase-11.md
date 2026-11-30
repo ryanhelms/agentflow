@@ -14,10 +14,10 @@ several pull requests. The table in "Status" says which part each one covers.
 | The review matrix and the audit rules, run on every page | done (#299) |
 | Findings of the audit rules | fixed (#299), listed per page below |
 | V.1, the operation-ID hint | fixed (#299) |
-| The UI items P8.5, P9.1 to P9.6, B.11, B.12, A.1, A.2 and #119.7, each with a browser-test assertion | fixed (the second pull request), listed under "The UI items" |
-| Findings of the design review of #299 | fixed or noted (the second pull request), listed under "From the design review of #299" |
-| The wave 3 items: the write-diff box, `held`, `daemon_restarted`, `ambiguous_name`, harness announcements, two test flakes | fixed (the third pull request), listed under "The wave 3 items" |
-| A written design review of each page beyond the audit rules | done (the third pull request), under "Page by page" |
+| The UI items P8.5, P9.1 to P9.6, B.11, B.12, A.1, A.2 and #119.7, each with a browser-test assertion | fixed (#301), listed under "The UI items" |
+| Findings of the design review of #299 | fixed or noted (#301), listed under "From the design review of #299" |
+| The wave 3 items: the write-diff box, `held`, `daemon_restarted`, `ambiguous_name`, harness announcements, two test flakes | fixed (#301), listed under "The wave 3 items" |
+| A written design review of each page beyond the audit rules | done (#301), under "Page by page" |
 | What is left | listed under "Deferred" |
 
 ## How the pages are checked
@@ -178,9 +178,9 @@ Each item has an assertion in a browser test, named in the last column.
 | R.3 | Invalid compare: `outside_worktree_root` did not say what to do, a malformed code read as none, and the lead was heavy. | **fixed** |
 | R.4 | Plugins at 360 pixels: the approval command scrolled, so a person could approve what they had not read. | **fixed**: the command wraps. |
 | R.5 | `role="alert"` with `aria-live="assertive"` on the typed editor's error may be spoken twice. | **fixed**: the error states only its role, and the `live` rule leaves alerts out. |
-| R.6 | The Settings "Review and save" dialog is not audited. | **deferred** to the last pull request: the matrix needs a demo state with the dialog open. |
-| R.7 | The Timeline hint writes "agentflow" where the page writes "Agentflow". | **deferred** to the last pull request, with the written review of the Overview page. |
-| R.8 | The picker's heading sits close to the list. | **deferred** to the last pull request, with the written review of the picker. |
+| R.6 | The Settings "Review and save" dialog is not audited. | **fixed** (#301): the settings demo has a view with the dialog open, and the matrix audits it in all nine cells. No finding. |
+| R.7 | The Timeline hint writes "agentflow" where the page writes "Agentflow". | **fixed** (#301); `timeline-test.js` asserts it. |
+| R.8 | The picker's heading sits close to the list. | **fixed** (#301): more room between the heading, the line under it and the list. |
 
 ## From the design review of #301
 
@@ -203,11 +203,11 @@ Each item has an assertion in a browser test, named in the last column.
 | S.16 | The delegate view had no assertion for the written-out emoji, the agent's container on a thought, a mode, an unknown update and a tool call whose details are gone, or the late cancel. | **fixed**: `ai-delegate/ai-delegate-test.js`. |
 | S.17 | The sessions page forgot a sent cancel when another session was looked at. | **fixed**: the cancel's state is kept per session. `ai/ai-phase11-test.js`. |
 | S.18 | `TestAIPhase10Views` failed about 1 run in 5: "the request counter does not count a request". | **fixed**: the browser keeps 250 resource entries by default, and the test's own polling of the fixture could fill them before the probe, which was then dropped. The buffer is enlarged at the top of each checks file, and the check waits for the probe's own entry. 40 runs in a row passed. |
+| S.19 | A session started for draft work from a terminal read "You wrote this prompt." while it ran: the drafts list names it only once its draft is written. | **fixed**: the projection sends the session's feature (`AISession.feature`, the one Go change of this lane, granted by the coordinator), and a session with a feature has Agentflow's author line. A browser fixture with no drafts entry asserts it, running and cancelled; `TestAIStateSessionFeature` asserts the projection. |
+| S.20 | Allow once on a write remembered that a change fitted its box. After the window got narrow the same change scrolled, and Allow once still worked. | **fixed**: only scrolling to the end is remembered. A change that fits is measured again on every render and on a resize. Asserted from 1440 to 360 pixels. |
+| S.21 | The delegated Task box read "You wrote this prompt." over the words Agentflow adds. | **fixed**: "You gave this task. Agentflow added the words in square brackets at its start." |
 | S.13 | CI: Chrome's first start took the fixture's whole 30 s, so opening the tab failed. | **changed**: Chrome's start has its own allowance of 90 s, apart from the fixture's limit, and the test takes the page Chrome already has instead of making a tab. Not reproduced locally. |
 
-| R.6 | The Settings "Review and save" dialog is not audited. | **fixed** (third pull request): the settings demo has a view with the dialog open, and the matrix audits it in all nine cells. No finding. |
-| R.7 | The Timeline hint writes "agentflow" where the page writes "Agentflow". | **fixed** (third pull request); `timeline-test.js` asserts it. |
-| R.8 | The picker's heading sits close to the list. | **fixed** (third pull request): more room between the heading, the line under it and the list. |
 
 ## The wave 3 items
 
@@ -262,12 +262,7 @@ Each with its reason, for the ledger.
 | States that only a test file builds (for example a hostile harness, a failed save) | The matrix audits the demo states. Each such state is asserted in its page's own test, not at nine sizes. |
 | A look at Providers, Autonomy, the drafts list, the delegate view and the filled History and Usage views | They pass the rules in all nine cells and their own tests. A person's look at them was not done in this lane. |
 | P8.5: an Agentflow word of the command that equals a model text is underlined too | A mark means "this word is one of the model's texts". When the model writes a text that is also a fixed word of the command, the two cannot be told apart without knowing which words the model wrote. |
-| A person's follow-up turn while it runs: the box cannot say yet whether it is draft work | A routed draft is listed only once its draft is written. Until then the box says so. Telling it earlier needs a flag on the prompt item in the projection. |
-| The delegate view's request cards: the agent's description there | That card is read only: it offers no answer. It still shortens the description. The rule of #257 is about cards a person answers. |
+| A person's follow-up turn while it runs: the box cannot say yet whether it is draft work | A routed draft is listed only once its draft is written. Until then the box says so. Telling it earlier needs a flag on the prompt item in the projection. A session started for a draft is known at once: the projection sends its feature. |
 | The Configuration page beyond the rules | Its editor (`document-editor.css`) uses older, hard-coded sizes instead of the tokens. It passes the rules; moving it to the tokens changes every measure of the page and wants its own review. |
 | The shared canceller's "Send the cancel again" on the delegate and compare views | The code is shared with the sessions page, where it is asserted. A test of its own would wait another 10 s in each view. |
 | E.4, W3.6: two CI flakes | Changed on a likely cause, never reproduced. If either returns, the new messages name the request or the step. |
-||||||| 984767df
-| R.6 | The Settings "Review and save" dialog is not audited. | **deferred** to the last pull request: the matrix needs a demo state with the dialog open. |
-| R.7 | The Timeline hint writes "agentflow" where the page writes "Agentflow". | **deferred** to the last pull request, with the written review of the Overview page. |
-| R.8 | The picker's heading sits close to the list. | **deferred** to the last pull request, with the written review of the picker. |

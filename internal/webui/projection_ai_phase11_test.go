@@ -56,3 +56,38 @@ func TestAIItemRequesterIsAllowListed(t *testing.T) {
 		}
 	}
 }
+
+// Phase 11 UI review: a session started for draft work carries its feature,
+// so the console can say that Agentflow built its first prompt. An ai run
+// session carries none.
+func TestAIStateSessionFeature(t *testing.T) {
+	st, err := aisession.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps := aisession.Caps{MaxRunning: 10, PerWorktree: 10, StartsPerHour: 100}
+	if _, err := st.Create(aisession.Session{ID: "ais_0123456789abcdef0123456789abcdef", Repo: "home", Worktree: t.TempDir(), Harness: "fake", Feature: "ci"}, "manifest", caps); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create(aisession.Session{ID: "ais_fedcba9876543210fedcba9876543210", Repo: "home", Worktree: t.TempDir(), Harness: "fake"}, "my own prompt", caps); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, s := range aiStateOf(AIOptions{Store: st}, "home", t.TempDir()).Sessions {
+		got[s.ID] = s.Feature
+	}
+	if len(got) != 2 || got["ais_0123456789abcdef0123456789abcdef"] != "ci" || got["ais_fedcba9876543210fedcba9876543210"] != "" {
+		t.Fatalf("features %v", got)
+	}
+	b, err := json.Marshal(AISession{ID: "x"})
+	if err != nil || containsKey(b, "feature") {
+		t.Fatalf("a session without a feature sends the key: %s %v", b, err)
+	}
+}
+
+func containsKey(b []byte, key string) bool {
+	var m map[string]json.RawMessage
+	_ = json.Unmarshal(b, &m)
+	_, ok := m[key]
+	return ok
+}

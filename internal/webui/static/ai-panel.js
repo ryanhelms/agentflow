@@ -309,7 +309,10 @@
       changed: list(item.changed_files).filter(path => typeof path === "string").slice(0, maxFiles).map(path => shown(path, 1024)).filter(Boolean),
       counters: countersState(item.counters),
       // Phase 10A: the prompt turns run so far and the follow-ups queued.
-      turns: count(item.turns), queued: count(item.queued), routed: new Map()
+      turns: count(item.turns), queued: count(item.queued), routed: new Map(),
+      // The draft feature the session was started for: its first prompt is then the request Agentflow built.
+      // The console sends it from the session's record, so it is known while the session runs and after it ends.
+      feature: plainCode.test(text(item.feature)) ? item.feature : ""
     };
   }
 
@@ -639,7 +642,8 @@
     const promptBy = {
       person: "You wrote this prompt.", agent: "An agent wrote this prompt. Agentflow did not check it.",
       draft: "Agentflow built this prompt for a draft. It carries data that others wrote, such as a diff or review comments.",
-      asked: "You asked for this turn. If it is draft work, Agentflow built this prompt from data that others wrote."
+      asked: "You asked for this turn. If it is draft work, Agentflow built this prompt from data that others wrote.",
+      task: "You gave this task. Agentflow added the words in square brackets at its start."
     };
     const promptAuthor = (by, routed, later) => routed || by === "console" ? "draft" : by === "person" && later ? "asked" : by === "person" || by === "agent" ? by : "unknown";
     function promptBox(value, what, author) {
@@ -935,12 +939,20 @@
     // Returns the lines still below; 0 once the end was reached, or when the whole change fits.
     function unreadChange(card) {
       const box = card.querySelector(".ai-ask-diff");
+      // changeRead is set only when the reader scrolled the box to its end (readChange).
       if (!box || card.changeRead) return 0;
       // A box that is not laid out (its page is closed) was not read.
       if (!box.clientHeight) return -1;
       const edge = box.scrollTop + box.clientHeight;
-      if (box.scrollHeight - edge < 4) { card.changeRead = true; return 0; }
+      // The whole change is in view now. That is not remembered: at another window width the same change may
+      // scroll, so it is measured again on every render and on a resize.
+      if (box.scrollHeight - edge < 4) return 0;
       return Math.max(1, [...box.children].filter(row => row.offsetTop - box.offsetTop >= edge - 1).length);
+    }
+    // The reader scrolled a change that does not fit its box. At its end, the change counts as read for good.
+    function readChange(card, box) {
+      if (box.scrollHeight - box.clientHeight >= 4 && box.scrollHeight - box.scrollTop - box.clientHeight < 4) card.changeRead = true;
+      renderCards();
     }
 
     function buildCard(item, ask) {
@@ -993,7 +1005,7 @@
         if (ask.kind === "fs_write" && ask.diff && ask.blocked !== "nodiff") {
           const parts = change(ask);
           // Scrolling the change is reading it: the line under the box and Allow once follow at once.
-          parts[1].addEventListener("scroll", () => renderCards(), {passive: true});
+          parts[1].addEventListener("scroll", () => readChange(card, parts[1]), {passive: true});
           facts.append(term("Change", ...parts));
         }
         if (ask.kind === "terminal" || ask.cwd) facts.append(term("Runs in", ask.cwd ? exactly(ask.cwd) : "the worktree's top folder"));
@@ -1455,7 +1467,7 @@
       find("ai-prompt").hidden = !item.prompt;
       // Who wrote the first prompt: the stored requester of turn 1, else who started the session.
       const first = item.items.find(entry => entry.kind === "prompt" && entry.turn === 1)?.requester || (item.startedBy === "agent" ? "agent" : item.startedBy === "person" ? "person" : "");
-      const author = promptAuthor(first, item.routed.has(1), false);
+      const author = promptAuthor(first, item.routed.has(1) || item.feature !== "", false);
       fill(find("ai-prompt-body"), item.id + ":" + item.prompt.length + ":" + author, () => [promptBox(item.prompt, "Prompt", author)]);
 
       find("ai-plan").hidden = !item.plan.length;
@@ -1654,6 +1666,8 @@
       find("ai-cancel-open").focus({preventScroll: true});
     });
     find("ai-cancel-yes").addEventListener("click", sendCancel);
+    // A change that fitted its box may scroll at the new width: Allow once is measured again.
+    window.addEventListener("resize", () => { if (cards.size) renderCards(); });
     find("ai-stream").addEventListener("scroll", () => {
       const box = find("ai-stream");
       follow = atEnd(box);

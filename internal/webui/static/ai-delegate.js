@@ -718,7 +718,7 @@
       task.hidden = !session?.prompt;
       // The task is the words of whoever delegated it, marked as the sessions page marks the same prompt: an
       // agent's has the dashed line of the agent's text.
-      const author = k.promptAuthor(entry.startedBy, false, false);
+      const author = entry.startedBy === "person" ? "task" : k.promptAuthor(entry.startedBy, false, false);
       held = draw.refill(taskBody, entry.id + ":" + (session?.prompt.length || 0) + ":" + author, () => session?.prompt ? [k.promptBox(session.prompt, "Task", author)] : []) || held;
 
       renderStream(entry, fresh);

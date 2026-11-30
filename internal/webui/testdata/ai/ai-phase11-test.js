@@ -89,11 +89,26 @@
     await until(() => unknownAsked.querySelector(".ai-prompt-box"),"the prompt of turn 4 did not open");
     check(unknownAsked.querySelector(".ai-prompt-box").dataset.author === "unknown" && unknownAsked.querySelector(".ai-prompt-by").textContent.includes("does not say who wrote it"),"a prompt without a requester names an author");
     // The first prompt's writer is the stored requester of turn 1, not who started the session: here they differ.
-    await post("emit",delta(20,"ai.session.output",[entry(state([session({items:[{...items[0],requester:"agent"},...items.slice(1)]})]))]));
+    // In the same state turn 2 was asked by the person. Whether it is draft work is not known while it runs, so its box
+    // does not say that the person wrote the text.
+    await post("emit",delta(20,"ai.session.output",[entry(state([session({items:[{...items[0],requester:"agent"},...items.slice(1,4),{...items[4],requester:"person"},...items.slice(5)]})]))]));
     await until(() => byID("ai-prompt-body").querySelector(".ai-prompt-box").dataset.author === "agent","the first prompt does not follow turn 1's requester");
+    await until(() => turns()[1].querySelector(".ai-prompt-box")?.dataset.author === "asked","a person's follow-up turn does not get its own author line: " + turns()[1].textContent.slice(0,200));
+    check(turns()[1].querySelector(".ai-prompt-by").textContent === "You asked for this turn. If it is draft work, Agentflow built this prompt from data that others wrote." && !turns()[1].querySelector(".ai-prompt-box").classList.contains("ai-agent-data"),"a follow-up turn's box claims that the person wrote its text: " + turns()[1].querySelector(".ai-prompt-by").textContent);
     check(byID("ai-prompt-body").querySelector(".ai-prompt-box").classList.contains("ai-agent-data") && byID("ai-prompt-body").querySelector(".ai-prompt-by").textContent.startsWith("An agent wrote this prompt."),"an agent's first prompt is not marked as the agent's");
     await post("emit",delta(21,"ai.session.output",[entry(state([session()]))]));
     await until(() => byID("ai-prompt-body").querySelector(".ai-prompt-box").dataset.author === "person","the first prompt did not go back");
+    // A session started for draft work from a terminal (route "new"): the person asked, and the first prompt is Agentflow's
+    // request. The session's feature says so while it runs, with no entry under drafts yet, and after it was cancelled.
+    const authored = () => byID("ai-prompt-body").querySelector(".ai-prompt-box");
+    await post("emit",delta(22,"ai.session.output",[entry(state([session({feature:"ci"})]))]));
+    await until(() => authored().dataset.author === "draft","a running session started for a draft says the person wrote its prompt: " + authored().querySelector(".ai-prompt-by").textContent);
+    check(authored().querySelector(".ai-prompt-by").textContent.startsWith("Agentflow built this prompt for a draft.") && !authored().textContent.includes("You wrote") && AgentflowAI.aiState(state([session({feature:"<b>"})])).sessions[0].feature === "","the draft session's first prompt is wrong: " + authored().querySelector(".ai-prompt-by").textContent);
+    await post("emit",delta(23,"ai.session.ended",[entry(state([session({feature:"ci",state:"ended",code:"cancelled",ended_at:at(0)})]))]));
+    await until(() => byID("ai-session-state").textContent === "Cancelled","the cancelled draft session did not show");
+    check(authored().dataset.author === "draft" && authored().querySelector(".ai-prompt-by").textContent.startsWith("Agentflow built this prompt for a draft."),"a cancelled session started for a draft says the person wrote its prompt");
+    await post("emit",delta(24,"ai.session.output",[entry(state([session()]))]));
+    await until(() => authored().dataset.author === "person" && byID("ai-session-state").textContent !== "Cancelled","the session did not go back");
     byID("ai-session-more").open = true;
     const harness = [...byID("ai-session-details").querySelectorAll("dd")].find(node => node.textContent.includes("claude-acp"));
     check(harness.querySelector("bdi").textContent === hebrew && harness.textContent === hebrew + " (claude-acp)","the harness name in the details is not isolated: " + harness.textContent);
@@ -172,6 +187,26 @@
     check(more.hidden && !allow(longCard).hasAttribute("aria-disabled"),"scrolling back took Allow once away");
     await post("emit",delta(32,"ai.session.output",[entry(state([session()]))]));
     await until(() => byID("ai-ask-list").children.length === 0,"the requests did not go away");
+    // A change that fits its box at 1440 pixels and scrolls at 360: "it fits" is not remembered. After the resize Allow
+    // once waits again, until the reader scrolled to the end.
+    const narrowing = {...long,id:"ask_" + "3".repeat(16),title:"Add twelve lines",diff:{path:"notes.md",old_text:"",new_text:Array.from({length:12},(_, n) => "line " + n + " " + "word ".repeat(12)).join("\n")},fingerprint:"c".repeat(64)};
+    await post("emit",delta(34,"ai.session.ask",[entry(state([session({state:"waiting",asks:[narrowing]})]))]));
+    await until(() => byID("ai-ask-list").children.length === 1,"the third request did not show");
+    const fitCard = byID("ai-ask-list").children[0], fitBox = fitCard.querySelector(".ai-ask-diff");
+    await until(() => !allow(fitCard).hasAttribute("aria-disabled"),"a change that fits does not let Allow once work");
+    check(fitBox.scrollHeight <= fitBox.clientHeight + 3 && fitCard.querySelector(".ai-ask-more").hidden,"the change does not fit at 1440 pixels: " + fitBox.scrollHeight + " in " + fitBox.clientHeight);
+    await emulate(360);
+    await until(() => innerWidth === 360,"the window is not 360 pixels wide");
+    await until(() => fitBox.scrollHeight > fitBox.clientHeight + 3,"the change does not scroll at 360 pixels");
+    await until(() => allow(fitCard).getAttribute("aria-disabled") === "true" && !fitCard.querySelector(".ai-ask-more").hidden,"after the window got narrow, Allow once works with part of the change never shown");
+    allow(fitCard).click();
+    check((await sent()).filter(request => request.route === "respond").length === 0,"Allow once was sent with part of the change never shown");
+    fitBox.scrollTop = fitBox.scrollHeight;
+    await until(() => !allow(fitCard).hasAttribute("aria-disabled") && fitCard.querySelector(".ai-ask-more").hidden,"Allow once does not work after the change was scrolled to its end at 360 pixels");
+    await emulate(1440);
+    await until(() => innerWidth === 1440,"the window did not go back to 1440 pixels");
+    await post("emit",delta(35,"ai.session.output",[entry(state([session()]))]));
+    await until(() => byID("ai-ask-list").children.length === 0,"the third request did not go away");
 
     // P9.4: a cancel that was sent and stopped nothing can be sent again.
     const other = {...session(),id:ais(2),harness_name:"Other agent"};

@@ -135,6 +135,9 @@
       && body.querySelector('.ai-item[data-kind="tool"]').textContent.includes("Asked first") && body.querySelector('.ai-item[data-kind="unasked"]').textContent.includes("Ran without asking")
       && body.textContent.includes("[agentflow delegate from home] Fix it.") && body.textContent.includes("Agentflow asks before anything a delegated session does through it, except reading inside its worktree") && body.textContent.includes("A harness can also act with its own tools, which Agentflow cannot stop.") && inert(),"the running session is wrong");
     check(body.querySelector(".ai-delegate-asks").hidden && !body.querySelector("[data-decision]") && commands(body).length === 0,"a running session shows a request or a command");
+    // The task is the person's own, with the words Agentflow adds at its start: the box says both.
+    const taskBox = body.querySelector(".ai-prompt-box");
+    check(taskBox && taskBox.dataset.author === "task" && taskBox.querySelector(".ai-prompt-by").textContent === "You gave this task. Agentflow added the words in square brackets at its start." && taskBox.querySelector(".ai-prompt-text").textContent.startsWith("[agentflow delegate from home] Fix it."),"the delegated task does not say who wrote it: " + (taskBox && taskBox.textContent.slice(0,200)));
     // P9.1 and P9.2, as on the sessions page: the agent's words stand in a container of their own with a dashed line,
     // a tool call's description is the agent's, and no note of Agentflow stands in that container.
     const agents = node => node.closest('.ai-agent-data[data-author="agent"]');
