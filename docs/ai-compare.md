@@ -155,15 +155,26 @@ What it lists:
   commit. It ends in `(hidden from git status: <why>)`. A file that uses a filter, such
   as Git LFS, may be listed though unchanged.
 - **Commits** that no branch or remote reaches, on the run's branch or held only by the
-  worktree's own refs (`refs/worktree/*`, `refs/bisect/*`, `refs/rewritten/*`).
+  worktree's own refs (`refs/worktree/*`, `refs/bisect/*`, `refs/rewritten/*`), its
+  reflogs, its pseudorefs (`ORIG_HEAD`, `MERGE_HEAD`, `CHERRY_PICK_HEAD` and the others),
+  the state of a rebase, cherry-pick or revert in progress, or the branch's reflog.
+  Every commit those files name is listed, even one you would not miss: listing more
+  never removes more. A name the repository no longer has is skipped. A link, pipe or
+  folder where one of those files belongs refuses (`changed`), and so do more than
+  10,000 commits.
 
 If any of that changes before you answer, it removes nothing (`changed`). It binds the
 paths and the commits, not what is in the files: an untracked or ignored file edited
 after it listed it is still removed.
 
-It refuses, and removes nothing, when anything inside a worktree is named `.git`
-(`nested_repository`): a nested repository or an initialized submodule would lose
-commits and files it cannot list. Move that repository out of the worktree, or remove
+It does not check the contents of the repository's pack files, so an object changed
+inside a pack is not seen, and an edit inside an `ident` keyword (`$Id$`) is not a
+change, because git shows none.
+
+It refuses, and removes nothing, when anything inside a worktree is named `.git`, or
+is a folder that holds `HEAD`, `objects` and `refs` (`nested_repository`): a nested
+repository, a bare repository or an initialized submodule would lose commits and files
+it cannot list. Move that repository out of the worktree, or remove
 the worktree yourself. An uninitialised submodule folder does not refuse.
 
 It also refuses when a worktree's `.git`, `gitdir` or `commondir` names another
