@@ -25,8 +25,10 @@ func openAuditFile(path string, appendOnly bool) (*os.File, error) {
 		_ = f.Close()
 		return nil, errNotRegularAudit
 	}
-	if info.Mode().Perm()&0o077 != 0 {
-		_ = f.Chmod(0o600) // a file from before rotation may be wider
+	// A file from before rotation may be wider. A hard-linked one is left
+	// as it is: narrowing it would change the other name's file too.
+	if st, ok := info.Sys().(*syscall.Stat_t); info.Mode().Perm()&0o077 != 0 && ok && st.Nlink <= 1 {
+		_ = f.Chmod(0o600)
 	}
 	return f, nil
 }

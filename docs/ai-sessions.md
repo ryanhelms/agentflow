@@ -562,7 +562,9 @@ account's own agentflow home (`~/.agentflow`, found from your account, not from
 - Every autonomy level takes the lower one.
 - The confirmations of the `ai` commands themselves (`ai run`, `ai review` and the
   rest) expire within your `approval_window` (5 minutes when you set none) when it
-  is shorter than the other home's. Other actions keep the other home's window.
+  is shorter than the other home's. If agentflow cannot find your account, check
+  your home or load its `config.yml`, they expire within 1 minute. Other actions
+  keep the other home's window.
 - Your `deny` and `ask` rules apply first. No `allow` rule applies, neither
   yours nor one in the other home, so a rule there cannot skip a request your
   settings ask about.

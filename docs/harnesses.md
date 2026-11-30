@@ -155,8 +155,9 @@ the command, the base commands, and the file a found command resolves to.
 ### A common name needs a matching version
 
 Some registry commands are common words or the names of other programs: `bob`,
-`cline`, `cortex`, `goose`, `muse` and `nova`. A program found under one of them may
-be something else. Agentflow runs its version command first, and starts it for
+`cline`, `cortex`, `goose`, `muse` and `nova`. Agentflow compares the name as it does
+for the programs it never runs, so `Goose.BAT`, `goose2` and `cline-1.2` count too. A
+program found under one of them may be something else. Agentflow runs its version command first, and starts it for
 `initialize` (or the sign-in check) only when that version is on the same release
 line as the pinned registry entry: the same major version, or the same major and
 minor version while the major is 0. With another version, or none, the harness is
