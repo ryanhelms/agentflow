@@ -1343,11 +1343,14 @@
         options.announce("Cancel sent.");
         const sent = cancel;
         setTimeout(() => {
-          const still = session();
-          if (cancel !== sent || !still || still.id !== sent.session || !cancellable(still)) return;
+          // The session is looked up by its ID: the reader may be on another session by now.
+          const still = current?.sessions.find(entry => entry.id === sent.session);
+          if (cancel !== sent || !still || !cancellable(still)) return;
           cancel = {session: sent.session, state: "late", message: "The session has not stopped yet. You can send the cancel again."};
+          const shown = session();
+          if (shown?.id !== sent.session) return;
           options.announce(cancel.message);
-          renderCancel(still);
+          renderCancel(shown);
         }, retryAfter);
       } catch (error) {
         cancel = {session: item.id, state: "failed", message: "The cancel was not sent. " + (shown(error?.message, 200) || "The console did not say why.")};

@@ -267,8 +267,10 @@
           options.announce("Cancel sent.");
           const sent = mine;
           setTimeout(() => {
-            if (mine !== sent || target.id !== id || !target.can) return;
+            // show() forgets a sent cancel when the reader opens another item; Cancel is then offered afresh there.
+            if (mine !== sent) return;
             mine = {id, step: "late", message: "Nothing has stopped yet. You can send the cancel again."};
+            if (target.id !== id || !target.can) return;
             options.announce(mine.message);
             render();
           }, retryAfter);

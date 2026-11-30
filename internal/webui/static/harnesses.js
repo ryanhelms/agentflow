@@ -493,7 +493,7 @@
 
     // The fix text is Agentflow's own, written once for the command line and this page. On this page the
     // product's name starts a clause with a capital, as in every other sentence here; a command keeps its case.
-    const cased = words => words.replace(/\bagentflow(?= (?:cannot|needs|never|does|did|ignores|refuses|reads|runs|starts|finds|checks|shows|is|has|asks|uses|keeps|will|can)\b)/g, "Agentflow");
+    const cased = words => words.replace(/\bagentflow(?= (?:cannot|could|needs|never|does|did|ignores|refuses|reads|runs|starts|finds|checks|shows|is|has|asks|uses|keeps|will|can)\b)/g, "Agentflow");
     function fixParts(harness) {
       const fix = harness.fix;
       const out = [];
@@ -522,8 +522,9 @@
       return out;
     }
 
-    // The card's fix is a sign-in command: the harness needs a sign-in and the fix has a command to copy.
-    const signsIn = harness => Boolean(harness.fix?.command) && !probeIsFix(harness) && (harness.state === "needs_auth" || harness.auth.status === "signed_out");
+    // The card's fix is a sign-in command: only the state needs_auth has one (internal/harness/fix.go). A harness
+    // that is signed out in another state has a fix for that state, such as a probe timeout, which is no sign-in.
+    const signsIn = harness => harness.state === "needs_auth" && Boolean(harness.fix?.command) && !probeIsFix(harness);
     function methodRow(method, harness) {
       const item = element("li");
       const head = element("p", "", "hn-method-head");

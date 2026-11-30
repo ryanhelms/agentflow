@@ -315,10 +315,16 @@
     // A harness that appears is added in place, highlighted and announced; signing in changes the verdict live.
     const signedIn = {...codex,state:"adapter_installed",code:"ok",auth:{status:"signed_in",code:"ok",checked_at:at(0)},fix:undefined};
     const kept = card("gemini");
-    await post("emit",delta(7,"harness.detected",[entry(state([gemini,claude,signedIn,mine,probed,opencode,goose,pi]))]));
+    // #119.7: a harness that is signed out in another state. Its fix is for that state (a probe timeout), not a sign-in,
+    // so its terminal method keeps its own command.
+    const timedOut = {...opencode,auth:{status:"signed_out",code:"signed_out",checked_at:at(0)},sign_in:[{method:"login",type:"terminal",name:"Log in",command:"opencode auth login"}]};
+    await post("emit",delta(7,"harness.detected",[entry(state([gemini,claude,signedIn,mine,probed,timedOut,goose,pi]))]));
     await until(() => keys("ready") === "gemini,claude-acp,codex-acp,my-agent,cursor" && Boolean(card("opencode")),"the new and the signed-in harness did not arrive: " + keys("ready"));
     check(card("gemini") === kept && card("opencode").classList.contains("live-changed") && shows("codex-acp","auth") === "Signed in" && !part("codex-acp","methods").open && part("codex-acp","fix").hidden
       ,"the live change is wrong");
+    check(commands(part("opencode","methods")).join() === "opencode auth login" && !part("opencode","methods").textContent.includes("Use the sign-in command above"),"a fix that is no sign-in hid a method's command: " + part("opencode","methods").textContent);
+    // P9.3: a harness name is isolated with its own direction.
+    check(fact("gemini","name").closest(".hn-name").dir === "auto","a harness name is not isolated");
     await until(() => said() === "Harness Codex CLI: ready. Harness OpenCode found: probe failed.","the live change is not announced: " + said());
 
     // Automatic probes turned off in Settings shows here; the page itself changes nothing.
@@ -333,7 +339,7 @@
       fix:pluginFix("quiet-agent")});
     // Probed by name once: ready, with no fix box, and its own Probe now still says what it runs (--version when no version_args are sent).
     const trusted = harness("trusted-agent",{name:"Trusted",sources:["plugin:acme"],command:"trusted",args:["acp"],probe:{status:"cached",code:"ok",probed_at:at(-60000),duration_ms:90},notes:["plugin_launch"]});
-    await post("emit",delta(8,"config.layer.changed",[entry(state([gemini,claude,signedIn,mine,probed,waiting,plugged,unversioned,trusted,opencode,goose,pi],{auto_probe:false}))]));
+    await post("emit",delta(8,"config.layer.changed",[entry(state([gemini,claude,signedIn,mine,probed,waiting,plugged,unversioned,trusted,timedOut,goose,pi],{auto_probe:false}))]));
     await until(() => byID("harnesses-auto").textContent === "Off","automatic probes are not shown as off");
     const turnOn = part("waiting","fix").querySelector("a");
     check(shows("waiting","status") === "Not probed" && part("waiting","fix").querySelector(".hn-fix-text").textContent === "Automatic probes are off. Probe it yourself, or turn them on." && turnOn.textContent === "turn them on" && turnOn.getAttribute("href") === "#settings?group=ai"

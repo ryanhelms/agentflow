@@ -1057,11 +1057,12 @@
         // does not show them as if Agentflow had written them (phase 11 P8.5).
         const code = element("code");
         const texts = item.fields.map(entry => entry.value.replace(/\r\n?/g, "\n")).filter(Boolean);
-        const models = word => texts.some(value => word === value || word.includes(value));
+        // The program's name and a flag are never the model's, whatever a short text happens to match.
+        const models = (word, index) => index > 0 && !word.startsWith("-") && texts.some(value => word === value || word.includes(value));
         let any = false;
         item.words.forEach((word, index) => {
           if (index) code.append(" ");
-          if (models(word)) { any = true; code.append(marked(element("span", "", "ai-draft-model"), shellWord(word))); }
+          if (models(word, index)) { any = true; code.append(marked(element("span", "", "ai-draft-model"), shellWord(word))); }
           else marked(code, shellWord(word));
         });
         // A candidate read without its words keeps the plain line.
