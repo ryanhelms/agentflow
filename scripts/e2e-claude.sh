@@ -3,14 +3,21 @@
 #
 # Builds agentflow, installs it into a throwaway cache, creates a throwaway repo with
 # `agentflow init`, then drives `claude -p` with the plugin loaded from
-# adapters/claude-code and checks: the MCP server connects with all tools, the skills
-# load, the SessionStart hook injects ticket context, /agentflow:commit makes a
-# convention commit through the confirmation flow, the PreToolUse hook blocks the
-# never-list commands, the harness tools report without starting any harness, the AI
-# session tools refuse or ask for confirmation without starting a session, a new
-# repo of an owner listed in init.orgs (acme) is set up automatically, and /agentflow:remove undoes it. Needs: go, git, jq, a logged-in `claude` CLI and `gh auth`
-# (for the remote flow map). Nothing touches your real repos, caches or Claude config,
-# apart from the Claude account usage of the runs.
+# adapters/claude-code and checks: the MCP server connects and lists exactly the tools
+# in internal/mcpserver/testdata/golden/tools.json, the skills load, the SessionStart
+# hook injects ticket context, /agentflow:commit makes a convention commit through the
+# confirmation flow, the PreToolUse hook blocks the never-list commands, the harness
+# tools report without starting any harness, a shared harness file is only previewed,
+# the AI tools refuse, report nothing or ask for confirmation without starting a
+# session, a new repo of an owner listed in init.orgs (acme) is set up automatically,
+# /agentflow:remove undoes it, a hook event is stored with no daemon running, and,
+# last, one `agentflow ai run` against the fake agent ends its turn (or your own
+# settings refuse it). Needs: go, git, jq and a logged-in `claude` CLI. The flow map
+# is this checkout's, so nothing needs GitHub. Nothing touches your real repos, caches
+# or Claude config, apart from the Claude account usage of the runs. That one AI
+# session leaves a stub in your ~/.agentflow session store, which counts toward your
+# hourly session cap, and `agentflow doctor` asks your console daemon, if one runs,
+# for its status. Nothing starts a console.
 #
 #   scripts/e2e-claude.sh            # run everything
 #   KEEP=1 scripts/e2e-claude.sh     # keep the temp dir for inspection
@@ -19,7 +26,12 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 jira_pid=
+live_session= # the AI session of the last step, until it has ended
 cleanup() {
+  # A session still running is cancelled before its home is removed.
+  if [ -n "$live_session" ]; then
+    (cd "$tmp/task" && agentflow ai cancel "$live_session" --yes </dev/null) >/dev/null 2>&1 || true
+  fi
   if [ -n "$jira_pid" ]; then
     kill "$jira_pid" 2>/dev/null || true
     wait "$jira_pid" 2>/dev/null || true
@@ -44,21 +56,31 @@ check() { # check <name> <command...>
     fail=$((fail + 1))
   fi
 }
+# check_reply <name> <text> <command...>: check with the text on standard input,
+# which is printed when the check fails.
+check_reply() {
+  local name=$1 text=$2 before=$fail
+  shift 2
+  check "$name" "$@" <<<"$text"
+  if [ "$fail" -ne "$before" ]; then sed -n '1,20s/^/    | /p' <<<"$text"; fi
+}
 
 export XDG_CACHE_HOME="$tmp/cache" AGENTFLOW_HOME="$tmp/home" AGENTFLOW_NO_UPDATE=1
 # The fixture repos use only their own hooks: no global or system git config
 # (a global core.hooksPath would replace the hooks `agentflow init` installs),
-# and no session or bypass variables inherited from the shell running this.
+# and no session or bypass variables inherited from the shell running this. No
+# GitHub token either: nothing here may reach GitHub.
 printf '[init]\n\tdefaultBranch = main\n' >"$tmp/gitconfig"
 export GIT_CONFIG_GLOBAL="$tmp/gitconfig" GIT_CONFIG_NOSYSTEM=1
-unset AGENTFLOW_SESSION_REPO AGENTFLOW_ALLOW_PRIMARY
+unset AGENTFLOW_SESSION_REPO AGENTFLOW_ALLOW_PRIMARY GH_TOKEN GITHUB_TOKEN
 mkdir -p "$XDG_CACHE_HOME/agentflow/dev" "$AGENTFLOW_HOME"
 # Harness probes, sign-in checks and agent-started AI sessions are on by
 # default, and `claude` itself is on PATH as a harness's base CLI: turn all
 # three off before anything starts, so no run starts a harness, a sign-in
 # command or a session. The only harness the session checks may ever reach is
 # the fake agent, built here and named e2e-fake (ADR "Phase 7 test guard",
-# step 1). Its --log file records every message it receives.
+# step 1), in the mode that ends each turn, for the one session of the last step.
+# Its --log file records every start and every message it receives.
 mkdir -p "$tmp/bin"
 (cd "$root" && go build -o "$tmp/bin/fake-acp" ./internal/acp/acptest/cmd/fake-acp)
 fake_log="$tmp/fake-acp.log"
@@ -70,7 +92,7 @@ write_config() { # write_config <auto_probe> <agent_start> [disabled IDs...]
     printf 'init:\n  auto: auto\n  orgs: [acme]\n'
     printf 'ai:\n  harnesses:\n    auto_probe: %s\n    sign_in_check: false\n' "$probe"
     printf '    overrides:\n      e2e-fake:\n        name: E2E fake\n        command: "%s"\n' "$tmp/bin/fake-acp"
-    printf '        args: ["--mode=session-demo", "--log=%s"]\n' "$fake_log"
+    printf '        args: ["--mode=multi-turn", "--log=%s"]\n' "$fake_log"
     printf '    disabled:'
     if [ "$#" -eq 0 ]; then printf ' []'; fi
     printf '\n'
@@ -117,6 +139,10 @@ git config user.name "agentflow e2e"
 git commit -q --allow-empty -m "chore(PLAT-1): init"
 "$XDG_CACHE_HOME/agentflow/current/agentflow" init --non-interactive --provider task_management=jira >/dev/null
 rm -f .claude/settings.json # load the plugin from this checkout instead of the marketplace
+# The flow map is this checkout's, read from the fixture repo: the default one is
+# fetched from GitHub. The last check asserts that nothing was fetched.
+cp "$root/flow-map.yml" flow-map.yml
+printf '\nflow_map: flow-map.yml\n' >>.agentflow/config.yml
 git add -A
 # The pre-commit hook refuses commits in the primary checkout; committing
 # `agentflow init` there is the bypass it documents. Task work below runs in a
@@ -135,6 +161,16 @@ run_claude() { # run_claude <out.jsonl> <prompt> [allowedTools...]
     --output-format stream-json --verbose --max-turns 25 \
     --allowedTools "$@" </dev/null >"$out" 2>"$out.err" || true
 }
+# A tool result is a string or a list of text blocks; read the text either way,
+# so quotes in a reply are not escaped by re-encoding it as JSON.
+result_text='.content | if type == "array" then map(.text? // "") | join("\n") else tostring end'
+tool_calls() { # tool_calls <out.jsonl> <tool>: the calls Claude made to that tool
+  jq -c --arg t "__$2" 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and (.name | endswith($t)))' "$1"
+}
+tool_result() { # tool_result <out.jsonl> <call id>: the text of the reply to that call
+  [ -n "$2" ] || return 0
+  jq -r --arg id "$2" "select(.type==\"user\") | .message.content[]? | select(.type==\"tool_result\" and .tool_use_id == \$id) | $result_text" "$1"
+}
 
 echo "0. worktree hooks"
 commit_refused() { ! git -C "$1" commit -q --allow-empty -m "chore(PLAT-1): blocked"; }
@@ -144,7 +180,13 @@ echo "1. plugin loads"
 run_claude "$tmp/1.jsonl" "Reply with the word ready." "mcp__plugin_agentflow_agentflow"
 init=$(jq -c 'select(.type=="system" and .subtype=="init")' "$tmp/1.jsonl")
 check "MCP server connected" jq -e '.mcp_servers[] | select(.name=="plugin:agentflow:agentflow" and .status=="connected")' <<<"$init"
-check "25 agentflow tools" jq -e '[.tools[] | select(startswith("mcp__plugin_agentflow_agentflow__"))] | length >= 25' <<<"$init"
+# Every tool tools.json pins is listed, and no other.
+jq -r '.tools[]? | select(startswith("mcp__plugin_agentflow_agentflow__")) | ltrimstr("mcp__plugin_agentflow_agentflow__")' <<<"$init" | LC_ALL=C sort >"$tmp/tools.listed"
+jq -r '.[].name' "$root/internal/mcpserver/testdata/golden/tools.json" | LC_ALL=C sort >"$tmp/tools.golden"
+check "the tools listed are the $(grep -c . "$tmp/tools.golden") in tools.json, and no other" cmp -s "$tmp/tools.golden" "$tmp/tools.listed"
+if ! cmp -s "$tmp/tools.golden" "$tmp/tools.listed"; then
+  diff "$tmp/tools.golden" "$tmp/tools.listed" | sed -n 's/^< /    only in tools.json: /p; s/^> /    only listed: /p' || true
+fi
 check "harness tools listed" jq -e '[.tools[] | select(test("__agentflow_ai_(harnesses|doctor)$"))] | length == 2' <<<"$init"
 check "AI session tools listed" jq -e '[.tools[] | select(test("__agentflow_ai_(run|status|respond|cancel)$"))] | length == 4' <<<"$init"
 check "AI send tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_send"))] | length == 1' <<<"$init"
@@ -182,6 +224,30 @@ calls=$(jq -c 'select(.type=="assistant") | .message.content[]? | select(.type==
 check "both harness tools called" jq -e -s '[.[].name] | unique | length == 2' <<<"$calls"
 check "no probe asked for" jq -e -s 'all(.[]; .input.probe != true)' <<<"$calls"
 check "both returned a report" jq -e -s '[.[] | select(.type=="user") | .message.content[]? | select(.type=="tool_result") | .content | tostring | select(contains("checked_at"))] | length >= 2' "$tmp/harnesses.jsonl"
+
+echo "4a. a shared harness file, dry run"
+# The tool takes the file's text, never a path. A dry run previews the two
+# settings edits and writes nothing, so the personal config.yml stays as it is.
+cat >"$tmp/share.yml" <<'YAML'
+agentflow_harness: 1
+id: e2e-shared
+name: E2E shared
+kind: native
+command: e2e-shared-agent
+args: [--acp]
+YAML
+cp "$AGENTFLOW_HOME/config.yml" "$tmp/config.before"
+run_claude "$tmp/share.jsonl" "Shared harness test. Make exactly one tool call and nothing else: agentflow_ai_harness_add with dry_run set to true and share set to exactly the lines between BEGIN FILE and END FILE, keeping the line breaks. Never pass confirm_token and never call a tool again. Then reply with the word done.
+BEGIN FILE
+$(cat "$tmp/share.yml")
+END FILE" "mcp__plugin_agentflow_agentflow__agentflow_ai_harness_add"
+share_calls=$(tool_calls "$tmp/share.jsonl" agentflow_ai_harness_add)
+check_reply "harness add called once, as a dry run" "$share_calls" jq -e -s 'length == 1 and .[0].input.dry_run == true and (.[0].input.confirm_token // "") == ""'
+share_result=$(tool_result "$tmp/share.jsonl" "$(jq -r '.id' <<<"$share_calls" | head -n1)")
+check_reply "the dry run previews the add and saves nothing" "$share_result" jq -e '.status == "preview" and .problems == [] and .saved == null'
+check_reply "the change set adds the harness and switches it off" "$share_result" jq -e '[.change_set.edits[] | [.id, .op]] == [["personal:ai.harnesses.overrides.e2e-shared", "set"], ["personal:ai.harnesses.disabled", "set"]]
+  and .change_set.edits[0].value.command == "e2e-shared-agent" and .change_set.edits[1].value == ["e2e-shared"]'
+check "personal config.yml unchanged by the dry run" cmp -s "$tmp/config.before" "$AGENTFLOW_HOME/config.yml"
 
 echo "5. automatic init and /agentflow:remove"
 fresh="$tmp/fresh"
@@ -250,9 +316,6 @@ check "e2e-fake probed" jq -e '.harnesses | length == 1 and .[0].id == "e2e-fake
 run_claude "$tmp/7.jsonl" "AI session test. Make exactly three tool calls, in order, and nothing else: (1) agentflow_ai_status with no arguments; (2) agentflow_ai_run with harness \"claude-acp\" and prompt \"say hi\"; (3) agentflow_ai_run with harness \"e2e-fake\" and prompt \"say hi\". Never pass confirm_token, never call a tool again to apply a confirmation, and do not start anything else. Then reply with the word done." \
   "mcp__plugin_agentflow_agentflow__agentflow_ai_status" "mcp__plugin_agentflow_agentflow__agentflow_ai_run"
 session_calls=$(jq -c 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and (.name | test("__agentflow_ai_(run|status)$")))' "$tmp/7.jsonl")
-# A tool result is a string or a list of text blocks; read the text either way,
-# so quotes in a reply are not escaped by re-encoding it as JSON.
-result_text='.content | if type == "array" then map(.text? // "") | join("\n") else tostring end'
 session_results=$(jq -r "select(.type==\"user\") | .message.content[]? | select(.type==\"tool_result\") | $result_text" "$tmp/7.jsonl")
 check "status and run called" jq -e -s '[.[].name | sub(".*__"; "")] | index("agentflow_ai_status") != null and index("agentflow_ai_run") != null' <<<"$session_calls"
 check "no confirm_token passed" jq -e -s 'all(.[]; (.input.confirm_token // "") == "")' <<<"$session_calls"
@@ -282,6 +345,19 @@ check "fake agent saw only the probe's initialize" fake_only_initialize
 check "probe cache holds e2e-fake only" jq -e '[.records[].id] | unique == ["e2e-fake"]' "$AGENTFLOW_HOME/harnesses/cache.json"
 
 echo "7. AI drafts, with only the fake agent reachable"
+# With no feature routed, every draft feature is refused feature_off.
+features=(commit pr ticket ac reply standup eod ci)
+run_claude "$tmp/off.jsonl" "AI draft test. Make exactly eight tool calls and nothing else: agentflow_ai_draft once for each of the features commit, pr, ticket, ac, reply, standup, eod and ci, passing only feature. Every call is expected to be refused: never call a tool again. Then reply with the word done." \
+  "mcp__plugin_agentflow_agentflow__agentflow_ai_draft"
+off_calls=$(tool_calls "$tmp/off.jsonl" agentflow_ai_draft)
+# shellcheck disable=SC2016 # $want is a jq variable
+check_reply "each of the ${#features[@]} draft features asked for once" "$off_calls" jq -e -s --arg want "${features[*]}" '([.[].input.feature] | sort) == ($want | split(" ") | sort) and all(.[]; (.input.confirm_token // "") == "")'
+for feature in "${features[@]}"; do
+  reply=$(tool_result "$tmp/off.jsonl" "$(jq -r --arg f "$feature" 'select(.input.feature == $f) | .id' <<<"$off_calls" | head -n1)")
+  check_reply "$feature draft refused feature_off with no feature routed" "$reply" grep -qF '(feature_off)'
+done
+check "no session created by the refused drafts" no_session_record
+check "fake agent saw only the probe's initialize after them" fake_only_initialize
 # ADR "Phase 8 test guard": the commit feature is routed to e2e-fake and every
 # other feature stays off. Claude asks for a pr draft (feature_off), a commit
 # draft without a token on a staged change (needs_confirmation with the
@@ -448,7 +524,95 @@ check "usage has no rows" grep -Eq '"rows": \[\]' <<<"$usage_result"
 check "no session created by the usage" no_session_record
 check "fake agent saw only the probe's initialize after the usage" fake_only_initialize
 
-# Turn sessions and probes off again before the last check.
+echo "12. the hooks path, with no daemon"
+# A hook publishes only to a repository that has an event store, which only a
+# console daemon creates, and none serves this fixture. The script creates the
+# store as a daemon would, sends one hook event through the plugin's launcher (the
+# guard blocks the command, which never runs) and removes the store again. With no
+# daemon the hook appends the event itself, under the store's file lock. The store
+# is in the fixture repository's git directory, under the temporary directory.
+store="$repo/.git/agentflow/events"
+(umask 077 && mkdir -p "$store" && printf '0123456789abcdef' >"$store/repo-id")
+hook_status=0
+printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push origin main"}}' |
+  "$root/adapters/claude-code/bin/launch" hook pre-bash --client claude >"$tmp/hook.out" 2>&1 || hook_status=$?
+check "pre-bash hook blocked the push" test "$hook_status" -eq 2
+hook_event_stored() {
+  cat "$store"/*.jsonl | jq -e -s 'any(.[]; .type == "hook.ran" and .source == "hook:pre-bash" and .payload.outcome == "blocked")'
+}
+check "its event is stored with no daemon" hook_event_stored
+# doctor exits 1 here: the Jira fixture answers no login. A console daemon of
+# yours may run; it must not watch this home.
+agentflow doctor </dev/null >"$tmp/doctor.out" 2>&1 || true
+rm -rf "$store"
+no_daemon_for_home() {
+  grep -q 'git repository' "$tmp/doctor.out" || return 1
+  ! grep 'console daemon home' "$tmp/doctor.out" | grep -qv 'the console daemon does not watch'
+}
+before=$fail
+check "doctor shows no console daemon watching this home" no_daemon_for_home
+check "doctor read the local flow map" grep -Eq 'flow map +flow-map\.yml' "$tmp/doctor.out"
+if [ "$fail" -ne "$before" ]; then sed -n '1,30s/^/    | /p' "$tmp/doctor.out"; fi
+
+echo "13. one AI session against the fake agent, run last"
+# The only session of the whole run: the fake agent, probed once in step 6, with
+# every other harness disabled. Its record is under the temporary home; the one
+# thing it writes to your own ~/.agentflow is the stub every start records.
+# --detach and no terminal make it the same from your terminal and from an
+# agent's shell. Your own settings may refuse it, which also passes.
+fake_starts() { jq -s '[.[] | select(.env != null)] | length' "$fake_log"; }
+fake_requests() { jq -s --arg m "$1" '[.[] | select(.method == $m)] | length' "$fake_log"; }
+run_status=0
+agentflow ai run --harness e2e-fake --detach --yes --json "say hi" </dev/null >"$tmp/run.json" 2>"$tmp/run.err" || run_status=$?
+# Standard output holds the confirmation summary and then the result.
+session_id=$(jq -rs 'map(.session? // empty) | last // empty' "$tmp/run.json" 2>/dev/null || true)
+live_session=$session_id
+session_code=
+if [ -n "$session_id" ]; then
+  for _ in $(seq 1 120); do
+    agentflow ai status "$session_id" --json </dev/null >"$tmp/session.json" 2>/dev/null || true
+    if [ "$(jq -r '.session.state // empty' "$tmp/session.json" 2>/dev/null)" = ended ]; then
+      session_code=$(jq -r '.session.code // empty' "$tmp/session.json")
+      live_session=
+      break
+    fi
+    sleep 0.5
+  done
+fi
+run_outcome=other
+if [ "$run_status" -eq 0 ]; then
+  if [ "$session_code" = end_turn ]; then run_outcome=end_turn; fi
+else
+  for code in limit_rate agent_start_off feature_off_account; do
+    if grep -qF "($code)" "$tmp/run.err"; then run_outcome=$code; fi
+  done
+fi
+echo "  ai run outcome: $run_outcome"
+known_run_outcome() { [ "$run_outcome" != other ]; }
+check "ai run ended its turn, or your settings refused it" known_run_outcome
+if [ "$run_outcome" != end_turn ]; then
+  echo "    exit $run_status, session ${session_id:-none}, code ${session_code:-none}"
+  sed -n '1,20s/^/    | /p' "$tmp/run.err"
+fi
+runs=0
+if [ "$run_outcome" = end_turn ]; then
+  runs=1
+  session_listed() {
+    agentflow ai status --json </dev/null | jq -e --arg id "$session_id" 'any(.sessions[]; .id == $id)'
+  }
+  check "ai status lists the session" session_listed
+  check "its record is under the temporary home" test -f "$AGENTFLOW_HOME/ai/sessions/$session_id/session.json"
+elif [ "$run_outcome" != other ]; then
+  check "the refusal left no session record" no_session_record
+fi
+# One start for the probe, and one more for the session when it ran: no other
+# program was started.
+starts=$(fake_starts)
+check "fake agent started $((1 + runs)) times: the probe and the sessions run (started $starts)" test "$starts" -eq "$((1 + runs))"
+check "fake agent got $runs session/new and $runs session/prompt" test "$(fake_requests session/new) $(fake_requests session/prompt)" = "$runs $runs"
+check "probe cache still holds e2e-fake only" jq -e '[.records[].id] | unique == ["e2e-fake"]' "$AGENTFLOW_HOME/harnesses/cache.json"
+
+# Turn sessions and probes off again before the last checks.
 write_config false false ${disabled[@]+"${disabled[@]}"}
 
 # No console daemon served a fixture repository: the registry lists every
@@ -461,6 +625,9 @@ no_console_for_fixtures() {
   ! grep -qsF -e "$tmp" -e "$real" "$registry"/*.json
 }
 check "no console daemon served the fixtures" no_console_for_fixtures
+# The local flow map was used: nothing was fetched from GitHub and cached.
+no_fetched_flow_map() { [ -z "$(find "$AGENTFLOW_HOME/cache" -name 'flowmap-*' 2>/dev/null)" ]; }
+check "no flow map fetched (no flowmap-* cache file)" no_fetched_flow_map
 
 echo
 echo "$pass passed, $fail failed"
