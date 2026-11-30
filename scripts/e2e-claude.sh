@@ -150,6 +150,7 @@ check "AI session tools listed" jq -e '[.tools[] | select(test("__agentflow_ai_(
 check "AI send tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_send"))] | length == 1' <<<"$init"
 check "AI resume tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_resume"))] | length == 1' <<<"$init"
 check "AI history tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_history"))] | length == 1' <<<"$init"
+check "AI usage tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_usage"))] | length == 1' <<<"$init"
 check "AI draft tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_draft"))] | length == 1' <<<"$init"
 check "AI work tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_work"))] | length == 1' <<<"$init"
 check "AI review tool listed" jq -e '[.tools[] | select(endswith("__agentflow_ai_review"))] | length == 1' <<<"$init"
@@ -433,6 +434,19 @@ history_result=$(jq -r --arg id "$history_id" "select(.type==\"user\") | .messag
 check "history lists no sessions" grep -Eq '"sessions": \[\]' <<<"$history_result"
 check "no session created by the history" no_session_record
 check "fake agent saw only the probe's initialize after the history" fake_only_initialize
+
+echo "11. AI usage, with no sessions"
+# ADR "Phase 10B fake agent and test guard": no session has run, so
+# agentflow_ai_usage has no rows and starts nothing.
+run_claude "$tmp/usage.jsonl" "AI usage test. Make exactly one tool call and nothing else: agentflow_ai_usage with no arguments at all. Then reply with the word done." \
+  "mcp__plugin_agentflow_agentflow__agentflow_ai_usage"
+usage_calls=$(jq -c 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and (.name | endswith("__agentflow_ai_usage")))' "$tmp/usage.jsonl")
+check "usage called once" jq -e -s 'length == 1' <<<"$usage_calls"
+usage_id=$(jq -r '.id' <<<"$usage_calls" | head -n1)
+usage_result=$(jq -r --arg id "$usage_id" "select(.type==\"user\") | .message.content[]? | select(.type==\"tool_result\" and .tool_use_id == \$id) | $result_text" "$tmp/usage.jsonl")
+check "usage has no rows" grep -Eq '"rows": \[\]' <<<"$usage_result"
+check "no session created by the usage" no_session_record
+check "fake agent saw only the probe's initialize after the usage" fake_only_initialize
 
 # Turn sessions and probes off again before the last check.
 write_config false false ${disabled[@]+"${disabled[@]}"}

@@ -62,7 +62,7 @@ code. agentflow makes git the source of truth and turns the rest into automation
 | **Confluence** | Release notes, docs-as-code sync, epic design pages, sprint reports from shared templates |
 | **Signals** | Slack and webhook notifications with per-destination replay, hygiene checks (stale PRs, idle tickets), incident flow, Jira issues from security alerts and failing builds |
 | **Plugins** | Add behaviour without changing agentflow: YAML rules or a small program, installed from a local path after a confirmation that lists every permission, turned on in your personal settings, with its own settings on the Settings page · see [docs/plugins.md](docs/plugins.md) |
-| **AI assist** | 70 MCP tools, detection of the AI coding agents (ACP harnesses) on your machine, a live event stream of git and configuration changes, ticket context at session start, acceptance-criteria tracking, scope-drift checks, standups, Claude PR drafts (opt-in) |
+| **AI assist** | 71 MCP tools, detection of the AI coding agents (ACP harnesses) on your machine, a live event stream of git and configuration changes, ticket context at session start, acceptance-criteria tracking, scope-drift checks, standups, Claude PR drafts (opt-in) |
 
 ## Architecture
 
@@ -510,6 +510,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Send a follow-up turn to a running session (an agent: only to its own sessions, always confirmed) | `agentflow ai send SESSION PROMPT` | `agentflow_ai_send` or `/agentflow:ai` |
 | Resume an ended session with a new prompt (always confirmed; an agent: only its own sessions) | `agentflow ai resume SESSION PROMPT` | `agentflow_ai_resume` or `/agentflow:ai` |
 | List and search this repository's ended AI sessions and drafts (a read) | `agentflow ai history [SESSION] [--grep TEXT]` | `agentflow_ai_history` or `/agentflow:ai` |
+| Total how long AI sessions ran and the cost their harnesses reported (a read) | `agentflow ai usage [--days N] [--by feature\|harness]` | `agentflow_ai_usage` or `/agentflow:ai` |
 | Stop an AI session, or every run of a compare | `agentflow ai cancel (SESSION \| COMPARE)` | `agentflow_ai_cancel` or `/agentflow:ai` |
 | Remove a delegation's or compare's worktrees after seeing what is lost (you, at a terminal) | `agentflow ai discard ID` | – |
 | Draft a commit message, PR, ticket, criteria check, review reply, standup summary or end-of-day notes with a harness (always confirmed first; nothing is applied) | `agentflow ai draft FEATURE [--dry-run [--show-prompt]]` | `agentflow_ai_draft` or `/agentflow:ai` |
@@ -1015,6 +1016,7 @@ agentflow ai respond SESSION ASK --allow             # only you, in your own ter
 agentflow ai send SESSION "Now add a test"           # a follow-up turn on the same session
 agentflow ai resume SESSION "Carry on"               # continue an ended session
 agentflow ai history --grep "greeting"               # find an ended session
+agentflow ai usage                                   # time and reported cost, last 30 days
 agentflow ai cancel SESSION
 ```
 
@@ -1061,6 +1063,18 @@ at most 50 short snippets and only reads. Agents may use it
 (`agentflow_ai_history`), for this repository only; a session may not. It shows
 only what retention still keeps, and nothing deletes from it.
 [AI sessions](docs/ai-sessions.md#session-history)
+
+`ai usage` totals the last 30 days (`--days`, at most 90) by feature and harness:
+sessions, failed, time and reported cost. Failed counts sessions that ended with any code other than `end_turn` (the harness finished its turn) or `cancelled`; the answer is not judged, so an unusable draft that ended with `end_turn` is not counted.
+Cost is what the harness reported, if anything: as reported, may count resumed
+sessions twice, and agentflow neither checks nor limits it. It is kept for 90
+days in your agentflow home, never in the audit log or an event. Agents may use
+it (`agentflow_ai_usage`), for this repository only; a session may not. Once a
+session ends, the timeline data of the `ai run`, `ai resume`, `ai draft` or
+`ai review` operation that started or used it carries the session's time, context
+use (how much of its context window was last reported, not tokens spent) and
+reported cost.
+[AI sessions](docs/ai-sessions.md#usage)
 
 `delegate --harness ID` starts a session in another repository instead: in a new
 worktree on a new `delegate/<id>` branch at that repository's default branch, and

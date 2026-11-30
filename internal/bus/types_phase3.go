@@ -44,7 +44,8 @@ type OpLink struct {
 	// Kind is one of the OpLink* constants.
 	Kind string `json:"kind"`
 	// ID is the kind's own identifier: a commit OID, a branch name, a PR
-	// number, a task reference, a document reference or a tag.
+	// number, a task reference, a document reference, a tag or an AI
+	// session ID.
 	ID string `json:"id"`
 	// URL is an https URL of the provider, or empty.
 	URL string `json:"url,omitempty"`
@@ -58,6 +59,9 @@ const (
 	OpLinkTask    = "task"
 	OpLinkDoc     = "doc"
 	OpLinkRelease = "release"
+	// OpLinkSession is the AI session an operation started or used (phase
+	// 10B). The timeline reads the session's usage by it.
+	OpLinkSession = "ai_session"
 )
 
 // OpPayload is the payload of every op.* type. Fields that do not apply to
