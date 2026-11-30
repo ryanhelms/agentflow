@@ -185,10 +185,12 @@ func (c *cliBackend) jobLog(ctx context.Context, repo string, job int64, keep in
 	cmd.Dir = c.dir
 	cmd.Env = cliEnv(cmd.Environ())
 	cmd.WaitDelay = time.Second
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return LogTail{}, err
-	}
+	// gh's output goes to a writer that keeps the tail and stops at MaxLog;
+	// Wait, with WaitDelay, then ends even when a child of gh holds the
+	// output open past the timeout.
+	tail := newTailBuffer(keep)
+	out := &capWriter{w: tail, left: MaxLog, stop: cancel}
+	cmd.Stdout = out
 	// Discard stderr, which can contain URLs or other sensitive diagnostics.
 	if err := cmd.Start(); err != nil {
 		if cliCommandMissing(cmd, err) {
@@ -196,23 +198,38 @@ func (c *cliBackend) jobLog(ctx context.Context, repo string, job int64, keep in
 		}
 		return LogTail{}, fmt.Errorf("start github cli: %w", err)
 	}
-	body := &capReader{r: stdout, left: MaxLog}
-	tail := newTailBuffer(keep)
-	_, copyErr := io.Copy(tail, body)
-	if body.hit || copyErr != nil {
-		// Whatever gh still has to print is not read: end it.
-		cancel()
-	}
 	runErr := cmd.Wait()
 	switch {
-	case body.hit:
+	case out.hit:
 		return LogTail{}, fmt.Errorf("%w: the log is longer than %d bytes", ErrLogUnavailable, MaxLog)
-	case copyErr != nil:
-		return LogTail{}, fmt.Errorf("%w: %w", ErrLogUnavailable, copyErr)
 	case runErr != nil:
 		return LogTail{}, fmt.Errorf("%w: gh run view failed", ErrLogUnavailable)
 	}
 	return tail.result(false), nil
+}
+
+// errLogCap stops gh's output at MaxLog.
+var errLogCap = errors.New("github job log is longer than agentflow reads")
+
+// capWriter passes at most left bytes to w. Past that it records hit, ends
+// the command (stop) and fails the write, so the copy from gh stops.
+type capWriter struct {
+	w    io.Writer
+	left int64
+	hit  bool
+	stop context.CancelFunc
+}
+
+func (c *capWriter) Write(p []byte) (int, error) {
+	if int64(len(p)) > c.left {
+		n, _ := c.w.Write(p[:c.left])
+		c.left, c.hit = 0, true
+		c.stop()
+		return n, errLogCap
+	}
+	n, err := c.w.Write(p)
+	c.left -= int64(n)
+	return n, err
 }
 
 // readCLIHead reads the status line and headers gh --include prints and

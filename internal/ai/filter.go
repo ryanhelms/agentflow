@@ -145,11 +145,18 @@ func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 	}
 	// 6. MaxData over all parts: the largest are cut first, the diffs
 	// before any other part, so CI checks and logs keep their room.
+	// A part cut to nothing (spent) is passed over, so the next largest
+	// is cut while the total is still over; the loop ends when every part
+	// is spent.
+	spent := map[int]bool{}
 	for {
 		total := 0
 		largest, largestDiff := -1, -1
 		for i, p := range out {
 			total += len(p.Text)
+			if spent[i] {
+				continue
+			}
 			if largest < 0 || len(p.Text) > len(out[largest].Text) {
 				largest = i
 			}
@@ -169,7 +176,7 @@ func Filter(parts []Part, o FilterOptions) ([]Part, error) {
 		p.Text, p.Cut = cutPart(p.Kind, p.Text, keep), true
 		p.Bytes = len(p.Text)
 		if keep == 0 {
-			break
+			spent[largest] = true
 		}
 	}
 	return out, nil

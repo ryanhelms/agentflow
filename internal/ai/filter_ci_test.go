@@ -62,3 +62,26 @@ func TestFilterCutsTheDiffFirst(t *testing.T) {
 		t.Fatalf("total %d, diff cut %v", total, parts[3].Cut)
 	}
 }
+
+// A diff smaller than the overage is emptied and the cut goes on to the
+// next largest part: the total never stays over MaxData.
+func TestFilterStaysUnderMaxDataWithASmallDiff(t *testing.T) {
+	diff := "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n" + strings.Repeat("+x\n", 700)
+	var parts []Part
+	for i := range 3 {
+		parts = append(parts, Part{Kind: PartChecks, Label: fmt.Sprintf("check %d", i), Source: "github", Text: strings.Repeat("c", 40<<10)})
+	}
+	parts = append(parts, Part{Kind: PartLog, Label: "log", Source: "github", Text: strings.Repeat("l\n", 12<<10)})
+	parts = append(parts, Part{Kind: PartDiff, Label: "diff", Source: "git", Text: diff})
+	out, err := Filter(parts, FilterOptions{Root: "/nowhere"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := 0
+	for _, p := range out {
+		total += len(p.Text)
+	}
+	if total > MaxData || !out[4].Cut {
+		t.Fatalf("total %d (MaxData %d), diff cut %v", total, MaxData, out[4].Cut)
+	}
+}

@@ -212,7 +212,7 @@ func aiDraft(ctx context.Context, a *app.App, in aiDraftIn) (any, error) {
 		// amendments from the lanes", row 6), so nothing is gathered.
 		return nil, aiRefused(&aisession.Refusal{Code: codeNoSession,
 			Message: "CI triage fixes the failure in the session working in this worktree, and none is active here.",
-			Fix:     "Start one with agentflow ai run in this worktree, then ask again; or ask from your agent with agentflow ai work ci."})
+			Fix:     "Ask from your agent session with agentflow ai work ci, or read the checks with agentflow status and fix them yourself."})
 	default:
 		return nil, fmt.Errorf("ai draft: route %s is not a draft", rt.Target)
 	}

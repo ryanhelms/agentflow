@@ -65,6 +65,9 @@ if [ "$1" = run ]; then
 		while :; do printf 'line of log\n' || exit 0; done
 	fi
 	printf '%s' "$AGENTFLOW_GH_LOG"
+	if [ "${AGENTFLOW_GH_LINGER:-0}" = 1 ]; then
+		/bin/sleep 8 &
+	fi
 	exit "${AGENTFLOW_GH_RUN_EXIT:-0}"
 fi
 for last; do :; done
@@ -83,6 +86,7 @@ esac
 	t.Setenv("AGENTFLOW_GH_LOG", log)
 	t.Setenv("AGENTFLOW_GH_ENDLESS", "0")
 	t.Setenv("AGENTFLOW_GH_RUN_EXIT", "0")
+	t.Setenv("AGENTFLOW_GH_LINGER", "0")
 	return NewCLI(command, dir, "github.com"), dir
 }
 
@@ -122,5 +126,22 @@ func TestJobLogTailThroughTheCLI(t *testing.T) {
 		if _, err := c.cli.jobLog(t.Context(), repo, 555, 1024); !errors.Is(err, ErrLogUnavailable) {
 			t.Errorf("repo %q: %v", repo, err)
 		}
+	}
+}
+
+// A child of gh that keeps gh's output open does not hold agentflow past
+// the deadline: Wait ends after WaitDelay, and the log is not used.
+func TestJobLogTailDoesNotWaitForAChildOfGh(t *testing.T) {
+	c, _ := logCLI(t, "line\n")
+	t.Setenv("AGENTFLOW_GH_LINGER", "1")
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	_, err := c.JobLogTail(ctx, "o/r", ciSHA, ciCheck(), 1024)
+	if took := time.Since(start); took > 6*time.Second {
+		t.Fatalf("waited %s for a child of gh", took)
+	}
+	if !errors.Is(err, ErrLogUnavailable) {
+		t.Fatalf("err = %v", err)
 	}
 }
