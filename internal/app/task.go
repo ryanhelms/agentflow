@@ -587,7 +587,7 @@ func (a *App) CreateTicketWithTemplate(ctx context.Context, project, issueType, 
 			}
 		}
 	}
-	if p, err := a.gate(policy.Remote, "ticket_create", s, token, !autoTicketCreate(a.Cfg), nil, write.expiresAt()); p != nil || err != nil {
+	if p, err := a.ticketCreateGate(ctx, project, s, token, write.expiresAt()); p != nil || err != nil {
 		return p, err
 	}
 	if apply != nil {

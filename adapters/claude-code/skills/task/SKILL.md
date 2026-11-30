@@ -10,8 +10,11 @@ for an exact catalog revision. Omit both to use the repository default.
 When the result is `needs_confirmation`, show the user the resolved preview.
 After approval, repeat the same request with its `confirm_token`. A `suggest`
 result is a preview only. Direct issue creation can complete in one call
-when the repository enables `policy.allow_auto_ticket_create` and the
-effective policy is `auto`.
+only in the GitHub repository `ryanhelms/agent-commander`, creating in its own
+GitHub Issues, when both the checkout and that repository's default branch
+enable `policy.allow_auto_ticket_create` and the effective policy is `auto`.
+Everywhere else, and for Jira, Asana and file-backed tasks, it asks for
+confirmation.
 
 For an unlinked Jira issue, interactive creation can use the signed-in Teamwork
 Graph CLI when the MCP create operation is unavailable. Show the profile, site,

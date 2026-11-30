@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -118,18 +120,30 @@ func TestNativeGitHubCreateBindsRepositoryPayloadAndConnection(t *testing.T) {
 
 func TestNativeGitHubAutomaticCreate(t *testing.T) {
 	a, fallback := issueApp(t)
-	a.Cfg.Policy.AllowAutoTicketCreate = true
+	// The checkout and the remote default branch both opt in.
+	optedIn := "task_management:\n  provider: github-issues\n  settings:\n    repository: ryanhelms/agent-commander\n    labels: [triage]\n    search: {limit: 4}\npolicy: {allow_auto_ticket_create: true}\n"
+	writeRepoConfig(t, a.Repo.Dir, optedIn)
+	reviewedRemote(t, a.Repo.Dir, optedIn)
+	if err := os.WriteFile(filepath.Join(os.Getenv("AGENTFLOW_HOME"), "config.yml"), []byte("autonomy: {remote: auto}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeUserDefinition(t, "github-issues: {task_management: {settings: {repository: ryanhelms/agent-commander}}}")
+	cfg, _, err := config.LoadRepo(a.Repo.Dir) // the session reads the new file
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Cfg = cfg
 	a.Gate.Autonomy.Remote = config.Auto
 	f := &taskWriteFixture{
 		read: func(native.Call) (json.RawMessage, error) {
-			return json.RawMessage(`{"items":[{"full_name":"Org/Repo","id":55}]}`), nil
+			return json.RawMessage(`{"items":[{"full_name":"ryanhelms/agent-commander","id":55}]}`), nil
 		},
 		write: func(native.Call) (json.RawMessage, error) {
-			return json.RawMessage(`{"structuredContent":{"id":"1234","url":"https://github.com/Org/Repo/issues/99"}}`), nil
+			return json.RawMessage(`{"structuredContent":{"id":"1234","url":"https://github.com/ryanhelms/agent-commander/issues/99"}}`), nil
 		},
 	}
-	out, err := a.CreateTicket(taskWriteContext(t, f), "Org/Repo", "", "Pilot", "Description", "", "")
-	if err != nil || !reflect.DeepEqual(out, map[string]string{"key": "org/repo#99"}) || f.writes != 1 || len(fallback.writes) != 0 {
+	out, err := a.CreateTicket(taskWriteContext(t, f), "ryanhelms/agent-commander", "", "Pilot", "Description", "", "")
+	if err != nil || !reflect.DeepEqual(out, map[string]string{"key": "ryanhelms/agent-commander#99"}) || f.writes != 1 || len(fallback.writes) != 0 {
 		t.Fatalf("automatic create %+v, %v, native writes %d, fallback writes %v", out, err, f.writes, fallback.writes)
 	}
 }

@@ -462,7 +462,7 @@ func (b *tableBuilder) repository() {
 		"Lets an agent open a pull request and push its branch in one step without confirmation, even when the remote ceiling asks for confirmation.",
 		withLoosens(LoosensEnable)))
 	b.add(l, "policy.allow_auto_ticket_create", "", ctl(groupPolicy, WidgetToggle, "Automatic issue creation",
-		"Lets authorized issue and task creation use the normal remote autonomy rules for configured GitHub Issues, Jira and Asana providers.",
+		"Lets authorized issue creation in the GitHub repository ryanhelms/agent-commander, into its own GitHub Issues, use the normal remote autonomy rules when its default branch sets this too. It has no effect in any other repository or with other task providers.",
 		withLoosens(LoosensEnable)))
 	b.add(l, "policy.coordinator_merge", "", ctl(groupPolicy, WidgetToggle, "Coordinator merge",
 		"Lets an agent merge a pull request whose base branch is not main or master. The rest of the never-list still applies.",

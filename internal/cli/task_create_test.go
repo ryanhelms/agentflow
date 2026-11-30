@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -235,8 +236,33 @@ func TestNoninteractiveAutomaticTicketCreate(t *testing.T) {
 
 	writes := 0
 	oldTransport := http.DefaultTransport
+	// The remote default branch serves the same file as the checkout, so
+	// each case opts in, or not, on both sides.
+	publicationGit(t, "remote", "add", "origin", "git@github.com:ryanhelms/agent-commander.git")
 	http.DefaultTransport = taskTransport(func(r *http.Request) (*http.Response, error) {
-		if r.Method != "POST" || r.URL.String() != "https://api.github.com/repos/org/repo/issues" {
+		if r.Method == "GET" {
+			rec := httptest.NewRecorder()
+			switch r.URL.Path {
+			case "/repos/ryanhelms/agent-commander":
+				_, _ = rec.WriteString(`{"full_name":"ryanhelms/agent-commander","default_branch":"main","fork":false}`)
+			case "/repos/ryanhelms/agent-commander/commits/main":
+				_, _ = rec.WriteString(`{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`)
+			case "/repos/ryanhelms/agent-commander/contents/.agentflow/config.yml":
+				if r.URL.Query().Get("ref") != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
+					rec.WriteHeader(http.StatusNotFound)
+					break
+				}
+				raw, err := os.ReadFile(".agentflow/config.yml")
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = json.NewEncoder(rec).Encode(map[string]string{"content": base64.StdEncoding.EncodeToString(raw), "encoding": "base64"})
+			default:
+				rec.WriteHeader(http.StatusNotFound)
+			}
+			return rec.Result(), nil
+		}
+		if r.Method != "POST" || r.URL.String() != "https://api.github.com/repos/ryanhelms/agent-commander/issues" {
 			t.Fatalf("unexpected provider call: %s %s", r.Method, r.URL)
 		}
 		writes++
@@ -246,7 +272,7 @@ func TestNoninteractiveAutomaticTicketCreate(t *testing.T) {
 	})
 	defer func() { http.DefaultTransport = oldTransport }()
 
-	const providerYAML = "task_management: {provider: github-issues, settings: {repository: org/repo}}\n"
+	const providerYAML = "task_management: {provider: github-issues, settings: {repository: ryanhelms/agent-commander}}\n"
 	const optIn = "allow_auto_ticket_create: true"
 	for _, tc := range []struct {
 		name, policy string
@@ -259,7 +285,7 @@ func TestNoninteractiveAutomaticTicketCreate(t *testing.T) {
 		{name: "repository confirm", policy: optIn + ", max_autonomy: {remote: confirm}", want: "Add quota", wantError: "--yes"},
 		{name: "repository suggest", policy: optIn + ", max_autonomy: {actions: {ticket_create: suggest}}", want: "Add quota", wantError: "suggest"},
 		{name: "dry run", policy: optIn, flags: []string{"--dry-run", "--yes"}, want: "Add quota"},
-		{name: "automatic", policy: optIn, want: "org/repo#42", wantWrites: 1},
+		{name: "automatic", policy: optIn, want: "ryanhelms/agent-commander#42", wantWrites: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writePublicationFile(t, ".agentflow/config.yml", providerYAML+"policy: {"+tc.policy+"}\n")

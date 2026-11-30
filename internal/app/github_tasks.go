@@ -211,7 +211,7 @@ func (a *App) createIssue(ctx context.Context, project, issueType, title, descri
 			}
 		}
 	}
-	if p, err := a.gate(policy.Remote, "ticket_create", s, token, !autoTicketCreate(a.Cfg), nil); p != nil || err != nil {
+	if p, err := a.ticketCreateGate(ctx, draft.Scope, s, token); p != nil || err != nil {
 		return p, err
 	}
 	tasks, err := a.issueTasks(ctx)
@@ -242,7 +242,7 @@ func issueRepositoryForWrite(ctx context.Context, scope string, write *boundTask
 
 func (a *App) createBoundIssue(ctx context.Context, summary map[string]any, token string, write *boundTaskWrite) (any, error) {
 	summary["native_write"] = write.taskWritePreview
-	if p, err := a.gate(policy.Remote, "ticket_create", summary, token, !autoTicketCreate(a.Cfg), nil, write.Binding.ExpiresAt); p != nil || err != nil {
+	if p, err := a.ticketCreateGate(ctx, fmt.Sprint(summary["project"]), summary, token, write.Binding.ExpiresAt); p != nil || err != nil {
 		return p, err
 	}
 	result, err := applyTaskCreate(ctx, a.Home, token, write.Call.Provider, write.taskWritePreview, func() (provider.WriteResult, error) { return write.apply(ctx) })

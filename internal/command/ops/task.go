@@ -289,7 +289,7 @@ func startJSON(env command.CLIEnv, yes bool, run func(token string) (any, error)
 // runTaskCreate prints an automatic result or handles the approval preview.
 func runTaskCreate(ctx context.Context, call command.CLICall[taskCreateIn], in taskCreateIn) error {
 	interactive := term.IsTerminal(int(os.Stdin.Fd()))
-	call.App.Gate.PreviewOnly = in.dryRun || (!in.yes && !interactive && !call.App.TicketCreationIsAutomatic())
+	call.App.Gate.PreviewOnly = in.dryRun || (!in.yes && !interactive && !call.App.TicketCreationIsAutomatic(ctx))
 	if interactive {
 		ctx = app.WithJiraWriteCLI(ctx)
 	}
