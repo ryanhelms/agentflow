@@ -67,6 +67,8 @@
     };
     input.addEventListener("focus", fill);
     fill();
+    // The caller refills the list when what read() gives changes while the field has focus.
+    return fill;
   }
 
   // Go durations ("90s", "5m", "1h30m") as seconds, or null.
@@ -381,8 +383,12 @@
     if (options.id) entry.id = options.id;
     entry.setAttribute("aria-label", "Add to " + (options.label || "the list"));
     let values = [];
+    // The names offered leave out the ones in the list. They are read again after every add and remove,
+    // not only when the field gets focus: after Enter the field keeps focus.
+    let offer = () => {};
     const offered = () => allowed.filter(item => !values.includes(item));
     const paint = () => {
+      offer();
       items.replaceChildren(...values.map((item, index) => {
         const chip = element("li", "", "st-chip");
         const remove = button("×", "st-chip-remove", () => {
@@ -419,7 +425,7 @@
     } else {
       entry.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); commit(); } });
       const read = names || (known.length ? () => known : null);
-      if (read && !whole) suggestions(entry, add, () => read().filter(item => !values.includes(item)));
+      if (read && !whole) offer = suggestions(entry, add, () => read().filter(item => !values.includes(item)));
     }
     add.prepend(entry, confirm);
     node.append(items, empty, add);

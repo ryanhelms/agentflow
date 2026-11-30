@@ -170,6 +170,34 @@
       && last.textContent.includes("Warning: this control file changed. The harness loads it when it starts") && last.textContent.includes("MCPAgentflow's read-only tools.") && last.textContent.includes("HomeYour own home folder, so the harness uses your sign-in.")
       && !last.textContent.includes("Sign-in variables") && last.textContent.includes("RunsIn the foreground.") && last.textContent.includes("ArgumentsNone") && !last.querySelector(".ai-draft-start-prompt") && !send.hidden,"a plan without a ceiling reads as asking first: " + last.textContent);
     byID("ai-draft-discard").click();
+
+    // A.2: a queued turn that is dropped. The session's stream records it, and the page stops waiting at once
+    // (it used to wait an hour) and says that no draft was written.
+    const older = {seq:2,time:at(-50000),kind:"info",text:"Queued turn 2 was dropped: cancelled.",turn:2,requester:"agent",dropped:{turn:2,code:"cancelled"}};
+    await post("emit",delta(3,"ai.session.output",[entry(state([session({state:"running",turns:2,items:[session().items[0],older]})],[]))]));
+    open().click();
+    await answer("draft",200,{confirm:confirmID("a"),manifest:manifest(),route:routeSession,warning});
+    await answer("confirm",202,{});
+    byID("ai-draft-prepare").click();
+    await until(armed,"Send did not become ready for the second queued turn");
+    send.click();
+    await until(() => note().startsWith("Sent to Claude Agent as a queued turn"),"the second turn was not queued: " + note());
+    // A record that was there before the turn was queued does not count.
+    await post("emit",delta(4,"ai.session.turn",[entry(state([session({state:"running",turns:2,queued:1,items:[session().items[0],older]})],[]))]));
+    await new Promise(resolve => setTimeout(resolve,200));
+    check(note().startsWith("Sent to Claude Agent as a queued turn"),"an older dropped turn ended the wait: " + note());
+    byID("live-announcer").textContent = "";
+    const dropped = {seq:3,time:at(0),kind:"info",text:"Queued turn 3 was dropped: cancelled.",turn:3,requester:"console",dropped:{turn:3,code:"cancelled"}};
+    await post("emit",delta(5,"ai.session.ended",[entry(state([session({state:"ended",code:"cancelled",ended_at:at(0),turns:2,items:[session().items[0],older,dropped]})],[]))]));
+    await until(() => note().startsWith("The queued turn never ran"),"the page still waits for a dropped turn: " + note());
+    check(note().includes("No draft was written") && byID("ai-draft-status").dataset.state === "bad","the dropped turn is not explained: " + note());
+    // The line is said by its own live region, once: it is not also sent to the announcer.
+    await new Promise(resolve => setTimeout(resolve,200));
+    check(byID("ai-draft-status").getAttribute("role") === "status" && byID("ai-draft-status").getAttribute("aria-live") === "polite" && !said().includes("The queued turn never ran"),"the dropped turn is not said once, by its status line: " + said());
+    // The sessions page shows the record in the stream, with the turn, the reason and who asked.
+    const gone = [...byID("ai-items").children].filter(node => node.dataset.kind === "dropped");
+    check(gone.length === 2 && gone[1].dataset.tone === "warn" && gone[1].textContent === "Never ran Turn 3 was queued and never ran: the session was cancelled first. Asked from this console. Nothing waits for it any longer."
+      && gone[0].textContent.includes("Turn 2") && gone[0].textContent.includes("Asked by an agent."),"the stream does not show the dropped turns: " + gone.map(node => node.textContent).join(" | "));
   } catch (error) {
     result = error.stack || error.message;
   }

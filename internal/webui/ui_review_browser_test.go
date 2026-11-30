@@ -33,6 +33,8 @@ var reviewPages = []reviewPage{
 	{name: "plugins", demo: "testdata/plugins/demo.js", scenes: "overview,plugins,handoff,configuration", fixture: pluginsConsoleFixture},
 	{name: "plugins-empty", demo: "testdata/plugins/demo.js", query: "view=empty", scenes: "plugins", fixture: pluginsConsoleFixture},
 	{name: "plugins-host", demo: "testdata/plugins/demo.js", query: "view=host", scenes: "plugins", fixture: pluginsConsoleFixture},
+	{name: "plugins-held", demo: "testdata/plugins/demo.js", query: "view=held", scenes: "plugins,overview", fixture: pluginsConsoleFixture},
+	{name: "settings-review", demo: "testdata/settings/demo.js", query: "view=review", scenes: "settings", fixture: settingsConsoleFixture},
 	{name: "settings", demo: "testdata/settings/demo.js", scenes: "settings,providers,autonomy", fixture: settingsConsoleFixture},
 	{name: "harnesses", demo: "testdata/harnesses/demo.js", scenes: "harnesses", fixture: harnessesConsoleFixture},
 	{name: "harnesses-empty", demo: "testdata/harnesses/demo.js", query: "view=empty", scenes: "harnesses", fixture: harnessesConsoleFixture},
@@ -184,6 +186,8 @@ func pickerFixture(t *testing.T, mux *http.ServeMux, _ string, checksFile string
 		_ = json.NewEncoder(w).Encode([]map[string]string{
 			{"path": "/w/first/", "root": "/Users/sam/Projects/agentflow"},
 			{"path": "/w/second/", "root": "/Users/sam/Projects/\u05e4\u05e8\u05d5\u05d9\u05e7\u05d8/a-long-worktree-folder-name-that-has-to-wrap-on-a-narrow-screen"},
+			// A path whose first folder is right-to-left: its folders must still read left to right.
+			{"path": "/w/third/", "root": "/\u05e4\u05e8\u05d5\u05d9\u05e7\u05d8/\u05e7\u05d5\u05d3/agentflow"},
 		})
 	})
 	mux.HandleFunc("GET /fixture/checks.js", func(w http.ResponseWriter, _ *http.Request) {
@@ -207,5 +211,13 @@ func TestUIReviewAuditFindsEachRule(t *testing.T) {
 				_, _ = w.Write(body)
 			})
 		}
+	})
+}
+
+// The worktree picker lists each worktree as a row that is a link, and shows
+// a path left to right whatever its folders are named.
+func TestWorkspacePickerBrowser(t *testing.T) {
+	runBrowserFixture(t, "/", func(mux *http.ServeMux, origin string) {
+		pickerFixture(t, mux, origin, "testdata/review/picker-test.js")
 	})
 }

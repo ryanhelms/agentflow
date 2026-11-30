@@ -226,3 +226,14 @@ Then open `http://127.0.0.1:41735/w/first/`. Add `?view=empty` for nothing found
 `?view=off` for a daemon without detection, `?view=manual` for automatic probes off, or
 `?view=probing` for a probe in progress. `testdata/harnesses/demo.js` writes the frames and
 answers **Probe now**.
+
+## Phase 11 changes
+
+- One sign-in command per task: when the card's fix gives the sign-in command Agentflow checked, a terminal
+  method under "How to sign in" points to it and shows no command of its own.
+- A method's kind reads "A terminal command" or "Inside the harness".
+- A problem row ends "Reason code CODE.".
+- Agentflow's fix text is shown with the product's name capitalised before a verb.
+- In forced colours a state mark keeps its fill and the harness icon its strokes.
+- `ambiguous_name` has its own sentence when Agentflow sends no fix text.
+- "Harness detection stopped" is said first, before the other changes of that moment.

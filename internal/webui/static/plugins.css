@@ -37,6 +37,13 @@
 .pg-approval-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem var(--s-3); }
 .pg-approval-head time { color: var(--text-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .pg-approvals .pg-command pre { background: var(--surface); }
+.pg-approval-gone { margin-top: var(--s-1); }
+/* config.yml cannot be read: Agentflow's sentence, then what it reported as data in a box of its own. */
+.pg-held { display: grid; gap: var(--s-2); }
+.pg-held-lead { color: var(--text-muted); font-size: var(--fs-xs); }
+.pg-held-reason { max-height: 10rem; margin: 0; padding: var(--s-2) var(--s-3); border: var(--keyline) dashed var(--text-muted); background: var(--surface); font: var(--fs-xs)/1.5 var(--mono); white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; }
+/* What a person approves is read whole: the command wraps and never scrolls out of sight. */
+.pg-approvals .pg-command pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The same command on the plugin's request in the Approvals panel. */
 .approval-plugin { margin-top: var(--s-2); font-size: var(--fs-sm); }
 /* The panel is narrow: the command wraps there, so the whole operation ID shows. */

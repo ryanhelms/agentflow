@@ -69,8 +69,13 @@
     auth: {status: "unknown", code: "env_credential", checked_at: at(-20 * 3600000)},
     fix: {text: "You may be signed in with an environment variable; agentflow cannot check that."}, quarantined: true, notes: ["quarantined"]};
 
+  // A registry name that other programs share (R37): the program found did not report the registry's version.
+  const nova = {id: "nova", name: "Nova", description: "A coding agent for the terminal.", kind: "native", state: "incompatible", code: "ambiguous_name", sources: ["registry"],
+    command: "nova", args: ["acp"], path: "/usr/local/bin/nova", version: "24.1", registry_version: "0.8.2",
+    probe: {status: "cached", code: "ok", probed_at: at(-26 * 3600000), duration_ms: 88}, auth: {status: "unknown", code: "no_check"},
+    fix: {text: "`nova` is a common program name, and the program at /usr/local/bin/nova reported version 24.1, not Nova's version 0.8.2, so agentflow does not start it. If it is Nova, allow it with a personal harness override for nova that names the command `nova` (Harness overrides on the Settings page).", url: "https://example.com/nova"}};
   const base = {detector: true, registry: {commit: "4273056f03b93f8ce41e9276256ea47b057b794c", committed_at: "2026-11-26T23:54:34Z", agents: 46}, auto_probe: true, checked_at: at(-5000)};
-  const all = probed => [gemini, claude, mine, codex, cursor(probed), opencode, goose, pi];
+  const all = probed => [gemini, claude, mine, codex, cursor(probed), opencode, goose, nova, pi];
   const manual = harness => ["adapter_available"].includes(harness.state) ? harness : {...harness, state: harness.kind === "adapter" ? "adapter_installed" : "native", code: "not_probed", acp: undefined, sign_in: undefined, version: harness.version,
     probe: {status: "refused", code: "needs_person"}, auth: {status: "unknown", code: "needs_person"},
     fix: {text: "Automatic probes are off. Probe it yourself, or turn them on.", command: "agentflow ai harnesses --probe"}};

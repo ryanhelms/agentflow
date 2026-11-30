@@ -341,3 +341,12 @@ AGENTFLOW_AI_DRAFT_DEMO=127.0.0.1:41737 go test ./internal/webui -run TestAIDraf
 Then open `http://127.0.0.1:41737/w/first/`. Add `?view=empty` for no draft, `?view=off`
 for every feature off, or `?view=auto` for a console that starts drafts without asking.
 `testdata/ai-draft/demo.js` writes the frames and answers **Send** and **Cancel draft**.
+
+## Phase 11 changes
+
+- The files left out of a part have a table row of their own under the part. Below 38 rem the list does not scroll by itself.
+- Under the list, before Send: where to read each kind of part, because the list shows no text.
+- After Send the status line is scrolled into view.
+- A draft that started without a question keeps that note on the draft.
+- In the command to copy, each word that carries the model's text has a dashed underline.
+- A queued turn that the session dropped ends the wait at once: "The queued turn never ran".

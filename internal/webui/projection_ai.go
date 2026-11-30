@@ -540,7 +540,7 @@ func aiSessionOf(store aisession.Store, s aisession.Session, home string) AISess
 		State: string(s.State), Code: s.Code, StartedBy: s.StartedBy.Kind, Client: s.StartedBy.Client,
 		Ceiling: s.Ceiling, Home: s.Home, CreatedAt: s.CreatedAt, EndedAt: s.EndedAt,
 		Items: []AIItem{}, ToolCalls: []AIToolCall{}, ChangedFiles: s.ChangedFiles, Counters: s.Counters,
-		Turns: s.Turns, Queued: s.Queued,
+		Turns: s.Turns, Queued: s.Queued, Feature: aisession.SanitizeLine(s.Feature, 64),
 	}
 	if u := s.Usage; u != nil {
 		out.Usage = &AIUsage{Used: u.Used, Size: u.Size, CostAmount: u.CostAmount, CostCurrency: u.CostCurrency}

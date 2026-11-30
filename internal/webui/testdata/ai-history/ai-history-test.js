@@ -1,6 +1,9 @@
 "use strict";
 
 (async () => {
+  // Before anything else: the browser keeps 250 resource entries by default, and this test's own polling of the
+  // fixture can fill that before the page's requests are counted. A full buffer drops later entries.
+  performance.setResourceTimingBufferSize(5000);
   const byID = id => document.getElementById(id);
   function check(test, message) { if (!test) throw new Error(message); }
   async function until(test, message) {
@@ -81,8 +84,16 @@
     const probe = requests();
     const probed = await fetch("style.css?counted");
     await probed.text();
-    await until(() => requests() === probe + 1,"the request counter does not count a request");
-    const opened = requests();
+    // The probe's own entry must show up: that is what proves the counter counts. (It did not in about 1 run in 5:
+    // the test's polling had filled the browser's 250 entries before this point, so the probe was dropped. The
+    // buffer is now enlarged at the top of this file.)
+    await until(() => started().some(item => item.name.endsWith("style.css?counted")),"the request counter does not count a request: " + probe + " before, now " + started().map(item => item.name).join(" "));
+    // The baseline is taken once the console's own late requests have finished: the count has stood still for 400 ms.
+    let opened = requests(), still = Date.now();
+    while (Date.now() - still < 400) {
+      await new Promise(resolve => setTimeout(resolve,50));
+      if (requests() !== opened) { opened = requests(); still = Date.now(); }
+    }
     check(box.hidden && used.hidden && byID("ai-history-jump").hidden && byID("ai-history-usage-jump").hidden,"the views show before the first state");
 
     // The readers are defensive: a missing or damaged value never throws.
