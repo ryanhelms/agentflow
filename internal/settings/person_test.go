@@ -387,16 +387,26 @@ func TestOverridePersonOnlyEachField(t *testing.T) {
 
 // An offered harness is new, defined nowhere else and switched off.
 func TestOverridePersonOnlyOffer(t *testing.T) {
-	refused := func(t *testing.T, f *fixture, edits []settings.Edit, names string) {
+	refusedAs := func(t *testing.T, f *fixture, edits []settings.Edit, code, names string) {
 		t.Helper()
 		before := f.personal(t)
 		out, err := f.svc.Save(t.Context(), change(edits...), "", noGate(t))
-		if err == nil || !strings.Contains(err.Error(), "needs_person") || !strings.Contains(err.Error(), "overrides."+names) {
-			t.Errorf("got %#v, %v; want needs_person for %s", out, err, names)
+		var r *app.AIRefusal
+		if !errors.As(err, &r) || r.Refusal.Code != code || !strings.Contains(err.Error(), " "+names) {
+			t.Errorf("got %#v, %v; want %s for %s", out, err, code, names)
 		}
 		if f.personal(t) != before {
 			t.Errorf("a refused save wrote the file: %q", f.personal(t))
 		}
+	}
+	refused := func(t *testing.T, f *fixture, edits []settings.Edit, names string) {
+		t.Helper()
+		refusedAs(t, f, edits, aisession.AnswerNeedsPerson, "ai.harnesses.overrides."+names)
+	}
+	// R35: an offer of an ID another layer defines is id_taken.
+	taken := func(t *testing.T, f *fixture, edits []settings.Edit, names string) {
+		t.Helper()
+		refusedAs(t, f, edits, harnessdef.CodeIDTaken, names+",")
 	}
 	t.Run("not switched off", func(t *testing.T) {
 		f := accountFixture(t, overridden)
@@ -404,12 +414,14 @@ func TestOverridePersonOnlyOffer(t *testing.T) {
 	})
 	t.Run("an ID of the registry", func(t *testing.T) {
 		f := accountFixture(t, overridden)
-		refused(t, f, offer("goose", "mine"), "goose")
+		taken(t, f, offer("goose", "mine"), "goose")
+		// A person may still override a registry harness.
+		saves(t, f.saving(asPerson(t), change(offer("goose", "mine")...)))
 	})
 	t.Run("an ID of an installed plugin", func(t *testing.T) {
 		f := accountFixture(t, overridden)
 		installPlugin(t, f.home, "from-plugin")
-		refused(t, f, offer("from-plugin", "mine"), "from-plugin")
+		taken(t, f, offer("from-plugin", "mine"), "from-plugin")
 		saves(t, f.saving(t.Context(), change(offer("offered", "mine")...)))
 	})
 	t.Run("plugins that cannot be read", func(t *testing.T) {
