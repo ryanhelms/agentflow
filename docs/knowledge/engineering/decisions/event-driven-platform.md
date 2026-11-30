@@ -6925,7 +6925,7 @@ These questions change what agents may do, what leaves the machine or what gets 
 
 | | Question | Taken |
 | --- | --- | --- |
-| R11 | What activity may a standup or EOD draft send? | Only this repository's: commits on its local branches by the configured author; PRs and reviews found with a search scoped to `repo:<origin>`; and only the tasks those commits or the branch name reference. Nothing from GitHub when `origin` is not a GitHub repository. |
+| R11 | What activity may a standup or EOD draft send? | Only this repository's: commits on its local branches by the configured author; PRs and reviews found with a search scoped to `repo:<origin>`; and only the tasks those commits or the branch name reference. Nothing from GitHub when `origin` is not a GitHub repository. *(Amended: "Phase 10B amendments from the lanes", row 20.)* |
 | R12 | May CI triage send job logs? | Only the last 32 KiB of each failed GitHub Actions job (at most 3), and only when `personal:ai.features.ci.logs` is on. It is off by default and must be on in the account layer too. |
 | R13 | May CI triage change the worktree? | **Withdrawn** (phase 10A owner decisions 1 and 2): the session doing the work edits. |
 | R14 | Which patches are shown as usable? | **Withdrawn** (phase 10A owner decisions 1 and 2): the session doing the work edits. |
@@ -6938,9 +6938,9 @@ These questions change what agents may do, what leaves the machine or what gets 
 | R21 | May history delete sessions? | No. Phase 10 adds no delete; only retention removes sessions. |
 | R22 | What may `agentflow_ai_history` return to an agent? | Only the caller's repository's sessions. A match carries at most 200 bytes of sanitized text, marked as data. Search is a plain substring, never a pattern. |
 | R23 | What may a shared harness file do? | A person adds one, or an agent with confirmation each time (owner decision 7), `--yes` ignored for agents. It is checked with the plugin layer's rules (a bare command name; the plugin argument rule), may set no sign-in, credential or configuration variable field, and may not use an ID any layer already defines. The new harness starts listed in `ai.harnesses.disabled`. |
-| R24 | What may an export reveal? | No sign-in fields. An absolute command path is refused, since it names the person's folders. |
+| R24 | What may an export reveal? | No sign-in fields. An absolute command path is refused, since it names the person's folders. *(Amended: "Phase 10B amendments from the lanes", row 39.)* |
 | R25 | Where does cost go? | Only into `session.json` (as in phase 7) and the usage ledger, both 0600 in the agentflow home. Audit lines and events carry IDs, codes and counts. |
-| R26 | Is editing a harness override a loosening edit? | Yes, when it adds an entry or changes `command`, `args`, `kind` or `base_commands`. |
+| R26 | Is editing a harness override a loosening edit? | Yes, when it adds an entry or changes `command`, `args`, `kind` or `base_commands`. *(Amended: "Phase 10B amendments from the lanes", row 18.)* |
 | R32 | Who may switch a harness on (remove it from `ai.harnesses.disabled`)? | Only a person, for every harness (owner decision 7; confirmed by owner answer 11). Ships in its own PR, `feat: let only a person switch a harness on`, with no `!` ("Phase 10A compatibility"). Today an agent can, through `config set` or `agentflow_config_apply`: the edit is a `shrink` loosening, which returns `needs_confirmation` to the agent, and an agent that applies its own token switches it on. |
 
 ### Phase 10B patterns
@@ -6998,7 +6998,7 @@ const (
 | `standup` | `since` | `commits`: subjects on this repository's local branches by `user.email` since then, 8 KiB; `prs`: this repository's PRs by the viewer updated since then, and those they reviewed, 4 KiB; `task`: title and status of each task the commits or the branch name reference, at most 10, 4 KiB | `{"report": "..."}`, `MaxReport` | `Draft.Report`; `ready` when it is not empty after cleaning; no candidate |
 | `eod` | `since` | targets: each task (by key) that a commit since local midnight references, at most 10, numbered; `commits` per task, 8 KiB | `{"notes": [{"task": 1, "note": "..."}]}`, each note `MaxNote`, one line | one `eod.post` candidate (`agentflow_eod_post`) `{notes: {KEY: note}}`; index in range, each at most once |
 
-- **Read methods** (`internal/app/ai_draft_reports.go`): `app.ReportDraftContext(ctx, since)` and `app.EODDraftContext(ctx, since)`. They read GitHub only after `a.GitHubRepo` names a GitHub `origin`, with every search carrying `repo:<owner/name>` (R11). The task provider is asked only for the keys found. With no `origin` and no task provider they make no network call; `TestReportGatherOffline` proves it with a transport that fails every request.
+- **Read methods** (`internal/app/ai_draft_reports.go`): `app.ReportDraftContext(ctx, since)` and `app.EODDraftContext(ctx, since)`. They read GitHub only after `a.GitHubRepo` names a GitHub `origin`, with every search carrying `repo:<owner/name>` (R11). The task provider is asked only for the keys found. With no `origin` and no task provider they make no network call; `TestReportGatherOffline` proves it with a transport that fails every request. *(Amended: "Phase 10B amendments from the lanes", rows 19 and 20.)*
 - **Refusal codes of Gather:** `nothing_to_draft` (no commit in the window), `no_task` (eod: no commit names a task), `eod_unsupported` (the task provider is not Jira; the fix names `agentflow eod post`), and phase 8's `secret_in_context`.
 - `ai.Features()` order becomes commit, pr, ticket, ac, reply, standup, eod, ci. So the console's feature list can request all three, with no inputs beyond the hint, and the 10A router delivers them.
 - **Delivery** is phase 10A's for every row: a `Package` for an agent (`ai work standup`, `agentflow_ai_work`), a turn on the active session or a fresh draft session for a person in a linked worktree, and a refusal in the primary checkout (phase 10A answer 9).
@@ -7006,7 +7006,7 @@ const (
 
 ### Phase 10B CI triage (lane 10B.2)
 
-**Context** (`app.CIDraftContext`, `internal/app/ai_draft_ci.go`):
+**Context** (`app.CIDraftContext`, `internal/app/ai_draft_ci.go`): *(Amended: "Phase 10B amendments from the lanes", rows 23, 25 and 26.)*
 
 1. `no_github`: `origin` is not a GitHub repository. Checked before any client is made, so no `gh` is looked up or installed.
 2. `not_pushed`: `HEAD` is not the commit of the branch's remote-tracking ref (the check runs would be another commit's).
@@ -7018,15 +7018,15 @@ const (
 
 - Every new call reads at most 1 MiB of JSON and 16 MiB of log, on both backends. The CLI backend gets a bounded stdout reader for these calls; the existing calls are unchanged.
 - `JobLogTail` asks for the last 256 KiB with a `Range` header and keeps the last `MaxCILog` bytes of what came. It follows one redirect only, to an `https` host, and never sends the `Authorization` header there.
-- **Not verified:** that a GitHub Actions check run's ID is its job ID; that the log endpoint's redirect target honours `Range`; how `gh api` handles the redirect and a non-JSON body. Lane 10B.2 checks each against GitHub's documentation and an `httptest` server, and reports. Where one does not hold, logs stay off and the contract is amended; it does not guess.
+- **Not verified:** that a GitHub Actions check run's ID is its job ID; that the log endpoint's redirect target honours `Range`; how `gh api` handles the redirect and a non-JSON body. Lane 10B.2 checks each against GitHub's documentation and an `httptest` server, and reports. Where one does not hold, logs stay off and the contract is amended; it does not guess. *(Amended: "Phase 10B amendments from the lanes", rows 24 and 27.)*
 
-**What the receiving session gets.** The context above, filtered, with constant task text: explain each failure, then fix it in this worktree, and say what was changed. The answer of a draft turn is `{"summary": "...", "findings": [...]}`, read on phase 9's review rules (`Reviewer`, file index 0 for the whole change). The fix itself is the session's own edits, not part of the answer.
+**What the receiving session gets.** The context above, filtered, with constant task text: explain each failure, then fix it in this worktree, and say what was changed. The answer of a draft turn is `{"summary": "...", "findings": [...]}`, read on phase 9's review rules (`Reviewer`, file index 0 for the whole change). The fix itself is the session's own edits, not part of the answer. *(Amended: "Phase 10B amendments from the lanes", row 31.)*
 
 | Caller | What happens |
 | --- | --- |
 | An agent | `ai work ci` / `agentflow_ai_work {feature: ci}`: a `Package` with the failure data and the fix task. The agent edits its own worktree. agentflow checks none of those edits. |
 | A person, active session | a follow-up turn on it, under the session's own ceiling: a session the person started uses the person's allow rules, so CI text can write without asking (answer 10); the confirmation says so. |
-| A person, no active session | a `New` session with `ai.features.ci.harness`, `confirm` ceiling. |
+| A person, no active session | a `New` session with `ai.features.ci.harness`, `confirm` ceiling. *(Amended: "Phase 10B amendments from the lanes", row 32.)* |
 | The primary checkout | refused `primary_checkout` (R31), with the fix `agentflow start <task> --worktree`. |
 
 agentflow never applies, writes or tests anything for CI triage itself: the edits are the session's. The draft's findings are shown as in phase 9.
@@ -7040,7 +7040,7 @@ Moved to "Phase 10A resume (lane 10A.3)", with owner decision 6: agents may resu
 `aisession.History(store, scope, Query) ([]HistoryEntry, []Match, error)` (`internal/aisession/history.go`):
 
 - **What it reads:** the ended sessions and drafts of the caller's repository (phase 7 scope), newest first, from `session.json`. With `Query.Text` set, it also reads their transcripts.
-- **Search** is a case-insensitive substring over transcript items of kind `prompt`, `message`, `tool` (title) and `terminal` (command line), never a regular expression (R22). A query is 1 to 256 bytes. It reads at most 64 MiB and 2 seconds of transcripts per query, then stops and sets `truncated`.
+- **Search** is a case-insensitive substring over transcript items of kind `prompt`, `message`, `tool` (title) and `terminal` (command line), never a regular expression (R22). A query is 1 to 256 bytes. It reads at most 64 MiB and 2 seconds of transcripts per query, then stops and sets `truncated`. *(Amended: "Phase 10B amendments from the lanes", row 13.)*
 - **A match** is `{session, seq, kind, snippet}`, where the snippet is at most 200 bytes of sanitized text around the hit. At most 50 matches.
 - `HistoryEntry` is the `AIHistoryEntry` of "Phase 10B AI projection additions", without the console's fields.
 - **No delete** (R21).
@@ -7077,7 +7077,7 @@ func ReadUsage(home, common string, since time.Time) ([]UsageRecord, error)
 ```
 
 - **Writing.** The host appends the record after the session's last transition and before `ai.session.ended`. In the same place it writes one audit line: `Gate.AuditSession{Action: "ai.usage", Session, Kind, Subject: <harness ID>, Code}`, with no cost and no counts beyond the line's own fields (R25). Neither step can fail the session.
-- **Retention.** Records older than 90 days are dropped, and the file is kept under 4 MiB, oldest first, rewritten atomically under the lock. It is pruned when the sessions are. No setting: these are fixed.
+- **Retention.** Records older than 90 days are dropped, and the file is kept under 4 MiB, oldest first, rewritten atomically under the lock. It is pruned when the sessions are. No setting: these are fixed. *(Amended: "Phase 10B amendments from the lanes", row 43.)*
 - **Meaning, stated in every view and output.** `context_used` is how much of the context window the harness last reported, not tokens spent. Cost is what the harness reported, if anything. A resumed session's cost may include the turns before it, so totals are labelled "as reported, may count resumed sessions twice". No cost is ever enforced (phase 7 decision 10).
 - **Not verified:** that ACP v1's `used` is context tokens and its `cost` a running session total. Lane 10B.4 checks the pinned schema's descriptions and words the labels from them.
 
@@ -7120,7 +7120,7 @@ min_version: 1.2.0
 
 **Switching on is person-only (R32).** `settings.Save` refuses `needs_person` for a save that removes any ID from `personal:ai.harnesses.disabled` unless the requester is a person: the console, or the CLI with a terminal on standard input, no agent environment and no `AGENTFLOW_ACP_SESSION`. Every MCP call is an agent. **Not verified:** that `settings.Save` can tell the requester today. It receives `app.GateOperation`, whose gate knows its client. If the save cannot tell a person from an agent, lane 10B.4 stops and reports.
 
-**`ai harnesses export ID [--json]`** (read-only) prints the layered definition in the file format. It leaves out every sign-in field and refuses an absolute command (`export_absolute`, R24). An argument that a later `add` would refuse under the plugin argument rule (a file, folder or host, such as `--log=../run.log`) is exported with the warning `share_args`.
+**`ai harnesses export ID [--json]`** (read-only) prints the layered definition in the file format. It leaves out every sign-in field and refuses an absolute command (`export_absolute`, R24). An argument that a later `add` would refuse under the plugin argument rule (a file, folder or host, such as `--log=../run.log`) is exported with the warning `share_args`. *(Amended: "Phase 10B amendments from the lanes", row 39.)*
 
 No never-list line is added: agents may add a harness and resume their own sessions, with confirmation.
 
@@ -7139,7 +7139,7 @@ No never-list line is added: agents may add a harness and resume their own sessi
 | Spec | CLI | MCP tool | Class, action | Gate | Events | Result |
 | --- | --- | --- | --- | --- | --- | --- |
 | `ai.draft`, `ai.work` (changed, additive) | `ai draft` and `ai work` gain `standup [--since D]`, `eod [--since D]`, `ci [--check NAME]` | `agentflow_ai_draft` and `agentflow_ai_work` gain feature values `standup`, `eod`, `ci` and inputs `since_hours`, `check` | unchanged | unchanged | unchanged | the `Draft` (with `report`, a candidate, or findings) or the `Package` |
-| `ai.history` | `ai history [SESSION] [--grep TEXT] [--harness H] [--kind K] [--limit N] [--json]` | `agentflow_ai_history {session?, query?, harness?, kind?, limit?}` (read-only) | `read` | none | none | `{sessions, matches, truncated}` |
+| `ai.history` | `ai history [SESSION] [--grep TEXT] [--harness H] [--kind K] [--limit N] [--json]` | `agentflow_ai_history {session?, query?, harness?, kind?, limit?}` (read-only) | `read` | none | none | `{sessions, matches, truncated}` *(Amended: "Phase 10B amendments from the lanes", row 12.)* |
 | `ai.usage` | `ai usage [--days N] [--by feature\|harness] [--json]` | `agentflow_ai_usage {days?, by?}` (read-only) | `read` | none | none | `{since, rows, sessions}` |
 | `ai.harnesses.add` | `ai harnesses add FILE [--dry-run] [--yes] [--json]` | `agentflow_ai_harness_add {share, dry_run?, confirm_token?}` | `local`, `console.settings`, through `settings.Save` | in Run; `Plan.Force` for non-persons | `config.changed` (the save's) | `{id, definition, problems, change_set, saved}` |
 | `ai.harnesses.export` | `ai harnesses export ID [--json]` (CLI only) | none | `read` | none | none | the file, or its JSON |
@@ -7177,7 +7177,7 @@ type UserAICI struct {
 | `personal:ai.features.eod.harness` | `text` | "" (off) | a harness ID | Harness for end-of-day notes | `live` | `enable` |
 | `personal:ai.features.ci.harness` | `text` | "" (off) | a harness ID | Harness for CI failure triage | `live` | `enable` |
 | `personal:ai.features.ci.logs` | `toggle` | false | | Send CI job log tails | `live` | `enable` (off to on) |
-| `personal:ai.harnesses.overrides` (existing) | `kv-table` | {} | | Harness overrides | `live` | **new:** `enable` when an entry is added or its `command`, `args`, `kind` or `base_commands` change (R26) |
+| `personal:ai.harnesses.overrides` (existing) | `kv-table` | {} | | Harness overrides | `live` | **new:** `enable` when an entry is added or its `command`, `args`, `kind` or `base_commands` change (R26) *(Amended: "Phase 10B amendments from the lanes", row 18.)* |
 
 - Every label gets a one-sentence description in the phase 7 style. The `ci.logs` description says what is sent: "the last 32 KiB of up to three failed GitHub Actions job logs, after redaction".
 - The check chain (`check_ai.go`) applies phase 8's harness ID rule to the three new fields.
@@ -7257,7 +7257,7 @@ Lane 10B.5 designs them (Fable, with a design review before merge). It codes aga
 | View | From | What the person can do |
 | --- | --- | --- |
 | History | `AIState.History` | filter by kind, harness, code and text; open a kept session in the phase 7 stream view; copy `agentflow ai resume <id> "<prompt>"` when resumable (no button: the console starts no resume, phase 10A); read why not otherwise |
-| Reports | `AIState.Drafts` of `standup`, `eod`, `ci` | read and copy the report; for EOD, the candidate's command (phase 8); for CI, the findings, where the work went (the `Route`) and the session's changed files |
+| Reports | `AIState.Drafts` of `standup`, `eod`, `ci` | read and copy the report; for EOD, the candidate's command (phase 8); for CI, the findings, where the work went (the `Route`) and the session's changed files *(Amended: "Phase 10B amendments from the lanes", row 47.)* |
 | Usage | `AIState.Usage`; the timeline's `Usage` | read sessions, time, context use and cost per feature and harness, with the labels of "Phase 10B usage" |
 
 Model text and snippets are text, never HTML; addresses are not links. Connection and resync states are as on the other pages. Each view is accessible in light and dark.
@@ -7266,7 +7266,7 @@ Model text and snippets are text, never HTML; addresses are not links. Connectio
 
 - **`internal/ai`** keeps phase 8's rules. `features/ci.go` reaches GitHub only through `app.CIDraftContext`.
 - **`internal/aisession`** still imports nothing above it (`TestAISessionImports`). `usage.go` and `history.go` use only the store.
-- **`internal/harness/share.go`** imports only `harnessdef`, `yaml.v3` and the standard library. It writes nothing; `internal/app` makes the save.
+- **`internal/harness/share.go`** imports only `harnessdef`, `yaml.v3` and the standard library. It writes nothing; `internal/app` makes the save. *(Amended: "Phase 10B amendments from the lanes", row 37.)*
 - **`internal/gh`** gains no dependency.
 
 ### Phase 10B fake agent and test guard
@@ -7297,7 +7297,7 @@ The phase 7 to 9 guards hold. In addition:
   | `TestUsageLedger` | one record per session, stubs excluded; 0600; retention; no cost in `audit.log` or any event (R25) |
   | `TestTimelineUsage` | an `ai.run` operation shows its session's usage after `ai.session.ended` |
   | `TestShareFileRules` | every R23 refusal; strict YAML; size cap |
-  | `TestHarnessAddConfirmed` | an agent always gets `needs_confirmation`, its `--yes` ignored; `--dry-run` writes nothing; the save adds the override and the disabled entry, and undo removes both |
+  | `TestHarnessAddConfirmed` | an agent always gets `needs_confirmation`, its `--yes` ignored; `--dry-run` writes nothing; the save adds the override and the disabled entry, and undo removes both *(Amended: "Phase 10B amendments from the lanes", row 38.)* |
   | `TestEnableHarnessPersonOnly` | an agent's save that removes an ID from `ai.harnesses.disabled` is refused `needs_person` (R32) |
   | `TestOverrideEditLoosens` | R26 |
   | `TestExportNoSignIn` | R24 |
@@ -7370,6 +7370,8 @@ So the demo starts **one** session. The account's own starts are not visible fro
 
 *Coordinator, 2026-11-29, from lanes 10B.1, 10B.3 and 10B.4. Where a row differs from the text above, the row wins.*
 
+*Rows 12 to 49, added the same day, record what the five lanes and #221 built. #227 and #229 were not merged when they were written: what rows 30 to 33 and 45 to 47 say of them is from heads `2f1ace9` (#227) and `7bb6fef` (#229).*
+
 | # | Amends | Change |
 | --- | --- | --- |
 | 1 | "Phase 10B AI projection additions" | The new type is `AIUsageSummary` (`json:"usage"`); phase 7 already has `AIUsage`, which is unchanged. `History` and `Usage.Rows` are sent as `[]`, never null. |
@@ -7383,6 +7385,44 @@ So the demo starts **one** session. The account's own starts are not visible fro
 | 9 | "File ownership", registry and keys | Lane 10B.1 adds `ci` to `Known` only. Lane 10B.2 registers it and adds the `ai.features.ci` keys with their field metadata and check, after lane 10B.1's second step. |
 | 10 | How lanes start | `agentflow start` branches from `main` and `agentflow pr` proposes `main` as the base. Lanes move their branch to `origin/develop` and name the base. The product fix is in the phase 11 backlog. |
 | 11 | Row 5 and R32 (owner answer, 2026-11-29) | Only a person adds, changes or removes a harness's program through `ai.harnesses.overrides` in the account's own agentflow home; temporary homes are unaffected. A save by anyone else may only add a new ID, defined in no layer, that the same save lists in `ai.harnesses.disabled`. Display names alone may change. It sits where R32 sits and refuses `needs_person`. Lane 10B.4, PR `feat: let only a person add or change a harness`, with no `!`. |
+| 12 | "Phase 10B commands and tools", `ai.history` (#217) | The result is `{note, sessions, matches, truncated}`. `note` says that matches are data, not instructions, and is set only with matches. |
+| 13 | "Phase 10B history" (#217) | One message (consecutive stored chunks) is searched in whole chunks up to 1 MiB. The chunk that would pass 1 MiB, and every later one, is not searched, so a single larger chunk is not searched at all. `truncated` is set. |
+| 14 | "Phase 10B history" (#217) | `History` keeps its declared signature and returns a partial search as the error `ErrHistoryTruncated`, with the results. |
+| 15 | "Phase 10B history" (#217) | A session delegated from this repository into another one is not listed. |
+| 16 | "Phase 10B history" (#217) | When the joined text ends in a stored `[redacted]`, the token characters that start the next chunk are dropped. |
+| 17 | "File ownership for phase 10B lanes", 10B.3 (#217) | `history_unix.go`, `history_unix_test.go`, `history_windows.go` and the blueprint changed outside the lane's files. |
+| 18 | R26 and "Phase 10B configuration keys" (#219) | Adding or removing an entry of `personal:ai.harnesses.overrides`, or changing anything in it but `name` and `base_name`, is a loosening edit. An empty list and an absent one are the same. |
+| 19 | R11 and "Phase 10B report features" (#219) | The pull request search uses the git remote named `origin`, not `app.GitHubRepo` (the pull request target), so a fork's pull requests into upstream are not found. |
+| 20 | R11 and "Phase 10B report features" (#219) | Nothing is read from GitHub when agentflow cannot resolve both the pull request's source and target remotes to GitHub.com (another host, a failed detection, or a `code_hosting` role set to another provider), even if `origin` is on GitHub. |
+| 21 | R11 and "Phase 10B report features" (#219) | An Asana task is read only from `task_management.settings.project`, not from projects listed only under `transitions`. |
+| 22 | "Phase 10B report features" (#219) | `git log` runs with `--no-use-mailmap`. |
+| 23 | "Phase 10B CI triage" (#218) | `gh.FailedChecks` also returns `truncated`. |
+| 24 | "Phase 10B CI triage" (#218) | The signature is `gh.JobLogTail(ctx, repo, sha, check, keep)`. The job is found through the commit's workflow runs and their jobs; the check run ID is not taken as the job ID. |
+| 25 | "Phase 10B CI triage" (#218) | The signature is `app.CIDraftContext(ctx, git, CIOptions)`. |
+| 26 | R15 (#224) | CI reads only the remote named `origin` and its tracking ref, under row 20's conditions. |
+| 27 | "Phase 10B CI triage", bounded reads (#224) | The `gh` CLI backend reads job logs, with `gh run view --job ID --log-failed --repo HOST/OWNER/NAME` through a bounded pipe, keeping the tail. This replaces "logs stay off". `ErrLogUnsupported` is removed; a log that cannot be read is `ErrLogUnavailable`. agentflow handles no token there. `gh` may keep downloaded logs on the machine, which agentflow does not control. |
+| 28 | "Phase 10B configuration keys" (#224) | Turning `ai.features.ci.logs` on is a loosening edit. |
+| 29 | "Phase 10B CI triage" (#224) | A log cut to a cap keeps its end, from a line start. Past `MaxData`, diffs are cut first. |
+| 30 | "Phase 10B CI triage" (#224, #229) | A part already cut to nothing is passed over in the next round, and the next largest is cut; the part is not removed. With #229, a part cut to keep nothing keeps none of its text: only the cut note, or nothing when the note is no shorter. |
+| 31 | "What the receiving session gets" and row 7 (#224) | When the work goes to the session doing it (a follow-up turn, a work package, or with #229 the new session of row 32), the feature's fix task (`ai.Fixer`) and the edit frame replace its task and the draft frame. A draft session only explains. |
+| 32 | "Phase 10B CI triage" and row 6 (#229) | A person with no active session gets a new `ai run` session in the worktree, with the `ci` harness and the `confirm` ceiling. Only a person starts one (`needs_person`), never in the primary checkout (`primary_checkout`). It starts only when `ai.run`'s own level is `auto` or `confirm`, checked before anything is read from GitHub; otherwise `agent_start_off`. It always asks first. The prompt may be up to `MaxDraftPrompt`, lives in `draft-prompt.txt` until turn 1 ends and never enters the transcript. |
+| 33 | "Phase 10B CI triage" (#229) | Additive: `aisession.StartRequest.Work` (`WorkStart`); `Session.Feature` on a session started for work; `turn: 1` in its `draft.json`; `AIDraftSummary.Start`, which the console's confirmation response forwards as `start`. |
+| 34 | Row 11 (#222) | Only a person adds or changes an override in the account's own agentflow home: `~/.agentflow` and `~/.devflow` of the OS account both count, as does a personal file that is or links to either one's `config.yml`. When the account home cannot be found, the rule covers every home. |
+| 35 | `settings.Save` and undo (#222) | A save or undo is refused `operation_changed` when the personal file leads elsewhere after the review. A save that would write a `config.yml` that `config.ValidateAI` rejects is refused for everyone. |
+| 36 | Row 11 (#222) | A new ID that an agent offers must also pass the plugin-layer rules, with no `status_*`, `credential_env` or `config_env` field (owner decision). |
+| 37 | "Phase 10B harness sharing" and "Phase 10B package dependencies" (#226) | `internal/command/ops` makes the save, not `internal/app`, because `internal/settings` imports `internal/app`. |
+| 38 | "Phase 10B harness sharing" (#222, #226) | An agent cannot undo its own add (`needs_person`: the undo takes the ID off `ai.harnesses.disabled`). |
+| 39 | R24 and "Phase 10B harness sharing" (#226) | Export also refuses a credential in an argument or a name (`export_secret`) and an absolute or `~` path in an argument (`export_path`). `export_absolute` still refuses an absolute command. A relative path still only warns (`share_args`). |
+| 40 | "Phase 10B harness sharing" (#225) | A shared `name` or `base_name` with a hidden character is refused. |
+| 41 | "Phase 10B harness sharing" (#226) | The confirmation and the result name look-alikes (`matches`): harnesses with the same command or name. |
+| 42 | "Phase 10B usage" (#228) | `failed` counts a session with any end code but `end_turn` or `cancelled`; the answer is not judged. |
+| 43 | "Phase 10B usage" (#228) | The ledger keeps 90 days or 4 MiB. It is pruned when a record is written, not when sessions are pruned. A session that ends without its host (never launched, or host lost) has no record. |
+| 44 | "Phase 10B usage" (#228) | `ai resume` has a session link. |
+| 45 | "Phase 10B views" and lane 10B.5 (#223, #227) | The views come in two PRs: History and Usage (#223), then Reports (#227). |
+| 46 | "Phase 10B views" (#227, with `start` from #229) | For a `new` route the console shows the whole session plan before Send, and offers no Send without it or when it cannot show all of it. |
+| 47 | "Phase 10B views" (#227) | The EOD command is shown only as `agentflow eod post KEY=NOTE...`, and not on Windows. |
+| 48 | The AI page's browser test (#223) | The old no-form check now asserts that nothing sends a request; the History filters are the page's one form. |
+| 49 | Phase 8 redaction and "Phase 10B security" (#221) | Assignment redaction applies only inside drafting (`internal/ai`): to what drafts, reviews and work packages send (context parts, labels and sources, target labels, the manifest's ticket text, the last check on the built prompt) and to the cleaning of the answer that comes back. Typed prompts (`ai run`, `ai send`, `ai resume`, `ai compare`, `delegate`), permission asks and transcripts redact token shapes only, as before. Known gaps are in `docs/ai-drafts.md`. |
 
 ### Phase 10B security
 
@@ -7495,7 +7535,7 @@ The contract rests on reading the code on `develop` at `1afc947`. Nothing below 
 - That `settings.Save` can tell a person from an agent (R32). This is lane 10B.4's first step: stop and report if it cannot.
 - That an agent can no longer switch a harness on by any other route than a settings save: `config set`, `agentflow_config_apply`, the console's Settings page and a direct edit of `config.yml` were considered; the last is a same-user write agentflow cannot stop.
 - What ACP v1's `usage_update.used` and `cost` mean, beyond the field names. Lane 10B.4.
-- GitHub: that an Actions check run's ID is its job ID, the log redirect and `Range`, the annotations limit, and `gh api` on a non-JSON body. Lane 10B.2.
+- GitHub: that an Actions check run's ID is its job ID, the log redirect and `Range`, the annotations limit, and `gh api` on a non-JSON body. Lane 10B.2. *(Amended: "Phase 10B amendments from the lanes", rows 24 and 27.)*
 - That `managedcli` cannot reach a real `gh` in the demo's environment. The demo avoids the question: without a GitHub `origin`, the new gathers make no client.
 - That an agent's `config set --yes` still applies once R26 makes override edits loosening. The phase 8 and 9 demos applied other loosening keys this way. If it does not, the demo's setup line is run by the owner.
 - No `audit.log` rotation was found. Phase 10 adds one line per session to it.
@@ -7505,3 +7545,5 @@ The contract rests on reading the code on `develop` at `1afc947`. Nothing below 
 The questions of 2026-11-28 are answered and recorded in "Phase 10A owner decisions" (decisions 1 to 11).
 
 Answered on 2026-11-29: only a person adds or changes a harness's program in their own agentflow home ("Phase 10B amendments from the lanes", row 11). None is open.
+
+*Questions for phase 11 are listed in the ledger's phase 11 backlog.*
