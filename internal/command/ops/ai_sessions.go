@@ -871,6 +871,10 @@ func longAskNote(printed string, ask aisession.AskRecord) string {
 		add(fmt.Sprintf("the name of variable %d", i+1), e.Name)
 		add(fmt.Sprintf("the value of variable %d", i+1), e.Value)
 	}
+	add("the harness's description", ask.Title)
+	for i, o := range ask.Options {
+		add(fmt.Sprintf("the name of option %d", i+1), o.Name)
+	}
 	var long []string
 	for _, v := range values {
 		if v.n > longAskChars {
@@ -922,11 +926,14 @@ func printAsk(w io.Writer, ask aisession.AskRecord) {
 	if ask.Size > 0 {
 		fmt.Fprintf(w, "  size:    %d bytes\n", ask.Size)
 	}
+	// The harness's description and option names are shown whole, each
+	// hidden character marked as in the command line: a newline in them
+	// is <U+000A>, so it never starts a line that looks like agentflow's.
 	if ask.Title != "" {
-		fmt.Fprintf(w, "  the harness says: %s\n", printable(ask.Title))
+		fmt.Fprintf(w, "  the harness says: %s\n", visible(ask.Title))
 	}
 	for _, o := range ask.Options {
-		fmt.Fprintf(w, "  option (the harness's words): %s [%s]\n", printable(o.Name), printable(string(o.Kind)))
+		fmt.Fprintf(w, "  option (the harness's words): %s [%s]\n", visible(o.Name), printable(string(o.Kind)))
 	}
 	printDiff(w, ask.Diff)
 	if !ask.CanAllow {

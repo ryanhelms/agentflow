@@ -271,7 +271,8 @@ const (
 )
 
 // Request is one agent request, as agentflow resolved it. Title, ToolKind,
-// ToolCallID and Options are the agent's words (sanitized, display only);
+// ToolCallID and Options are the agent's words (display only): Title and
+// the option names as the harness sent them, the rest sanitized;
 // everything else agentflow worked out itself.
 type Request struct {
 	Session    ID
@@ -453,8 +454,8 @@ type AskRecord struct {
 	Kind       Kind                   `json:"kind"`
 	ToolCallID string                 `json:"tool_call,omitempty"`
 	ToolKind   acp.ToolKind           `json:"tool_kind,omitempty"`
-	Title      string                 `json:"title,omitempty"` // the agent's words, sanitized
-	Options    []acp.PermissionOption `json:"options,omitempty"`
+	Title      string                 `json:"title,omitempty"`   // the agent's words, whole and marked (VisibleRaw)
+	Options    []acp.PermissionOption `json:"options,omitempty"` // each name whole and marked (VisibleRaw)
 	// Paths are worktree-relative, or "~/..." outside the worktree.
 	Paths []string `json:"paths,omitempty"`
 	// ResolvedPaths, set when a link moves any of Paths elsewhere in the

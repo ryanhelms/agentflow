@@ -177,9 +177,11 @@ const (
 // frame that carried the request can become. A request is never
 // shortened: each value is marked (U+0085, two bytes, is written
 // "<U+0085>", 4 times as long; a "'" in a command line is quoted as
-// '\” and JSON-escaped, 5 times), and a write's path is kept three times
-// (paths, resolved paths, the diff header): at most 12. The file is
-// written without HTML escaping, which would make a mark 17 bytes.
+// '\” and JSON-escaped, 5 times; a DEL in the harness's description or an
+// option name, one byte in the frame, is "<U+007F>", 8 times), and a
+// write's path is kept three times (paths, resolved paths, the diff
+// header): at most 12. The file is written without HTML escaping, which
+// would make a mark 17 bytes.
 const askGrowth = 16
 
 // maxAskFile bounds an ask or answer file read back: the largest request
