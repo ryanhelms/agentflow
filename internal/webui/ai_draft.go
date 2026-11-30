@@ -66,7 +66,12 @@ type keptConfirm struct {
 	server  *server
 	input   json.RawMessage
 	token   string
+	asked   time.Time
 	expires time.Time
+	feature string
+	// same identifies what the person would confirm: the prompt's digest
+	// and the route. A request that prepares the same is a repeat (B.9).
+	same string
 }
 
 var aiDrafts struct {
@@ -115,6 +120,26 @@ func keepConfirm(k keptConfirm) string {
 	}
 	aiDrafts.confirm[id] = k
 	return id
+}
+
+// pendingConfirm returns console s's waiting confirmation of the same
+// request (input) that prepared the same draft (same), if one has not
+// expired. Other waiting confirmations of s are dropped: a new request
+// replaces them, so one draft waits for a Send per console.
+func pendingConfirm(s *server, input json.RawMessage, same string) (keptConfirm, bool) {
+	aiDrafts.mu.Lock()
+	defer aiDrafts.mu.Unlock()
+	now := aiNow()
+	for id, k := range aiDrafts.confirm {
+		if k.server != s {
+			continue
+		}
+		if now.Before(k.expires) && string(k.input) == string(input) && k.same == same {
+			return k, true
+		}
+		delete(aiDrafts.confirm, id)
+	}
+	return keptConfirm{}, false
 }
 
 // takeConfirm removes and returns a kept confirmation of console s: each is
@@ -238,7 +263,23 @@ func (s *server) aiDraftInvoke(w http.ResponseWriter, r *http.Request, input jso
 		b, _ := json.Marshal(p.Summary)
 		_ = json.Unmarshal(b, &m)
 		_ = json.Unmarshal(b, &routed)
-		id := keepConfirm(keptConfirm{server: s, input: input, token: p.ConfirmToken, expires: aiNow().Add(aiDraftConfirmTTL)})
+		// B.9 (ADR "Phase 11"): the same request again, before the Send,
+		// that prepares the same draft is refused with what waits; the
+		// new confirmation is not kept. Anything else replaces it.
+		same := m.PromptSHA256
+		if routed.Route != nil {
+			same += "|" + string(routed.Route.Target) + "|" + string(routed.Route.Session)
+		}
+		if k, ok := pendingConfirm(s, input, same); ok {
+			reply(w, http.StatusConflict, aiDraftRefusal{Code: "draft_pending",
+				Message: fmt.Sprintf("The same %s draft, asked for at %s UTC, is waiting for your Send. It expires at %s UTC.",
+					k.feature, k.asked.UTC().Format("15:04:05"), k.expires.UTC().Format("15:04:05")),
+				Fix: "Send the waiting draft, or change the request to replace it."})
+			return
+		}
+		now := aiNow()
+		id := keepConfirm(keptConfirm{server: s, input: input, token: p.ConfirmToken, asked: now, expires: now.Add(aiDraftConfirmTTL),
+			feature: string(m.Feature), same: same})
 		// The route (phase 10A) is additive: where the draft runs and why.
 		reply(w, http.StatusOK, struct {
 			Confirm  string          `json:"confirm"`

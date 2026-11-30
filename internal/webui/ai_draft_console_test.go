@@ -134,6 +134,29 @@ func TestDraftConsoleFlow(t *testing.T) {
 	if list, _ := st.List(); len(list) != 1 {
 		t.Errorf("sessions %d, want the one draft", len(list))
 	}
+	// B.9: a repeated request before the Send is refused draft_pending,
+	// naming the draft that waits, and the waiting one still sends.
+	webui.ResetAIDraftRateForTest()
+	rec = console.Post(t, "/api/ai/draft", `{"feature":"commit","input":{}}`, nil)
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Confirm == "" {
+		t.Fatalf("draft: %d %s", rec.Code, rec.Body)
+	}
+	again := console.Post(t, "/api/ai/draft", `{"feature":"commit","input":{}}`, nil)
+	if again.Code != 409 || !strings.Contains(again.Body.String(), `"code":"draft_pending"`) || !strings.Contains(again.Body.String(), "same commit draft") {
+		t.Fatalf("repeat: %d %s", again.Code, again.Body)
+	}
+	// A changed request replaces the waiting one.
+	changed := console.Post(t, "/api/ai/draft", `{"feature":"commit","input":{"hint":"other"}}`, nil)
+	var replaced struct {
+		Confirm string `json:"confirm"`
+	}
+	if err := json.Unmarshal(changed.Body.Bytes(), &replaced); err != nil || changed.Code != 200 || replaced.Confirm == "" {
+		t.Fatalf("changed request: %d %s", changed.Code, changed.Body)
+	}
+	if rec := console.Post(t, "/api/ai/draft/confirm", `{"confirm":"`+got.Confirm+`"}`, nil); rec.Code != 409 || !strings.Contains(rec.Body.String(), "expired") {
+		t.Errorf("the replaced confirmation: %d %s", rec.Code, rec.Body)
+	}
+	got.Confirm = replaced.Confirm
 	// Six draft requests a minute per console; a confirmation refused by
 	// the limit is not used up.
 	webui.ResetAIDraftRateForTest()

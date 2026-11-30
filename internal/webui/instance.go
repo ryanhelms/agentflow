@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"time"
 )
@@ -54,12 +55,49 @@ func existingPrefix(registry string) (string, error) {
 	if err != nil || !info.IsDir() || !privateMode(registry, info) {
 		return "", errors.New("console registry requires a private user-owned directory")
 	}
-	hostname, err := os.Hostname()
+	return prefixFor(registry)
+}
+
+// hostName is the machine's host name, which names the daemon's files in
+// the registry; tests replace it.
+var hostName = os.Hostname
+
+// prefixFor is the path prefix of this host's daemon files in registry.
+func prefixFor(registry string) (string, error) {
+	hostname, err := hostName()
 	if err != nil {
 		return "", err
 	}
 	hash := sha256.Sum256([]byte(hostname))
 	return filepath.Join(registry, fmt.Sprintf("%x", hash[:12])), nil
+}
+
+// otherPrefix matches the instance file of a daemon in the registry.
+var otherPrefix = regexp.MustCompile(`^[0-9a-f]{24}\.json$`)
+
+// otherDaemons are the daemons running on this machine whose files sit
+// under another prefix than current: started while the machine had another
+// host name (macOS renames it when the network changes, P8.6). Only a daemon
+// that answers on loopback with the key its file names counts, so a daemon
+// of another machine that shares the profile never does.
+func otherDaemons(ctx context.Context, registry, current string) []instance {
+	entries, err := os.ReadDir(registry)
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	var out []instance
+	for _, e := range entries {
+		path := filepath.Join(registry, e.Name())
+		if !otherPrefix.MatchString(e.Name()) || path == current+".json" {
+			continue
+		}
+		if i, ok := liveInstance(ctx, path); ok {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 func findConsole(ctx context.Context, dir string, dest Destination, mode string, port int) (string, bool, error) {
@@ -116,11 +154,30 @@ func daemonCommand(ctx context.Context, action string) (bool, int, error) {
 	if lock != nil {
 		_ = lock.Close()
 	}
-	if current == nil || err != nil {
+	if err != nil {
 		return false, 0, err
 	}
-	_, err = current.control(ctx, daemonRequest{Action: action})
-	return true, current.Port, err
+	// A daemon started under another host name is found too (P8.6): status
+	// reports it, and stop stops every one.
+	var running []instance
+	if current != nil {
+		running = append(running, *current)
+	}
+	if current == nil || action == "stop" {
+		running = append(running, otherDaemons(ctx, registry, prefix)...)
+	}
+	if len(running) == 0 {
+		return false, 0, nil
+	}
+	for _, i := range running {
+		if _, err := i.control(ctx, daemonRequest{Action: action}); err != nil {
+			return true, i.Port, err
+		}
+		if action == "status" {
+			break
+		}
+	}
+	return true, running[0].Port, nil
 }
 
 // ServeAt keeps the first daemon in the foreground and always provides a new ticket.

@@ -39,7 +39,8 @@ the URL. On subsequent starts it tries the remembered port first to keep
 bookmarks and browser drafts at the same address. Use `--port N` to
 choose a specific port when starting the daemon. `agentflow ui --status`
 reports the listening port. `agentflow ui --stop` stops the daemon for all
-clones. The next eligible launch starts it again. An ordinary `agentflow ui`
+clones. Both also find a daemon started while the machine had another host
+name (macOS changes it when the network changes); `--stop` stops every one. The next eligible launch starts it again. An ordinary `agentflow ui`
 returns to your shell and leaves the daemon running when the terminal closes.
 Use `--foreground` to supervise a new daemon from the terminal and stop it
 with Ctrl+C.
