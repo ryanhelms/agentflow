@@ -202,6 +202,10 @@ jobs:
       - name: Test PowerShell installer
         shell: pwsh
         run: ./scripts/test-install-ps1.ps1
+      # #141.1: the same tests under Windows PowerShell 5.1 (powershell.exe).
+      - name: Test PowerShell installer under Windows PowerShell
+        shell: powershell
+        run: ./scripts/test-install-ps1.ps1
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
