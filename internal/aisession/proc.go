@@ -3,6 +3,7 @@ package aisession
 import (
 	"encoding/json"
 	"math"
+	"os"
 	"sync"
 )
 
@@ -55,7 +56,12 @@ func addTerminalProc(path string, pid int) {
 		_ = json.Unmarshal(b, &list)
 	}
 	start, _ := processStart(pid)
-	sid, _ := processSID(pid)
+	// A terminal gets its own group but stays in agentflow's POSIX
+	// session, so the session is read from agentflow itself. Reading it
+	// from pid races the terminal: once its leader has exited, getsid
+	// fails on macOS (the zombie has no session), Sid would be 0, and a
+	// group the leader left running would never be killed.
+	sid, _ := processSID(os.Getpid())
 	list = append(list, harnessProc{PID: pid, Start: start, Sid: sid})
 	b, _ := json.Marshal(list)
 	_ = writePrivate(path, b)
