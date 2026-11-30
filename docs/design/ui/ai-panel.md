@@ -547,3 +547,10 @@ through its turns, or `?view=raised` for a ceiling a later turn raised.
   first, as the first cancel does. The delegate and compare views do the same.
 - **A write's change that is longer than its box**: Allow once waits until the box was scrolled to its end. A line under
   the box counts the lines still below. A change that fits is not held back, and Reject never waits.
+- **A prompt** stands in a box that says who wrote the text, which is not always who asked for the turn: "You wrote
+  this prompt.", "An agent wrote this prompt." (with the agent's dashed line), or "Agentflow built this prompt for a
+  draft." for draft work, whoever asked. A person's follow-up turn that is not yet known to be draft work says so.
+- **A permission card** shows the agent's description and its names for the choices whole and as they are: no cut,
+  no folded lines, an emoji as it is. A request whose description or option name cannot be shown as it is cannot be
+  allowed here.
+- A sent cancel is kept per session.

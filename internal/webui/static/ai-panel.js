@@ -330,6 +330,8 @@
     for (const entry of list(raw.drafts).map(record)) {
       const turn = count(entry?.turn), owner = byID.get(text(entry?.session));
       if (turn > 1 && owner && record(entry.route)?.target === "session") owner.routed.set(turn, true);
+      // A session that Agentflow started for a draft (route "new"): its first prompt is the request Agentflow built.
+      else if (turn <= 1 && owner && record(entry.route)?.target === "new") owner.routed.set(1, true);
     }
     return {sessions, running: count(raw.running), maxRunning: count(raw.max_running)};
   }
@@ -554,7 +556,11 @@
     const blocks = new Map(); // stream block key -> its node
     const known = new Set();  // asks already announced
     let current = null, live = {state: "connecting"}, selected = "", shownSession = "", ticker = 0, armTimer = 0, watching = 0;
-    let follow = true, unread = 0, confirming = false, cancel = {session: "", state: "", message: ""};
+    let follow = true, unread = 0, confirming = false;
+    // What each session's Cancel was last told, by session ID: {state, message, again}. It is kept per session, so
+    // a cancel that was sent is still known when the reader looks at another session and comes back.
+    const cancels = new Map();
+    const cancelOf = id => cancels.get(id) || {state: "", message: ""};
 
     function mark(node) {
       clearTimeout(timers.get(node));
@@ -626,12 +632,21 @@
     // A prompt is the words of whoever asked for the turn, never Agentflow's own. It stands in a box that says
     // who wrote it. An agent's prompt has the dashed line of the agent's text; a request Agentflow built for a
     // draft says that it carries data others wrote.
-    const promptBy = {person: "You wrote this prompt.", agent: "An agent wrote this prompt. Agentflow did not check it.", console: "Agentflow built this prompt for a draft. It carries data that others wrote, such as a diff or review comments."};
-    function promptBox(value, what, by) {
+    // author is who wrote the text, which is not always who asked for the turn: a prompt for draft work is built
+    // by Agentflow from a diff or review comments, whoever asked ("draft"; a request from the console is always
+    // one). "asked" is a person's follow-up turn that this page cannot yet tell from draft work: a routed draft is
+    // known only once its draft is written.
+    const promptBy = {
+      person: "You wrote this prompt.", agent: "An agent wrote this prompt. Agentflow did not check it.",
+      draft: "Agentflow built this prompt for a draft. It carries data that others wrote, such as a diff or review comments.",
+      asked: "You asked for this turn. If it is draft work, Agentflow built this prompt from data that others wrote."
+    };
+    const promptAuthor = (by, routed, later) => routed || by === "console" ? "draft" : by === "person" && later ? "asked" : by === "person" || by === "agent" ? by : "unknown";
+    function promptBox(value, what, author) {
       const box = element("div", "", "ai-prompt-box");
-      box.dataset.author = by || "unknown";
-      if (by === "agent") box.classList.add("ai-agent-data");
-      box.append(element("p", promptBy[by] || "The prompt as it was sent. The transcript does not say who wrote it.", "ai-prompt-by"), scroller(block(value, 8192), what, "ai-prompt-text"));
+      box.dataset.author = author;
+      if (author === "agent") box.classList.add("ai-agent-data");
+      box.append(element("p", promptBy[author] || "The prompt as it was sent. The transcript does not say who wrote it.", "ai-prompt-by"), scroller(block(value, 8192), what, "ai-prompt-text"));
       return box;
     }
     // Details whose content is built when they are first opened, so a long
@@ -1263,7 +1278,7 @@
         if (entry.first) {
           parts.push(element("p", "Its prompt is under Prompt.", "muted ai-turn-note"));
         } else {
-          parts.push(lazy("prompt", "What " + (entry.turn ? "turn " + entry.turn : "this turn") + " was asked", () => [promptBox(entry.text, "Prompt of " + name.toLowerCase(), entry.by)]));
+          parts.push(lazy("prompt", "What " + (entry.turn ? "turn " + entry.turn : "this turn") + " was asked", () => [promptBox(entry.text, "Prompt of " + name.toLowerCase(), promptAuthor(entry.by, entry.routed, true))]));
           if (entry.routed) {
             if (entry.own) node.dataset.tone = "warn";
             parts.push(element("p", "Agentflow routed draft work here. The draft this turn wrote is under Draft with AI.", "ai-turn-note"));
@@ -1345,7 +1360,7 @@
     function renderCancel(item) {
       const box = find("ai-cancel");
       const can = cancellable(item);
-      const mine = cancel.session === item.id ? cancel : {state: "", message: ""};
+      const mine = cancelOf(item.id);
       if (!can) confirming = false;
       box.hidden = !can && mine.state !== "failed";
       find("ai-cancel-open").hidden = !can || confirming || mine.state === "sending" || mine.state === "sent";
@@ -1375,27 +1390,29 @@
       const item = session();
       if (!item || !options.request || !cancellable(item)) return;
       confirming = false;
-      cancel = {session: item.id, state: "sending", message: "Asking the session to stop…"};
+      const id = item.id;
+      cancels.set(id, {state: "sending", message: "Asking the session to stop…"});
       renderCancel(item);
       find("ai-session-title").focus({preventScroll: true});
       try {
         await options.request("api/ai/cancel", {session: item.id});
-        cancel = {session: item.id, state: "sent", message: "Cancel sent. The session stops within a few seconds."};
+        const sent = {state: "sent", message: "Cancel sent. The session stops within a few seconds."};
+        cancels.set(id, sent);
         options.announce("Cancel sent.");
-        const sent = cancel;
         setTimeout(() => {
           // The session is looked up by its ID: the reader may be on another session by now.
-          const still = current?.sessions.find(entry => entry.id === sent.session);
-          if (cancel !== sent || !still || !cancellable(still)) return;
-          cancel = {session: sent.session, state: "late", message: "The session has not stopped yet. You can send the cancel again."};
+          const still = current?.sessions.find(entry => entry.id === id);
+          if (cancels.get(id) !== sent) return;
+          if (!still || !cancellable(still)) { cancels.delete(id); return; }
+          cancels.set(id, {state: "late", message: "The session has not stopped yet. You can send the cancel again."});
           const shown = session();
-          if (shown?.id !== sent.session) return;
+          if (shown?.id !== id) return;
           // The status line is a live region: it says this once. The announcer would say it again.
           renderCancel(shown);
         }, retryAfter);
       } catch (error) {
-        cancel = {session: item.id, state: "failed", message: "The cancel was not sent. " + (shown(error?.message, 200) || "The console did not say why.")};
-        options.announce(cancel.message);
+        cancels.set(id, {state: "failed", message: "The cancel was not sent. " + (shown(error?.message, 200) || "The console did not say why.")});
+        options.announce(cancelOf(id).message);
       }
       const after = session();
       if (after) renderCancel(after);
@@ -1438,7 +1455,8 @@
       find("ai-prompt").hidden = !item.prompt;
       // Who wrote the first prompt: the stored requester of turn 1, else who started the session.
       const first = item.items.find(entry => entry.kind === "prompt" && entry.turn === 1)?.requester || (item.startedBy === "agent" ? "agent" : item.startedBy === "person" ? "person" : "");
-      fill(find("ai-prompt-body"), item.id + ":" + item.prompt.length + ":" + first, () => [promptBox(item.prompt, "Prompt", first)]);
+      const author = promptAuthor(first, item.routed.has(1), false);
+      fill(find("ai-prompt-body"), item.id + ":" + item.prompt.length + ":" + author, () => [promptBox(item.prompt, "Prompt", author)]);
 
       find("ai-plan").hidden = !item.plan.length;
       const done = item.plan.filter(entry => entry.status === "completed").length;
@@ -1621,9 +1639,9 @@
       if (!item) return;
       confirming = true;
       // again: a first cancel was sent and did not stop the session.
-      const again = cancel.session === item.id && (cancel.state === "late" || cancel.again === true);
+      const again = cancelOf(item.id).state === "late" || cancelOf(item.id).again === true;
       put(find("ai-cancel-question"), (again ? "The first cancel has not stopped it. " : "") + cancelQuestion);
-      cancel = {session: again ? item.id : "", state: "", message: "", again};
+      cancels.set(item.id, {state: "", message: "", again});
       renderCancel(item);
       // Focus lands on the choice that changes nothing.
       find("ai-cancel-no").focus({preventScroll: true});
@@ -1631,7 +1649,7 @@
     find("ai-cancel-no").addEventListener("click", () => {
       const item = session();
       confirming = false;
-      if (cancel.again) cancel = {session: cancel.session, state: "late", message: "The session has not stopped yet. You can send the cancel again."};
+      if (item && cancelOf(item.id).again) cancels.set(item.id, {state: "late", message: "The session has not stopped yet. You can send the cancel again."});
       if (item) renderCancel(item);
       find("ai-cancel-open").focus({preventScroll: true});
     });
@@ -1652,7 +1670,7 @@
     for (const node of options.root.querySelectorAll("#page-ai pre[data-command]")) node.replaceWith(command(node.textContent, "Command"));
 
     // The helpers the other views of this page draw with, so all of them treat untrusted text the same way.
-    const kit = {quoted, text, list, record, count, time, pick, plural, number, shown, block, exact, whole, wholeBlock, bytes, parts, markName, codeName, clock, remaining, element, named, agentData, stateTag, setTag, put, term, plainCode, sessionForm, now, open,
+    const kit = {quoted, promptBox, promptAuthor, text, list, record, count, time, pick, plural, number, shown, block, exact, whole, wholeBlock, bytes, parts, markName, codeName, clock, remaining, element, named, agentData, stateTag, setTag, put, term, plainCode, sessionForm, now, open,
       sessionState, stateView, askHeading, reasonText, lineDiff, command, exactly, scroller, lazy,
       // Phase 10A: the draft view opens the session a routed draft ran in.
       hasSession: id => Boolean(current?.sessions.some(item => item.id === id)),

@@ -78,6 +78,22 @@
     check(agentPrompt.dataset.author === "agent" && agentPrompt.classList.contains("ai-agent-data") && getComputedStyle(agentPrompt).borderInlineStartStyle === "dashed"
       && agentPrompt.querySelector(".ai-prompt-by").textContent.startsWith("An agent wrote this prompt.") && agentPrompt.querySelector(".ai-prompt-text").textContent === "Now review it","an agent's prompt is not marked as the agent's");
     check(byID("page-ai").querySelector("#ai-stream-title + .ai-hint").textContent.includes("A prompt stands in a box that says who wrote it."),"the hint does not cover prompts");
+    // A request from the console is always draft work: Agentflow built it, and the box never calls it the person's.
+    const consoleAsked = turns()[2].querySelector("details");
+    consoleAsked.querySelector("summary").click();
+    await until(() => consoleAsked.querySelector(".ai-prompt-box"),"the prompt of turn 3 did not open");
+    check(consoleAsked.querySelector(".ai-prompt-box").dataset.author === "draft" && consoleAsked.querySelector(".ai-prompt-by").textContent.startsWith("Agentflow built this prompt for a draft.") && !consoleAsked.querySelector(".ai-prompt-box").classList.contains("ai-agent-data"),"a prompt from the console reads as someone's own: " + consoleAsked.querySelector(".ai-prompt-by").textContent);
+    // A transcript that does not say who asked names no author.
+    const unknownAsked = turns()[3].querySelector("details");
+    unknownAsked.querySelector("summary").click();
+    await until(() => unknownAsked.querySelector(".ai-prompt-box"),"the prompt of turn 4 did not open");
+    check(unknownAsked.querySelector(".ai-prompt-box").dataset.author === "unknown" && unknownAsked.querySelector(".ai-prompt-by").textContent.includes("does not say who wrote it"),"a prompt without a requester names an author");
+    // The first prompt's writer is the stored requester of turn 1, not who started the session: here they differ.
+    await post("emit",delta(20,"ai.session.output",[entry(state([session({items:[{...items[0],requester:"agent"},...items.slice(1)]})]))]));
+    await until(() => byID("ai-prompt-body").querySelector(".ai-prompt-box").dataset.author === "agent","the first prompt does not follow turn 1's requester");
+    check(byID("ai-prompt-body").querySelector(".ai-prompt-box").classList.contains("ai-agent-data") && byID("ai-prompt-body").querySelector(".ai-prompt-by").textContent.startsWith("An agent wrote this prompt."),"an agent's first prompt is not marked as the agent's");
+    await post("emit",delta(21,"ai.session.output",[entry(state([session()]))]));
+    await until(() => byID("ai-prompt-body").querySelector(".ai-prompt-box").dataset.author === "person","the first prompt did not go back");
     byID("ai-session-more").open = true;
     const harness = [...byID("ai-session-details").querySelectorAll("dd")].find(node => node.textContent.includes("claude-acp"));
     check(harness.querySelector("bdi").textContent === hebrew && harness.textContent === hebrew + " (claude-acp)","the harness name in the details is not isolated: " + harness.textContent);
@@ -158,10 +174,19 @@
     await until(() => byID("ai-ask-list").children.length === 0,"the requests did not go away");
 
     // P9.4: a cancel that was sent and stopped nothing can be sent again.
+    const other = {...session(),id:ais(2),harness_name:"Other agent"};
+    await post("emit",delta(33,"ai.session.started",[entry(state([session(),other]))]));
+    const second = () => byID("ai-session-list").querySelector('.ai-row[data-session="' + ais(2) + '"]');
+    await until(() => second(),"the second session did not show");
     byID("ai-cancel-open").click();
     byID("ai-cancel-yes").click();
     await until(() => byID("ai-cancel-status").textContent === "Cancel sent. The session stops within a few seconds.","the cancel was not sent");
     check(byID("ai-cancel-open").hidden,"Cancel can be sent twice at once");
+    // The sent cancel belongs to its session: another session offers its own Cancel, and coming back still says "sent".
+    second().click();
+    check(byID("ai-session-name").textContent === "Other agent" && !byID("ai-cancel-open").hidden && byID("ai-cancel-open").textContent === "Cancel session" && byID("ai-cancel-status").hidden,"another session shows the first one's cancel");
+    row().click();
+    check(byID("ai-cancel-open").hidden && byID("ai-cancel-status").textContent === "Cancel sent. The session stops within a few seconds.","the page forgot a sent cancel when another session was looked at");
     byID("live-announcer").textContent = "";
     await until(() => !byID("ai-cancel-open").hidden,"the page never offered to send the cancel again",14000);
     check(byID("ai-cancel-open").textContent === "Send the cancel again" && byID("ai-cancel-status").textContent === "The session has not stopped yet. You can send the cancel again.","the second cancel is not offered in words: " + byID("ai-cancel-open").textContent + " | " + byID("ai-cancel-status").textContent);

@@ -1,6 +1,9 @@
 "use strict";
 
 (async () => {
+  // Before anything else: the browser keeps 250 resource entries by default, and this test's own polling of the
+  // fixture can fill that before the page's requests are counted. A full buffer drops later entries.
+  performance.setResourceTimingBufferSize(5000);
   const byID = id => document.getElementById(id);
   function check(test, message) { if (!test) throw new Error(message); }
   async function until(test, message) {

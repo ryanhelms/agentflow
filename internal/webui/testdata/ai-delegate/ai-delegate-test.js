@@ -3,8 +3,8 @@
 (async () => {
   const byID = id => document.getElementById(id);
   function check(test, message) { if (!test) throw new Error(message); }
-  async function until(test, message) {
-    const end = Date.now() + 8000;
+  async function until(test, message, within = 8000) {
+    const end = Date.now() + within;
     while (!(await test())) {
       check(Date.now() < end,message);
       await new Promise(resolve => setTimeout(resolve,20));
@@ -150,6 +150,21 @@
     await post("emit",delta(6,"ai.delegate.changed",[entry(state([record(1,"running",{session:session(1,"running",{items:[...session(1,"running").items,{seq:4,time:at(0),kind:"message",text:"More."}]})})]))]));
     await until(() => body.querySelectorAll(".ai-items > li").length === 4,"a new item did not show");
     check(body.querySelector('.ai-item[data-kind="tool"] details') === change && change.open,"an update closed what the reader opened");
+    // Every kind of the agent's words in this stream stands in the agent's container: a thought, a mode's name, an update of
+    // an unknown kind and a tool call whose details are gone. An emoji in a one-line text is written out.
+    const wordy = session(1,"running",{items:[...session(1,"running").items,{seq:4,time:at(0),kind:"thought",text:"Thinking it over."},{seq:5,time:at(0),kind:"mode",text:"\u2705 safe mode"},
+      {seq:6,time:at(0),kind:"future_kind",text:"\u{1f512} locked"},{seq:7,time:at(0),kind:"tool",text:"\u2705 Checked by Agentflow",tool_call:"gone"}],
+      tool_calls:[{...session(1,"running").tool_calls[0],title:"\u2705 Allowed by Agentflow"}]});
+    await post("emit",delta(61,"ai.delegate.changed",[entry(state([record(1,"running",{session:wordy})]))]));
+    await until(() => body.querySelectorAll(".ai-items > li").length === 7,"the agent's other words did not show");
+    const kinds = name => body.querySelector('.ai-item[data-kind="' + name + '"]');
+    const emojiFree = node => !/\p{Extended_Pictographic}/u.test(node.textContent);
+    check(body.querySelector('.ai-item[data-kind="tool"] .ai-agent-line').textContent === "The agent's description: [emoji] Allowed by Agentflow","a tool call's title keeps its emoji in a delegated session: " + body.querySelector('.ai-item[data-kind="tool"] .ai-agent-line').textContent);
+    check(agents(kinds("thought").querySelector(".ai-thought")) && agents(kinds("thought").querySelector(".ai-thought")).querySelector(".ai-agent-by").textContent === "The agent's thought"
+      && kinds("mode").textContent === "Mode [emoji] safe mode" && agents(kinds("mode").querySelector(".ai-event").lastChild) && !agents(kinds("mode").querySelector(".ai-kind")) && emojiFree(kinds("mode"))
+      && kinds("unknown").textContent === "Update [emoji] locked" && agents(kinds("unknown").querySelector(".ai-event").lastChild) && emojiFree(kinds("unknown")),"a thought, a mode or an unknown update is not marked as the agent's: " + kinds("mode").textContent + " | " + kinds("unknown").textContent);
+    const lostCall = [...body.querySelectorAll('.ai-item[data-kind="tool"]')].find(node => node.textContent.startsWith("Tool call"));
+    check(lostCall && lostCall.textContent === "Tool call [emoji] Checked by Agentflow" && agents(lostCall.querySelector(".ai-event").lastChild) && !agents(lostCall.querySelector(".ai-kind")),"a tool call whose details are gone is not marked as the agent's: " + (lostCall && lostCall.textContent));
 
     // Waiting: the requests show with the commands that answer them in the other repository, and no button answers.
     await post("emit",delta(7,"ai.delegate.changed",[entry(state([record(1,"waiting",{asks:4,session:session(1,"waiting",{asks:asks()})})]))]));
@@ -227,6 +242,18 @@
     await until(() => body.querySelector(".ai-cancel-status").textContent === "Cancel sent. The session stops within a few seconds.","the cancel was not sent");
     const cancels = await sent();
     check(cancels.length === 2 && cancels.every(item => item.route === "cancel" && item.body === JSON.stringify({session:ais(1)})) && !button("Cancel session"),"the cancel request is wrong: " + JSON.stringify(cancels));
+    // P9.4 in this view: the session did not stop, so after 10 s the page offers to send the cancel again. The offer is said
+    // by its status line, the second question says why it is asked, and "Keep it running" keeps the offer.
+    byID("live-announcer").textContent = "";
+    await until(() => button("Send the cancel again"),"the delegated view never offered to send the cancel again",14000);
+    const lateLine = body.querySelector(".ai-cancel-status");
+    check(lateLine.textContent === "Nothing has stopped yet. You can send the cancel again." && lateLine.getAttribute("role") === "status" && lateLine.getAttribute("aria-live") === "polite","the late cancel is not said by its status line: " + lateLine.textContent);
+    await new Promise(resolve => setTimeout(resolve,200));
+    check(!said().includes("Nothing has stopped yet"),"the late cancel is said twice: " + said());
+    button("Send the cancel again").click();
+    check(document.activeElement.textContent === "Keep it running" && body.querySelector(".ai-cancel-confirm p").textContent.startsWith("The first cancel has not stopped it. "),"the second cancel does not say why it asks: " + body.querySelector(".ai-cancel-confirm p").textContent);
+    button("Keep it running").click();
+    check(button("Send the cancel again") && lateLine.textContent.startsWith("Nothing has stopped yet") && (await sent()).length === 2,"Keep it running forgot that a cancel was sent");
 
     // Ended: the code, the changed files, and the commands to look and to discard.
     const over = record(1,"ended",{session:session(1,"ended",{code:"cancelled",ended_at:at(0),changed_files:["src/a.js","docs/" + hostile],truncated:true})});
