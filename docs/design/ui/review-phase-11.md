@@ -214,7 +214,9 @@ Each item has an assertion in a browser test, named in the last column.
 | W3.4 | Harnesses had no text of its own for `ambiguous_name` (#287). | **fixed**; `harnesses/harnesses-test.js` asserts it. |
 | W3.5 | "Harness detection stopped" could be folded into "and N more changes". | **fixed**: it is said first. `harnesses/harnesses-test.js` asserts it. |
 | W3.6 | `TestAIBrowser`: "operating the filters changed the address or made a request" failed at times. | **changed, not reproduced**: the check counted every finished request of the tab, also the test's own requests to the fixture and the event stream connecting again. It now counts the page's other requests only and names any it finds. |
-| W3.7 | CI: `TestAIPhase11Browser` read an announcement in the step that saw the page change. | **fixed**: the announcer writes one frame later, so the test waits for the text. The same in `ai-route-confirm-test.js`. |
+| W3.7 | CI: `TestAIPhase11Browser` read an announcement in the step that saw the page change. | **fixed** in #301: the line is said by its status line, and the test reads it there. |
+| W3.8 | On a permission card the agent's description was cut at 600 characters, its option names at 200, an emoji was replaced, and a long description was folded to two lines behind "Show all" (a rule of #257). | **fixed**: both are shown whole and as they are, like the command line, with each hidden character the host marked drawn as a mark. A request whose description or option name the page cannot show as it is cannot be allowed here. Checked against the projection of #302 (whole text, line breaks as marks, a megabyte long). `ai/ai-test.js` and `ai/ai-phase11-test.js` assert it, the second with a description over 1,000 characters, a marked hidden character and a tail that must be on screen. |
+| W3.9 | With a restarted request, the card's heading still read "Waiting for your approval", and the summary counted plugins as "turned off" while `config.yml` could not be read. | **fixed**; `plugins/plugins-test.js` asserts both. |
 
 ## Page by page
 
@@ -227,15 +229,18 @@ What a person sees, beyond the rules. Read from pictures of the review matrix (`
 | Overview | light 1440, forced 360, light 360 with Activity | The checkout card, Needs attention, Approvals, Activity, Timeline and Provider roles keep one column at 360 pixels without a sideways scroll. A plugin's approve command wraps in the narrow panel. Nothing more to change. |
 | Activity and Approvals | light 360 | Each pull request and issue says its state in words beside the mark. Row titles were small targets (O.1). |
 | Timeline | light 1440 and 360 | The hint is long after V.1, but it is the only place that says where an ID can be found. Kept. |
-| Settings, Providers, Autonomy | light 1440; "Review and save" at light 1440 and dark 360 | Label, help, source and key on the left, the control on the right; one column on a phone. The dialog lists each change with its old and new value and names where it is saved. Nothing to change. |
+| Settings | light 1440; "Review and save" at light 1440 and dark 360 | Label, help, source and key on the left, the control on the right. The dialog lists each change with its old and new value and names where it is saved. Nothing to change. |
+| Providers, Autonomy | rules only | Not looked at. See "Deferred". |
 | Configuration | rules only | See "Deferred". |
 | Handoff | light 768 | One brief and one Copy button. Nothing to change. |
-| Plugins | light 360; `config.yml` unreadable at light 1440 | The risk notice comes first, then one card per plugin with state, what it adds, what it may do and counters. With `config.yml` unreadable a card offered "Enable in Settings" although nobody knew whether it was enabled: **fixed** (W3.2). |
+| Plugins | light 360; `config.yml` unreadable with a restarted request at light 1440 | The risk notice comes first, then one card per plugin with state, what it adds, what it may do and counters. With `config.yml` unreadable a card offered "Enable in Settings" although nobody knew whether it was enabled: **fixed** (W3.2). |
 | Harnesses | dark 1440, light 360 | Cards are grouped Ready and Needs attention, and each fix stands above the sign-in details. The #119.7 items are fixed. |
 | AI: sessions | light 360 and dark 1440 with two open requests; light 1440 with follow-up turns | A request card states what Agentflow checked and what the agent claims in separate boxes. At 360 pixels Reject and Allow once stack with room between them, which keeps a thumb from hitting the wrong one. The stream now marks the agent's words (P9.1). |
-| AI: drafts | rules only for the list; the confirm step by its test | See P8.5. |
-| AI: delegate and compare | four runs at light 1440 | Four runs in one row are narrow (about 270 pixels each): paths and IDs wrap to three lines, and a diff scrolls sideways in its box. Readable; the glance table above carries the comparison. Kept. |
-| AI: reports, history, usage | empty state at light 768 | The Reports, History and Usage panels touched the panel above with no gap: **fixed**, every panel of the AI page keeps the same distance. |
+| AI: drafts | rules only | Not looked at beyond the rules; the P8.5 changes are checked by their test. See "Deferred". |
+| AI: delegate | rules only | Not looked at. See "Deferred". |
+| AI: compare | four runs at light 1440 | Four runs in one row are narrow (about 270 pixels each): paths and IDs wrap to three lines, and a diff scrolls sideways in its box. Readable; the glance table above carries the comparison. Kept. |
+| AI: reports | empty state at light 768; a CI triage open at light 1440 | The Reports, History and Usage panels touched the panel above with no gap: **fixed**, every panel of the AI page keeps the same distance (seen at 1440). A triage shows its summary and findings in the model's dashed box, each finding with its level in words. Nothing more to change. |
+| AI: history, usage | empty state at light 768 | The filled views were not looked at. See "Deferred". |
 
 ## Deferred
 
@@ -250,6 +255,8 @@ Each with its reason, for the ledger.
 | #119.7: the lower-case "agentflow" in fix text at its source | The text is in `internal/harness/fix.go`, shared with the command line. The page capitalises it before a fixed list of verbs; a new verb would stay lower-case. |
 | Contrast of hover and focus states, disabled controls and text over gradients | The rule reads the page at rest. |
 | States that only a test file builds (for example a hostile harness, a failed save) | The matrix audits the demo states. Each such state is asserted in its page's own test, not at nine sizes. |
+| A look at Providers, Autonomy, the drafts list, the delegate view and the filled History and Usage views | They pass the rules in all nine cells and their own tests. A person's look at them was not done in this lane. |
+| The delegate view's request cards: the agent's description there | That card is read only: it offers no answer. It still shortens the description. The rule of #257 is about cards a person answers. |
 | The Configuration page beyond the rules | Its editor (`document-editor.css`) uses older, hard-coded sizes instead of the tokens. It passes the rules; moving it to the tokens changes every measure of the page and wants its own review. |
 | The shared canceller's "Send the cancel again" on the delegate and compare views | The code is shared with the sessions page, where it is asserted. A test of its own would wait another 10 s in each view. |
 | E.4, W3.6: two CI flakes | Changed on a likely cause, never reproduced. If either returns, the new messages name the request or the step. |
