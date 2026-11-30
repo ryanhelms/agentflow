@@ -17,7 +17,7 @@ fix(PLAT-130)!: rename commit_context output fields
 
 - `fix` releases a patch, `feat` a minor version, `!` or a `BREAKING CHANGE:` footer a
   major version.
-- Every commit needs a Jira key. Run `make install-hooks` once to get the local check.
+- Run `make install-hooks` once to check your commit messages locally.
 - No AI attribution trailers.
 
 ## AI agents
