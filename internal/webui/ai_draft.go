@@ -124,20 +124,15 @@ func keepConfirm(k keptConfirm) string {
 
 // pendingConfirm returns console s's waiting confirmation of the same
 // request (input) that prepared the same draft (same), if one has not
-// expired. Other waiting confirmations of s are dropped: a new request
-// replaces them, so one draft waits for a Send per console.
+// expired.
 func pendingConfirm(s *server, input json.RawMessage, same string) (keptConfirm, bool) {
 	aiDrafts.mu.Lock()
 	defer aiDrafts.mu.Unlock()
 	now := aiNow()
-	for id, k := range aiDrafts.confirm {
-		if k.server != s {
-			continue
-		}
-		if now.Before(k.expires) && string(k.input) == string(input) && k.same == same {
+	for _, k := range aiDrafts.confirm {
+		if k.server == s && now.Before(k.expires) && string(k.input) == string(input) && k.same == same {
 			return k, true
 		}
-		delete(aiDrafts.confirm, id)
 	}
 	return keptConfirm{}, false
 }
@@ -248,12 +243,6 @@ func (s *server) aiDraftInvoke(w http.ResponseWriter, r *http.Request, input jso
 		return
 	}
 	if p, ok := res.Value.(*app.Pending); ok {
-		if p.Status != "needs_confirmation" || p.ConfirmToken == "" {
-			// suggest (or a held approval) refuses here: the console only
-			// confirms with a person's click.
-			reply(w, http.StatusConflict, aiDraftRefusal{Code: p.Status, Message: "Your autonomy settings do not let the console start this draft.", Fix: "Run agentflow ai draft in your own terminal."})
-			return
-		}
 		var m ai.Manifest
 		var routed struct {
 			Route   *aiwork.Route   `json:"route"`
@@ -265,7 +254,11 @@ func (s *server) aiDraftInvoke(w http.ResponseWriter, r *http.Request, input jso
 		_ = json.Unmarshal(b, &routed)
 		// B.9 (ADR "Phase 11"): the same request again, before the Send,
 		// that prepares the same draft is refused with what waits; the
-		// new confirmation is not kept. Anything else replaces it.
+		// new confirmation is not kept. A changed request gets its own. This
+		// comes before the status check: the gate answers a repeat of a
+		// pending operation from its existing record, as awaiting_approval
+		// when it names another prompt owner, which is not the person's
+		// autonomy settings.
 		same := m.PromptSHA256
 		if routed.Route != nil {
 			same += "|" + string(routed.Route.Target) + "|" + string(routed.Route.Session)
@@ -274,7 +267,24 @@ func (s *server) aiDraftInvoke(w http.ResponseWriter, r *http.Request, input jso
 			reply(w, http.StatusConflict, aiDraftRefusal{Code: "draft_pending",
 				Message: fmt.Sprintf("The same %s draft, asked for at %s UTC, is waiting for your Send. It expires at %s UTC.",
 					k.feature, k.asked.UTC().Format("15:04:05"), k.expires.UTC().Format("15:04:05")),
-				Fix: "Send the waiting draft, or change the request to replace it."})
+				Fix: "Send the waiting draft, or change the request."})
+			return
+		}
+		if p.Status == string(policy.AwaitingApproval) && p.Approval != nil && p.Approval.PreviouslyIssued {
+			// The gate holds this very operation already, under a prompt
+			// owner this request is not (each console request outside an
+			// agent session gets its own): a repeat whose confirmation this
+			// console no longer holds.
+			reply(w, http.StatusConflict, aiDraftRefusal{Code: "draft_pending",
+				Message: fmt.Sprintf("The same %s draft was already asked for and waits for its confirmation until %s UTC.",
+					m.Feature, p.Approval.ExpiresAt.UTC().Format("15:04:05")),
+				Fix: "Change the request, or ask again after that time."})
+			return
+		}
+		if p.Status != "needs_confirmation" || p.ConfirmToken == "" {
+			// suggest (or a held approval) refuses here: the console only
+			// confirms with a person's click.
+			reply(w, http.StatusConflict, aiDraftRefusal{Code: p.Status, Message: "Your autonomy settings do not let the console start this draft.", Fix: "Run agentflow ai draft in your own terminal."})
 			return
 		}
 		now := aiNow()

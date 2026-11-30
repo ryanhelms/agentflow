@@ -169,15 +169,18 @@ func daemonCommand(ctx context.Context, action string) (bool, int, error) {
 	if len(running) == 0 {
 		return false, 0, nil
 	}
+	if action == "status" {
+		_, err := running[0].control(ctx, daemonRequest{Action: action})
+		return true, running[0].Port, err
+	}
+	// Stop asks every one, and reports every failure together.
+	var errs []error
 	for _, i := range running {
 		if _, err := i.control(ctx, daemonRequest{Action: action}); err != nil {
-			return true, i.Port, err
-		}
-		if action == "status" {
-			break
+			errs = append(errs, fmt.Errorf("console on port %d: %w", i.Port, err))
 		}
 	}
-	return true, running[0].Port, nil
+	return true, running[0].Port, errors.Join(errs...)
 }
 
 // ServeAt keeps the first daemon in the foreground and always provides a new ticket.
