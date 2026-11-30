@@ -27,6 +27,11 @@ commit:
   # no keys yet
   require_key: false # until Jira
   subject_max: 60
+nested:
+  outer:
+    inner: 1
+    # about kept, hung below inner
+  kept: 2
 list:
   - one
   # about two, hung below one
@@ -49,6 +54,7 @@ func TestRemovingAKeyKeepsOtherComments(t *testing.T) {
 		{[]string{"task_management", "settings"}, []string{"# the repository of the issues", "# about the labels", "# labels we add", "# a note at the end of settings"}},
 		{[]string{"commit", "require_key"}, []string{"# no keys yet", "# until Jira"}},
 		{[]string{"list", "0"}, nil},
+		{[]string{"nested", "outer"}, nil},
 		// A comment right above the first key is that key's own.
 		{[]string{"agentflow"}, []string{"# repository settings"}},
 	}
