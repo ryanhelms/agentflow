@@ -187,7 +187,7 @@ func pickerFixture(t *testing.T, mux *http.ServeMux, _ string, checksFile string
 			{"path": "/w/first/", "root": "/Users/sam/Projects/agentflow"},
 			{"path": "/w/second/", "root": "/Users/sam/Projects/\u05e4\u05e8\u05d5\u05d9\u05e7\u05d8/a-long-worktree-folder-name-that-has-to-wrap-on-a-narrow-screen"},
 			// A path whose first folder is right-to-left: its folders must still read left to right.
-			{"path": "/w/third/", "root": "/\u05e4\u05e8\u05d5\u05d9\u05e7\u05d8/agentflow"},
+			{"path": "/w/third/", "root": "/\u05e4\u05e8\u05d5\u05d9\u05e7\u05d8/\u05e7\u05d5\u05d3/agentflow"},
 		})
 	})
 	mux.HandleFunc("GET /fixture/checks.js", func(w http.ResponseWriter, _ *http.Request) {

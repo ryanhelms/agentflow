@@ -22,7 +22,14 @@ async function showWorktrees() {
           // can reorder neither the text around the path nor the path's own folders.
           const root = document.createElement("bdi");
           root.dir = "ltr";
-          root.textContent = worktree.root;
+          // Each folder is isolated too: two right-to-left folders in a row would otherwise be drawn swapped.
+          String(worktree.root).split("/").forEach((folder, index) => {
+            if (index) root.append("/");
+            if (!folder) return;
+            const name = document.createElement("bdi");
+            name.textContent = folder;
+            root.append(name);
+          });
           link.append(root);
           item.append(link);
           document.getElementById("worktrees").append(item);

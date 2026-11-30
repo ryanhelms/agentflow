@@ -68,6 +68,16 @@
     // P9.3: a name is isolated with its own direction, and a path or branch is isolated.
     const name = row().querySelector(".ai-row-name"), title = byID("ai-session-name");
     check(name.textContent === hebrew && name.dir === "auto" && title.dir === "auto" && getComputedStyle(name).unicodeBidi === "isolate","the session's name is not isolated");
+    // A prompt is never Agentflow's own line: it stands in a box that says who wrote it, and an agent's has the agent's dashed line.
+    const firstPrompt = byID("ai-prompt-body").querySelector(".ai-prompt-box");
+    check(firstPrompt.dataset.author === "person" && firstPrompt.querySelector(".ai-prompt-by").textContent === "You wrote this prompt." && !firstPrompt.classList.contains("ai-agent-data"),"the first prompt does not say who wrote it");
+    const asked = turns()[1].querySelector("details");
+    asked.querySelector("summary").click();
+    await until(() => asked.querySelector(".ai-prompt-box"),"the prompt of turn 2 did not open");
+    const agentPrompt = asked.querySelector(".ai-prompt-box");
+    check(agentPrompt.dataset.author === "agent" && agentPrompt.classList.contains("ai-agent-data") && getComputedStyle(agentPrompt).borderInlineStartStyle === "dashed"
+      && agentPrompt.querySelector(".ai-prompt-by").textContent.startsWith("An agent wrote this prompt.") && agentPrompt.querySelector(".ai-prompt-text").textContent === "Now review it","an agent's prompt is not marked as the agent's");
+    check(byID("page-ai").querySelector("#ai-stream-title + .ai-hint").textContent.includes("A prompt stands in a box that says who wrote it."),"the hint does not cover prompts");
     byID("ai-session-more").open = true;
     const harness = [...byID("ai-session-details").querySelectorAll("dd")].find(node => node.textContent.includes("claude-acp"));
     check(harness.querySelector("bdi").textContent === hebrew && harness.textContent === hebrew + " (claude-acp)","the harness name in the details is not isolated: " + harness.textContent);
@@ -140,10 +150,15 @@
     byID("live-announcer").textContent = "";
     await until(() => !byID("ai-cancel-open").hidden,"the page never offered to send the cancel again",14000);
     check(byID("ai-cancel-open").textContent === "Send the cancel again" && byID("ai-cancel-status").textContent === "The session has not stopped yet. You can send the cancel again.","the second cancel is not offered in words: " + byID("ai-cancel-open").textContent + " | " + byID("ai-cancel-status").textContent);
-    // The announcer writes a frame after the page changed, so the announcement is waited for, not read at once.
-    await until(() => said().includes("The session has not stopped yet. You can send the cancel again."),"the offer to send the cancel again was not announced: " + said());
+    // The line is said by its own live region, once: it is not also sent to the announcer.
+    await new Promise(resolve => setTimeout(resolve,200));
+    check(byID("ai-cancel-status").getAttribute("role") === "status" && byID("ai-cancel-status").getAttribute("aria-live") === "polite" && !byID("ai-cancel-status").hidden && !said().includes("has not stopped yet"),"the offer to send the cancel again is not said once, by its status line: " + said());
     byID("ai-cancel-open").click();
-    check(!byID("ai-cancel-confirm").hidden && document.activeElement === byID("ai-cancel-no"),"the second cancel does not ask first");
+    check(!byID("ai-cancel-confirm").hidden && document.activeElement === byID("ai-cancel-no") && byID("ai-cancel-question").textContent.startsWith("The first cancel has not stopped it. Cancel this session?"),"the second cancel does not ask first, or does not say why it asks: " + byID("ai-cancel-question").textContent);
+    // "Keep it running" keeps the offer: the first cancel is still out.
+    byID("ai-cancel-no").click();
+    check(byID("ai-cancel-confirm").hidden && byID("ai-cancel-open").textContent === "Send the cancel again" && byID("ai-cancel-status").textContent.startsWith("The session has not stopped yet"),"Keep it running forgot that a cancel was sent: " + byID("ai-cancel-open").textContent);
+    byID("ai-cancel-open").click();
     byID("ai-cancel-yes").click();
     await until(async () => (await sent()).filter(request => request.route === "cancel").length === 2,"the second cancel was not sent");
     // A session that ended offers nothing.

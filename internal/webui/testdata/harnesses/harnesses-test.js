@@ -174,7 +174,7 @@
     // #119.7: one command for one task. The fix gives the sign-in command Agentflow checked, so a terminal method
     // points to it and shows no second command; each method says where it happens in words.
     check(part("codex-acp","methods").open && methods.length === 3 && commands(card("codex-acp")).join() === "codex login" && methods[0].textContent === "Sign in with ChatGPT A terminal commandUse the sign-in command above. It is the one Agentflow checked for this harness."
-      && methods[1].textContent.includes("Use the sign-in command above") && !part("codex-acp","methods").textContent.includes("PATH=/tmp")
+      && methods[1].textContent.includes("Agentflow does not show the command for this method: it broke a rule for commands you copy. Use the sign-in command above.") && !part("codex-acp","methods").textContent.includes("PATH=/tmp")
       && methods[2].textContent === "Use an API key Inside the harnessStart Codex CLI in your terminal, sign in there, then probe again.","the sign-in methods are wrong: " + part("codex-acp","methods").textContent);
     // Without a checked command, a method keeps its own, and one whose command broke a rule says so.
     check(commands(part("claude-acp","methods")).join() === "claude-agent-acp --cli auth login","a method lost its command although the card has no sign-in fix");
@@ -324,7 +324,7 @@
       ,"the live change is wrong");
     check(commands(part("opencode","methods")).join() === "opencode auth login" && !part("opencode","methods").textContent.includes("Use the sign-in command above"),"a fix that is no sign-in hid a method's command: " + part("opencode","methods").textContent);
     // P9.3: a harness name is isolated with its own direction.
-    check(fact("gemini","name").closest(".hn-name").dir === "auto","a harness name is not isolated");
+    check(fact("gemini","name").querySelector(".fact-text").dir === "auto" && !fact("gemini","name").closest(".hn-name").hasAttribute("dir"),"a harness name is not isolated, or its heading takes the name's direction");
     await until(() => said() === "Harness Codex CLI: ready. Harness OpenCode found: probe failed.","the live change is not announced: " + said());
 
     // Automatic probes turned off in Settings shows here; the page itself changes nothing.

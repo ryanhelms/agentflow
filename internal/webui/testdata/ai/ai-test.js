@@ -222,7 +222,7 @@
     const facts = byID("ai-session-facts").textContent;
     check(facts.includes("An agent (claude)") && facts.includes("Everything except reading inside the worktree asks you first") && facts.includes("~/wt/one") && facts.includes("issue-1")
       && byID("ai-session-details").textContent.includes(id(1)) && byID("ai-session-details").textContent.includes("Claude Agent (claude-acp)") && byID("ai-session-details").textContent.includes("uses your sign-in"),"the session facts are wrong: " + facts);
-    check(byID("ai-prompt-body").textContent === "Add a greeting.\n<b>bold</b>" && byID("ai-plan-count").textContent === "1 of 3 done" && byID("ai-plan-list").children.length === 3
+    check(byID("ai-prompt-body").querySelector(".ai-prompt-text").textContent === "Add a greeting.\n<b>bold</b>" && byID("ai-prompt-body").querySelector(".ai-prompt-by").textContent.startsWith("An agent wrote this prompt.") && byID("ai-plan-count").textContent === "1 of 3 done" && byID("ai-plan-list").children.length === 3
       && byID("ai-plan-list").children[1].textContent === "In progressChange <i>Hello</i>High priority" && byID("ai-plan-list").children[1].dataset.state === "in_progress","the prompt or the plan is wrong: " + byID("ai-plan-list").textContent);
     const totals = byID("ai-totals").textContent;
     check(totals.includes("45,200 of 200,000 tokens") && totals.includes("0.42 USD, reported by the harness. Agentflow does not check it.") && totals.includes("3 asked you · 1 allowed · 0 rejected") && totals.includes("1 tool call ran without asking you."),"the totals are wrong: " + totals);
@@ -527,7 +527,7 @@
     await until(() => row(1).querySelector(".ai-row-asks").textContent === "1 request waits for your answer","the list did not follow the stream");
     check(row(2).getAttribute("aria-current") === "true" && byID("ai-session-name").textContent === "Gemini CLI" && cards().length === 0 && byID("ai-nav-count").textContent === "1","an update changed the reader's session");
     row(3).click();
-    check(byID("ai-session-state").textContent === "Failed" && byID("ai-session-detail").textContent.includes("needs a sign-in") && !byID("ai-items-none").hidden && byID("ai-prompt-body").textContent === "x","the failed session is wrong");
+    check(byID("ai-session-state").textContent === "Failed" && byID("ai-session-detail").textContent.includes("needs a sign-in") && !byID("ai-items-none").hidden && byID("ai-prompt-body").querySelector(".ai-prompt-text").textContent === "x","the failed session is wrong");
 
     // A session that is gone leaves the page without taking focus with it.
     byID("ai-session-title").focus();

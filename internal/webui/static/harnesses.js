@@ -407,10 +407,11 @@
       const icon = element("span", "", "hn-icon");
       icon.setAttribute("aria-hidden", "true");
       const title = element("h3", "", "hn-name");
-      title.dir = "auto"; // a harness name is data: isolated, with its own direction
       title.id = "harness-" + number + "-name";
       title.tabIndex = -1;
       title.append(slot("name", {marked: true, klass: "fact"}));
+      // The name is data: its text is isolated with its own direction. The heading itself keeps the page's.
+      title.querySelector(".fact-text").dir = "auto";
       const head = element("div", "", "hn-head");
       const tags = element("span", "", "hn-tags");
       tags.append(slot("probing", {klass: "tag hn-probing", marked: true}), slot("status", {klass: "tag"}));
@@ -537,7 +538,7 @@
       // a terminal method points to it and shows no second command.
       const above = signsIn(harness) ? harness.fix.command : "";
       if (method.type === "terminal" && above) {
-        item.append(element("p", "Use the sign-in command above. It is the one Agentflow checked for this harness.", "muted"));
+        item.append(element("p", (method.unsafe ? "Agentflow does not show the command for this method: it broke a rule for commands you copy. " : "") + "Use the sign-in command above. It is the one Agentflow checked for this harness.", "muted"));
       } else if (method.command) {
         item.append(element("p", "Run this in your own terminal, then probe again.", "muted"), command(method.command, "Sign-in command"));
       } else if (method.unsafe) {
