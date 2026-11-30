@@ -141,14 +141,27 @@ af_installed() { # prints the checked binary under the cache root $1 (from af_ca
   printf '%s\n' "$af_r/agentflow"
 }
 # <<< agentflow cache root
+# Shell built-ins only up to the pre-bash block below, so that a missing command (dirname,
+# for one) cannot stop the script under set -e before it gets there.
+case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
+here=$(cd -- "${here:-/}" 2>/dev/null && pwd) || here=${0%/*}
+# pre-bash and stop run on every tool call and turn: never download there. stop never
+# breaks a session. pre-bash fails closed (exit 2 blocks the tool call): a guard that
+# cannot run cannot check the command, so the command does not run unchecked.
 if home=$(af_cache_root) && installed=$(af_installed "$home"); then
+  if [ "${1:-} ${2:-}" = "hook pre-bash" ]; then
+    # Not exec: Claude Code treats any exit but 2 as "let the command run", so an
+    # installed binary that cannot run (exit 126 or 127) or fails must still block it.
+    # stdin, stdout and stderr pass through unchanged.
+    af_s=0
+    "$installed" "$@" || af_s=$?
+    case $af_s in 0 | 2) exit "$af_s" ;; esac
+    printf '%s\n' "agentflow: blocked: the pre-bash guard $installed exited with status $af_s, so it could not check the command. Ask the person to reinstall agentflow (remove $home/current and run \"$here/agentflow\" version in their own terminal), then try again." >&2
+    exit 2
+  fi
   exec "$installed" "$@"
 fi
 
-here=$(cd "$(dirname "$0")" && pwd) || here=$(dirname "$0")
-# pre-bash and stop run on every tool call and turn: never download there. stop never
-# breaks a session. pre-bash fails closed (exit 2 blocks the tool call): without a checked
-# binary the guard cannot check the command, so it does not let it run unchecked.
 case "${1:-} ${2:-}" in
   "hook stop") exit 0 ;;
   "hook pre-bash")

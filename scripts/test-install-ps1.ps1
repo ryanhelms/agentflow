@@ -144,9 +144,24 @@ exit 0
     Assert ((Get-Content -LiteralPath $calls -Tail 1) -eq "init|$linked") 'Second run failed to initialize the selected root.'
     Remove-Item Env:GIT_DIR, Env:GIT_WORK_TREE
 
-    Push-Location -LiteralPath $nested
+    # Windows PowerShell 5.1 cannot start in a folder whose path has [ or ]: it reads the
+    # inherited working directory as a wildcard path and starts in $PSHOME instead, so
+    # (Get-Location) in install.ps1 is C:\Windows\System32\WindowsPowerShell\v1.0. pwsh
+    # starts there. Under 5.1 the no-argument run uses a second checkout without brackets.
+    $noArgRoot = $linked
+    $noArgDir = $nested
+    if ($PSVersionTable.PSEdition -eq 'Desktop') {
+        $noArgRoot = Join-Path $temp 'linked-plain'
+        & git -C $repo worktree add -q --detach $noArgRoot HEAD
+        Assert ($LASTEXITCODE -eq 0) 'Could not create the checkout without brackets.'
+        $noArgRoot = (Get-Item -LiteralPath (& git -C $noArgRoot rev-parse --show-toplevel)).FullName
+        $noArgDir = Join-Path $noArgRoot 'nested'
+        [IO.Directory]::CreateDirectory($noArgDir) | Out-Null
+    }
+    Push-Location -LiteralPath $noArgDir
     try { $res = Run-Installer @(); Assert ($res.Code -eq 0) "No-argument nested checkout failed: $($res.Text)" }
     finally { Pop-Location }
+    Assert ((Get-Content -LiteralPath $calls -Tail 1) -eq "init|$noArgRoot") "No-argument run did not initialize the checkout it started in: expected $noArgRoot; actual $(Get-Content -LiteralPath $calls -Tail 1)."
     $beforeCalls = @(Get-Content -LiteralPath $calls).Count
     foreach ($mode in 'no-release','incomplete','download-failure','init-failure') {
         [IO.File]::WriteAllText((Join-Path $temp 'mode'), $mode)

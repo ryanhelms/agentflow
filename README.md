@@ -1424,9 +1424,10 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   `pre-commit` and `pre-push` hooks refuse commits and pushes from another repository's
   session. `policy.coordinator_merge` looks up the base in the PR's own repository.
   `agentflow delegate` hands the work to a session in the other repository. When the
-  Claude Code plugin finds no verified agentflow binary, or refuses the installed one, the
-  pre-bash hook blocks every shell command (exit 2) and says how to install the release
-  in your own terminal; it never runs a command unchecked. The stop hook stays open.
+  Claude Code plugin finds no verified agentflow binary, refuses the installed one, or the
+  installed one cannot run or fails (any exit but 0 or 2), the pre-bash hook blocks every
+  shell command (exit 2) and says how to install the release in your own terminal; it
+  never runs a command unchecked. The stop hook stays open.
   With `--harness` it starts an AI session there in a new worktree, only for a
   repository you listed; every git command it runs there uses a fixed environment and
   `-c` list, so none of that repository's hooks, filters or configured programs run.

@@ -480,20 +480,48 @@ func TestPowerShellHasNoColonAfterAVariable(t *testing.T) {
 	}
 }
 
-// Q3: when the plugin launcher finds no checked binary, or refuses the one in
-// the cache, `hook pre-bash` blocks the tool call (exit 2) with the fix, and
-// `hook stop` stays open (exit 0). Neither downloads anything.
+// installAt puts body at e.outside/agentflow/1.0.0/agentflow, a version folder the
+// launcher accepts with XDG_CACHE_HOME=e.outside. A nil body makes it a directory.
+func (e *launcherEnv) installAt(t *testing.T, body []byte) map[string]string {
+	t.Helper()
+	version := filepath.Join(e.outside, "agentflow", "1.0.0")
+	bin := filepath.Join(version, "agentflow")
+	if body == nil {
+		if err := os.MkdirAll(bin, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		writeExec(t, bin, string(body))
+	}
+	if err := os.Symlink(version, filepath.Join(e.outside, "agentflow", "current")); err != nil {
+		t.Fatal(err)
+	}
+	return map[string]string{"XDG_CACHE_HOME": e.outside}
+}
+
+// Q3: when the plugin launcher finds no checked binary, refuses the one in the
+// cache, or the installed binary cannot run or fails, `hook pre-bash` blocks the
+// tool call (exit 2) with the fix, and `hook stop` stays open (it never exits 2).
+// Neither downloads anything.
 func TestPluginLaunchPreBashFailsClosed(t *testing.T) {
 	launch := repoPath("adapters/claude-code/bin/launch")
 	for _, sh := range shells(t) {
 		for _, tc := range []struct {
 			name string
-			env  func(e *launcherEnv) map[string]string
+			// fix: the launcher's own message must name the fix. A garbage file may be
+			// run as a script by some shells, which then exit 2 themselves.
+			fix bool
+			env func(e *launcherEnv) map[string]string
 		}{
-			{"no binary", func(e *launcherEnv) map[string]string {
+			{"no binary", true, func(e *launcherEnv) map[string]string {
 				return map[string]string{"HOME": filepath.Join(e.dir, "home")}
 			}},
-			{"refused binary", func(e *launcherEnv) map[string]string {
+			{"no binary and no dirname", true, func(e *launcherEnv) map[string]string {
+				// Only the test's own id, gh and git: no dirname, cat or any other command.
+				e.path = filepath.Join(e.dir, "bin")
+				return map[string]string{"HOME": filepath.Join(e.dir, "home")}
+			}},
+			{"refused binary", true, func(e *launcherEnv) map[string]string {
 				// A cache outside every repository whose current links to a binary planted
 				// in the repository: af_installed refuses it.
 				e.plant(t, filepath.Join(e.repo, "planted"))
@@ -506,6 +534,18 @@ func TestPluginLaunchPreBashFailsClosed(t *testing.T) {
 				}
 				return map[string]string{"XDG_CACHE_HOME": e.outside}
 			}},
+			{"binary is a directory", true, func(e *launcherEnv) map[string]string {
+				return e.installAt(t, nil) // exit 126
+			}},
+			{"garbage binary", false, func(e *launcherEnv) map[string]string {
+				return e.installAt(t, []byte("\x7fELF\x02\x01\x01\x00\x00\x00garbage\x00\x00"))
+			}},
+			{"binary not found inside", true, func(e *launcherEnv) map[string]string {
+				return e.installAt(t, []byte("#!/nonexistent/interpreter\n")) // exit 126 or 127
+			}},
+			{"binary fails", true, func(e *launcherEnv) map[string]string {
+				return e.installAt(t, []byte("#!/bin/sh\nexit 1\n"))
+			}},
 		} {
 			t.Run(sh+"/"+tc.name, func(t *testing.T) {
 				e := newLauncherEnv(t)
@@ -515,21 +555,67 @@ func TestPluginLaunchPreBashFailsClosed(t *testing.T) {
 				if !errors.As(err, &exit) || exit.ExitCode() != 2 {
 					t.Fatalf("hook pre-bash: %v, want exit 2: %s", err, out)
 				}
-				if !strings.Contains(out, "agentflow: blocked: the pre-bash guard cannot run") || !strings.Contains(out, "/agentflow\" version") {
-					t.Fatalf("no fix in the message: %s", out)
+				fix := "\"" + filepath.Dir(launch) + "/agentflow\" version"
+				if tc.fix && (!strings.Contains(out, "agentflow: blocked: the pre-bash guard") || !strings.Contains(out, fix)) {
+					t.Fatalf("no fix (%s) in the message: %s", fix, out)
+				}
+				// The launcher reaches the block with shell built-ins only.
+				if strings.Contains(out, "not found") && tc.name != "binary not found inside" {
+					t.Fatalf("the launcher needed a missing command: %s", out)
 				}
 				if tc.name == "refused binary" && !strings.Contains(out, "agentflow: not running") {
 					t.Fatalf("no refusal reason: %s", out)
 				}
 				out, err = e.run(t, env, "{}", sh, launch, "hook", "stop", "--client", "claude")
-				if err != nil {
-					t.Fatalf("hook stop: %v, want exit 0: %s", err, out)
+				// Without a binary stop exits 0. An installed binary that cannot run exits
+				// 126 or 127, which Claude Code also treats as open; only 2 would block.
+				installed := strings.HasPrefix(tc.name, "binary") || tc.name == "garbage binary"
+				if err != nil && (!installed || !errors.As(err, &exit) || exit.ExitCode() == 2) {
+					t.Fatalf("hook stop: %v, want it to stay open: %s", err, out)
 				}
 				if e.ran() {
 					t.Fatal("ran the planted binary")
 				}
 				if _, err := os.Stat(e.ghLog); err == nil {
 					t.Fatal("tried to download a release")
+				}
+			})
+		}
+	}
+}
+
+// Q3: with a working binary, `hook pre-bash` returns its exit (0 lets the command
+// run, 2 blocks it) and passes stdin, stdout and stderr through unchanged.
+func TestPluginLaunchPreBashPassesThrough(t *testing.T) {
+	launch := repoPath("adapters/claude-code/bin/launch")
+	const stdin = "{\"tool_input\":{\"command\":\"ls\"}}\n"
+	for _, sh := range shells(t) {
+		for _, code := range []int{0, 2} {
+			t.Run(fmt.Sprintf("%s/exit %d", sh, code), func(t *testing.T) {
+				e := newLauncherEnv(t)
+				env := e.installAt(t, []byte(fmt.Sprintf("#!/bin/sh\ncat\nprintf 'guard says %%s\\n' \"$*\" >&2\nexit %d\n", code)))
+				cmd := exec.Command(sh, launch, "hook", "pre-bash", "--client", "claude")
+				cmd.Dir = e.repo
+				cmd.Env = []string{"PATH=" + e.path, "TMPDIR=" + e.dir, "XDG_CACHE_HOME=" + env["XDG_CACHE_HOME"]}
+				cmd.Stdin = strings.NewReader(stdin)
+				var stdout, stderr bytes.Buffer
+				cmd.Stdout, cmd.Stderr = &stdout, &stderr
+				err := cmd.Run()
+				got := 0
+				var exit *exec.ExitError
+				if errors.As(err, &exit) {
+					got = exit.ExitCode()
+				} else if err != nil {
+					t.Fatal(err)
+				}
+				if got != code {
+					t.Fatalf("exit %d, want %d: %s", got, code, stderr.String())
+				}
+				if stdout.String() != stdin {
+					t.Fatalf("stdout %q, want %q", stdout.String(), stdin)
+				}
+				if want := "guard says hook pre-bash --client claude\n"; stderr.String() != want {
+					t.Fatalf("stderr %q, want %q", stderr.String(), want)
 				}
 			})
 		}
