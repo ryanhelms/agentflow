@@ -17,7 +17,10 @@ func TestVisibleMarksAndKeepsEverything(t *testing.T) {
 		{"a\u009dt\u009cb", "a<U+009D>t<U+009C>b"},
 		{"a\x1b", "a<U+001B>"},
 		{"tab\there\nnl", "tab<U+0009>here<U+000A>nl"},
-		{"bad\xffbyte", "bad�byte"},
+		{"bad\xffbyte", "bad<0xFF>byte"},
+		{"a\xfeb", "a<0xFE>b"},
+		{"a\ufffdb", "a\ufffdb"},
+		{"cut\xe2\x82", "cut<0xE2><0x82>"},
 		{"plain", "plain"},
 	} {
 		got := Visible(c.in, 0)
@@ -35,5 +38,30 @@ func TestVisibleMarksAndKeepsEverything(t *testing.T) {
 		if len(got) > max || strings.Contains(got, "<U") && !strings.Contains(got, "<U+001B>") {
 			t.Errorf("Visible(_, %d) = %q", max, got)
 		}
+	}
+}
+
+// VisibleCut ends a shortened value in a mark that says how much is left
+// out, and never shortens one that fits.
+func TestVisibleCutSaysWhatIsLeftOut(t *testing.T) {
+	if got := VisibleCut("short", 100); got != "short" {
+		t.Errorf("a value that fits: %q", got)
+	}
+	in := strings.Repeat("a", 200) + "\x1btail"
+	got := VisibleCut(in, 100)
+	if len(got) > 100 || !strings.HasSuffix(got, " more bytes]") || !strings.Contains(got, "[cut: ") {
+		t.Errorf("VisibleCut = %q", got)
+	}
+}
+
+// A transcript-only path has its token shapes redacted; a request value
+// (Visible) never does.
+func TestTranscriptValueRedacts(t *testing.T) {
+	tok := "ghp_" + strings.Repeat("Ab1", 8)
+	if got := transcriptValue("dir/"+tok+"\x1b.txt", 1024); strings.Contains(got, tok) || !strings.Contains(got, Redacted) || !strings.Contains(got, "<U+001B>") {
+		t.Errorf("transcriptValue = %q", got)
+	}
+	if got := Visible("dir/"+tok, 0); !strings.Contains(got, tok) {
+		t.Errorf("Visible redacted a request value: %q", got)
 	}
 }

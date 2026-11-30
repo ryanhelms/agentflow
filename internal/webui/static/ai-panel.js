@@ -55,17 +55,14 @@
   // one line. It is never cut silently, because the hidden part could be
   // the part that matters: whole() says whether the page can show a value
   // as it is, and a request with a value it cannot is not offered to allow.
-  const whole = (value, max) => typeof value === "string" && value.length <= max && !unsafe.test(value);
+  const whole = (value, max = Infinity) => typeof value === "string" && value.length <= max && !unsafe.test(value);
   const wholeBlock = (value, max) => typeof value === "string" && value.length <= max && !unsafeBlock.test(value.replace(/\r\n?/g, "\n"));
-  const exact = (value, max) => {
+  const exact = (value, max = Infinity) => {
     const line = text(value).replace(unsafeAll, "\ufffd");
     return line.length > max ? line.slice(0, max) + "…" : line;
   };
-  // The session host cuts a value it shows at a number of bytes, without a
-  // sign. A value that long may have lost its end, so it does not count as
-  // shown in full.
+  // A value's length in UTF-8 bytes (the drafts page shows sizes).
   const bytes = value => new TextEncoder().encode(value).length;
-  const fits = (value, max) => whole(value, max) && bytes(value) <= max - 4;
   // The host writes every character that hides or reorders text as
   // "<U+XXXX>" (aisession.Visible), in paths, command lines, folders,
   // programs and environment values. parts() splits a value into its text
@@ -143,8 +140,6 @@
   // Bounds on what the page draws. The projection has its own (ADR,
   // "Phase 7 AI projection"); these hold when it does not.
   const maxSessions = 20, maxItems = 400, maxTools = 100, maxTerminals = 64, maxAsks = 8, maxPaths = 64, maxFiles = 200;
-  // aisession.MaxAgentEnv entries, and a value of MaxAgentEnvValue bytes with every byte written as a marker.
-  const maxEnv = 32, maxEnvValue = 36864;
 
   function usageState(raw) {
     raw = record(raw);
@@ -183,36 +178,38 @@
     // The environment a terminal request sets, name and value, as the
     // command would get it. Every value is shown: one can change what runs.
     const env = [];
-    let envWhole = (raw.env === undefined || raw.env === null || Array.isArray(raw.env)) && list(raw.env).length <= maxEnv;
-    for (const entry of list(raw.env).slice(0, maxEnv).map(record)) {
-      if (!entry || entry.name === "" || !fits(entry.name, 256) || !whole(entry.value, maxEnvValue)) envWhole = false;
-      env.push({name: exact(entry?.name, 256), value: exact(entry?.value, maxEnvValue)});
+    // A request's values are never cut (the session host stores them
+    // whole), so every one is shown whole, however long or many.
+    let envWhole = raw.env === undefined || raw.env === null || Array.isArray(raw.env);
+    for (const entry of list(raw.env).map(record)) {
+      if (!entry || entry.name === "" || !whole(entry.name) || !whole(entry.value)) envWhole = false;
+      env.push({name: exact(entry?.name), value: exact(entry?.value)});
     }
     // Where each path leads through a link, in the order of the paths.
     const leads = raw.resolved_paths === undefined || raw.resolved_paths === null ? null : list(raw.resolved_paths);
-    const leadsWhole = !leads || (Array.isArray(raw.resolved_paths) && leads.length === paths.length && leads.every(path => path !== "" && fits(path, 4096)));
+    const leadsWhole = !leads || (Array.isArray(raw.resolved_paths) && leads.length === paths.length && leads.every(path => path !== "" && whole(path)));
     const ask = {
       id, kind, toolKind: pick(raw.tool_kind, toolKinds, raw.tool_kind ? "unknown" : ""),
       title: quoted(raw.title, 600),
-      paths: paths.slice(0, maxPaths).map(path => exact(path, 4096)).filter(Boolean), line: exact(raw.line, 16384), cwd: exact(raw.cwd, 4096),
-      envNames: names.slice(0, 64).map(name => exact(name, 256)).filter(Boolean),
-      env, program: exact(raw.program, 4096),
+      paths: paths.map(path => exact(path)).filter(Boolean), line: exact(raw.line), cwd: exact(raw.cwd),
+      envNames: names.map(name => exact(name)).filter(Boolean),
+      env, program: exact(raw.program),
       // resolved[n] is where paths[n] leads; "" when Agentflow found no link.
-      resolved: leads ? paths.slice(0, maxPaths).map((path, n) => exact(path, 4096) ? exact(leads[n], 4096) : null).filter(path => path !== null) : [],
+      resolved: leads ? paths.map((path, n) => exact(path) ? exact(leads[n]) : null).filter(path => path !== null) : [],
       options,
       // The change an fs_write would make: the file as it is and as it would be.
-      diff: change ? {path: exact(change.path, 4096), before: text(change.old_text), after: text(change.new_text), cut: change.cut === true} : null,
+      diff: change ? {path: exact(change.path), before: text(change.old_text), after: text(change.new_text), cut: change.cut === true} : null,
       reason: plainCode.test(text(raw.reason)) ? raw.reason : "",
       expires: time(raw.expires_at),
       fingerprint: fingerprintForm.test(text(raw.fingerprint)) ? raw.fingerprint : ""
     };
     // What the reader decides on must be on the card in full and as it is.
     // blocked says why a request cannot be allowed here: "" when it can.
-    const values = kind !== "unknown" && paths.length <= maxPaths && paths.every(path => path !== "" && fits(path, 4096))
-      && (raw.line === undefined || whole(raw.line, 16384)) && (raw.cwd === undefined || fits(raw.cwd, 4096))
-      && names.length <= 64 && names.every(name => name !== "" && fits(name, 256))
+    const values = kind !== "unknown" && paths.every(path => path !== "" && whole(path))
+      && (raw.line === undefined || whole(raw.line)) && (raw.cwd === undefined || whole(raw.cwd))
+      && names.every(name => name !== "" && whole(name))
       && (kind !== "terminal" || ask.line !== "")
-      && envWhole && leadsWhole && (raw.program === undefined || raw.program === "" || fits(raw.program, 4096));
+      && envWhole && leadsWhole && (raw.program === undefined || raw.program === "" || whole(raw.program));
     ask.blocked = kind === "unknown" ? "kind" : !values ? "values" : !ask.fingerprint ? "fingerprint" : "";
     if (!ask.blocked && kind === "terminal") {
       // A command is allowed only with what it starts and what it sets in view.
@@ -409,7 +406,7 @@
   // Why a request has no Allow once (ask.blocked).
   const blockedText = {
     kind: "This console does not know this kind of request, so it cannot be allowed here. You can reject it.",
-    values: "This console cannot show the whole request as it is, so it cannot be allowed here. You can reject it.",
+    values: "This console cannot show the whole request as it is, so it cannot be allowed here. See all of it with agentflow ai status, and answer it there with agentflow ai respond, or reject it here.",
     fingerprint: "The request arrived without its check value, so it cannot be allowed here. You can reject it.",
     nodiff: "Agentflow did not send the change this would write, so it cannot be allowed here. You can reject it.",
     large: "The change is too large to show in full, so it cannot be allowed here. You can reject it.",

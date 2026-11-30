@@ -264,21 +264,22 @@ func (h *host) toolContent(ts *toolState, content []acp.ToolCallContent, locs []
 	defer h.mu.Unlock()
 	if len(locs) > 0 {
 		ts.Locations, ts.paths = nil, nil
+		// Every location is kept for the checks and for a later ask; the
+		// tool call's own display lists the first 32.
 		for i, l := range locs {
-			if i >= 32 {
-				break
-			}
 			p, _ := h.w.resolve(l.Path)
 			ts.paths = append(ts.paths, p)
-			ts.Locations = append(ts.Locations, Visible(display(p), 1024))
+			if i < 32 {
+				ts.Locations = append(ts.Locations, transcriptValue(display(p), 1024))
+			}
 		}
 	}
 	for _, c := range content {
 		switch c.Type {
 		case "diff":
-			d := toolDiff{Path: Visible(c.Path, 1024), NewText: Sanitize(c.NewText, MaxItemText)}
+			d := toolDiff{Path: transcriptValue(c.Path, 1024), NewText: Sanitize(c.NewText, MaxItemText)}
 			if p, _ := h.w.resolve(c.Path); p.Rel != "" || p.Abs != "" {
-				d.Path = Visible(display(p), 1024)
+				d.Path = transcriptValue(display(p), 1024)
 			}
 			if c.OldText != nil {
 				d.OldText = Sanitize(*c.OldText, MaxItemText)
@@ -439,10 +440,8 @@ func (h *host) RequestPermission(ctx context.Context, p acp.RequestPermissionReq
 		}
 		h.mu.Unlock()
 	}
-	for i, l := range locs {
-		if i >= 32 {
-			break
-		}
+	// Every location is checked and shown in the ask: none is left out.
+	for _, l := range locs {
 		pth, _ := h.w.resolve(l.Path)
 		r.Paths = append(r.Paths, pth)
 	}
@@ -509,7 +508,7 @@ func (h *host) ReadTextFile(ctx context.Context, p acp.ReadTextFileRequest) (acp
 		return acp.ReadTextFileResponse{}, cancelledErr()
 	}
 	if v.Decision != Allow {
-		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": Visible(display(pth), 1024), "decision": "deny", "code": v.Code})})
+		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": transcriptValue(display(pth), 1024), "decision": "deny", "code": v.Code})})
 		return acp.ReadTextFileResponse{}, denied(v.Code)
 	}
 	// Right before the read: the path must still lead where the chain
@@ -517,7 +516,7 @@ func (h *host) ReadTextFile(ctx context.Context, p acp.ReadTextFileRequest) (acp
 	if !h.unchanged(p.Path, pth, checked) {
 		v = deny(HandlerBoundary, VerdictChanged)
 		h.audit(r, v, "")
-		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": Visible(display(pth), 1024), "decision": "deny", "code": v.Code})})
+		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": transcriptValue(display(pth), 1024), "decision": "deny", "code": v.Code})})
 		return acp.ReadTextFileResponse{}, denied(v.Code)
 	}
 	// Read outside the turn lock (it never blocks: openRegular), and handed
@@ -537,7 +536,7 @@ func (h *host) ReadTextFile(ctx context.Context, p acp.ReadTextFileRequest) (acp
 	h.sess.Counters.BytesRead += size
 	h.mu.Unlock()
 	// Only the path and size are stored, never the content.
-	h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": Visible(pth.Rel, 1024), "size": size, "decision": "allow", "code": v.Code})})
+	h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "read", "path": transcriptValue(pth.Rel, 1024), "size": size, "decision": "allow", "code": v.Code})})
 	return acp.ReadTextFileResponse{Content: content}, nil
 }
 
@@ -564,7 +563,7 @@ func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (a
 	var before writeBefore
 	if code == "" && h.files != nil {
 		before.exists, before.sum, before.content, before.ok = h.files.state(pth.Rel)
-		ctx = withPreview(ctx, previewOf(Visible(display(pth), 4096), before, p.Content))
+		ctx = withPreview(ctx, previewOf(Visible(display(pth), 0), before, p.Content))
 	}
 	v := h.decide(ctx, r)
 	if v.Handler == HandlerCancel || ctx.Err() != nil {
@@ -579,7 +578,7 @@ func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (a
 		}
 	}
 	if v.Decision != Allow {
-		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "write", "path": Visible(display(pth), 1024), "decision": "deny", "code": v.Code})})
+		h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "write", "path": transcriptValue(display(pth), 1024), "decision": "deny", "code": v.Code})})
 		return acp.WriteTextFileResponse{}, denied(v.Code)
 	}
 	// Checked again right before the rename: the path must still lead
@@ -603,7 +602,7 @@ func (h *host) WriteTextFile(ctx context.Context, p acp.WriteTextFileRequest) (a
 	h.mu.Lock()
 	h.sess.Counters.BytesWritten += int64(len(p.Content))
 	h.mu.Unlock()
-	h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "write", "path": Visible(pth.Rel, 1024), "size": len(p.Content), "sha256": sum, "decision": "allow", "code": v.Code})})
+	h.record(ctx, Item{Kind: ItemFile, Data: dataOf(map[string]any{"op": "write", "path": transcriptValue(pth.Rel, 1024), "size": len(p.Content), "sha256": sum, "decision": "allow", "code": v.Code})})
 	return acp.WriteTextFileResponse{}, nil
 }
 
@@ -661,7 +660,7 @@ func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) 
 	}
 	cmd := &Command{Program: p.Command, Args: args, Cwd: cwd, Line: quoteLine(p.Command, args)}
 	for _, e := range p.Env {
-		cmd.EnvNames = append(cmd.EnvNames, Visible(e.Name, 256))
+		cmd.EnvNames = append(cmd.EnvNames, Visible(e.Name, 0))
 	}
 	if filepath.IsAbs(cwdAbs) {
 		if resolved, ok := lookProgram(p.Command, cwdAbs, h.env.PATH); ok {
@@ -674,7 +673,7 @@ func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) 
 		return acp.CreateTerminalResponse{}, cancelledErr()
 	}
 	if v.Decision != Allow {
-		h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"line": Visible(cmd.Line, 4096), "cwd": Visible(cwd.Rel, 1024), "decision": "deny", "code": v.Code})})
+		h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"line": VisibleCut(cmd.Line, 4096), "cwd": VisibleCut(cwd.Rel, 1024), "decision": "deny", "code": v.Code})})
 		return acp.CreateTerminalResponse{}, denied(v.Code)
 	}
 	// After the approval (a person may have taken minutes): the cwd must
@@ -683,7 +682,7 @@ func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) 
 	if !h.terminalUnchanged(cmd, cwdAbs) {
 		v = deny(HandlerBoundary, VerdictChanged)
 		h.audit(r, v, "")
-		h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"line": Visible(cmd.Line, 4096), "cwd": Visible(cwd.Rel, 1024), "decision": "deny", "code": v.Code})})
+		h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"line": VisibleCut(cmd.Line, 4096), "cwd": VisibleCut(cwd.Rel, 1024), "decision": "deny", "code": v.Code})})
 		return acp.CreateTerminalResponse{}, denied(v.Code)
 	}
 	env := append([]string{}, h.env.Terminal...)
@@ -703,7 +702,7 @@ func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) 
 		return err
 	})
 	if isBetweenTurns(err) {
-		h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"line": Visible(cmd.Line, 4096), "cwd": Visible(cwd.Rel, 1024), "decision": "deny", "code": VerdictBetweenTurns})})
+		h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"line": VisibleCut(cmd.Line, 4096), "cwd": VisibleCut(cwd.Rel, 1024), "decision": "deny", "code": VerdictBetweenTurns})})
 		return acp.CreateTerminalResponse{}, denied(VerdictBetweenTurns)
 	}
 	if err != nil {
@@ -718,7 +717,7 @@ func (h *host) CreateTerminal(ctx context.Context, p acp.CreateTerminalRequest) 
 	h.mu.Lock()
 	h.sess.Counters.Terminals++
 	h.mu.Unlock()
-	h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"id": t.id, "line": Visible(cmd.Line, 4096), "cwd": Visible(cwd.Rel, 1024), "decision": "allow", "code": v.Code})})
+	h.record(ctx, Item{Kind: ItemTerminal, Data: dataOf(map[string]any{"id": t.id, "line": VisibleCut(cmd.Line, 4096), "cwd": VisibleCut(cwd.Rel, 1024), "decision": "allow", "code": v.Code})})
 	return acp.CreateTerminalResponse{TerminalID: t.id}, nil
 }
 
@@ -806,7 +805,7 @@ func (h *host) ReleaseTerminal(ctx context.Context, p acp.TerminalRequest) error
 // terminal sequences removed.
 func (h *host) recordTerminal(ctx context.Context, t *terminal) {
 	out := t.output()
-	data := map[string]any{"id": t.id, "line": Visible(t.line, 4096), "cwd": Visible(t.cwd, 1024), "output": t.shown()}
+	data := map[string]any{"id": t.id, "line": VisibleCut(t.line, 4096), "cwd": VisibleCut(t.cwd, 1024), "output": t.shown()}
 	if st := out.ExitStatus; st != nil {
 		if st.ExitCode != nil {
 			data["exit"] = int(*st.ExitCode)

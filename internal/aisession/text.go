@@ -113,26 +113,54 @@ func Hazard(r rune) bool {
 // sees exactly which characters are there instead of a look-alike, and
 // nothing is removed. A terminal sequence is shown, not stripped: stripping
 // one could take the text after it with it, and a person would allow a
-// command they were not shown. Invalid UTF-8 is shown as U+FFFD. The result
-// is cut to max bytes, never inside a <U+XXXX> mark. Applied again to its
-// own result it changes nothing.
-func Visible(s string, max int) string {
-	if !utf8.ValidString(s) {
-		s = strings.ToValidUTF8(s, "\uFFFD")
-	}
+// command they were not shown. A byte that is not valid UTF-8 is written
+// as <0xNN>, so a\xffb, a\xfeb and a real U+FFFD stay apart (as
+// gitx.Visible does). limit > 0 cuts the result to max bytes, never inside a
+// mark; a permission request uses no limit. Applied again to its own result
+// it changes nothing.
+func Visible(s string, limit int) string {
 	var b strings.Builder
-	for _, r := range s {
-		piece := string(r)
-		if Hazard(r) {
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		piece := ""
+		switch {
+		case r == utf8.RuneError && n <= 1:
+			piece = fmt.Sprintf("<0x%02X>", s[i])
+		case Hazard(r):
 			piece = fmt.Sprintf("<U+%04X>", r)
+		default:
+			piece = s[i : i+n]
 		}
-		if max > 0 && b.Len()+len(piece) > max {
+		if limit > 0 && b.Len()+len(piece) > limit {
 			break
 		}
 		b.WriteString(piece)
+		i += max(n, 1)
 	}
 	return b.String()
 }
+
+// VisibleCut is Visible for a transcript item, which may be shortened: a
+// value longer than max ends in a cut mark that says how many bytes are not
+// shown, so no one takes the start of a value for all of it. A permission
+// request is never shortened (it uses Visible with no limit).
+func VisibleCut(s string, max int) string {
+	full := Visible(s, 0)
+	if max <= 0 || len(full) <= max {
+		return full
+	}
+	kept := Visible(full, max-len(cutMarkFor(len(full))))
+	return kept + cutMarkFor(len(full)-len(kept))
+}
+
+// transcriptValue is a path in a transcript-only item (a tool call's
+// locations and diff, a file item): known token shapes redacted, then
+// VisibleCut. A permission request's values are never redacted, so the
+// person sees what runs.
+func transcriptValue(s string, max int) string { return VisibleCut(Redact(s), max) }
+
+// cutMarkFor is the mark VisibleCut appends when it leaves out n bytes.
+func cutMarkFor(n int) string { return fmt.Sprintf(" [cut: %d more bytes]", n) }
 
 func bidiControl(r rune) bool {
 	return r == 0x061C || r == 0x200E || r == 0x200F || r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069

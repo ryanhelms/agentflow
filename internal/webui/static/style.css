@@ -543,6 +543,8 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 .ai-ask-about { margin-top: var(--s-3); }
 /* A path or a command line in full: it wraps, keeps its spaces and never scrolls out of view. */
 #page-ai .ai-exact { display: block; padding: .2rem .4rem; border: var(--keyline) solid var(--border); color: var(--text); background: var(--surface); font: var(--fs-sm)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A request's values are shown whole, however long: a long one scrolls in its own block. */
+#page-ai .ai-ask .ai-exact { max-height: 16rem; overflow-y: auto; overscroll-behavior: contain; }
 .ai-ask-count { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 /* A hidden character the session host wrote out as <U+XXXX>: a mark, never ordinary text. It does not break across lines. */
 .ai-mark { display: inline-block; margin: 0 .1em; padding: 0 .3em; border: var(--keyline) solid var(--warn); border-radius: 2px; color: var(--text); background: var(--warn-bg); font: 700 .86em/1.35 var(--mono); white-space: nowrap; text-decoration: underline wavy var(--warn); text-underline-offset: .2em; }

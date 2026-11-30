@@ -407,10 +407,33 @@ A command request shows the command line, the program it starts (its full
 path), the folder it runs in and each environment variable with its value.
 Characters that hide or change what you read (escape and other control
 characters, zero-width, direction marks, line separators, unusual spaces) are
-shown as `<U+XXXX>`. Nothing is removed: a terminal escape sequence is shown
-character by character, so the text after it is always on screen. The same holds
-for the program, folder, paths and environment values of every request, and for
-the paths and command lines in the transcript. After you allow it,
+shown as `<U+XXXX>`, and a byte that is not valid UTF-8 as `<0xNN>`. Nothing is
+removed: a terminal escape sequence is shown character by character, so the text
+after it is always on screen. The same holds for the program, folder, paths and
+environment values of every request, and for the paths and command lines in the
+transcript.
+
+A request is never shortened. Every value is stored and shown whole, however
+long, and every path and variable is listed, however many. `ai status`,
+`ai respond`, the prompt of a foreground run, the MCP tools and the console all
+show the whole request; in the console a long value scrolls in its own box.
+**Allow once** is offered only where the whole request is shown. When the
+console cannot show a value as it is, it says so and points to `agentflow ai
+status`, where you can answer it with `agentflow ai respond`.
+
+What limits remain:
+
+- The agent sends a request in one message of at most 8 MiB. A larger one ends
+  the connection, and the session with it.
+- A command may have at most 256 arguments and 32 environment variables of at
+  most 4 KiB each; a larger one is denied. The operating system also limits the
+  size of a command it starts (about 1 MiB on macOS): a longer command is shown
+  and can be allowed, but then fails to start and is denied.
+- The transcript keeps a shortened copy: a value over 4 KiB in a transcript item
+  ends in `[cut: N more bytes]`, and an item over 1 MiB keeps only
+  `{"cut":true}`. The request itself is never shortened.
+
+After you allow it,
 agentflow resolves the folder and the program again; if either changed, the
 command is denied (`changed`). The values are kept only in the request's own
 file, as a write's change is (below).
