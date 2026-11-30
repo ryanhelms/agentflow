@@ -867,6 +867,10 @@ agentflow config set --dry-run autonomy.actions.commit=auto approval_window=15m
 agentflow config set autonomy.actions.commit=auto approval_window=15m
 ```
 
+When `AGENTFLOW_HOME` points somewhere else, the confirmations of `agentflow ai`
+commands (`ai run`, `ai review` and the rest) expire within your own
+`~/.agentflow` `approval_window` (5 minutes when it sets none) if that is shorter.
+
 `config set` saves every edit together or none of them, and always asks for
 confirmation, even under `auto` (action `console.settings`). A save that
 changes `autonomy.*` or `approval_window`, or loosens policy, also answers to
