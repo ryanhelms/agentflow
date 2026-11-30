@@ -41,13 +41,16 @@ what a probe runs.
 ## Share a harness
 
 `agentflow ai harnesses export ID [--json]` prints a harness as a file to give to
-another person (CLI only). It has no sign-in field. Tell the user to read it for
-secrets in the arguments before they send it, and pass on its `share_args` warnings.
+another person (CLI only). It has no sign-in field, and it is refused when an
+argument holds an absolute or `~` path (`export_path`) or a credential
+(`export_secret`). Tell the user to read the file before they send it, and pass on
+its warnings.
 
 `agentflow_ai_harness_add` (`share`, the file's text, never a path) adds a harness
 from such a file; the CLI form is `agentflow ai harnesses add FILE [--dry-run]
 [--json]`. The file is untrusted: it chooses a program and its arguments. Start with
-`dry_run: true` and show the user the definition, the problems and this warning: the
+`dry_run: true` and show the user the definition, the problems, the `matches`
+(harnesses that already run that command or have that name) and this warning: the
 file chooses a program on their PATH and its arguments, which agentflow starts when
 it is probed or used. Without `dry_run` the first call returns `needs_confirmation`;
 call again with the same `share` and its `confirm_token` only after the user agrees.

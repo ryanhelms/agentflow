@@ -303,6 +303,9 @@ min_version: 1.2.0
 - `share_field`: any `status_*`, `credential_env` or `config_env` field. They would
   hand your sign-in check or your variables to a program someone else chose.
 - A file with no command.
+- A `name` or `base_name` with a character you cannot see: a control or formatting
+  character (a zero-width space, a tag character), a variation selector, or a space
+  that is not the plain one.
 - What a plugin's harness may not do: an absolute command, a package runner,
   interpreter, shell or downloader, or an argument that is not a plain word or flag
   (no path, host or URL).
@@ -319,7 +322,11 @@ writes nothing. Without it, the add is one settings save:
 - It sets `ai.harnesses.overrides.<id>` and adds the ID to `ai.harnesses.disabled`, so
   the harness starts switched off and nothing probes it.
 - It always asks. A person answers y/N, or passes `--yes`. An agent's `--yes` is
-  ignored: every add by an agent needs your confirmation.
+  ignored, but an agent can answer its own confirmation: Agentflow cannot tell that you
+  agreed. The harness still lands switched off, and only you can switch it on.
+- The confirmation, and `--dry-run`, say when a harness you already have runs the same
+  command or has the same name. A registry or agentflow harness that runs the same
+  program leaves the list once you switch yours on, so check which one you pick.
 - It is a loosening change, so your `console.autonomy` rule applies.
 - `config undo` takes it back. Only a person can, because the undo takes the ID off the
   disabled list.
@@ -333,10 +340,18 @@ question. Use `-` with `--dry-run`.
 ### What `export` writes
 
 `export` prints the harness as the registry, agentflow, your enabled plugins and your
-overrides define it, also when it is switched off. It leaves out every sign-in field
-and refuses a command that is an absolute path (`export_absolute`). It warns
-(`share_args`) about an argument that `add` would refuse, such as `--log=../run.log`.
-**Read the file before you send it:** agentflow does not look for secrets in arguments.
+overrides define it, also when it is switched off. As in detection, your overrides and
+plugins count only when your agentflow home and `config.yml` pass its checks; if they do
+not, `export` says so in a warning. It leaves out every sign-in field and refuses:
+
+- a command that is an absolute path (`export_absolute`);
+- an argument that holds an absolute or `~` path (`export_path`);
+- an argument that holds a known token shape, an address with a password, or a value for
+  a name such as `--api-key`, `--token` or `password=` (`export_secret`).
+
+The refusal names the argument by its place and flag, never its value. It warns
+(`share_args`) about another argument that `add` would refuse, such as `--log=../run.log`.
+**Read the file before you send it:** these checks find common shapes, not every secret.
 
 A harness that the other person already has, such as one from the registry, is refused
 as `id_taken`: change the `id` in the file.

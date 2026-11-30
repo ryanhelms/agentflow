@@ -1412,8 +1412,11 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   would leave a `config.yml` that does not load is refused for everyone.
   A shared harness file is untrusted input: `ai harnesses add` holds it to a plugin's
   rules, refuses every sign-in, credential and configuration variable field, always
-  asks, and adds the harness switched off. `ai harnesses export` leaves sign-in fields
-  out and refuses an absolute command; it does not look for secrets in arguments.
+  asks, and adds the harness switched off; the question says when a harness you have
+  runs the same command or has the same name. An agent can answer that question itself,
+  so the switch, which only you have, is the protection. `ai harnesses export` leaves
+  sign-in fields out and refuses an absolute command and an argument that holds an
+  absolute or `~` path or a common credential shape; it cannot find every secret.
   [AI harnesses](docs/harnesses.md)
 - **AI sessions.** A session runs only in the worktree of the process that starts it,
   never in the primary checkout. It gets a listed environment without tokens, keys,

@@ -3,12 +3,18 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/config"
+	"github.com/ryanhelms/agentflow/internal/harness"
 	"github.com/ryanhelms/agentflow/internal/harness/harnessdef"
 	"github.com/ryanhelms/agentflow/internal/plugin/manifest"
 )
@@ -19,6 +25,18 @@ func refusalCode(err error) string {
 		return r.Code
 	}
 	return ""
+}
+
+// writeUser saves user as home's config.yml, which detection reads.
+func writeUser(t *testing.T, home string, user *config.User) {
+	t.Helper()
+	b, err := yaml.Marshal(user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "config.yml"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // An export reads the layers as detection does: the person's overrides and
@@ -33,7 +51,7 @@ func TestAIHarnessExportLayers(t *testing.T) {
 		"local": {Command: "/opt/tools/local-acp"},
 	}
 	user.AI.Harnesses.Disabled = []string{"mine"}
-	a := &App{Home: t.TempDir(), User: user}
+	a := &App{Home: t.TempDir()}
 	for _, p := range []struct {
 		plugin, harness string
 		enabled         bool
@@ -53,6 +71,7 @@ func TestAIHarnessExportLayers(t *testing.T) {
 		}
 		user.Plugins[p.plugin] = config.UserPlugin{Enabled: p.enabled}
 	}
+	writeUser(t, a.Home, user)
 
 	got, err := a.AIHarnessExport(ctx, "goose")
 	if err != nil || got.ID != "goose" || got.Name != "My goose" || got.Command == "" || got.Version != 1 {
@@ -76,6 +95,104 @@ func TestAIHarnessExportLayers(t *testing.T) {
 		if err != nil && strings.Contains(err.Error(), "/opt/tools") {
 			t.Errorf("the refusal names the path: %v", err)
 		}
+	}
+}
+
+// An export never hands over a path or a credential from an argument, and
+// its refusal never repeats the value.
+func TestAIHarnessExportLeaks(t *testing.T) {
+	token := "ghp_" + strings.Repeat("A", 36)
+	for _, c := range []struct {
+		args []string
+		code string
+		at   string
+	}{
+		{[]string{"--api-key=sk-" + "abcdefghij0123456789ABCDEFGHIJ"}, "export_secret", "args item 1 (--api-key)"},
+		{[]string{"--acp", "--token=" + token}, "export_secret", "args item 2 (--token)"},
+		{[]string{"--token", "hunter2"}, "export_secret", "args item 1 (--token)"},
+		{[]string{token}, "export_secret", "args item 1 holds"},
+		{[]string{"password=hunter2"}, "export_secret", "args item 1 holds"},
+		{[]string{"--set:client_secret:hunter2"}, "export_secret", "args item 1 (--set)"},
+		{[]string{"--url=https://me:hunter2@example.com"}, "export_secret", "args item 1 (--url)"},
+		{[]string{"--config=/Users/me/c.json"}, "export_path", "args item 1 (--config)"},
+		{[]string{"--config", "/etc/agent.json"}, "export_path", "args item 2 holds"},
+		{[]string{"-I/usr/include"}, "export_path", "args item 1 holds"},
+		{[]string{"--home=~/agent"}, "export_path", "args item 1 (--home)"},
+		{[]string{"--dir=C:/Users/me"}, "export_path", "args item 1 (--dir)"},
+		{[]string{"--socket=unix:///var/run/a.sock"}, "export_path", "args item 1 (--socket)"},
+		{[]string{"file:/Users/me/x"}, "export_path", "args item 1 holds"},
+		{[]string{"--acp", "--max-tokens=4000", "--tokenizer=cl100k", "--no-auth", "--url=https://example.com/v1", "--model=a/b", "--log=../run.log", "serve"}, "", ""},
+	} {
+		got := exportLeak(harness.ShareFile{Command: "mine-acp", Args: c.args})
+		switch {
+		case c.code == "":
+			if got != nil {
+				t.Errorf("%q refused: %s", c.args, got.Message)
+			}
+		case got == nil || got.Code != c.code || !strings.Contains(got.Message, c.at):
+			t.Errorf("%q: %+v, want %s at %q", c.args, got, c.code, c.at)
+		case strings.Contains(got.Message+got.Fix, "hunter2") || strings.Contains(got.Message, "ghp_") || strings.Contains(got.Message, "sk-") || strings.Contains(got.Message, "/Users") || strings.Contains(got.Message, "/etc"):
+			t.Errorf("%q: the refusal repeats the value: %s", c.args, got.Message)
+		}
+	}
+	if got := exportLeak(harness.ShareFile{Name: "Mine " + token}); got == nil || got.Code != "export_secret" || strings.Contains(got.Message, "ghp_") {
+		t.Errorf("a token in the name: %+v", got)
+	}
+
+	t.Setenv(SessionEnv, "")
+	user := &config.User{}
+	user.AI.Harnesses.Overrides = map[string]harnessdef.Definition{"mine": {Command: "mine-acp", VersionArgs: []string{"--token=" + token}}}
+	a := &App{Home: t.TempDir()}
+	writeUser(t, a.Home, user)
+	_, err := a.AIHarnessExport(context.Background(), "mine")
+	if refusalCode(err) != "export_secret" || !strings.Contains(err.Error(), "version_args item 1 (--token)") || strings.Contains(err.Error(), "ghp_") {
+		t.Errorf("export: %v", err)
+	}
+}
+
+// An export counts your overrides only when detection would, and says why
+// when it does not.
+func TestAIHarnessExportUnsafeHome(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file modes")
+	}
+	t.Setenv(SessionEnv, "")
+	user := &config.User{}
+	user.AI.Harnesses.Overrides = map[string]harnessdef.Definition{"goose": {Name: "My goose"}, "mine": {Command: "mine-acp"}}
+	a := &App{Home: t.TempDir()}
+	writeUser(t, a.Home, user)
+	if err := os.Chmod(a.Home, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.AIHarnessExport(context.Background(), "goose")
+	if err != nil || got.Name == "My goose" || len(got.Warnings) != 1 || got.Warnings[0].Code != harness.ProblemHomeUnsafe {
+		t.Errorf("goose from an unsafe home: %+v, %v", got, err)
+	}
+	_, err = a.AIHarnessExport(context.Background(), "mine")
+	if refusalCode(err) != "not_found" || !strings.Contains(err.Error(), "ignores personal harness overrides") {
+		t.Errorf("mine from an unsafe home: %v", err)
+	}
+}
+
+// A review says which harnesses run the same command or look to have the
+// same name, and shows a hidden character of a refused name as its code.
+func TestAIHarnessReviewMatches(t *testing.T) {
+	t.Setenv(SessionEnv, "")
+	user := &config.User{}
+	user.AI.Harnesses.Overrides = map[string]harnessdef.Definition{"mine": {Command: "/opt/x/shared-acp", Name: "Sha\u200bred  agent"}}
+	user.AI.Harnesses.Disabled = []string{"mine"}
+	a := &App{Home: t.TempDir()}
+	writeUser(t, a.Home, user)
+	got, err := a.AIHarnessReview(context.Background(), "agentflow_harness: 1\nid: other\ncommand: shared-acp\nname: Shared agent\n", nil)
+	if err != nil || len(got.Problems) != 0 || len(got.Matches) != 2 ||
+		!strings.Contains(got.Matches[0], "mine already runs the command shared-acp: check") ||
+		!strings.Contains(got.Matches[1], "mine already has the name Sha<U+200B>red") {
+		t.Errorf("%+v, %v", got, err)
+	}
+	got, err = a.AIHarnessReview(context.Background(), "agentflow_harness: 1\nid: other\ncommand: goose\nname: \"Go\\u200Bose\"\n", nil)
+	if err != nil || len(got.Problems) != 1 || got.Definition.Name != "Go<U+200B>ose" ||
+		!slices.ContainsFunc(got.Matches, func(m string) bool { return strings.Contains(m, "takes the place of goose") }) {
+		t.Errorf("a look-alike of goose: %+v, %v", got, err)
 	}
 }
 

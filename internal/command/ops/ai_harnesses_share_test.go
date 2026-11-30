@@ -300,6 +300,64 @@ func TestHarnessAddConfirmed(t *testing.T) {
 	})
 }
 
+// A character a person cannot see never reaches them as itself: a shared
+// name that has one is refused, and an existing harness's shows as its code,
+// on the command line and over MCP.
+func TestHarnessAddHiddenCharacters(t *testing.T) {
+	const zero = "\u200b"
+	raw := []string{zero, "\U000E0041", "\U000E0000"}
+	const hidden = "agentflow_harness: 1\nid: shared-one\nname: \"Sha\\u200Bred\"\ncommand: \"shared\\u200B-acp\"\nargs: [\"--a\\U000E0041cp\"]\nbase_commands: [\"c\\U000E0000li\"]\n\"status_\\U000E0000\": x\n"
+	clean := func(where, text string) {
+		t.Helper()
+		if slices.ContainsFunc(raw, func(r string) bool { return strings.Contains(text, r) }) || !strings.Contains(strings.ReplaceAll(strings.ReplaceAll(text, `\u003c`, "<"), `\u003e`, ">"), "<U+200B>") {
+			t.Errorf("%s: %q", where, text)
+		}
+	}
+	f := shareFixture(t)
+	_, inv := recording()
+	cs, tool := connectTool(t, lookup(t, "ai.harnesses.add"), f.app, inv)
+	text, isErr := callText(t, cs, tool.Name, map[string]any{"share": hidden})
+	if isErr || !strings.Contains(text, `"refused"`) || strings.Contains(text, "confirm_token") {
+		t.Fatalf("MCP: %s", text)
+	}
+	clean("MCP, a refused file", text)
+	var err error
+	out := captureStdout(t, func() { err = addCLI(t, f, &commandtest.Env{}, "--dry-run", shareAt(t, hidden)) })
+	if err != nil || !strings.Contains(out, "name name: may hold no hidden") {
+		t.Errorf("dry run: %v\n%s", err, out)
+	}
+	clean("CLI, a refused file", out)
+
+	// An existing harness with the same command and a look-alike name.
+	mine := "ai:\n  harnesses:\n    disabled: [kimi]\n    overrides:\n      other: {name: \"Sha\\u200Bred\", command: shared-acp}\n"
+	if err := os.WriteFile(filepath.Join(f.app.Home, "config.yml"), []byte(mine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := app.Open(t.Context(), f.dir, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, tool = connectTool(t, lookup(t, "ai.harnesses.add"), a, inv)
+	text, _ = callText(t, cs, tool.Name, map[string]any{"share": sharedFile})
+	for _, want := range []string{"needs_confirmation", "other already runs the command shared-acp", "other already has the name"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the MCP confirmation lacks %q: %s", want, text)
+		}
+	}
+	clean("MCP, the confirmation", text)
+
+	atTerminal(t)
+	f.app = a
+	stderr := stderrText(t)
+	stdinText(t, "n\n")
+	if err := addCLI(t, f, &commandtest.Env{}, shareAt(t, sharedFile)); err == nil {
+		t.Fatal("a no added it")
+	}
+	if got := stderr(); !strings.Contains(got, "other already has the name Sha<U+200B>red") || strings.Contains(got, zero) {
+		t.Errorf("the confirmation: %q", got)
+	}
+}
+
 func indented(t *testing.T, raw string) string {
 	t.Helper()
 	var b bytes.Buffer

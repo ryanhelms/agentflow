@@ -162,3 +162,25 @@ func TestExportNoSignIn(t *testing.T) {
 		}
 	}
 }
+
+// A name a person cannot read as it is gets refused, and an export of one
+// says so.
+func TestShareHiddenNames(t *testing.T) {
+	for _, escape := range []string{`\u200B`, `\u00AD`, `\u202E`, `\U000E0041`, `\U000E0000`, `\uFE0F`, `\u3164`, `\u00A0`, `\u0007`} {
+		for _, field := range []string{"name", "base_name"} {
+			file := "agentflow_harness: 1\nid: shared\ncommand: shared-acp\nkind: adapter\n" + field + ": \"My" + escape + "agent\"\n"
+			_, problems, err := harness.ParseShare([]byte(file), func(string) bool { return false })
+			if err != nil || !slices.ContainsFunc(problems, func(p harness.ShareProblem) bool { return p.Field == field && p.Code == harnessdef.CodeName }) {
+				t.Errorf("%s with %s: %+v, %v", field, escape, problems, err)
+			}
+		}
+	}
+	_, problems, err := harness.ParseShare([]byte("agentflow_harness: 1\nid: shared\ncommand: shared-acp\nname: Mi agente — ñ 助手 ✓\n"), func(string) bool { return false })
+	if err != nil || len(problems) != 0 {
+		t.Errorf("a readable name: %+v, %v", problems, err)
+	}
+	_, warnings, err := harness.Export("mine", harnessdef.Definition{Command: "mine-acp", Name: "My\u200bagent"})
+	if err != nil || len(warnings) != 1 || warnings[0].Field != "name" {
+		t.Errorf("export: %+v, %v", warnings, err)
+	}
+}
