@@ -81,7 +81,9 @@
       letterIDs.add(key);
       letters.push({key, plugin: letter.plugin, event: text(letter.event_id), type: namePattern.test(text(letter.event_type)) ? letter.event_type : "", code: text(letter.code), at: time(letter.time)});
     }
-    return {host: raw.host === true, plugins, letters};
+    // held: why every plugin write is held and no plugin starts (the personal config.yml cannot be read). The
+    // text can quote a piece of that file, so the page shows it as data, never as its own words.
+    return {host: raw.host === true, held: shown(raw.held, 2000), plugins, letters};
   }
 
   // One tag and one mark per plugin. The label carries the meaning; the tone
@@ -205,7 +207,8 @@
       const plugin = requester(item.requested_by);
       if (!plugin || !approveCommand(text(item.operation_id)) || seen.has(item.operation_id)) continue;
       seen.add(item.operation_id);
-      out.push({id: item.operation_id, plugin, action: text(item.action), expires: time(item.expires_at)});
+      // restarted: the console daemon restarted after the plugin asked, so the plugin run that waited is gone.
+      out.push({id: item.operation_id, plugin, action: text(item.action), expires: time(item.expires_at), restarted: item.daemon_restarted === true});
     }
     return out;
   }
@@ -441,6 +444,7 @@
     // One write of a plugin that waits for the person: what it is, how long
     // it waits, and the command that approves it. The command stays the same
     // while the request waits, so its Copy button keeps focus across updates.
+    const restartedText = "The console daemon restarted after this plugin asked, so the write that waited is gone. Approving it runs nothing: the command below refuses the request and cancels it. The plugin asks again when it next needs the write.";
     function approvalRow(item) {
       const row = element("li");
       const head = element("p", "", "pg-approval-head");
@@ -451,6 +455,12 @@
         const when = element("time", "Expires at " + clock(item.expires, now()));
         when.dateTime = new Date(item.expires).toISOString();
         head.append(" ", when);
+      }
+      if (item.restarted) {
+        // Approving it would run nothing. The command is still the way to clear the request: it refuses and cancels it.
+        row.dataset.state = "restarted";
+        row.append(head, element("p", restartedText, "pg-approval-gone"), command(approveCommand(item.id), "Command that cancels the request"));
+        return row;
       }
       row.append(head, command(approveCommand(item.id), "Approve command"));
       return row;
@@ -483,7 +493,8 @@
       fact(card, "detail", explained, {flash: flash && moved});
       node.dataset.tone = view.tone;
 
-      fact(card, "enabled", plugin.enabled ? "Enabled" : "Turned off", {state: plugin.enabled ? "on" : "off", flash});
+      // While config.yml cannot be read the layer says nothing, so "Turned off" would be a guess.
+      fact(card, "enabled", current.held ? "On or off: not known" : plugin.enabled ? "Enabled" : "Turned off", {state: current.held ? "unknown" : plugin.enabled ? "on" : "off", flash});
       fact(card, "here", plugin.disabledHere ? "Turned off in this repository" : "", {state: "warn", flash});
       const link = card.querySelector('[data-part="settings"]');
       const href = settingsRoute(plugin);
@@ -511,7 +522,7 @@
       const asked = waiting.filter(item => item.plugin === plugin.id);
       const asks = card.querySelector('[data-part="approvals"]');
       asks.hidden = !asked.length;
-      const added = fill(card.querySelector(".pg-approval-list"), JSON.stringify(asked.map(item => [item.id, item.action, item.expires])), () => asked.map(approvalRow));
+      const added = fill(card.querySelector(".pg-approval-list"), JSON.stringify(asked.map(item => [item.id, item.action, item.expires, item.restarted])), () => asked.map(approvalRow));
       if (added && flash && asked.length) mark(asks);
 
       const letters = current.letters.filter(letter => letter.plugin === plugin.id);
@@ -582,6 +593,9 @@
       const state = current;
       find("plugins-body").hidden = false;
       find("plugins-host").hidden = state.host;
+      find("plugins-held").hidden = !state.held;
+      const reason = find("plugins-held-reason");
+      if (reason.textContent !== state.held) reason.textContent = state.held;
       const line = find("plugins-summary");
       const totals = summary(state);
       if (line.textContent !== totals) line.textContent = totals;
@@ -647,10 +661,13 @@
         } else if (plugin.deadLetters > was.deadLetters) {
           out.push("Plugin " + plugin.name + ": " + plural(plugin.deadLetters - was.deadLetters, "delivery", "deliveries") + " failed");
         }
-        if (was.enabled !== plugin.enabled && was.state === plugin.state) out.push("Plugin " + plugin.name + (plugin.enabled ? " enabled" : " turned off"));
+        if (!before.held && !after.held && was.enabled !== plugin.enabled && was.state === plugin.state) out.push("Plugin " + plugin.name + (plugin.enabled ? " enabled" : " turned off"));
       }
       for (const gone of old.values()) out.push("Plugin " + gone.name + " removed");
       if (before.host && !after.host) out.push("The plugin host stopped");
+      // Said first: it explains every other change of that moment.
+      if (!before.held && after.held) out.unshift("Your personal config.yml cannot be read. No plugin starts and plugin writes are held");
+      if (before.held && !after.held) out.unshift("Your personal config.yml can be read again. Plugins start and plugin writes are no longer held");
       return out;
     }
 
@@ -666,10 +683,11 @@
     // lists none.
     function showApprovals(raw, flash = false) {
       const next = pluginApprovals(raw);
-      const before = waiting.map(item => item.id).join();
+      const key = items => items.map(item => item.id + (item.restarted ? "!" : "")).join();
+      const before = key(waiting);
       waiting = next;
-      if (!current || before === next.map(item => item.id).join()) return waiting;
-      const fresh = next.filter(item => !before.split(",").includes(item.id));
+      if (!current || before === key(next)) return waiting;
+      const fresh = next.filter(item => !item.restarted && !before.split(",").some(id => id === item.id || id === item.id + "!"));
       render(flash);
       if (flash) say(fresh.map(item => "Plugin " + (current.plugins.find(plugin => plugin.id === item.plugin)?.name || item.plugin) + " waits for your approval"));
       return waiting;

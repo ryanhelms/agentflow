@@ -40,6 +40,13 @@ window.AgentflowAudit = (() => {
     }
     return {top,bottom,left,right};
   }
+  function pinned(node) {
+    for (let at = node; at && at !== document.body; at = at.parentElement) {
+      const position = getComputedStyle(at).position;
+      if (position === "sticky" || position === "fixed") return true;
+    }
+    return false;
+  }
   const disabled = node => !!node.closest(":disabled,[aria-disabled=true]");
 
   function where(node) {
@@ -135,7 +142,9 @@ window.AgentflowAudit = (() => {
       seen.add(key);
       findings.push({rule,where:where(node),detail});
     };
-    const controls = [...document.querySelectorAll(CONTROLS)].filter(shown);
+    // An open modal dialog is all a person can reach: the page behind it is inert.
+    const modal = document.querySelector("dialog:modal");
+    const controls = [...(modal || document).querySelectorAll(CONTROLS)].filter(shown);
 
     for (const node of controls) {
       if (!accessibleName(node)) add("name",node,"no accessible name");
@@ -152,8 +161,9 @@ window.AgentflowAudit = (() => {
     }
     for (let i = 1; i < tabbable.length; i++) {
       const a = seenAt(tabbable[i - 1]), b = seenAt(tabbable[i]);
-      // A control scrolled out of its list has no place on the page to compare.
-      if (a.bottom - a.top < 1 || b.bottom - b.top < 1) continue;
+      // A control scrolled out of its list has no place on the page to compare, and neither has one in a bar
+      // that sticks to the window's edge: where it is drawn depends on the scroll position.
+      if (a.bottom - a.top < 1 || b.bottom - b.top < 1 || pinned(tabbable[i - 1]) || pinned(tabbable[i])) continue;
       // Going back up without moving to a later column, or back left on one line.
       const up = b.bottom <= a.top + 1 && b.left <= a.left + 1;
       const back = b.right <= a.left + 1 && b.top < a.bottom - 1 && b.bottom > a.top + 1;
@@ -172,7 +182,7 @@ window.AgentflowAudit = (() => {
     }
 
     if (!matchMedia("(forced-colors: active)").matches) {
-      const walker = document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+      const walker = document.createTreeWalker(modal || document.body,NodeFilter.SHOW_TEXT);
       const checked = new Set();
       for (let text = walker.nextNode(); text; text = walker.nextNode()) {
         const node = text.parentElement;

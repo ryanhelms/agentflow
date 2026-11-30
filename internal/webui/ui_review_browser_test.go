@@ -33,6 +33,8 @@ var reviewPages = []reviewPage{
 	{name: "plugins", demo: "testdata/plugins/demo.js", scenes: "overview,plugins,handoff,configuration", fixture: pluginsConsoleFixture},
 	{name: "plugins-empty", demo: "testdata/plugins/demo.js", query: "view=empty", scenes: "plugins", fixture: pluginsConsoleFixture},
 	{name: "plugins-host", demo: "testdata/plugins/demo.js", query: "view=host", scenes: "plugins", fixture: pluginsConsoleFixture},
+	{name: "plugins-held", demo: "testdata/plugins/demo.js", query: "view=held", scenes: "plugins,overview", fixture: pluginsConsoleFixture},
+	{name: "settings-review", demo: "testdata/settings/demo.js", query: "view=review", scenes: "settings", fixture: settingsConsoleFixture},
 	{name: "settings", demo: "testdata/settings/demo.js", scenes: "settings,providers,autonomy", fixture: settingsConsoleFixture},
 	{name: "harnesses", demo: "testdata/harnesses/demo.js", scenes: "harnesses", fixture: harnessesConsoleFixture},
 	{name: "harnesses-empty", demo: "testdata/harnesses/demo.js", query: "view=empty", scenes: "harnesses", fixture: harnessesConsoleFixture},

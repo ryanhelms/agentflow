@@ -184,7 +184,10 @@
     check(!filters.hasAttribute("action") && !filters.hasAttribute("method") && !filters.hasAttribute("target") && fields.every(node => !node.name && !node.hasAttribute("form"))
       && !page.querySelector("button:not([type=button]), input[type=submit], input[type=image], [formaction], button[form]"),"a form or a control of the page can submit");
     check(![...page.querySelectorAll("button")].some(node => /^(start|run|resume|delete|remove)\b|new session/i.test(node.textContent)),"the page has a control that starts, runs, resumes or deletes");
-    const address = location.href, requests = performance.getEntriesByType("resource").length;
+    // Only the page's own requests count. A request of this test to the fixture, or the event stream connecting
+    // again, can finish during the wait below and is no request of the filters (that made this check flaky).
+    const made = () => performance.getEntriesByType("resource").filter(item => !item.name.includes("/fixture/") && !item.name.includes("/api/events")).map(item => item.name);
+    const address = location.href, requests = made().length;
     for (const node of fields.filter(node => node.tagName === "SELECT")) {
       node.selectedIndex = node.options.length - 1;
       node.dispatchEvent(new Event("change",{bubbles:true}));
@@ -196,7 +199,7 @@
     byID("ai-history-reset").click();
     await new Promise(resolve => setTimeout(resolve,700));
     byID("live-announcer").textContent = "";
-    check(location.href === address && performance.getEntriesByType("resource").length === requests && (await sent()).length === 0,"operating the filters changed the address or made a request");
+    check(location.href === address && made().length === requests && (await sent()).length === 0,"operating the filters changed the address or made a request: " + location.href + " | " + made().slice(requests).join(" "));
 
     // Sessions that arrive live are announced, the waiting requests first.
     await post("emit",snapshot(3,[entry(state([running(),finished,failed]))]));

@@ -551,6 +551,8 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 /* A request's values are shown whole, however long: the card grows, and nothing in a value is clipped or scrolls on its own. */
 #page-ai .ai-ask .ai-exact { max-height: none; overflow: visible; }
 .ai-ask-count { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+/* What is still below the edge of a change's box, under the box. */
+.ai-ask-more { margin-top: var(--s-1); padding: var(--s-1) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* A hidden character the session host wrote out as <U+XXXX>: a mark, never ordinary text. It does not break across lines. */
 .ai-mark { display: inline-block; margin: 0 .1em; padding: 0 .3em; border: var(--keyline) solid var(--warn); border-radius: 2px; color: var(--text); background: var(--warn-bg); font: 700 .86em/1.35 var(--mono); white-space: nowrap; text-decoration: underline wavy var(--warn); text-underline-offset: .2em; }
 .ai-ask-odd .ai-mark { text-decoration: none; }

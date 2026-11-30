@@ -190,6 +190,37 @@
     check(![...byID("approval-recent").children].some(node => !node.querySelector("[data-part=plugin]").hidden),"an answered approval still shows the command");
     await until(() => !document.querySelector("#page-plugins .live-changed"),"a highlight did not fade");
 
+    // daemon_restarted (#288, R40): the daemon restarted after the plugin asked, so approving runs nothing. The card and the
+    // Approvals panel say so, call the command what it is, and stop counting the request as waiting.
+    const goneAsk = {...asked,daemon_restarted:true};
+    await post("emit",delta(26,"approval.requested",[entry("approvals",{open:[goneAsk,agent],recent:[]})]));
+    await until(() => !asks.hidden && asks.querySelector(".pg-approval-gone"),"a restarted approval did not reach its card");
+    const lostCard = asks.querySelector(".pg-approval-list > li");
+    check(lostCard.dataset.state === "restarted" && lostCard.querySelector(".pg-approval-gone").textContent.includes("Approving it runs nothing") && lostCard.querySelector("button").getAttribute("aria-label") === "Copy the command: agentflow plugin approve " + opID
+      && P.pluginApprovals({open:[goneAsk]})[0].restarted === true && P.pluginApprovals({open:[asked]})[0].restarted === false,"the card does not say that the daemon restarted: " + lostCard.textContent);
+    const lostPanel = [...byID("approval-open").children].find(node => !node.querySelector("[data-part=plugin]").hidden);
+    check(lostPanel.querySelector('[data-fact="status"]').textContent === "Daemon restarted" && lostPanel.querySelector("[data-part=plugin]").textContent.includes("Approving it runs nothing")
+      && byID("approval-count").textContent === "1 waiting","the Approvals panel does not say that the daemon restarted: " + lostPanel.textContent + " | " + byID("approval-count").textContent);
+    check(!said().includes("waits for your approval"),"a restarted request was announced as waiting: " + said());
+    await post("emit",delta(27,"approval.resolved",[entry("approvals",{open:[agent],recent:[]})]));
+    await until(() => asks.hidden,"the restarted approval stayed on the card");
+
+    // held (#288, D7): the personal config.yml cannot be read. A notice says so in Agentflow's words; what Agentflow reported,
+    // which can quote the file, is data in a box of its own; and no card guesses whether a plugin is enabled.
+    const heldText = "the personal config.yml cannot be read, so no plugin starts and every plugin write is held until it can: yaml: line 3: <b>mapping</b> values are not allowed in this context";
+    byID("live-announcer").textContent = "";
+    await post("emit",delta(28,"config.layer.changed",[entry("plugins",plugins(base().map(item => ({...item,enabled:false})),{held:heldText}))]));
+    await until(() => !byID("plugins-held").hidden,"the held notice did not show");
+    check(byID("plugins-held-title").textContent.startsWith("Your personal config.yml cannot be read.") && byID("plugins-held-reason").textContent === heldText && !byID("plugins-held").querySelector("b")
+      && byID("plugins-held-reason").localName === "pre" && getComputedStyle(byID("plugins-held-reason")).borderTopStyle === "dashed" && byID("plugins-held").getAttribute("aria-labelledby") === "plugins-held-title","the held notice is wrong: " + byID("plugins-held").textContent);
+    check(shows("ci-notify","enabled") === "On or off: not known" && shows("friday-freeze","enabled") === "On or off: not known","a card guesses whether its plugin is enabled: " + shows("ci-notify","enabled"));
+    await until(() => said().includes("Your personal config.yml cannot be read"),"the held state was not announced: " + said());
+    await post("emit",delta(29,"config.layer.changed",[entry("plugins",plugins(base()))]));
+    await until(() => byID("plugins-held").hidden && shows("ci-notify","enabled") === "Enabled","the held notice stayed");
+    await until(() => said().includes("can be read again"),"the end of the held state was not announced: " + said());
+    await until(() => !document.querySelector("#page-plugins .live-changed"),"a highlight did not fade");
+    byID("live-announcer").textContent = "";
+
     // A live change: the card stays, focus stays, the changed values are highlighted and announced.
     const kept = card("timeline-notes"), untouched = card("ci-notify");
     const focus = kept.querySelector("[data-part=settings]");

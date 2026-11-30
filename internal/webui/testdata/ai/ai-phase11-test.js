@@ -101,6 +101,37 @@
     await emulate(1440);
     await until(() => innerWidth === 1440,"the window did not go back to 1440 pixels");
 
+    // Wave 3: a write whose change is longer than its box. Allow once waits until the reader scrolled the change to
+    // its end, the line under the box counts what is still below, and nothing of the change is cut or hidden.
+    const before = Array.from({length:60},(_, n) => "old line " + n).join("\n"), after = Array.from({length:60},(_, n) => "new line " + n).join("\n");
+    const long = {id:"ask_" + "1".repeat(16),kind:"fs_write",title:"Rewrite the notes",paths:["notes.md"],diff:{path:"notes.md",old_text:before,new_text:after},reason:"always",can_allow:true,expires_at:at(280000),fingerprint:"a".repeat(64)};
+    const short = {...long,id:"ask_" + "2".repeat(16),paths:["short.md"],diff:{path:"short.md",old_text:"a\n",new_text:"b\n"},fingerprint:"b".repeat(64)};
+    await post("emit",delta(31,"ai.session.ask",[entry(state([session({state:"waiting",asks:[long,short]})]))]));
+    await until(() => byID("ai-ask-list").children.length === 2,"the requests did not show");
+    const [longCard, shortCard] = [...byID("ai-ask-list").children];
+    const allow = card => card.querySelector('.ai-ask-actions button[data-decision="allow"]'), reject = card => card.querySelector('.ai-ask-actions button[data-decision="reject"]');
+    const box = longCard.querySelector(".ai-ask-diff"), more = longCard.querySelector(".ai-ask-more");
+    await until(() => !reject(longCard).hasAttribute("aria-disabled") && !allow(shortCard).hasAttribute("aria-disabled"),"the buttons never started to work");
+    check(box.scrollHeight > box.clientHeight && box.querySelectorAll(".ai-diff-row").length === 120 && box.tabIndex === 0,"the long change is cut, or its box does not scroll or take focus");
+    check(allow(longCard).getAttribute("aria-disabled") === "true" && !more.hidden && /^\d+ more lines below\. Scroll the change to its end; Allow once works after that\.$/.test(more.textContent)
+      && shortCard.querySelector(".ai-ask-more").hidden,"Allow once works before the change was read to its end: " + more.textContent);
+    const first = Number(more.textContent.split(" ")[0]);
+    // A click before that sends nothing and says why.
+    allow(longCard).click();
+    await until(() => said().includes("Read the change to its end first"),"an early Allow once is not explained: " + said());
+    check((await sent()).filter(request => request.route === "respond").length === 0,"an early Allow once was sent");
+    // Scrolling part of the way counts down; the end turns Allow once on, and it stays on when the reader scrolls back.
+    box.scrollTop = Math.floor((box.scrollHeight - box.clientHeight) / 2);
+    await until(() => Number(more.textContent.split(" ")[0]) < first && !more.hidden,"the count of lines below does not follow the scroll: " + more.textContent);
+    check(allow(longCard).getAttribute("aria-disabled") === "true","Allow once works half way down");
+    box.scrollTop = box.scrollHeight;
+    await until(() => more.hidden && !allow(longCard).hasAttribute("aria-disabled"),"Allow once does not work at the end of the change");
+    box.scrollTop = 0;
+    await new Promise(resolve => setTimeout(resolve,100));
+    check(more.hidden && !allow(longCard).hasAttribute("aria-disabled"),"scrolling back took Allow once away");
+    await post("emit",delta(32,"ai.session.output",[entry(state([session()]))]));
+    await until(() => byID("ai-ask-list").children.length === 0,"the requests did not go away");
+
     // P9.4: a cancel that was sent and stopped nothing can be sent again.
     byID("ai-cancel-open").click();
     byID("ai-cancel-yes").click();
@@ -114,7 +145,7 @@
     byID("ai-cancel-yes").click();
     await until(async () => (await sent()).filter(request => request.route === "cancel").length === 2,"the second cancel was not sent");
     // A session that ended offers nothing.
-    await post("emit",delta(4,"ai.session.ended",[entry(state([session({state:"ended",code:"cancelled",ended_at:at(0)})]))]));
+    await post("emit",delta(40,"ai.session.ended",[entry(state([session({state:"ended",code:"cancelled",ended_at:at(0)})]))]));
     await until(() => byID("ai-cancel").hidden,"an ended session still offers Cancel");
   } catch (error) {
     result = error.stack || error.message;

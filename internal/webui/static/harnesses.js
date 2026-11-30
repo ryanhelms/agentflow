@@ -197,6 +197,8 @@
       case "incompatible":
         if (harness.code === "protocol_version") return "It speaks another version of ACP. Agentflow needs version 1.";
         if (harness.code === "version_too_old") return "This version is too old for Agentflow.";
+        // R37: a registry name that other programs share, and the program found did not prove it is this harness.
+        if (harness.code === "ambiguous_name") return "Its command is a common program name, and the program found there did not report this harness's version. Agentflow does not start it. If it is this harness, name its file in a harness override on the Settings page.";
         return "It did not answer like an ACP agent.";
       case "unknown": return "Agentflow reported a state this console does not know.";
     }
@@ -914,7 +916,8 @@
       }
       for (const gone of old.values()) out.push("Harness " + gone.name + " is no longer found");
       if (before.probing.length && !after.probing.length) out.push("Probe finished");
-      if (before.detector && !after.detector) out.push("Harness detection stopped");
+      // Said first: with three or more other changes it would be folded into "and N more changes".
+      if (before.detector && !after.detector) out.unshift("Harness detection stopped");
       return out;
     }
 

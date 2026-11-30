@@ -404,6 +404,20 @@
     await until(() => !card("codex-acp"),"the page did not follow the stream while closed");
     await pause(100);
     check(said() === before,"a change was announced while the page was closed: " + said());
+
+    // Wave 3: ambiguous_name (#287, R37) has its own sentence, and "Harness detection stopped" is said first,
+    // not folded into "and N more changes".
+    location.hash = "#harnesses";
+    await until(() => !byID("page-harnesses").hidden,"the Harnesses page did not reopen");
+    const shared = harness("goose",{name:"goose",state:"incompatible",code:"ambiguous_name",version:"0.9",registry_version:"1.14.0",fix:undefined});
+    await post("emit",snapshot(15,[entry(state([gemini,claude,codex,shared]))]));
+    await until(() => Boolean(card("goose")) && Boolean(card("claude-acp")),"the harnesses did not come back");
+    check(part("goose","fix").querySelector(".hn-fix-text").textContent.startsWith("Its command is a common program name") && part("goose","fix").textContent.includes("Agentflow does not start it")
+      && shows("goose","status") === "Incompatible","ambiguous_name has no text of its own: " + part("goose","fix").textContent);
+    byID("live-announcer").textContent = "";
+    await post("emit",delta(16,"config.layer.changed",[entry({detector:false,registry,auto_probe:true,harnesses:[],checked_at:""})]));
+    await until(() => said() !== "","the stopped detection was not announced");
+    check(said().startsWith("Harness detection stopped. ") && said().endsWith("and 2 more changes."),"\"Harness detection stopped\" is folded away: " + said());
   } catch (error) {
     result = error.stack || error.message;
   }

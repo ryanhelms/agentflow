@@ -896,7 +896,22 @@
         pre.append(line);
       }
       const count = element("p", !diff.before && !diff.after ? "The file is empty, before and after." : !added && !removed ? "No line changes." : plural(added, "line") + " put in, " + plural(removed, "line") + " taken out.", "ai-ask-count");
-      return [count, pre];
+      // How much of the change is below the box's edge. Filled by unreadChange() once the box is laid out.
+      const more = element("p", "", "ai-ask-more");
+      more.hidden = true;
+      return [count, pre, more];
+    }
+    // A change longer than its box scrolls. Allow once waits until the reader has scrolled it to its end, and
+    // the line under the box says how many lines are still below: nothing of what they allow stays unseen.
+    // Returns the lines still below; 0 once the end was reached, or when the whole change fits.
+    function unreadChange(card) {
+      const box = card.querySelector(".ai-ask-diff");
+      if (!box || card.changeRead) return 0;
+      // A box that is not laid out (its page is closed) was not read.
+      if (!box.clientHeight) return -1;
+      const edge = box.scrollTop + box.clientHeight;
+      if (box.scrollHeight - edge < 4) { card.changeRead = true; return 0; }
+      return Math.max(1, [...box.children].filter(row => row.offsetTop - box.offsetTop >= edge - 1).length);
     }
 
     function buildCard(item, ask) {
@@ -946,7 +961,12 @@
         if (ask.program) facts.append(term("Program it starts", exactly(ask.program)));
         if (ask.paths.length) facts.append(term(ask.paths.length === 1 ? "File" : "Files", pathList(ask)));
         // A change that arrived without its new text is not drawn: it would read as "nothing changes".
-        if (ask.kind === "fs_write" && ask.diff && ask.blocked !== "nodiff") facts.append(term("Change", ...change(ask)));
+        if (ask.kind === "fs_write" && ask.diff && ask.blocked !== "nodiff") {
+          const parts = change(ask);
+          // Scrolling the change is reading it: the line under the box and Allow once follow at once.
+          parts[1].addEventListener("scroll", () => renderCards(), {passive: true});
+          facts.append(term("Change", ...parts));
+        }
         if (ask.kind === "terminal" || ask.cwd) facts.append(term("Runs in", ask.cwd ? exactly(ask.cwd) : "the worktree's top folder"));
         if (ask.env.length) {
           facts.append(term("Sets variables", element("p", "Set by the harness, for this command. Agentflow passes each value on as it is, and a value can change what the command runs.", "ai-ask-set"), variables(ask)));
@@ -1003,6 +1023,7 @@
       settle();
       if (now() < card.armed) { options.announce("The buttons just appeared or moved. Read the request, then answer."); return; }
       if (decision === "allow" && !ask.canAllow) return;
+      if (decision === "allow" && unreadChange(card)) { options.announce("Read the change to its end first. Scroll the box under Change, then allow."); return; }
       card.pending = decision;
       card.failure = "";
       card.sent = now();
@@ -1051,9 +1072,15 @@
         status.dataset.state = card.failure && !card.pending ? "bad" : "";
         card.querySelector('[data-part="offline"]').hidden = live.state !== "offline";
         const off = expired || Boolean(card.pending) || waiting;
+        // The part of a write's change that is still below the edge of its box.
+        const below = unreadChange(card), more = card.querySelector(".ai-ask-more");
+        if (more) {
+          put(more, below > 0 ? plural(below, "more line") + " below. Scroll the change to its end; Allow once works after that." : "");
+          more.hidden = !more.textContent;
+        }
         for (const button of card.querySelectorAll(".ai-ask-actions button")) {
           // A button that waits stays in the tab order; pressing it says why.
-          if (off) button.setAttribute("aria-disabled", "true");
+          if (off || (below && button.dataset.decision === "allow")) button.setAttribute("aria-disabled", "true");
           else button.removeAttribute("aria-disabled");
         }
       }

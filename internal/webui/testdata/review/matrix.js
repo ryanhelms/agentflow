@@ -16,7 +16,7 @@
   try {
     const end = Date.now() + 15000;
     while (document.documentElement.dataset.demo !== "ready") {
-      if (Date.now() > end) throw new Error("the demo never filled the page");
+      if (Date.now() > end) throw new Error("the demo never filled the page" + (document.documentElement.dataset.demoStep ? " (it stopped at: " + document.documentElement.dataset.demoStep + ")" : ""));
       await wait(20);
     }
     for (const scheme of ["light","dark","forced"]) {
