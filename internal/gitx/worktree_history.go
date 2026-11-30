@@ -1,6 +1,7 @@
 package gitx
 
 import (
+	"context"
 	"errors"
 	"io"
 	"io/fs"
@@ -30,13 +31,14 @@ const (
 // underscores (ORIG_HEAD, MERGE_HEAD, CHERRY_PICK_HEAD, AUTO_MERGE, ...).
 var pseudorefRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 
-// historyDirs hold an operation's state in the admin folder; their files
-// name commits a rebase, cherry-pick or revert in progress still needs.
-var historyDirs = []string{"logs", "rebase-merge", "rebase-apply", "sequencer"}
+// operationDirs hold the state of a rebase, cherry-pick or revert in
+// progress. Their todo lists name commits by abbreviated names, which are
+// not read: a removal refuses while one exists.
+var operationDirs = []string{"rebase-merge", "rebase-apply", "sequencer"}
 
 // worktreeHistory returns, sorted and without repeats, every full commit
-// name in the worktree's admin folder's pseudorefs, reflogs and operation
-// state, and in the branch's reflog. The all-zero name a reflog starts
+// name in the worktree's admin folder's pseudorefs and reflogs, and in the
+// branch's reflog. A rebase, cherry-pick or revert in progress refuses. The all-zero name a reflog starts
 // with is left out. A link, pipe or folder where a file is expected, a
 // file over maxHistoryFile, or more than maxHistoryCommits names refuses.
 func worktreeHistory(admin, common, branch string) ([]string, error) {
@@ -57,10 +59,13 @@ func worktreeHistory(admin, common, branch string) ([]string, error) {
 			if err := historyFile(ar, name, admin, seen); err != nil {
 				return nil, err
 			}
-		case slices.Contains(historyDirs, name):
+		case name == "logs":
 			if err := historyTree(ar, name, admin, seen); err != nil {
 				return nil, err
 			}
+		case slices.Contains(operationDirs, name):
+			return nil, &SafeRefusal{Code: CodeChanged, Message: "A rebase, cherry-pick or revert is in progress in the worktree (" + shownPath(admin, name) +
+				"), and the commits it still needs are not all listed. Finish or abort it in the worktree (git rebase --abort, git cherry-pick --abort or git revert --abort), then discard again."}
 		}
 	}
 	cr, err := os.OpenRoot(common)
@@ -151,3 +156,31 @@ func historyRefusal(msg string) error {
 
 // shownPath is rel below base, for a message.
 func shownPath(base, rel string) string { return Visible(filepath.Join(base, filepath.FromSlash(rel))) }
+
+// commitsOf keeps the names in list that are commits or tags in the
+// repository at top, with one cat-file --batch-check on standard input. A
+// missing name, a tree or a blob holds no commit to lose.
+func commitsOf(ctx context.Context, top string, list []string) ([]string, error) {
+	if len(list) == 0 {
+		return list, nil
+	}
+	out, err := safeGitInput(ctx, top, strings.Join(list, "\n")+"\n", "cat-file", "--batch-check")
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(lines) != len(list) {
+		return nil, &SafeRefusal{Code: CodeChanged, Message: "git cat-file gave an unexpected answer for the worktree's reflogs and pseudorefs, so nothing is removed."}
+	}
+	kept := list[:0:0]
+	for i, l := range lines {
+		f := strings.Fields(l)
+		if len(f) < 2 || f[0] != list[i] {
+			return nil, &SafeRefusal{Code: CodeChanged, Message: "git cat-file gave an unexpected answer for " + Visible(list[i]) + ", so nothing is removed."}
+		}
+		if f[1] == "commit" || f[1] == "tag" {
+			kept = append(kept, list[i])
+		}
+	}
+	return kept, nil
+}

@@ -81,9 +81,12 @@ func (s *Service) now() time.Time {
 
 // layer is one layer file as read now.
 type layer struct {
-	Layer    config.FieldLayer
-	Path     string // display path
-	abs      string
+	Layer config.FieldLayer
+	Path  string // display path
+	abs   string
+	// dir is the folder that held the file when it was read: a write goes
+	// into that folder only (writeIn), never into one swapped in since.
+	dir      os.FileInfo
 	Content  string
 	Exists   bool
 	Revision string
@@ -159,19 +162,19 @@ func readPersonal(path string) (layer, error) {
 	if err == nil && info.Mode()&os.ModeSymlink != 0 {
 		target, err := filepath.EvalSymlinks(path)
 		if err != nil {
-			return layer{Layer: config.FieldPersonal, Path: PersonalFile, abs: path, Revision: RevisionAbsent},
+			return layer{Layer: config.FieldPersonal, Path: PersonalFile, abs: path, dir: folderOf(path), Revision: RevisionAbsent},
 				fmt.Errorf("%s is a link to a file that does not exist", PersonalFile)
 		}
 		ti, err := os.Stat(target)
 		if err != nil || !ti.Mode().IsRegular() || !ownedByCurrentUser(ti) {
-			return layer{Layer: config.FieldPersonal, Path: PersonalFile, abs: path, Revision: RevisionAbsent},
+			return layer{Layer: config.FieldPersonal, Path: PersonalFile, abs: path, dir: folderOf(path), Revision: RevisionAbsent},
 				fmt.Errorf("%s links to a file that is not a regular file owned by you", PersonalFile)
 		}
 		path = target
 	}
 	l, err := readLayer(config.FieldPersonal, PersonalFile, path)
 	if err != nil {
-		l = layer{Layer: config.FieldPersonal, Path: PersonalFile, abs: path, Revision: RevisionAbsent}
+		l = layer{Layer: config.FieldPersonal, Path: PersonalFile, abs: path, dir: folderOf(path), Revision: RevisionAbsent}
 	}
 	return l, err
 }
@@ -179,7 +182,7 @@ func readPersonal(path string) (layer, error) {
 // readLayer reads a layer file: a regular file, not a link, at most
 // MaxLayerBytes.
 func readLayer(l config.FieldLayer, display, path string) (layer, error) {
-	out := layer{Layer: l, Path: display, abs: path, Revision: RevisionAbsent}
+	out := layer{Layer: l, Path: display, abs: path, dir: folderOf(path), Revision: RevisionAbsent}
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return out, nil
