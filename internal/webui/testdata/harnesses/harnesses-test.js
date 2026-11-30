@@ -58,6 +58,9 @@
   const shows = (key, name) => { const node = fact(key,name); return node && !node.hidden ? node.textContent : ""; };
   const part = (key, name) => card(key).querySelector('[data-part="' + name + '"]');
   const commands = node => [...node.querySelectorAll(".hn-command code")].map(code => code.textContent);
+  // The console writes announcements in the next animation frame and joins those
+  // still waiting for it, while the cards change at once. Wait for each one
+  // before causing the next, even where the cards already show the change.
   const said = () => byID("live-announcer").textContent;
   const label = () => byID("stream-label").textContent;
   const visible = node => getComputedStyle(node).display !== "none";
@@ -227,6 +230,7 @@
     const refused = (await sent("probe"));
     check(refused.length === 1 && refused[0].body === "{}" && refused[0].console === "console" && refused[0].content_type === "application/json","probing every harness does not send {}: " + JSON.stringify(refused));
     check(byID("harnesses-probe-error").textContent === "The probe did not start. This console probed less than a minute ago." && !probeAll.hasAttribute("aria-disabled") && byID("harnesses-probe-status").textContent === "","the refusal is not shown, or the button stays blocked");
+    await until(() => said() === "The probe did not start. This console probed less than a minute ago.","the refusal is not announced: " + said());
     await answer("probe","0");
 
     // Probe one card: the request names it, and every probe button waits for the next minute.
@@ -242,6 +246,7 @@
     check(part("gemini","probe-status").textContent === "Probe requested. The results arrive here." && part("gemini","probe").getAttribute("aria-describedby") === part("gemini","probe-status").id && visible(part("gemini","probe-status")),"a waiting card button gives no reason");
     probeAll.click();
     part("gemini","probe").click();
+    await until(() => said().startsWith("Probe requested. The results"),"a waiting probe button does not say why it waits: " + said());
     await pause(200);
     check((await sent("probe")).length === 2 && said().startsWith("Probe requested. The results"),"a waiting probe button sent a request, or did not say why it waits: " + said());
 
@@ -283,6 +288,7 @@
     check(byID("harnesses-skipped-list").textContent === "<b>dir</b> <i>why</i>" && byID("harnesses-problem-list").textContent === "<i>id</i> from <b>layer</b> <img src=z> ok_code","hostile header text is not shown as it is");
     check(pictures().length === 0,"the page loaded an image: " + pictures().join());
     check(part("gemini","methods").open && card("gemini").querySelector(".hn-about").open,"an update closed a details element the reader opened");
+    await until(() => said() === "Harness creds found: ready. Harness <img src=x onerror=alert(1)> found: incompatible.","the hostile state is not announced: " + said());
 
     // A harness that goes away takes its card; focus moves to the page title.
     part("opencode","probe").focus();
@@ -328,17 +334,20 @@
     check(shows("trusted-agent","status") === "Ready" && part("trusted-agent","fix").hidden && part("trusted-agent","launch").textContent === "Probe now runs trusted --version for its version, then trusted acp."
       && part("trusted-agent","launch").compareDocumentPosition(part("trusted-agent","probe")) & Node.DOCUMENT_POSITION_FOLLOWING && !card("gemini").querySelector('[data-part="launch"]'),"a ready plugin harness offers Probe now without what it runs");
     check(byID("harnesses-auto").dataset.state === "off" && byID("harnesses-auto-detail").textContent.includes("only looks at files") && byID("harnesses-auto").classList.contains("live-changed"),"the automatic probes change is not shown");
+    await until(() => said() === "Harness waiting found: not probed. Harness Acme found: not probed. Harness Quiet found: not probed. and 1 more change.","the new harnesses are not announced: " + said());
 
     // Everything ready: the other group says that nothing needs attention.
     await post("emit",delta(9,"harness.changed",[entry(state([gemini,claude]))]));
     await until(() => keys("ready") === "gemini,claude-acp" && keys("attention") === "","the groups did not shrink");
     check(!byID("harnesses-attention-none").hidden && byID("harnesses-attention-list").hidden && byID("harnesses-attention-count").textContent === "" && byID("harnesses-summary").textContent.startsWith("2 harnesses found · 2 ready. "),"an empty group is not explained");
+    await until(() => said() === "Harness Codex CLI is no longer found. Harness My agent is no longer found. Harness Cursor is no longer found. and 7 more changes.","the shrunk groups are not announced: " + said());
 
     // Nothing found: the empty state with the commands to copy.
     await post("emit",delta(10,"harness.removed",[entry(state([]))]));
     await until(() => !byID("harnesses-empty").hidden,"the empty state does not show");
     check(byID("harnesses-ready").hidden && byID("harnesses-attention").hidden && byID("harnesses-probe").parentNode.hidden && byID("harnesses-probe-hint").hidden && commands(byID("harnesses-empty")).join() === "agentflow ai harnesses --all,agentflow ai doctor"
       && byID("harnesses-empty-title").textContent === "No ACP harnesses found on your PATH" && byID("harnesses-summary").textContent.startsWith("Checked at "),"the empty state is wrong");
+    await until(() => said() === "Harness Gemini CLI is no longer found. Harness Claude Agent is no longer found.","the empty list is not announced: " + said());
 
     // A daemon without harness detection: a notice, no probe button and no check.
     await post("emit",delta(11,"config.layer.changed",[entry({detector:false,registry,auto_probe:true,harnesses:[],checked_at:""})]));
@@ -355,13 +364,16 @@
     // Offline: the last values stay and the page says they may be stale.
     await post("emit",delta(12,"harness.detected",[entry(state([gemini,codex]))]));
     await until(() => keys("ready") === "gemini" && keys("attention") === "codex-acp","the harnesses did not return");
+    await until(() => said() === "Harness Gemini CLI found: ready. Harness Codex CLI found: sign-in needed.","the returned harnesses are not announced: " + said());
     await post("status?code=503");
     await post("drop");
     await until(() => label() === "Offline" && !byID("harnesses-note").hidden,"the page does not say that it is offline");
     check(byID("harnesses-note").textContent.includes("not available") && Boolean(card("gemini")) && !byID("harnesses-body").hidden,"the offline page dropped its values: " + byID("harnesses-note").textContent);
+    await until(() => said() === "Live updates are offline. The overview shows the last loaded values.","going offline is not announced: " + said());
     await post("status?code=0");
     await post("emit",snapshot(13,[entry(state([gemini,codex]))]));
     await until(() => label() === "Live" && byID("harnesses-note").hidden,"the page did not come back");
+    await until(() => said() === "Live updates restored.","coming back is not announced: " + said());
 
     // Another page hides this one, and its changes are no longer announced.
     location.hash = "#overview";
