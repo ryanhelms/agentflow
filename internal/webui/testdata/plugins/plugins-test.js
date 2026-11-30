@@ -201,6 +201,8 @@
     const lostPanel = [...byID("approval-open").children].find(node => !node.querySelector("[data-part=plugin]").hidden);
     check(lostPanel.querySelector('[data-fact="status"]').textContent === "Daemon restarted" && lostPanel.querySelector("[data-part=plugin]").textContent.includes("Approving it runs nothing")
       && byID("approval-count").textContent === "1 waiting","the Approvals panel does not say that the daemon restarted: " + lostPanel.textContent + " | " + byID("approval-count").textContent);
+    // The announcer writes a frame later: give it that time before reading that nothing was said.
+    await pause(200);
     check(!said().includes("waits for your approval"),"a restarted request was announced as waiting: " + said());
     await post("emit",delta(27,"approval.resolved",[entry("approvals",{open:[agent],recent:[]})]));
     await until(() => asks.hidden,"the restarted approval stayed on the card");
@@ -214,6 +216,7 @@
     check(byID("plugins-held-title").textContent.startsWith("Your personal config.yml cannot be read.") && byID("plugins-held-reason").textContent === heldText && !byID("plugins-held").querySelector("b")
       && byID("plugins-held-reason").localName === "pre" && getComputedStyle(byID("plugins-held-reason")).borderTopStyle === "dashed" && byID("plugins-held").getAttribute("aria-labelledby") === "plugins-held-title","the held notice is wrong: " + byID("plugins-held").textContent);
     check(shows("ci-notify","enabled") === "On or off: not known" && shows("friday-freeze","enabled") === "On or off: not known","a card guesses whether its plugin is enabled: " + shows("ci-notify","enabled"));
+    check([...byID("plugins-list").querySelectorAll('[data-part="settings"]')].every(link => link.hidden || (link.textContent === "Open its settings" && !link.classList.contains("primary"))),"a card offers to enable a plugin while nobody knows whether it is enabled");
     await until(() => said().includes("Your personal config.yml cannot be read"),"the held state was not announced: " + said());
     await post("emit",delta(29,"config.layer.changed",[entry("plugins",plugins(base()))]));
     await until(() => byID("plugins-held").hidden && shows("ci-notify","enabled") === "Enabled","the held notice stayed");

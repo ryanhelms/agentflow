@@ -16,8 +16,9 @@ several pull requests. The table in "Status" says which part each one covers.
 | V.1, the operation-ID hint | fixed (#299) |
 | The UI items P8.5, P9.1 to P9.6, B.11, B.12, A.1, A.2 and #119.7, each with a browser-test assertion | fixed (the second pull request), listed under "The UI items" |
 | Findings of the design review of #299 | fixed or noted (the second pull request), listed under "From the design review of #299" |
-| The wave 3 items: the write-diff box, `held`, `daemon_restarted`, `ambiguous_name`, harness announcements, two test flakes | open: the last pull request, except the new-tab flake (changed here, E.4) |
-| A written design review of each page beyond the audit rules | open: the last pull request |
+| The wave 3 items: the write-diff box, `held`, `daemon_restarted`, `ambiguous_name`, harness announcements, two test flakes | fixed (the third pull request), listed under "The wave 3 items" |
+| A written design review of each page beyond the audit rules | done (the third pull request), under "Page by page" |
+| What is left | listed under "Deferred" |
 
 ## How the pages are checked
 
@@ -38,13 +39,14 @@ also be the one shown, with content, before it is audited.
 ### The rules
 
 The rules are in `internal/webui/testdata/review/audit.js`. They read what is shown at the
-time: a closed disclosure's content is not checked.
+time: a closed disclosure's content is not checked. While a modal dialog is open they read
+the dialog only, because the page behind it cannot be reached.
 
 | Rule | What fails | What the rule leaves out |
 | --- | --- | --- |
 | `name` | A shown control with no accessible name: no `aria-labelledby`, `aria-label`, label, text or `title`. A placeholder is not a name. | Whether the name is a good one. |
 | `live` | An element with `role="status"` or `role="log"`, shown or hidden, that does not also state `aria-live`. | An alert: it is assertive by its role, and stating `aria-live` too can make a screen reader say it twice. Whether a region that changes should be a live region: the review reads that page by page. |
-| `order` | A positive `tabindex`. A control that comes later in focus order but sits wholly above the one before it without being in a later column, or wholly left of it on the same line. | Controls scrolled out of their list. |
+| `order` | A positive `tabindex`. A control that comes later in focus order but sits wholly above the one before it without being in a later column, or wholly left of it on the same line. | Controls scrolled out of their list. Controls in a bar that sticks to the window's edge, whose place depends on the scroll position. |
 | `target` | A shown control smaller than 24 by 24 CSS pixels. A checkbox or radio button counts with its label. | A link inside a sentence, which WCAG 2.5.8 exempts. This is the one exemption from the contract's "at least 24 by 24". |
 | `contrast` | Text with less than 4.5:1 against the colour behind it, in light and dark. Large text gets no lower limit. | Forced colours, where the system sets the colours. Disabled controls. Text over a picture or gradient. Hover and focus states. |
 | `overflow` | A page wider than its window. | Boxes that scroll sideways on purpose, such as a command line. |
@@ -67,12 +69,12 @@ time: a closed disclosure's content is not checked.
 | Workspace picker | `testdata/review/picker-demo.js` | two worktrees, one with a right-to-left name; a browser the console does not remember |
 | Overview, with Approvals, Activity and Timeline | `testdata/plugins/demo.js`, `testdata/ai-history/demo.js` | a plugin's waiting approval, two pull requests, an issue, a commit and a refused hook, two operations with plugin notes, an operation with usage |
 | Configuration, Handoff | `testdata/plugins/demo.js` | the fixture checkout |
-| Settings, Providers, Autonomy | `testdata/settings/demo.js` | the fixture catalog |
-| Plugins | `testdata/plugins/demo.js` | four plugins; none; the host not running |
-| Harnesses | `testdata/harnesses/demo.js` | eight harnesses; none; automatic probes off |
+| Settings, Providers, Autonomy | `testdata/settings/demo.js` | the fixture catalog; one staged edit with "Review and save" open |
+| Plugins | `testdata/plugins/demo.js` | four plugins; none; the host not running; `config.yml` unreadable with a request the daemon's restart left behind |
+| Harnesses | `testdata/harnesses/demo.js` | nine harnesses, one with a shared program name; none; automatic probes off |
 | AI: sessions | `testdata/ai/demo.js`, `testdata/ai-turns/demo.js` | two open requests; an ended session; follow-up turns; a raised ceiling |
 | AI: drafts | `testdata/ai-draft/demo.js` | five features and four drafts; a draft started without a question |
-| AI: delegate and compare | `testdata/ai-delegate/demo.js` | four of each; one compare of four harnesses |
+| AI: delegate and compare | `testdata/ai-delegate/demo.js` | four of each and two invalid compare records; one compare of four harnesses |
 | AI: reports, history and usage | `testdata/ai-history/demo.js` | filled; empty |
 
 To look at a page yourself, set `AGENTFLOW_TEST_SCREENSHOTS` to a folder and run
@@ -176,6 +178,56 @@ Each item has an assertion in a browser test, named in the last column.
 | R.3 | Invalid compare: `outside_worktree_root` did not say what to do, a malformed code read as none, and the lead was heavy. | **fixed** |
 | R.4 | Plugins at 360 pixels: the approval command scrolled, so a person could approve what they had not read. | **fixed**: the command wraps. |
 | R.5 | `role="alert"` with `aria-live="assertive"` on the typed editor's error may be spoken twice. | **fixed**: the error states only its role, and the `live` rule leaves alerts out. |
-| R.6 | The Settings "Review and save" dialog is not audited. | **deferred** to the last pull request: the matrix needs a demo state with the dialog open. |
-| R.7 | The Timeline hint writes "agentflow" where the page writes "Agentflow". | **deferred** to the last pull request, with the written review of the Overview page. |
-| R.8 | The picker's heading sits close to the list. | **deferred** to the last pull request, with the written review of the picker. |
+| R.6 | The Settings "Review and save" dialog is not audited. | **fixed** (third pull request): the settings demo has a view with the dialog open, and the matrix audits it in all nine cells. No finding. |
+| R.7 | The Timeline hint writes "agentflow" where the page writes "Agentflow". | **fixed** (third pull request); `timeline-test.js` asserts it. |
+| R.8 | The picker's heading sits close to the list. | **fixed** (third pull request): more room between the heading, the line under it and the list. |
+
+## The wave 3 items
+
+| # | Finding | State |
+| --- | --- | --- |
+| W3.1 | A write's change scrolls in its box while **Allow once** works, so a person could allow lines they had not seen. | **fixed**: Allow once waits until the box was scrolled to its end, and a line under the box says how many lines are still below. A change that fits is not held back. Nothing is cut or hidden; the box takes focus, so the keyboard scrolls it. **Reject** never waits. `ai/ai-phase11-test.js` asserts it. |
+| W3.2 | The Plugins page did not show `held` (#288). | **fixed**: a notice in Agentflow's words; what Agentflow reported, which can quote `config.yml`, as data in a box of its own; no card says "Enabled" or "Turned off", and none offers "Enable in Settings". The state is announced first, when it begins and when it ends. `plugins/plugins-test.js` asserts it. |
+| W3.3 | Approvals did not show `daemon_restarted` (#288). | **fixed**: the plugin's card and the Approvals panel say that approving runs nothing, call the command what it is (it refuses and cancels the request), tag the row "Daemon restarted", and do not count the request as waiting. `plugins/plugins-test.js` asserts it. |
+| W3.4 | Harnesses had no text of its own for `ambiguous_name` (#287). | **fixed**; `harnesses/harnesses-test.js` asserts it. |
+| W3.5 | "Harness detection stopped" could be folded into "and N more changes". | **fixed**: it is said first. `harnesses/harnesses-test.js` asserts it. |
+| W3.6 | `TestAIBrowser`: "operating the filters changed the address or made a request" failed at times. | **changed, not reproduced**: the check counted every finished request of the tab, also the test's own requests to the fixture and the event stream connecting again. It now counts the page's other requests only and names any it finds. |
+| W3.7 | CI: `TestAIPhase11Browser` read an announcement in the step that saw the page change. | **fixed**: the announcer writes one frame later, so the test waits for the text. The same in `ai-route-confirm-test.js`. |
+
+## Page by page
+
+What a person sees, beyond the rules. Read from pictures of the review matrix (`AGENTFLOW_TEST_SCREENSHOTS`) at 360, 768 and 1440 pixels. The pictures looked at are named per page; the other cells were checked by the rules only.
+
+| Page | Looked at | Notes |
+| --- | --- | --- |
+| Reconnect screen | dark 768 | Two ways to open the console, each with one command and one Copy button. Nothing to change. |
+| Workspace picker | light and dark 360 | Was an unstyled list (W.1, W.2, R.1, R.8). Now one row per worktree; long paths wrap. |
+| Overview | light 1440, forced 360, light 360 with Activity | The checkout card, Needs attention, Approvals, Activity, Timeline and Provider roles keep one column at 360 pixels without a sideways scroll. A plugin's approve command wraps in the narrow panel. Nothing more to change. |
+| Activity and Approvals | light 360 | Each pull request and issue says its state in words beside the mark. Row titles were small targets (O.1). |
+| Timeline | light 1440 and 360 | The hint is long after V.1, but it is the only place that says where an ID can be found. Kept. |
+| Settings, Providers, Autonomy | light 1440; "Review and save" at light 1440 and dark 360 | Label, help, source and key on the left, the control on the right; one column on a phone. The dialog lists each change with its old and new value and names where it is saved. Nothing to change. |
+| Configuration | rules only | See "Deferred". |
+| Handoff | light 768 | One brief and one Copy button. Nothing to change. |
+| Plugins | light 360; `config.yml` unreadable at light 1440 | The risk notice comes first, then one card per plugin with state, what it adds, what it may do and counters. With `config.yml` unreadable a card offered "Enable in Settings" although nobody knew whether it was enabled: **fixed** (W3.2). |
+| Harnesses | dark 1440, light 360 | Cards are grouped Ready and Needs attention, and each fix stands above the sign-in details. The #119.7 items are fixed. |
+| AI: sessions | light 360 and dark 1440 with two open requests; light 1440 with follow-up turns | A request card states what Agentflow checked and what the agent claims in separate boxes. At 360 pixels Reject and Allow once stack with room between them, which keeps a thumb from hitting the wrong one. The stream now marks the agent's words (P9.1). |
+| AI: drafts | rules only for the list; the confirm step by its test | See P8.5. |
+| AI: delegate and compare | four runs at light 1440 | Four runs in one row are narrow (about 270 pixels each): paths and IDs wrap to three lines, and a diff scrolls sideways in its box. Readable; the glance table above carries the comparison. Kept. |
+| AI: reports, history, usage | empty state at light 768 | The Reports, History and Usage panels touched the panel above with no gap: **fixed**, every panel of the AI page keeps the same distance. |
+
+## Deferred
+
+Each with its reason, for the ledger.
+
+| Item | Reason |
+| --- | --- |
+| Forced colours in a real system palette (Windows High Contrast) | Chrome's emulation turns the media query on but does not repaint. It needs a person on Windows. |
+| A screen reader pass (B.11 and every page) | No screen reader can be run from a test. The rules check names, live regions and focus order only. |
+| P9.3: names inside sentences of the page, such as announcements | Many tests compare those sentences as plain text, and announcements are spoken, not drawn. Names that are their own element are isolated. |
+| P8.5: showing a part's text before Send | The console is not sent the text of the parts. It needs a projection or route change outside this lane. The page names where to read each part. |
+| #119.7: the lower-case "agentflow" in fix text at its source | The text is in `internal/harness/fix.go`, shared with the command line. The page capitalises it before a fixed list of verbs; a new verb would stay lower-case. |
+| Contrast of hover and focus states, disabled controls and text over gradients | The rule reads the page at rest. |
+| States that only a test file builds (for example a hostile harness, a failed save) | The matrix audits the demo states. Each such state is asserted in its page's own test, not at nine sizes. |
+| The Configuration page beyond the rules | Its editor (`document-editor.css`) uses older, hard-coded sizes instead of the tokens. It passes the rules; moving it to the tokens changes every measure of the page and wants its own review. |
+| The shared canceller's "Send the cancel again" on the delegate and compare views | The code is shared with the sessions page, where it is asserted. A test of its own would wait another 10 s in each view. |
+| E.4, W3.6: two CI flakes | Changed on a likely cause, never reproduced. If either returns, the new messages name the request or the step. |

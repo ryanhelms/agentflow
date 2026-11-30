@@ -785,7 +785,8 @@ span.ai-agent-data { display: inline-block; max-width: 100%; vertical-align: top
 .ai-delegate-jumps:not(:has(button:not([hidden]))) { display: none; }
 .ai-delegate-jumps-label { color: var(--text-muted); }
 .ai-delegate-jump-link { padding: 0; border: 0; color: var(--accent); background: none; font-size: var(--fs-sm); font-weight: 600; text-decoration: underline; text-underline-offset: .19em; font-variant-numeric: tabular-nums; }
-.ai-delegate, .ai-compare { margin-top: var(--s-5); }
+/* Every panel of the AI page keeps the same distance from the one before it (Reports, History and Usage touched). */
+.ai-delegate, .ai-compare, .ai-report, .ai-history, .ai-history-usage { margin-top: var(--s-5); }
 .ai-delegate-lead, .ai-compare-lead { max-width: 78ch; }
 .ai-delegate > .ai-summary, .ai-compare > .ai-summary { margin: var(--s-3) 0 0; }
 .ai-delegate-results, .ai-compare-results { margin-top: var(--s-4); padding-top: var(--s-4); border-top: var(--keyline) solid var(--border); }
@@ -961,7 +962,8 @@ details summary { padding-block: .2rem; }
 .hn-fix-link a { padding-block: .3rem; }
 a.row-title { padding-block: .12rem; }
 /* The worktree picker's list: one row per worktree, and the whole row is the link. */
-#worktrees { margin: var(--s-3) 0 0; padding: 0; list-style: none; }
+#worktrees { margin: var(--s-4) 0 0; padding: 0; list-style: none; }
+#picker-message { margin-top: var(--s-3); }
 #worktrees a { display: block; padding: .6rem 0; border-top: var(--keyline) solid var(--border); font: var(--fs-sm)/1.5 var(--mono); overflow-wrap: anywhere; }
 /* A path, a branch, an ID or a command is data: isolated, so right-to-left letters in it cannot reorder the text beside it (review P9.3). */
 code, .ai-row-path, .ai-row-branch { unicode-bidi: isolate; }

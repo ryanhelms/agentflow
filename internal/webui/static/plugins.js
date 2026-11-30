@@ -500,11 +500,12 @@
       const href = settingsRoute(plugin);
       link.hidden = !href;
       if (href) {
-        link.textContent = plugin.enabled ? "Open its settings" : "Enable in Settings";
+        // While config.yml cannot be read nobody knows whether the plugin is enabled: the link names the place, not an action.
+        link.textContent = plugin.enabled || current.held ? "Open its settings" : "Enable in Settings";
         link.setAttribute("href", href);
-        link.setAttribute("aria-label", (plugin.enabled ? "Open the settings of " : "Enable in Settings: ") + plugin.name);
-        link.classList.toggle("primary", !plugin.enabled);
-        link.classList.toggle("secondary", plugin.enabled);
+        link.setAttribute("aria-label", (plugin.enabled || current.held ? "Open the settings of " : "Enable in Settings: ") + plugin.name);
+        link.classList.toggle("primary", !plugin.enabled && !current.held);
+        link.classList.toggle("secondary", plugin.enabled || Boolean(current.held));
       }
       fact(card, "no-settings", href ? "" : "This plugin's ID is not valid, so it has no Settings group.");
 

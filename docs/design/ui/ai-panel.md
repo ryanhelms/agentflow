@@ -545,3 +545,5 @@ through its turns, or `?view=raised` for a ceiling a later turn raised.
 - A queued turn that never ran is a line of its own: "Never ran: Turn N was queued and never ran", with the reason.
 - **Cancel session**: 10 s after "Cancel sent" without a stop, the page offers **Send the cancel again**. It asks
   first, as the first cancel does. The delegate and compare views do the same.
+- **A write's change that is longer than its box**: Allow once waits until the box was scrolled to its end. A line under
+  the box counts the lines still below. A change that fits is not held back, and Reject never waits.

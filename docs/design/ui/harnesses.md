@@ -235,3 +235,5 @@ answers **Probe now**.
 - A problem row ends "Reason code CODE.".
 - Agentflow's fix text is shown with the product's name capitalised before a verb.
 - In forced colours a state mark keeps its fill and the harness icon its strokes.
+- `ambiguous_name` has its own sentence when Agentflow sends no fix text.
+- "Harness detection stopped" is said first, before the other changes of that moment.

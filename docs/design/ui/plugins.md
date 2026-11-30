@@ -168,3 +168,12 @@ AGENTFLOW_PLUGINS_DEMO=127.0.0.1:41734 go test ./internal/webui -run TestPlugins
 Then open `http://127.0.0.1:41734/w/first/`. Add `?view=empty` for no plugins or
 `?view=host` for a daemon without a plugin host. `testdata/plugins/demo.js` writes the
 frames.
+
+## Phase 11 changes
+
+- **`held`** (the personal `config.yml` cannot be read): a notice above the cards in Agentflow's words. What Agentflow
+  reported can quote the file, so it is shown as data in a box of its own. While it lasts, a card reads "On or off: not
+  known" and its link reads "Open its settings". The page announces the state first, when it begins and when it ends.
+- **`daemon_restarted`** on a plugin's request: the card and the Approvals panel say that approving runs nothing and that
+  the command refuses and cancels the request. The row's tag is "Daemon restarted", and the request is not counted as waiting.
+- A plugin's approve command wraps; it never scrolls sideways.
