@@ -374,8 +374,9 @@ Before you send, the manifest lists each part with its source and size, not its 
 To read a part's text first, read it at its source (your own `git diff` or the pull
 request, for example). In a command the console shows, a dashed underline marks a word
 that is one of the model's texts. Other words can carry the model's text too, so read
-the whole command before you run it. If a draft that is queued as a session's turn is
-dropped, the console says so at once: no draft is written.
+the whole command before you run it. If you send a draft from the console as a queued
+turn of a session and the session drops that turn, the console says so at once: no
+draft is written.
 
 Asking for the same draft again before you **Send** the first is refused
 `draft_pending`: send the waiting draft, or change the request. A changed request, or
