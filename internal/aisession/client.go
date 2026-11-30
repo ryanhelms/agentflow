@@ -793,9 +793,9 @@ func (h *host) ReleaseTerminal(ctx context.Context, p acp.TerminalRequest) error
 	if err != nil {
 		return err
 	}
-	h.terms.release(t.id)
+	h.terms.release(t.id) // kills the group while its leader runs
 	if t.cmd.Process != nil {
-		removeTerminalProc(h.terms.procs, t.cmd.Process.Pid)
+		releaseTerminalProc(h.terms.procs, t.cmd.Process.Pid)
 	}
 	h.recordTerminal(ctx, t)
 	return nil

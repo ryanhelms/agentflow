@@ -63,9 +63,39 @@ func addTerminalProc(path string, pid int) {
 
 var terminalProcsMu sync.Mutex
 
-// removeTerminalProc drops pid's entry from terminals.json once its
-// terminal is released or has exited (phase 11 P5.11), so a later reader
+// releaseTerminalProc ends a released terminal's group and drops its
+// entry (phase 11 P5.11). A group whose leader has exited is killed only as
+// a lost session's is: no process at the PID and a member still in the
+// recorded POSIX session. The entry goes only after that, so a later reader
 // never signals a PID the OS may since have given to someone else.
+func releaseTerminalProc(path string, pid int) {
+	if p, ok := terminalProcOf(path, pid); ok && validProcID(p.PID) && !processExists(p.PID) && validProcID(p.Sid) && groupInSession(p.PID, p.Sid) {
+		killGroup(p.PID)
+	}
+	removeTerminalProc(path, pid)
+}
+
+// terminalProcOf is pid's entry in terminals.json.
+func terminalProcOf(path string, pid int) (harnessProc, bool) {
+	terminalProcsMu.Lock()
+	defer terminalProcsMu.Unlock()
+	b, err := readGuarded(path, 1<<20)
+	if err != nil {
+		return harnessProc{}, false
+	}
+	var list []harnessProc
+	if json.Unmarshal(b, &list) != nil {
+		return harnessProc{}, false
+	}
+	for _, p := range list {
+		if p.PID == pid {
+			return p, true
+		}
+	}
+	return harnessProc{}, false
+}
+
+// removeTerminalProc drops pid's entry from terminals.json.
 func removeTerminalProc(path string, pid int) {
 	terminalProcsMu.Lock()
 	defer terminalProcsMu.Unlock()
@@ -105,8 +135,8 @@ func validProcID(n int) bool { return n > 1 && n <= math.MaxInt32 }
 //     its members is still in the terminal's recorded POSIX session. While
 //     any member lives the group's ID cannot be reused.
 //
-// Entries are dropped when a terminal is released or exits, so only the
-// terminals still running when the host was lost are listed here.
+// Entries are dropped only when a terminal is released, so a terminal
+// whose leader exited while its children run is still listed here.
 func killLostTerminals(path string) {
 	b, err := readGuarded(path, 1<<20)
 	if err != nil {

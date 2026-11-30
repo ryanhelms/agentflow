@@ -37,8 +37,10 @@ type terminals struct {
 	mu      sync.Mutex
 	byID    map[string]*terminal
 	started int
-	// procs is terminals.json: each terminal is listed while it runs
-	// and dropped once it has exited (phase 11 P5.11). "" lists none.
+	// procs is terminals.json: each terminal is listed from its start
+	// until it is released (phase 11 P5.11), so a reader that ends a lost
+	// session can still reach a group whose leader exited while its
+	// children run. "" lists none.
 	procs string
 }
 
@@ -95,9 +97,6 @@ func (ts *terminals) start(c *Command, env []string, limit uint64) (*terminal, e
 	}
 	go func() {
 		err := cmd.Wait()
-		if ts.procs != "" {
-			removeTerminalProc(ts.procs, pid)
-		}
 		st := &acp.TerminalExitStatus{}
 		if cmd.ProcessState != nil {
 			if ws, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
