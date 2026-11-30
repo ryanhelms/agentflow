@@ -139,7 +139,9 @@
     check(byID("ai-cancel-open").hidden,"Cancel can be sent twice at once");
     byID("live-announcer").textContent = "";
     await until(() => !byID("ai-cancel-open").hidden,"the page never offered to send the cancel again",14000);
-    check(byID("ai-cancel-open").textContent === "Send the cancel again" && byID("ai-cancel-status").textContent === "The session has not stopped yet. You can send the cancel again." && said().includes("has not stopped yet"),"the second cancel is not offered in words: " + byID("ai-cancel-status").textContent);
+    check(byID("ai-cancel-open").textContent === "Send the cancel again" && byID("ai-cancel-status").textContent === "The session has not stopped yet. You can send the cancel again.","the second cancel is not offered in words: " + byID("ai-cancel-open").textContent + " | " + byID("ai-cancel-status").textContent);
+    // The announcer writes a frame after the page changed, so the announcement is waited for, not read at once.
+    await until(() => said().includes("The session has not stopped yet. You can send the cancel again."),"the offer to send the cancel again was not announced: " + said());
     byID("ai-cancel-open").click();
     check(!byID("ai-cancel-confirm").hidden && document.activeElement === byID("ai-cancel-no"),"the second cancel does not ask first");
     byID("ai-cancel-yes").click();
