@@ -185,7 +185,7 @@ func Compose(l Layers) ([]Layered, []Problem) {
 		// harness ID is) whose ID a plugin or the registry defines too is
 		// left out, so it never merges over that definition.
 		if disabled[id] && byID[id] != nil {
-			add(SourcePersonal, id, harnessdef.CodeIDTaken, fmt.Sprintf("harness %q (%s): the override is turned off and its ID is also defined by %s, so that definition is used", id, SourcePersonal, strings.Join(byID[id].Sources, ", ")))
+			add(SourcePersonal, id, harnessdef.CodeIDTaken, fmt.Sprintf("harness %q (%s): the override is turned off and its ID is also defined by %s, so agentflow leaves the override out; the harness stays off while its ID is in ai.harnesses.disabled", id, SourcePersonal, strings.Join(byID[id].Sources, ", ")))
 			continue
 		}
 		apply(harnessdef.LayerPersonal, SourcePersonal, id, l.Personal[id], true)

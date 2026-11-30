@@ -10,7 +10,9 @@ import (
 
 // waitExited blocks until child pid has exited, without reaping it, and
 // reports whether it could. A kqueue NOTE_EXIT wakes it; a zombie check
-// every 200 ms covers a child that exited before the filter was added.
+// every 200 ms covers a child that exited before the filter was added. When
+// kqueue fails it returns false, and KillGroupOnExit then does nothing for
+// this child, as on systems without such a wait (exitwait_unix_other.go).
 func waitExited(pid int) bool {
 	kq, err := unix.Kqueue()
 	if err != nil {

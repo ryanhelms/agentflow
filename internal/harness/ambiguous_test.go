@@ -87,6 +87,21 @@ func TestAmbiguousNameExemptOnlyByThePerson(t *testing.T) {
 	}
 }
 
+// The name is compared as the launcher list compares it: without case, a
+// Windows extension or a version suffix.
+func TestAmbiguityNameForms(t *testing.T) {
+	for _, cmd := range []string{"goose", "nova.cmd", "Goose.BAT", "goose2", "cline-1.2", `C:\bin\CORTEX.EXE`, "muse_v3"} {
+		if !ambiguityOf(Layered{Definition: harnessdef.Definition{Command: cmd}}).Applies {
+			t.Errorf("%s: not checked", cmd)
+		}
+	}
+	for _, cmd := range []string{"goosey", "my-nova", "claude"} {
+		if ambiguityOf(Layered{Definition: harnessdef.Definition{Command: cmd}}).Applies {
+			t.Errorf("%s: checked", cmd)
+		}
+	}
+}
+
 func TestAmbiguityMatchRule(t *testing.T) {
 	a := ambiguity{Applies: true, Pinned: "1.61.1"}
 	zero := ambiguity{Applies: true, Pinned: "0.13.4"}

@@ -1,6 +1,6 @@
 package harness
 
-import "strings"
+import "github.com/ryanhelms/agentflow/internal/harness/harnessdef"
 
 // ambiguousNames are registry command names that are common words or the
 // names of unrelated programs (R37, #119.5). A program found under one of
@@ -28,12 +28,9 @@ type ambiguity struct {
 }
 
 func ambiguityOf(def Layered) ambiguity {
-	cmd := def.Definition.Command
-	if i := strings.LastIndexAny(cmd, `/\`); i >= 0 {
-		cmd = cmd[i+1:]
-	}
-	cmd = strings.TrimSuffix(strings.ToLower(cmd), ".exe")
-	if !ambiguousNames[cmd] || def.launch.command == SourcePersonal {
+	// The same name rule as the launcher list: no case, no Windows
+	// extension, no version suffix (goose2, cline-1.2, nova.cmd).
+	if !ambiguousNames[harnessdef.LauncherName(def.Definition.Command)] || def.launch.command == SourcePersonal {
 		return ambiguity{}
 	}
 	a := ambiguity{Applies: true}

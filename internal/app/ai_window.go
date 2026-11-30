@@ -1,6 +1,8 @@
 package app
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -23,15 +25,20 @@ var accountAgentflowHome = func() (string, error) {
 // home when home is another folder that exists: its approval_window, or
 // the default when it sets none (owner answer Q6: the account's stricter
 // settings win, as a session's account layer reads them). It is 0 when
-// there is no such home. A file there that does not load gives the
-// shortest window.
+// there is no such home. A failed account lookup, a home that cannot be
+// checked, or a file there that does not load gives the shortest window.
 func accountAIWindow(home string) time.Duration {
 	acct, err := accountAgentflowHome()
-	if err != nil || acct == "" || sameFolder(acct, home) {
+	switch {
+	case err != nil:
+		return config.MinApprovalWindow // the account could not be looked up
+	case acct == "" || sameFolder(acct, home):
 		return 0
 	}
-	if _, err := os.Stat(acct); err != nil {
+	if _, err := os.Stat(acct); errors.Is(err, fs.ErrNotExist) {
 		return 0
+	} else if err != nil {
+		return config.MinApprovalWindow
 	}
 	u, err := config.LoadUserAt(acct)
 	if err != nil {
