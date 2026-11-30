@@ -624,6 +624,10 @@ function renderRepository(name, flash = false) {
     // (docs/design/ui/ai-delegate.md, ai-compare.md).
     aiPage.delegations?.show(liveRepository.ai,flash);
     aiPage.compares?.show(liveRepository.ai,flash);
+    // The History and Usage views read the kept sessions and the usage rows of the same state
+    // (docs/design/ui/ai-history.md). They come last: History opens a session or a draft in the views above.
+    aiPage.history?.show(liveRepository.ai);
+    aiPage.usage?.show(liveRepository.ai);
   }
   else {
     panels.showApprovals(liveRepository.approvals,flash);

@@ -836,3 +836,44 @@ span.ico-plugin { width: .8rem; margin-inline: 0 .12rem; }
 @media (forced-colors: active) {
   .ai-compare-tests, .ai-compare-run, .ai-compare-table th, .ai-compare-table td, .ai-compare-files { border-color: CanvasText; }
 }
+
+/* The History and Usage views of the AI sessions page (docs/design/ui/ai-history.md). Tokens only: light and dark share these rules. */
+.ai-history-lead { max-width: 78ch; }
+.ai-history > .muted, .ai-history-usage > .ai-summary { margin-top: var(--s-3); }
+.ai-history-filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2) var(--s-3); margin-top: var(--s-4); }
+.ai-history-filters label { flex: 0 1 12rem; min-width: min(100%, 9rem); color: var(--text-muted); font-size: var(--fs-xs); }
+.ai-history-filters .ai-history-find { flex: 1 1 14rem; max-width: 24rem; }
+.ai-history-filters select, .ai-history-filters input { height: 2.15rem; padding: .34rem .5rem; color: var(--text); font-size: var(--fs-sm); }
+.ai-history-filters + .ai-hint { margin-top: var(--s-2); }
+.ai-history .ai-summary { margin: var(--s-3) 0; }
+.ai-history-results .ai-sessions > h3 { margin-bottom: var(--s-2); }
+.ai-history-results .ai-sessions { position: static; }
+#ai-history-more { margin-top: var(--s-3); }
+/* The start of a prompt in a row: one line, cut by the row's width. */
+.ai-history-row-prompt { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ai-history-item { min-width: 0; }
+.ai-history-item h3:focus-visible, #ai-history-title:focus-visible, #ai-history-usage-title:focus-visible { outline-offset: 2px; }
+.ai-history-item-body .ai-part > h4 { margin-bottom: var(--s-2); font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.ai-history-item-body .ai-part > .ai-delegate-step:first-of-type, .ai-history-item-body .ai-part > .ai-ask-fixed:first-of-type { margin-top: 0; }
+.ai-history-show { margin-top: var(--s-2); }
+.ai-history-prompt-text { max-height: 9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-history-facts { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--border); }
+.ai-history-facts code, .ai-history-item-body .ai-delegate-step code { overflow-wrap: anywhere; }
+.ai-history-search { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--border); }
+.ai-history-search > h3 { margin-bottom: var(--s-2); }
+.ai-history-search p { max-width: 78ch; }
+.ai-history-search .ai-command + p { margin-top: var(--s-3); }
+.ai-history-usage-body { margin-top: var(--s-3); overflow-x: auto; }
+.ai-history-usage-body:focus-visible { outline-offset: -2px; }
+/* Figures line up on the right, so a column of counts can be compared at a glance. */
+.ai-history-usage-table .ai-history-usage-figure { text-align: end; white-space: nowrap; }
+.ai-history-usage-table tfoot th, .ai-history-usage-table tfoot td { border-top: 2px solid var(--border-strong); background: var(--surface-2); font-weight: 650; }
+.ai-history-usage-amount { display: block; white-space: nowrap; }
+.ai-history-usage-amount + .ai-history-usage-amount { margin-top: .15rem; }
+.ai-history-usage-notes { max-width: 78ch; margin-top: var(--s-4); }
+@media (max-width: 38rem) {
+  .ai-history-filters label, .ai-history-filters .ai-history-find { flex-basis: 100%; max-width: none; }
+}
+@media (forced-colors: active) {
+  .ai-history-usage-table tfoot th, .ai-history-usage-table tfoot td { border-color: CanvasText; }
+}

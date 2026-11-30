@@ -732,6 +732,28 @@ a link.
 [Delegated-session view design](docs/design/ui/ai-delegate.md) ·
 [Compare view design](docs/design/ui/ai-compare.md)
 
+**History** and **Usage**, at the end of the same page, show what Agentflow kept and
+what the sessions used. Both update over the event stream and send nothing.
+
+- History lists this repository's ended sessions and drafts, newest first. You filter
+  them by kind, harness and how they ended, and **Find** looks through the ID, the
+  harness, the branch and the start of the prompt. It does not search what a session
+  said: the panel shows `agentflow ai history --grep "TEXT"` to copy. A session the
+  page still lists opens in the stream view; any other shows
+  `agentflow ai status SESSION` to copy.
+- The page resumes nothing and deletes nothing. A session that can be resumed shows
+  `agentflow ai resume SESSION "PROMPT"` to copy; any other says why it cannot.
+- Usage is a table for each feature and harness: the sessions, how many did not end
+  well, the time and the cost. Cost is what the harness reported, for each currency:
+  as reported, may count resumed sessions twice. Agentflow enforces no cost.
+- The Timeline shows, on the operation that started a session, how long it ran, its
+  context use (what the harness last reported of its context window, not tokens spent)
+  and its reported cost.
+
+A harness's name, a branch and a prompt are shown as plain text, and no address in them
+is a link.
+[History and usage views design](docs/design/ui/ai-history.md)
+
 The **Configuration** page edits the other registered files (provider
 definitions, release units, the flow map, task templates). Add and reorder
 list entries, edit maps by key, and choose supported values in its field
