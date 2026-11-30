@@ -1,0 +1,13 @@
+$ agentflow ai harnesses add <share>/bad.yml
+--- stdout
+This file chooses a program on your PATH and its arguments. agentflow will start it when it is probed or used.
+id: goose
+| {
+|   "command": "/bin/sh"
+| }
+id_taken id: a harness already has this ID; give the file a new one
+share_field credential_env: a shared file may not set a sign-in, credential or configuration variable field
+command command: must be a command name matching ^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$
+status: refused
+--- error
+not added: refused

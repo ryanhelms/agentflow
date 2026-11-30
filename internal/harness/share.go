@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 
@@ -79,8 +81,9 @@ func (f ShareFile) YAML() ([]byte, error) { return yaml.Marshal(f) }
 // at all: too large, not one strict YAML mapping, or with a key the format
 // does not have. The problems are what R23 refuses in a file that is the
 // format: an ID that taken says some layer defines (id_taken), a sign-in,
-// credential or configuration variable field (share_field), no command, and
-// the first problem harnessdef.Validate gives at the plugin layer for the
+// credential or configuration variable field (share_field), no command, a
+// name or base_name with a character a reader cannot see, and the first
+// problem harnessdef.Validate gives at the plugin layer for the
 // definition without the refused fields. A file with a problem must not be
 // added.
 func ParseShare(data []byte, taken func(id string) bool) (ShareFile, []ShareProblem, error) {
@@ -137,7 +140,48 @@ func ParseShare(data []byte, taken func(id string) bool) (ShareFile, []ShareProb
 	} else if err != nil {
 		return ShareFile{}, nil, err
 	}
+	for _, hidden := range hiddenNames(f.Name, f.BaseName, "may hold no hidden or non-printing character") {
+		if !slices.ContainsFunc(problems, func(p ShareProblem) bool { return p.Field == hidden.Field }) {
+			problems = append(problems, hidden)
+		}
+	}
 	return f, problems, nil
+}
+
+// hidden reports whether r shows as nothing, or as something it is not: a
+// character that is not graphic, a formatting character, a variation
+// selector or another one ignored by default, or a space other than U+0020.
+func hidden(r rune) bool {
+	return !unicode.IsGraphic(r) || unicode.Is(unicode.Zs, r) && r != ' ' ||
+		unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
+}
+
+// hiddenNames is a problem for each of name and base_name that holds a
+// hidden character: they are what a person reads to tell harnesses apart.
+func hiddenNames(name, baseName, message string) []ShareProblem {
+	var out []ShareProblem
+	for _, v := range []struct{ field, value string }{{"name", name}, {"base_name", baseName}} {
+		if strings.ContainsFunc(v.value, hidden) {
+			out = append(out, ShareProblem{Code: harnessdef.CodeName, Field: v.field, Message: message})
+		}
+	}
+	return out
+}
+
+// Exportable are the definitions detection composes for home, with no ID
+// left out, so one that is switched off is there too. As in detection,
+// personal overrides and plugin harnesses count only when home and its
+// config.yml pass the checks; the problems say why they do not.
+func Exportable(home string) ([]Layered, []Problem, error) {
+	d := New(Options{Home: home}).(*detector)
+	st, problems := d.settings()
+	if st.user != nil {
+		user := *st.user
+		user.AI.Harnesses.Disabled = nil
+		st.user = &user
+	}
+	defs, err := d.layers(st)
+	return defs, problems, err
 }
 
 // shareMapping is data as its one YAML mapping, with no anchor or alias.
@@ -179,8 +223,9 @@ func anchored(n *yaml.Node) bool {
 
 // Export is the shared file of the harness id with the layered definition d:
 // no sign-in field, and never an absolute command (ErrExportAbsolute, R24).
-// The warnings name the arguments that ParseShare would refuse, such as one
-// that names a file, a folder or a host.
+// The warnings name what ParseShare would refuse: a name with a hidden
+// character, and arguments such as one that names a file or a host. The
+// caller refuses an argument that holds a path or a credential.
 func Export(id string, d harnessdef.Definition) (ShareFile, []ShareProblem, error) {
 	if d.Command != "" && !harnessdef.ValidCommandName(d.Command) {
 		return ShareFile{}, nil, ErrExportAbsolute
@@ -190,7 +235,7 @@ func Export(id string, d harnessdef.Definition) (ShareFile, []ShareProblem, erro
 		VersionArgs: d.VersionArgs, NoVersion: d.NoVersion, BaseName: d.BaseName, BaseCommands: d.BaseCommands,
 		MinVersion: d.MinVersion,
 	}
-	var warnings []ShareProblem
+	warnings := hiddenNames(d.Name, d.BaseName, "holds a hidden or non-printing character, so ai harnesses add refuses this file")
 	for _, list := range []struct {
 		field string
 		args  []string
