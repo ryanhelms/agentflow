@@ -148,7 +148,11 @@ func TestNativeGitHubAutomaticCreate(t *testing.T) {
 			a.Cfg = cfg
 			a.Gate.Autonomy.Remote = config.Auto
 			f := &taskWriteFixture{
-				read: func(native.Call) (json.RawMessage, error) {
+				read: func(call native.Call) (json.RawMessage, error) {
+					if call.Arguments["minimal_output"] != false {
+						t.Error("repository lookup must request full output to verify write access")
+						return json.RawMessage(`{"items":[{"full_name":"example/widgets","id":55}]}`), nil
+					}
 					return json.RawMessage(`{"items":[{"full_name":"example/widgets",` + tc.metadata[1:] + `]}`), nil
 				},
 				write: func(native.Call) (json.RawMessage, error) {

@@ -157,7 +157,7 @@ func GitHubIssueRepository(scope string) (Read[GitHubIssueRepositoryAccess], err
 		capability: Capability{Kind: GitHub, Tool: "search_repositories"},
 		instance:   "github-issues",
 	}
-	call.args, err = json.Marshal(map[string]any{"query": query, "perPage": 20})
+	call.args, err = json.Marshal(map[string]any{"query": query, "perPage": 20, "minimal_output": false})
 	if err != nil {
 		return Read[GitHubIssueRepositoryAccess]{}, err
 	}
