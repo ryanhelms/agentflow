@@ -42,10 +42,10 @@ func TestPhase11TerminalCodeBeforeAToken(t *testing.T) {
 // characters and terminal sequences are marked, never dropped.
 func TestPhase11ChangedNamesMarkHiddenCharacters(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
-		{"AGENTS​.md", "AGENTS<U+200B>.md"},
-		{".claude/settings‮.json", ".claude/settings<U+202E>.json"},
+		{"AGENTS\u200b.md", "AGENTS<U+200B>.md"},
+		{".claude/settings\u202e.json", ".claude/settings<U+202E>.json"},
 		{".github/workflows/a\x1b[31m.yml", ".github/workflows/a<U+001B>[31m.yml"},
-		{"CLAUDE .md", "CLAUDE<U+00A0>.md"},
+		{"CLAUDE\u00a0.md", "CLAUDE<U+00A0>.md"},
 		{"a\tb", "a<U+0009>b"},
 		{"bad\xffbyte", "bad�byte"},
 		{"x/<U+202E>.md", "x/<U+003C>U+202E>.md"},
