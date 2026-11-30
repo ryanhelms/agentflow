@@ -1,0 +1,14 @@
+$ agentflow ai harnesses add --dry-run <share>/share.yml
+--- stdout
+This file chooses a program on your PATH and its arguments. agentflow will start it when it is probed or used.
+id: shared-one
+| {
+|   "name": "Shared",
+|   "command": "shared-acp",
+|   "args": [
+|     "--acp"
+|   ]
+| }
+set personal:ai.harnesses.overrides.shared-one = {"name":"Shared","command":"shared-acp","args":["--acp"]}
+set personal:ai.harnesses.disabled = ["kimi","shared-one"]
+status: preview

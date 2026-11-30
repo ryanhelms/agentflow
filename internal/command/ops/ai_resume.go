@@ -11,6 +11,7 @@ import (
 
 	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/app"
+	"github.com/ryanhelms/agentflow/internal/bus"
 	"github.com/ryanhelms/agentflow/internal/command"
 	"github.com/ryanhelms/agentflow/internal/policy"
 )
@@ -100,6 +101,7 @@ var aiResumeSpec = command.Spec[aiResumeIn, app.AIRunResult]{
 		ctx = aiRequester(ctx, a)
 		return a.AIResume(ctx, AIOptions(a), in.request(ctx))
 	},
+	Links: func(r app.AIRunResult) []bus.OpLink { return sessionLinks(r.Session) },
 }
 
 func runAIResume(ctx context.Context, call command.CLICall[aiResumeIn], in aiResumeIn) error {

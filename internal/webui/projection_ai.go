@@ -76,6 +76,7 @@ func (p *aiProjection) State(_ context.Context, key ProjectionKey) (json.RawMess
 		if h := aisession.StoreHome(o.Store); h != "" {
 			st.Delegations = aiDelegationsOf(o.Store, h, p.repo.common, osHome())
 			st.Compares = aiCompares(o.Store, h, p.repo.common, osHome())
+			st.Usage = aiUsageOf(h, p.repo.common, time.Now())
 		}
 	}
 	return json.Marshal(st)
@@ -124,6 +125,30 @@ func aiStateOf(o AIOptions, repo, home string) AIState {
 		}
 	}
 	return st
+}
+
+// ---- usage (phase 10B; ADR "Phase 10B usage") ----
+
+// aiUsageOf totals the sessions of the repository whose common git
+// directory is common that ended in the last 30 days, by feature and
+// harness, from home's usage ledger. A ledger that cannot be read gives no
+// usage.
+func aiUsageOf(home, common string, now time.Time) AIUsageSummary {
+	since := now.Add(-30 * 24 * time.Hour).UTC().Truncate(time.Second)
+	records, err := aisession.ReadUsage(home, common, since)
+	if err != nil {
+		return AIUsageSummary{Rows: []AIUsageRow{}}
+	}
+	out := AIUsageSummary{Since: since, Sessions: len(records), Rows: []AIUsageRow{}}
+	for _, r := range aisession.SumUsage(records, "") {
+		row := AIUsageRow{Feature: r.Feature, Harness: r.Harness, HarnessName: r.HarnessName,
+			Sessions: r.Sessions, Failed: r.Failed, DurationMS: r.DurationMS}
+		for _, c := range r.Cost {
+			row.Cost = append(row.Cost, AICost(c))
+		}
+		out.Rows = append(out.Rows, row)
+	}
+	return out
 }
 
 // ---- history (phase 10B; ADR "Phase 10B AI projection additions") ----

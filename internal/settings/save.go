@@ -279,6 +279,32 @@ func (s *Service) offered(id string, was, next map[string]harnessdef.Definition,
 // loadOverlay is agentflow's overlay; tests replace it.
 var loadOverlay = harness.LoadOverlay
 
+// DefinedHarnesses are the harness IDs some layer already defines, the
+// personal overrides included: what a shared harness file may not use (ADR
+// "Phase 10B restrictive readings", R23). Beyond the overrides it is the set
+// that offered holds an agent's new harness to.
+func (s *Service) DefinedHarnesses() (map[string]bool, error) {
+	out, err := s.definedHarnesses()
+	if err != nil {
+		return nil, err
+	}
+	f, err := s.read()
+	if err != nil {
+		return nil, err
+	}
+	if f.personalErr != nil {
+		return nil, f.personalErr
+	}
+	u, err := parseUser(f.personal.Content)
+	if err != nil {
+		return nil, fmt.Errorf("%s does not parse: %w", PersonalFile, err)
+	}
+	for id := range u.AI.Harnesses.Overrides {
+		out[id] = true
+	}
+	return out, nil
+}
+
 // definedHarnesses are the IDs the pinned registry, agentflow's overlay or an
 // installed plugin, enabled or not, defines.
 func (s *Service) definedHarnesses() (map[string]bool, error) {

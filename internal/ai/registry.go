@@ -22,7 +22,7 @@ var (
 
 // order is every feature ID, in the fixed order Features and the console
 // list them.
-var order = []FeatureID{FeatureCommit, FeaturePR, FeatureTicket, FeatureAC, FeatureReply, FeatureStandup, FeatureEOD}
+var order = []FeatureID{FeatureCommit, FeaturePR, FeatureTicket, FeatureAC, FeatureReply, FeatureStandup, FeatureEOD, FeatureCI}
 
 // labels are agentflow's words for each feature.
 var labels = map[FeatureID]string{
@@ -50,13 +50,9 @@ func Label(id FeatureID) string {
 }
 
 // Known reports whether id is one of the FeatureID constants: the draft
-// features, review, which Register takes but IDs, Features and Route leave
-// out, and ci, which joins the order when its lane registers it (ADR
-// "Phase 10B amendments from the lanes", row 9). Until then a ci request is
-// refused as not in this build.
-func Known(id FeatureID) bool {
-	return slices.Contains(order, id) || id == FeatureReview || id == FeatureCI
-}
+// features and review, which Register takes but IDs, Features and Route
+// leave out.
+func Known(id FeatureID) bool { return slices.Contains(order, id) || id == FeatureReview }
 
 // Register adds f. It is called from init; a second feature with the same
 // ID, or an ID that is not a FeatureID constant, is a programming error.

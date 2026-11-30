@@ -276,6 +276,7 @@ var aiRunSpec = command.Spec[aiRunIn, app.AIRunResult]{
 		ctx = aiRequester(ctx, a)
 		return a.AIRun(ctx, AIOptions(a), in.request(ctx))
 	},
+	Links: func(r app.AIRunResult) []bus.OpLink { return sessionLinks(r.Session) },
 }
 
 func runAIRun(ctx context.Context, call command.CLICall[aiRunIn], in aiRunIn) error {

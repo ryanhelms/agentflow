@@ -75,7 +75,7 @@ func manager(o aisession.Options) aisession.Manager {
 func ValidateRequest(r Request) error {
 	if !Known(r.Feature) {
 		return refuse(CodeUnknownFeature, fmt.Sprintf("There is no draft feature %q.", aisession.SanitizeLine(string(r.Feature), 32)),
-			"Use one of: commit, pr, ticket, ac, reply, standup, eod.")
+			"Use one of: commit, pr, ticket, ac, reply, standup, eod, ci.")
 	}
 	usage := func(msg string) error {
 		return refuse(CodeUsage, msg, "Run agentflow help ai to see which inputs each feature takes.")
@@ -221,6 +221,8 @@ func assemble(ctx context.Context, a *app.App, r Request, f Feature, plan aisess
 			return Prepared{}, refuse(CodeSecretInContext, "A target's name still holds what looks like a secret, so agentflow does not send it.",
 				"Remove the secret from the task, template or review it comes from, then draft again.")
 		}
+		// The label is sent: an assignment in it is redacted, not refused.
+		t.Label = redactAssignments(t.Label)
 		targets[i] = t
 	}
 	// The manifest the person confirms and the transcript keeps shows each
@@ -231,7 +233,14 @@ func assemble(ctx context.Context, a *app.App, r Request, f Feature, plan aisess
 		t.ID = ShownLine(t.ID, 1024)
 		shown[i] = t
 	}
-	built := PromptBuilder{Feature: r.Feature, Task: f.Task(), Example: f.Example(), Targets: targets, Parts: parts}.Build()
+	// Work that changes the worktree, going to the session doing it (a turn
+	// or a package: no harness of its own), carries the fix task and the
+	// edit frame. A draft session only ever explains.
+	task, edit := f.Task(), false
+	if fx, ok := f.(Fixer); ok && plan.Harness == "" {
+		task, edit = fx.FixTask(), true
+	}
+	built := PromptBuilder{Feature: r.Feature, Task: task, Example: f.Example(), Targets: targets, Parts: parts, Edit: edit}.Build()
 	if len(built.Prompt) > MaxPrompt {
 		return Prepared{}, refuse(CodeTooLarge, fmt.Sprintf("The draft's prompt would be %d bytes, more than the %d agentflow sends.", len(built.Prompt), MaxPrompt),
 			"Draft with less context: fewer paths, a shorter hint or description.")
@@ -259,7 +268,7 @@ func assemble(ctx context.Context, a *app.App, r Request, f Feature, plan aisess
 		}
 	}
 	if r.Feature == FeatureTicket && !text && r.Text != "" {
-		man.Text = visible(aisession.Redact(r.Text))
+		man.Text = redactAssignments(visible(aisession.Redact(r.Text)))
 	}
 	if man.Parts == nil {
 		man.Parts = []Part{}
@@ -268,15 +277,17 @@ func assemble(ctx context.Context, a *app.App, r Request, f Feature, plan aisess
 	// whole prompt and the manifest, each as it is and as aisession.Sanitize
 	// leaves it in the transcript, and the targets file as it is stored.
 	// JSON is checked string by string, so escaped quotes do not hide an
-	// assignment from the check.
+	// assignment from the check. Only the prompt is checked with the
+	// assignment rule: the manifest and the targets file hold exact IDs
+	// (a branch, a heading) that are prose.
 	rec := Record(man)
-	if SecretText(built.Prompt) || SecretText(aisession.Sanitize(built.Prompt, 0)) ||
+	if PromptSecret(built.Prompt) || PromptSecret(aisession.Sanitize(built.Prompt, 0)) ||
 		secretInJSON(rec) || secretInJSON(aisession.Sanitize(rec, 0)) || secretInJSON(string(tf)) {
 		return Prepared{}, refuse(CodeSecretInContext, "The draft still holds what looks like a secret, so agentflow does not send it.",
 			"Remove the secret from the change, the task or your hint, then draft again.")
 	}
 	return Prepared{Manifest: man, feature: r.Feature, harness: plan.Harness, prompt: built.Prompt, targets: tf, limit: plan.Limits.MaxDuration,
-		parts: parts, exact: targets, task: f.Task(), example: f.Example(), fixed: c.Fixed}, nil
+		parts: parts, exact: targets, task: task, example: f.Example(), fixed: c.Fixed}, nil
 }
 
 // route is the feature's harness: the person's ai.features.<id>.harness for

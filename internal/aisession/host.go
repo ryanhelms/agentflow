@@ -789,6 +789,9 @@ func (h *host) end(ctx context.Context, code string) Session {
 		t := h.now().UTC()
 		s.EndedAt = &t
 	})
+	// Phase 10B: the usage record and its audit line, so a reader of
+	// ai.session.ended finds the record.
+	h.recordUsage(s)
 	// A compare run's diff is read before ai.session.ended (phase 9).
 	if s.Compare != "" && h.m.o.FinishCompare != nil {
 		h.m.o.FinishCompare(context.WithoutCancel(ctx), s)

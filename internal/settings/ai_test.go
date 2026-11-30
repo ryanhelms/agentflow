@@ -55,6 +55,14 @@ func TestAISessionSettingsLoosenOnEffectiveValues(t *testing.T) {
 		{"feature harness off", "ai:\n  features:\n    reply:\n      harness: claude-acp\n", "", unset("personal:ai.features.reply.harness"), false, ""},
 		{"draft duration raised", "", "", set("personal:ai.drafts.max_duration", "10m"), true, "draft run for 10m"},
 		{"draft duration lowered", "", "", set("personal:ai.drafts.max_duration", "1m"), false, ""},
+		// Phase 10B: ci's harness, and its job log tails turned on.
+		{"ci harness set", "", "", set("personal:ai.features.ci.harness", "claude-acp"), true, "Turns on ci drafts"},
+		{"ci harness changed", "ai:\n  features:\n    ci:\n      harness: claude-acp\n", "", set("personal:ai.features.ci.harness", "codex-acp"), true, "instead of claude-acp"},
+		{"ci logs on", "", "", set("personal:ai.features.ci.logs", true), true, "job logs to the CI triage harness"},
+		{"ci logs on from false", "ai:\n  features:\n    ci:\n      logs: false\n", "", set("personal:ai.features.ci.logs", true), true, "job logs"},
+		{"ci logs off", "ai:\n  features:\n    ci:\n      logs: true\n", "", set("personal:ai.features.ci.logs", false), false, ""},
+		{"ci logs unset", "ai:\n  features:\n    ci:\n      logs: true\n", "", unset("personal:ai.features.ci.logs"), false, ""},
+		{"ci logs stay on", "ai:\n  features:\n    ci:\n      logs: true\n", "", set("personal:ai.features.ci.logs", true), false, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
