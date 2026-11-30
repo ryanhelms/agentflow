@@ -132,14 +132,25 @@ func TestLoadSessionUsesTheCallersDeadline(t *testing.T) {
 	if _, err := acp.LoadSession(deadline(t), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"}); err != nil {
 		t.Fatalf("with a deadline: %v", err)
 	}
-	// Without a deadline the connection's CallTimeout applies.
-	if _, err := acp.LoadSession(context.Background(), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"}); err == nil {
-		t.Fatal("without a deadline the call outlived CallTimeout")
-	}
 	// And a caller's shorter deadline ends it.
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	if _, err := acp.LoadSession(ctx, c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err %v, want DeadlineExceeded", err)
+	}
+}
+
+// Phase 11 (A.4, amendment 2): LoadSession, like Prompt, needs a deadline
+// of its own, and sends nothing without one.
+func TestLoadSessionNeedsADeadline(t *testing.T) {
+	c, agent := startAgent(t, nil, acp.SessionLimits, func(context.Context, jsonrpc.Conn, *jsonrpc.Request) (any, error) {
+		return json.RawMessage(`{}`), nil
+	})
+	if _, err := acp.LoadSession(context.Background(), c, acp.LoadSessionRequest{SessionID: "s", Cwd: "/w"}); !errors.Is(err, acp.ErrNoDeadline) {
+		t.Fatalf("err %v, want ErrNoDeadline", err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if n := len(agent.received()); n != 0 {
+		t.Fatalf("the agent received %d messages", n)
 	}
 }

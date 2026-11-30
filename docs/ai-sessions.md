@@ -124,7 +124,9 @@ agentflow ai send SESSION "Now add a test for it"
   nothing and writes nothing. A request belongs to the turn whose prompt was
   outstanding when agentflow read it from the harness, not to the turn running
   when it is handled: one read during a turn and handled in the next, or read
-  between turns and handled after the next prompt, is refused `between_turns`. When a turn ends and a follow-up is possible,
+  between turns and handled after the next prompt, is refused `between_turns`.
+  A request agentflow cannot place in a turn, because it carries no read
+  order, is refused `no_read_seq`. When a turn ends and a follow-up is possible,
   agentflow kills the terminals that turn started, with their process group.
   On Windows only the terminal's direct child process is killed; a process it
   started can keep running.
@@ -171,6 +173,12 @@ refuses a prompt file that is a link. Any other file drops the whole queue
 (`protocol`, or `limit_turns` past the limit) and the session goes on. Events
 name the session, the turn number, its state (`queued`, `started`, `ended`,
 `dropped`), who sent it and a code, never the prompt.
+
+Every transcript item names its turn (`turn`, 1 for the first) and who asked
+for that turn (`requester`: `person`, `agent`, or `console` for a person in the
+repository console). A dropped turn is also written to the transcript, one
+`info` item per turn with its number, its requester and the reason as `code`,
+including the turns of a session that ended `host_lost`.
 
 A draft that agentflow routes into a session as a turn (see
 [ai-drafts.md](ai-drafts.md)) and whose answer passes the draft answer limit

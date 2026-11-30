@@ -400,5 +400,5 @@ var SessionLimits = jsonrpc.Limits{
 //
 //	// LoadSession sends session/load and returns the answer when the agent
 //	// answers. Its replayed updates reach the ClientHandler first, as for a
-//	// prompt turn.
+//	// prompt turn. ctx must have a deadline (ErrNoDeadline, phase 11).
 //	func LoadSession(ctx context.Context, c jsonrpc.Conn, r LoadSessionRequest) (LoadSessionResponse, error)

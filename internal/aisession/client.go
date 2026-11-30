@@ -25,6 +25,7 @@ import (
 
 var verdictMessages = map[string]string{
 	VerdictBetweenTurns:    "no turn is running: the session waits for its next prompt",
+	VerdictNoReadSeq:       "the request cannot be placed in a turn",
 	VerdictOutsideWorktree: "the path is outside the session's worktree",
 	VerdictGitDir:          "git directories are not accessible",
 	VerdictRelative:        "the path must be absolute",
@@ -748,9 +749,9 @@ func (h *host) terminal(ctx context.Context, p acp.TerminalRequest) (*terminal, 
 		h.refuseReplay(&Request{Session: h.id, Kind: KindTerminal})
 		return nil, denied(CodeResumeReplay)
 	}
-	if _, ok := h.turnFor(ctx); !ok {
-		h.refuseBetweenTurns(&Request{Session: h.id, Kind: KindTerminal})
-		return nil, denied(VerdictBetweenTurns)
+	if _, code := h.turnFor(ctx); code != "" {
+		h.refuseTurn(&Request{Session: h.id, Kind: KindTerminal}, code)
+		return nil, denied(code)
 	}
 	t, ok := h.terms.get(p.TerminalID)
 	if !ok {

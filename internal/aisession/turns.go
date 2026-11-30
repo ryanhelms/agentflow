@@ -66,6 +66,7 @@ func (h *host) nextTurn(ctx context.Context) (FollowUp, string, string) {
 			}
 			h.record(ctx, Item{Kind: ItemInfo, Text: "A queued turn did not check out, so every queued turn was dropped.",
 				Data: dataOf(map[string]any{"code": tk.code, "dropped": len(tk.dropped)})})
+			h.record(ctx, droppedItems(tk.dropped, tk.code)...)
 			continue
 		case err != nil:
 			return FollowUp{}, "", CodeHostLost
@@ -95,7 +96,7 @@ func (h *host) nextTurn(ctx context.Context) (FollowUp, string, string) {
 // runTurn runs one follow-up turn and returns its end code.
 func (h *host) runTurn(ctx context.Context, f FollowUp, text string) string {
 	h.mu.Lock()
-	h.turn = f.Turn
+	h.turn, h.turnBy = f.Turn, TurnRequester(f.By)
 	starter, ceiling := h.sess.StartedBy, h.sess.Ceiling
 	h.mu.Unlock()
 	// R28: a turn from someone other than the starter raises the ceiling
