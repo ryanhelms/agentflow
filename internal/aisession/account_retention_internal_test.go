@@ -64,3 +64,18 @@ func user(set func(*config.User)) config.User {
 	set(&u)
 	return u
 }
+
+// With an account layer a resume sets only the account's configured mode,
+// never the mode the original session started in (which may come from the
+// session home's settings).
+func TestResumeModesWithAnAccountLayer(t *testing.T) {
+	if got := resumeModes("code", "ask", true); len(got) != 1 || got[0] != "code" {
+		t.Errorf("account: %v", got)
+	}
+	if got := resumeModes("", "ask", true); len(got) != 1 || got[0] != "" {
+		t.Errorf("account, nothing configured: %v", got)
+	}
+	if got := resumeModes("code", "ask", false); len(got) != 2 || got[1] != "ask" {
+		t.Errorf("no account: %v", got)
+	}
+}

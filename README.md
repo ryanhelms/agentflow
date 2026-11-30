@@ -1066,8 +1066,8 @@ environment variables always asks and shows each value. `ai status`, `ai respond
 and `ai cancel` see only the sessions of the repository you run them in. When
 `AGENTFLOW_HOME` points somewhere else, your own `~/.agentflow` settings still hold
 and can only make a session stricter: their shorter `keep_days`, `keep_transcripts`
-off, shorter `approval_window` and their `ai.sessions.modes` win, so sessions and
-transcripts can be deleted sooner. An agent can start a
+off and their `ai.sessions.modes` win, so sessions and transcripts can be deleted
+sooner. An agent can start a
 session (turn off `ai.sessions.agent_start` to stop that), but its session asks you
 for every write and command, and an agent can only reject a request, never allow
 one. **Cancel session** in the console's AI panel stops a session at once;

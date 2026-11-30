@@ -195,16 +195,59 @@ func (l *neverLink) mark(r *Request, list func(string) bool, reason string) {
 		}
 	}
 	if foldCase() {
+		// A deny or ask pattern with a rune plainName refuses (an NFD
+		// spelling, say) may name the same file as a plain path in another
+		// spelling: then every non-ASCII path asks, as before Q5.
+		plain := plainName
+		if l.c.foreignRestriction() {
+			plain = asciiName
+		}
 		for _, p := range r.Paths {
 			forms, _ := l.w.forms(p)
 			for _, f := range forms {
-				if !plainName(f) {
+				if !plain(f) {
 					r.PersonOnly, r.Reason = true, ReasonUnicodeName
 					return
 				}
 			}
 		}
 	}
+}
+
+// foreignRestriction reports whether a deny or ask pattern of the
+// repository, the account layer or the person has a rune plainName
+// refuses. Agentflow cannot normalize such a pattern without
+// golang.org/x/text, so it cannot tell which plain names it matches.
+func (c ChainConfig) foreignRestriction() bool {
+	if c.Repo != nil {
+		for _, g := range append(slices.Clone(c.Repo.AI.Permissions.Deny), c.Repo.AI.Permissions.Ask...) {
+			if !plainName(g) {
+				return true
+			}
+		}
+	}
+	restricting := func(rules map[string]config.AIRule) bool {
+		for _, rule := range rules {
+			if (rule.Decision == config.AIDecisionDeny || rule.Decision == config.AIDecisionAsk) && !plainName(rule.Match) {
+				return true
+			}
+		}
+		return false
+	}
+	if restricting(c.AccountRules) {
+		return true
+	}
+	return c.User != nil && restricting(c.User.AI.Permissions.Rules)
+}
+
+// asciiName reports whether a slash path is all ASCII.
+func asciiName(rel string) bool {
+	for i := 0; i < len(rel); i++ {
+		if rel[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 // plainName reports whether a slash path is safe from the file system's

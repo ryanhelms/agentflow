@@ -393,6 +393,9 @@ allows the request, it is denied.
   ASCII name: it is in NFC, in one script, and no file system folds it onto another
   name. Other scripts, mixed scripts, combining marks, hidden and bidirectional
   characters, and letters that fold (`ſ`, `ı`, `İ`, `ß`, `å`, ligatures) still ask.
+  While a `deny` or `ask` pattern from the repository, your own home or your
+  settings holds such a character (a decomposed `é`, say), every non-ASCII path
+  asks again: agentflow cannot tell which plain names that pattern also matches.
 - Right before a read or write, agentflow checks again that the path still
   leads where it did. If it changed, the request is denied (`changed`). A read
   must open the very file agentflow checked, and a write goes into the very
@@ -546,9 +549,10 @@ account's own agentflow home (`~/.agentflow`, found from your account, not from
 - **Let agents start sessions** off, the isolated home, `unasked: cancel` and
   the read-only MCP server off win.
 - The session limits and the time limits take the lower value.
-- Retention and approvals: the lower `keep_days` and `approval_window` win, and
-  `keep_transcripts` off in either home wins, so sessions, transcripts and
-  approvals can go sooner than the other home says.
+- Retention: the lower `keep_days` wins, and `keep_transcripts` off in either home
+  wins, so sessions and transcripts can go sooner than the other home says.
+  `approval_window` is not taken from your own home yet: confirmations, such as the
+  one for `ai run` or `ai review`, use the window of the home the command runs with.
 - Only your session modes (`ai.sessions.modes`) apply: agentflow cannot tell which
   mode asks more, so the other home's modes are ignored.
 - A harness you turned off stays off.

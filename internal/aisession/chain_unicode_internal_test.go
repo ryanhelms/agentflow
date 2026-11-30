@@ -84,3 +84,46 @@ func TestPlainLatinIsClosedUnderFolding(t *testing.T) {
 		t.Fatal("no rune is admitted")
 	}
 }
+
+// A deny or ask pattern in another spelling (NFD) can name the NFC path the
+// harness asks for. While one is in scope, from the repository or from a
+// person's rule, every non-ASCII path asks unicode_name again; ASCII paths
+// are unaffected.
+func TestNonPlainRestrictingPatternKeepsUnicodeAsks(t *testing.T) {
+	SetFoldForTest(t, true)
+	c := newChainRig(t)
+	ctx := context.Background()
+	auto := config.Autonomy{Local: config.Auto}
+	const nfd = "secret/cafe\u0301.txt"
+	allow := map[string]config.AIRule{"r": {Kind: config.AIRuleKindFSRead, Match: "**", Decision: config.AIDecisionAllow}}
+	with := func(name string, rule config.AIRule) map[string]config.AIRule {
+		out := map[string]config.AIRule{name: rule}
+		for k, v := range allow {
+			out[k] = v
+		}
+		return out
+	}
+	repoDeny, repoAsk := &config.Repo{}, &config.Repo{}
+	repoDeny.AI.Permissions.Deny = []string{nfd}
+	repoAsk.AI.Permissions.Ask = []string{nfd}
+	for name, cfg := range map[string]struct {
+		user *config.User
+		repo *config.Repo
+	}{
+		"repository deny": {userWith(allow, auto), repoDeny},
+		"repository ask":  {userWith(allow, auto), repoAsk},
+		"person deny":     {userWith(with("a", config.AIRule{Kind: config.AIRuleKindFSRead, Match: nfd, Decision: config.AIDecisionDeny}), auto), nil},
+		"person ask":      {userWith(with("a", config.AIRule{Kind: config.AIRuleKindFSRead, Match: nfd, Decision: config.AIDecisionAsk}), auto), nil},
+	} {
+		v := Run(ctx, c.chain(t, cfg.user, cfg.repo, ""), c.read("secret/caf\u00e9.txt"))
+		if v.Decision == Allow {
+			t.Errorf("%s: the NFC spelling was allowed: %+v", name, v)
+		}
+		if v.Decision == Ask && v.Code != ReasonUnicodeName {
+			t.Errorf("%s: asked %s, want unicode_name", name, v.Code)
+		}
+		if v := Run(ctx, c.chain(t, cfg.user, cfg.repo, ""), c.read("docs/plain.md")); v.Decision != Allow {
+			t.Errorf("%s: an ASCII path no longer passes: %+v", name, v)
+		}
+	}
+}
