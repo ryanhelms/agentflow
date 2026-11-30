@@ -104,7 +104,7 @@ func soakHeap() uint64 {
 func TestSoakSSEOverflow(t *testing.T) {
 	sc := soakScale(t)
 	defer sc.done(t, time.Minute)
-	total := sc.pick(2_000, 100_000)
+	total := sc.pick(5_000, 100_000)
 	f, repo := newSoakStreamFixture(t)
 	baseHeap := soakHeap()
 
@@ -217,7 +217,9 @@ read:
 	}
 	stopped.resp.Body.Close()
 	t.Logf("reader: %d frames, %d resyncs; stopped client: %d gaps closed by resync, dropped %v", readerFrames, readerResyncs, gaps, dropped)
-	if sc.full && gaps == 0 && !dropped {
+	// The reading client's resyncs come from the publisher outrunning it;
+	// they are as many with no stuck client (measured: 6 and 153).
+	if gaps == 0 && !dropped {
 		t.Error("the stopped client never overflowed; the test did not stress the stream")
 	}
 
