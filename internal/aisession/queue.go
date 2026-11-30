@@ -390,7 +390,7 @@ func (s *fileStore) writeTurnDraft(id ID, n int, b []byte) error {
 // ReadTurnDraft returns the draft.json a routed draft turn wrote, or
 // ErrNoSession when there is none (yet).
 func ReadTurnDraft(st Store, id ID, turn int) ([]byte, error) {
-	if !ValidID(string(id)) || turn < 2 {
+	if !ValidID(string(id)) || turn < 1 {
 		return nil, ErrNoSession
 	}
 	b, err := os.ReadFile(filepath.Join(st.Dir(id), turnsDir, strconv.Itoa(turn), draftFile))
@@ -408,7 +408,7 @@ func TurnDrafts(st Store, id ID) []int {
 	}
 	var ns []int
 	for _, e := range entries {
-		if n, err := strconv.Atoi(e.Name()); err == nil && n > 1 && e.IsDir() {
+		if n, err := strconv.Atoi(e.Name()); err == nil && n > 0 && e.IsDir() {
 			if _, err := os.Stat(filepath.Join(st.Dir(id), turnsDir, e.Name(), draftFile)); err == nil {
 				ns = append(ns, n)
 			}
@@ -478,7 +478,8 @@ func (m *manager) TurnDraft(ctx context.Context, id ID, turn int) (Session, []by
 	if err != nil {
 		return Session{}, nil, err
 	}
-	if s.Kind != "" || turn < 2 {
+	// Turn 1 has a draft only in a session started for routed work.
+	if s.Kind != "" || turn < 1 || (turn == 1 && s.Feature == "") {
 		return Session{}, nil, ErrNoSession
 	}
 	b, err := ReadTurnDraft(st, id, turn)

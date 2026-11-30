@@ -94,6 +94,15 @@ func (s *fileStore) writeDraftFiles(id ID, d *DraftStart) error {
 	return mkdirPrivate(s.path(id, draftWorkDir))
 }
 
+// writeWorkFiles writes a routed work start's prompt and targets, in the
+// draft's file names; the session keeps its worktree.
+func (s *fileStore) writeWorkFiles(id ID, w *WorkStart) error {
+	if err := writePrivate(s.path(id, draftPromptFile), []byte(w.Prompt)); err != nil {
+		return err
+	}
+	return writePrivate(s.path(id, draftTargetsFile), w.Targets)
+}
+
 // removeDraftTurn removes what lives only while a draft runs: the prompt
 // and the working folder.
 func (s *fileStore) removeDraftTurn(id ID) {
@@ -278,7 +287,7 @@ func (h *host) draftDoc(feature string, targets []byte, code, answer string, cha
 			Message: "The worktree changed while the draft ran: " + strings.Join(changed, ", ")})
 		doc["warnings"] = dataOf(warnings)
 	}
-	if turn > 1 {
+	if turn > 0 {
 		doc["turn"] = dataOf(turn)
 	}
 	b, err := json.MarshalIndent(doc, "", "  ")

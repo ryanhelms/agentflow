@@ -436,6 +436,7 @@ func aiDraftOf(store aisession.Store, s aisession.Session, home string) AIDraft 
 const (
 	aiRouteDraft   = "A fresh draft session in an empty folder: it cannot change files."
 	aiRouteSession = "A follow-up turn on the session already running in this worktree."
+	aiRouteNew     = "A new session in this worktree, which asks before every write and command."
 )
 
 // aiTurnDraftOf is the draft a routed draft turn n of s wrote (phase 10A).
@@ -446,6 +447,10 @@ func aiTurnDraftOf(store aisession.Store, s aisession.Session, n int, home strin
 		Worktree: tildePath(s.Worktree, home), WorktreeID: s.WorktreeID, Branch: s.Branch,
 		State: string(ai.DraftFailed), StartedBy: s.StartedBy.Kind, CreatedAt: s.CreatedAt, Turn: n,
 		Route: aiwork.Route{Target: aiwork.Session, Session: s.ID, Harness: s.Harness, Ceiling: s.Ceiling, Reason: aiRouteSession},
+	}
+	if n == 1 {
+		// Turn 1 of a session started for the work (phase 10B, New).
+		out.Route.Target, out.Route.Reason = aiwork.New, aiRouteNew
 	}
 	if raw, err := aisession.ReadTurnDraft(store, s.ID, n); err == nil {
 		var d ai.Draft

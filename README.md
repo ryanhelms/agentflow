@@ -1174,8 +1174,9 @@ pushed there (`no_github`, `not_pushed` otherwise); no request is made without o
   request) and can try to steer the session that fixes it. agentflow itself writes
   nothing: an agent's `ai work ci` gives it the fix to make in its own worktree, and your
   own `ai draft ci` with an agentflow session active here goes to that session as its
-  next turn, under its own rules. With no session active it is refused `no_session` for
-  now. [CI triage](docs/ai-ci.md)
+  next turn, under its own rules. With no session active it starts a new session that
+  asks before every write and command, your allow rules included.
+  [CI triage](docs/ai-ci.md)
 
 Drafts run only in a task worktree. In the primary checkout, `ai draft`, every `--ai`,
 `agentflow_ai_draft`, `ai work` and the console's Draft are refused (`primary_checkout`),

@@ -85,3 +85,46 @@ func TestFilterStaysUnderMaxDataWithASmallDiff(t *testing.T) {
 		t.Fatalf("total %d (MaxData %d), diff cut %v", total, MaxData, out[4].Cut)
 	}
 }
+
+// Many parts, each smaller than the overage and made only of line breaks,
+// are cut to nothing kept: the total still ends within MaxData.
+func TestFilterStaysUnderMaxDataWithManySmallParts(t *testing.T) {
+	var parts []Part
+	for i := range 200 {
+		kind := PartChecks
+		if i%2 == 1 {
+			kind = PartFiles
+		}
+		parts = append(parts, Part{Kind: kind, Label: fmt.Sprintf("part %d", i), Source: "github", Text: strings.Repeat("\n", 1000)})
+	}
+	out, err := Filter(parts, FilterOptions{Root: "/nowhere"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	total, cut := 0, 0
+	for _, p := range out {
+		total += len(p.Text)
+		if p.Cut {
+			cut++
+		}
+	}
+	if total > MaxData || cut == 0 {
+		t.Fatalf("total %d (MaxData %d), %d parts cut", total, MaxData, cut)
+	}
+}
+
+// A part cut to keep nothing is the note alone, or empty when the note
+// would be longer than the part.
+func TestCutPartKeepsNothing(t *testing.T) {
+	for _, kind := range []PartKind{PartChecks, PartLog, PartDiff} {
+		if got := cutPart(kind, strings.Repeat("\n", 100), 0); got != "[cut: 100 bytes left out]\n" {
+			t.Errorf("%s: %q", kind, got)
+		}
+		if got := cutPart(kind, "\n\n", 0); got != "" {
+			t.Errorf("%s short: %q", kind, got)
+		}
+	}
+	if got := cutText(strings.Repeat("\n", 100), 0); !strings.HasPrefix(got, "[cut: 100 bytes") {
+		t.Errorf("cutText keep 0 = %q", got)
+	}
+}

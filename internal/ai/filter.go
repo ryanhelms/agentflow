@@ -630,6 +630,13 @@ func capFiles(diff string, perFile int) (string, []Exclusion) {
 // cutPart is cutText, except that a log keeps its end, where a failure
 // is reported (cutTail).
 func cutPart(kind PartKind, t string, keep int) string {
+	if keep <= 0 {
+		// Nothing kept: the note alone, unless it is no shorter than t.
+		if note := fmt.Sprintf("[cut: %d bytes left out]\n", len(t)); len(note) < len(t) {
+			return note
+		}
+		return ""
+	}
 	if kind == PartLog {
 		return cutTail(t, keep)
 	}
@@ -660,7 +667,11 @@ func cutText(t string, keep int) string {
 	if len(t) <= keep {
 		return t
 	}
-	head := aisession.Clamp(t, keep)
+	head := ""
+	if keep > 0 {
+		// Clamp(t, 0) is the whole of t, so keep <= 0 takes an empty head.
+		head = aisession.Clamp(t, keep)
+	}
 	if i := strings.LastIndexByte(head, '\n'); i >= 0 {
 		head = head[:i+1]
 	} else {

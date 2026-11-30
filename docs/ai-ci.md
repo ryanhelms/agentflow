@@ -52,7 +52,10 @@ longer than that is not sent at all, because its end is unknown.
 
 Each check and each log is its own part of the prompt, and each part goes through the
 same filter as every other draft: paths of your machine are shortened, hidden
-characters are shown as codes, and known token shapes are redacted.
+characters are shown as codes, and known token shapes are redacted. Since #221 the
+value of an assignment to a secret-sounding name is redacted too, quoted or not
+(`AWS_SECRET_ACCESS_KEY=...`, `api-key: ...`); placeholders such as `$VAR`,
+`${{ secrets.X }}` and `<token>` are left as they are.
 A secret the filter finds after that refuses the draft (`secret_in_context`). The caps
 are 8 KiB per check, 32 KiB per log (the end is kept) and 64 KiB of changes. When the
 prompt would pass its limit, the changes are cut before the checks and logs. Use
@@ -69,7 +72,7 @@ never applies, writes or tests anything for CI triage.
 | An agent: `ai work ci` or `agentflow_ai_work {feature: ci}` | A work package: the checks as data and the task to fix them. The agent edits its own worktree. agentflow checks none of those edits. |
 | An agent: `agentflow_ai_draft {feature: ci}` | A draft in a fresh session that cannot write: an explanation only. |
 | Your terminal or the console, with an agentflow session active in the worktree | The request becomes that session's next turn, under its own rules. A session you started uses your allow rules, so the CI text can make it write without asking; the confirmation says so. |
-| Your terminal, with no agentflow session active | Refused `no_session` for now. A new session that asks before each write is not delivered yet. Ask from your agent with `ai work ci`, or read the checks with `agentflow status` and fix them yourself. |
+| Your terminal or the console, with no agentflow session active | A new session in the worktree, with the `ci` feature's harness. It always asks you first, under every autonomy level, and `ai.run`'s own level must allow starting sessions. At a terminal the question also shows what the session may use: its environment variable names, MCP server and changed control files. Every write and command then asks you, your allow rules included; writes into `.git` are denied. Its first answer is the draft. At a terminal the session runs in the foreground and asks there; from the console it runs in the background and asks in the AI panel. |
 | The primary checkout | Refused `primary_checkout`: run `agentflow start <task> --worktree` first. |
 
 A draft's answer is a summary and findings, read on the same rules as a second opinion
