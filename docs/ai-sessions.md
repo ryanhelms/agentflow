@@ -363,7 +363,9 @@ session ID, kind, harness and end code. Cost is only in the ledger and in
 `session.json`: no audit line and no event carries it. Records are kept 90 days
 and the file at most 4 MiB, oldest first; there is no setting. A session that
 never launched, or whose host was lost, has no record, and one that failed
-before the host opened its audit log has no audit line.
+before the host opened its audit log has no audit line. `audit.log` rotates at 10 MiB to
+`audit.log.1`, replacing the older one, so old audit lines, `ai.usage` lines included, are
+deleted; the usage ledger keeps its own 90 days.
 
 ## Requests and answers
 
@@ -389,8 +391,16 @@ allows the request, it is denied.
   `docs/ci.yml` under a `docs` link to `.github/workflows`, asks as the real
   file does. A rule allows a path only when every form of it matches.
 - On macOS and Windows, a path with a non-ASCII character in any name below the
-  worktree always asks you (`unicode_name`): those file systems open, for
-  example, `id_rſa` as `id_rsa`, so no list can tell what it names.
+  worktree asks you (`unicode_name`): those file systems open, for example,
+  `id_rſa` as `id_rsa` and `.agentﬂow` as `.agentflow`, so no list can tell what it
+  names. A name whose non-ASCII characters are all plain Latin letters (Latin-1 and
+  Latin Extended-A, such as `docs/café.md` or `łódź.go`) follows your rules like an
+  ASCII name: it is in NFC, in one script, and no file system folds it onto another
+  name. Other scripts, mixed scripts, combining marks, hidden and bidirectional
+  characters, and letters that fold (`ſ`, `ı`, `İ`, `ß`, `å`, ligatures) still ask.
+  While a `deny` or `ask` pattern from the repository, your own home or your
+  settings holds such a character (a decomposed `é`, say), every non-ASCII path
+  asks again: agentflow cannot tell which plain names that pattern also matches.
 - Right before a read or write, agentflow checks again that the path still
   leads where it did. If it changed, the request is denied (`changed`). A read
   must open the very file agentflow checked, and a write goes into the very
@@ -544,6 +554,12 @@ account's own agentflow home (`~/.agentflow`, found from your account, not from
 - **Let agents start sessions** off, the isolated home, `unasked: cancel` and
   the read-only MCP server off win.
 - The session limits and the time limits take the lower value.
+- Retention: the lower `keep_days` wins, and `keep_transcripts` off in either home
+  wins, so sessions and transcripts can go sooner than the other home says.
+  `approval_window` is not taken from your own home yet: confirmations, such as the
+  one for `ai run` or `ai review`, use the window of the home the command runs with.
+- Only your session modes (`ai.sessions.modes`) apply: agentflow cannot tell which
+  mode asks more, so the other home's modes are ignored.
 - A harness you turned off stays off.
 - Every autonomy level takes the lower one.
 - Your `deny` and `ask` rules apply first. No `allow` rule applies, neither

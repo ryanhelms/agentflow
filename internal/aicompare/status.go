@@ -3,6 +3,7 @@ package aicompare
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"time"
 
 	"github.com/ryanhelms/agentflow/internal/aisession"
@@ -22,19 +23,48 @@ func (d Deps) load(ctx context.Context, id ID) (Compare, error) {
 	if err != nil {
 		return Compare{}, err
 	}
+	if err := d.checkRoot(c); err != nil {
+		return Compare{}, err
+	}
 	return d.settle(c), nil
 }
 
+// checkRoot refuses outside_worktree_root when a run's worktree is not the
+// path a compare of this repository gets under the person's worktree.root
+// as it is now: <root>/<repository>/compare/<id>/<harness>-<id> (phase 11
+// P9.12). compare.json is in a folder a same-user process can write, and
+// discard removes, and tests run in, what it names.
+func (d Deps) checkRoot(c Compare) error {
+	user, _, err := d.layers()
+	if err != nil {
+		return err
+	}
+	root, err := worktreeRoot(d, user)
+	if err != nil {
+		return err
+	}
+	repo := filepath.Base(filepath.Dir(c.Common))
+	for _, r := range c.Runs {
+		if r.Worktree != filepath.Join(root, repo, "compare", string(c.ID), runDir(c.ID, r.Harness)) {
+			return refuse(CodeOutsideRoot, "Compare "+string(c.ID)+" names a worktree outside your worktree.root ("+tildePath(root)+"), so agentflow does not act on it.",
+				"If you changed worktree.root, set it back to discard the compare, or remove its worktrees yourself with git worktree remove.")
+		}
+	}
+	return nil
+}
+
 // settle ends a compare left testing by a crash: testing with no process
-// holding its testing lock is ended again, so its tests can run and it can
-// be discarded.
+// holding its testing lock, and the testing process the record names gone
+// or past its time limit, is ended again, so its tests can run and it can
+// be discarded. A removed or replaced testing.lock alone does not end it
+// (phase 11 P9.10).
 func (d Deps) settle(c Compare) Compare {
-	if c.State != StateTesting || testingHeld(d.Home, c.ID) {
+	if c.State != StateTesting || d.stillTesting(c) {
 		return c
 	}
 	fresh, err := update(d.Home, c.ID, func(x *Compare) error {
-		if x.State == StateTesting && !testingHeld(d.Home, c.ID) {
-			x.State = StateEnded
+		if x.State == StateTesting && !d.stillTesting(*x) {
+			x.State, x.TestingPID, x.TestingUntil = StateEnded, 0, nil
 		}
 		return nil
 	})
@@ -42,6 +72,37 @@ func (d Deps) settle(c Compare) Compare {
 		return c
 	}
 	return fresh
+}
+
+// stillTesting reports whether a process may still run c's tests: one
+// holds its testing lock, or the process the record names is alive and
+// within the tests' time limit. compare.json is in a folder a run's harness
+// can write, so the limit counts only up to what RunTests could have set
+// from now (testingSpan), and PIDs 0 and 1 (the kernel's and init's, alive
+// for ever) never count.
+func (d Deps) stillTesting(c Compare) bool {
+	if testingHeld(d.Home, c.ID) {
+		return true
+	}
+	if c.TestingPID <= 1 || c.TestingUntil == nil {
+		return false
+	}
+	now := d.now()
+	return now.Before(*c.TestingUntil) && !c.TestingUntil.After(now.Add(d.testingSpan(c))) && processAlive(c.TestingPID)
+}
+
+// testingSpan is the longest a compare's tests run: every run's time limit
+// (the person's test_timeout as it is now, or the default), plus a minute
+// each for the kills and the record writes. RunTests sets testing_until
+// from it.
+func (d Deps) testingSpan(c Compare) time.Duration {
+	timeout := DefaultTestTimeout
+	if u, account, err := d.layers(); err == nil {
+		if _, t, err := testSettings(u, account); err == nil && t > 0 {
+			timeout = t
+		}
+	}
+	return time.Duration(len(c.Runs)) * (timeout + time.Minute)
 }
 
 // sessionsOf returns the sessions of compare c: each run's recorded
@@ -104,7 +165,19 @@ func Status(ctx context.Context, d Deps) ([]Compare, error) {
 		return nil, err
 	}
 	for i := range list {
-		list[i] = d.reconcile(ctx, list[i])
+		if list[i].State == StateInvalid {
+			continue
+		}
+		if err := d.checkRoot(list[i]); err != nil {
+			code := CodeOutsideRoot
+			var ref *aisession.Refusal
+			if errors.As(err, &ref) {
+				code = ref.Code
+			}
+			list[i] = Invalid(list[i].ID, code)
+			continue
+		}
+		list[i] = d.settle(d.reconcile(ctx, list[i]))
 	}
 	return list, nil
 }

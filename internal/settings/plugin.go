@@ -50,7 +50,7 @@ func (s *Service) ClearPlugin(id string) (bool, error) {
 			next = empty
 		}
 	}
-	if err := writePersonalFile(l.abs, next); err != nil {
+	if err := writePersonalFile(l.abs, next, l.dir); err != nil {
 		return false, errors.New("could not write the personal settings")
 	}
 	return true, nil

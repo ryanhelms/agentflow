@@ -3,12 +3,14 @@
 package gitx
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // Phase 11 lane 11.10: P9.16 (commits held only by reflogs and pseudorefs
@@ -174,7 +176,7 @@ func TestP918BareRepositoryRefused(t *testing.T) {
 			if refusalCode(err) != CodeNestedRepository {
 				t.Fatalf("plan: %v, want %s", err, CodeNestedRepository)
 			}
-			if !strings.Contains(err.Error(), " "+filepath.ToSlash(rel)+" (a bare repository)") {
+			if !strings.Contains(err.Error(), " "+filepath.ToSlash(rel)+" (a git directory)") {
 				t.Errorf("message: %v", err)
 			}
 			if _, err := os.Lstat(filepath.Join(path, rel, "HEAD")); err != nil {
@@ -196,4 +198,59 @@ func TestP918BareRepositoryRefused(t *testing.T) {
 			t.Error("the refused removal deleted the worktree")
 		}
 	})
+}
+
+// Many stale names cost one cat-file, not one git run each, and the
+// revisions reach git log on standard input.
+func TestP916ManyStaleNamesOneBatch(t *testing.T) {
+	c, a, path := removalCase(t, "compare/aic_p916/d")
+	admin := adminOf(c, path)
+	real, short := looseCommit(c, path, "kept")
+	var b strings.Builder
+	for i := range 5000 {
+		fmt.Fprintf(&b, "%s %040x t <t@example.com> 0 +0000\tstale\n", strings.Repeat("0", 40), i+1)
+	}
+	fmt.Fprintf(&b, "%s %s t <t@example.com> 0 +0000\treal\n", strings.Repeat("0", 40), real)
+	c.appendFile(filepath.Join(admin, "logs", "HEAD"), b.String())
+	start := time.Now()
+	_, loss, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(loss.Commits, []string{short + " kept"}) {
+		t.Errorf("Commits = %q", loss.Commits)
+	}
+	if d := time.Since(start); d > 20*time.Second {
+		t.Errorf("the plan took %s", d)
+	}
+}
+
+// A rebase, cherry-pick or revert in progress refuses: its todo list names
+// commits by abbreviated names.
+func TestP916OperationInProgressRefuses(t *testing.T) {
+	for _, dir := range []string{"rebase-merge", "rebase-apply", "sequencer"} {
+		t.Run(dir, func(t *testing.T) {
+			c, a, path := removalCase(t, "compare/aic_p916/e")
+			_, short := looseCommit(c, path, "todo")
+			c.write(filepath.Join(adminOf(c, path), dir, "git-rebase-todo"), "pick "+short+" todo\n")
+			_, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+			if refusalCode(err) != CodeChanged || !strings.Contains(err.Error(), "in progress") {
+				t.Fatalf("plan: %v", err)
+			}
+			if _, err := os.Lstat(filepath.Join(path, "a.txt")); err != nil {
+				t.Error("the refused removal deleted the worktree")
+			}
+		})
+	}
+}
+
+// A folder with HEAD and commondir is a git directory too.
+func TestP918CommondirFolderRefused(t *testing.T) {
+	c, a, path := removalCase(t, "compare/aic_p918/c")
+	c.write(filepath.Join(path, "x", "admin", "HEAD"), "ref: refs/heads/main\n")
+	c.write(filepath.Join(path, "x", "admin", "commondir"), "../..\n")
+	_, _, err := PlanSafeRemove(c.ctx, c.R, path, a.Branch)
+	if refusalCode(err) != CodeNestedRepository || !strings.Contains(err.Error(), " x/admin (a git directory)") {
+		t.Fatalf("plan: %v", err)
+	}
 }

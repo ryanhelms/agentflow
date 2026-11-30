@@ -69,6 +69,7 @@ const (
 	LoosensLonger Loosening = "longer" // a longer duration loosens
 	LoosensEnable Loosening = "enable" // false to true loosens
 	LoosensShrink Loosening = "shrink" // removing a list item or map key loosens
+	LoosensOff    Loosening = "off"    // selecting the provider none loosens (phase 11 R36: secops)
 )
 
 // PickerKind is what a file-picker chooses.

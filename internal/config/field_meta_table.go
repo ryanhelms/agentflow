@@ -550,9 +550,14 @@ func (b *tableBuilder) providerSelections() {
 		{"secops", "SecOps provider", "Where security findings come from for triage."},
 		{"notifications", "Notification provider", "How agentflow sends notifications: Slack, a webhook, or a router that sends each signal to several destinations."},
 	} {
+		opts := []metaOption{withApplies(AppliesRestart), withPicker(Picker{Role: role.role})}
+		if role.role == "secops" {
+			// Turning security findings off is a loosening edit (ADR "Phase
+			// 11 restrictive readings", R36).
+			opts = append(opts, withLoosens(LoosensOff))
+		}
 		b.add(FieldRepo, role.role+".provider", "", ctl(groupProviders, WidgetProviderPicker, role.label,
-			role.description+" A running AI session keeps its old provider until it restarts.",
-			withApplies(AppliesRestart), withPicker(Picker{Role: role.role})))
+			role.description+" A running AI session keeps its old provider until it restarts.", opts...))
 	}
 }
 

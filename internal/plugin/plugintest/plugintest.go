@@ -76,6 +76,13 @@ type Layers struct {
 	disabled map[string][]string // by worktree root
 }
 
+// SetErr sets Err while other goroutines may read it.
+func (l *Layers) SetErr(err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.Err = err
+}
+
 // SetPersonal sets personal:plugins.<id>.
 func (l *Layers) SetPersonal(id string, p plugin.PersonalPlugin) {
 	l.mu.Lock()
