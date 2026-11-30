@@ -360,6 +360,20 @@ func (s *fileStore) dropQueueLocked(id ID, close bool) []FollowUp {
 	return dropped
 }
 
+// droppedItems are the transcript records of queued turns that will not
+// run (phase 11 A.2, amendment 3): one info item per turn, carrying the
+// dropped turn's number and requester, with the reason as its code.
+func droppedItems(dropped []FollowUp, code string) []Item {
+	code = SanitizeLine(code, 64)
+	items := make([]Item, 0, len(dropped))
+	for _, f := range dropped {
+		items = append(items, Item{Kind: ItemInfo, Turn: f.Turn, Requester: TurnRequester(f.By),
+			Text: fmt.Sprintf("Queued turn %d was dropped: %s.", f.Turn, code),
+			Data: dataOf(map[string]any{"dropped_turn": f.Turn, "code": code})})
+	}
+	return items
+}
+
 // dropQueue removes every queued turn and closes the queue, under the
 // lock, and returns the dropped records.
 func (s *fileStore) dropQueue(id ID) []FollowUp {

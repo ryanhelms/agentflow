@@ -173,6 +173,11 @@ func (s *fileStore) endLost(sess *Session, now time.Time) {
 	_ = s.write(*sess)
 	killLostHarness(s.path(sess.ID, harnessPIDFile))
 	killLostTerminals(s.path(sess.ID, terminalsFile))
+	// Phase 11 (A.2): no host is left to say so, so the store writes each
+	// queued turn the lost session drops into its transcript.
+	if dropped := s.dropQueueLocked(sess.ID, true); len(dropped) > 0 {
+		_, _ = s.Append(sess.ID, droppedItems(dropped, CodeHostLost)...)
+	}
 	s.removeEnded(sess.ID)
 }
 
@@ -315,7 +320,8 @@ func (s *fileStore) CreateGroup(ss []Session, prompt string, caps Caps) ([]Sessi
 		if sess.IsDraft() || sess.Feature != "" {
 			limit = MaxItemText // the manifest as text, not the prompt
 		}
-		if _, err := s.Append(sess.ID, Item{Kind: ItemPrompt, Text: Sanitize(prompt, limit)}); err != nil {
+		first := Item{Kind: ItemPrompt, Text: Sanitize(prompt, limit), Turn: 1, Requester: TurnRequester(sess.StartedBy)}
+		if _, err := s.Append(sess.ID, first); err != nil {
 			return nil, err
 		}
 		got, err := s.Get(sess.ID)
@@ -500,7 +506,7 @@ func (s *fileStore) Append(id ID, items ...Item) ([]Item, error) {
 			// Past the limit text is dropped and counting goes on.
 			if !s.full[id] {
 				s.full[id] = true
-				note, _ := json.Marshal(Item{Seq: seq, Time: it.Time, Kind: ItemInfo, Text: "transcript_truncated"})
+				note, _ := json.Marshal(Item{Seq: seq, Time: it.Time, Kind: ItemInfo, Text: "transcript_truncated", Turn: it.Turn, Requester: it.Requester})
 				buf.Write(note)
 				buf.WriteByte('\n')
 				seq++

@@ -180,7 +180,8 @@ func (m *manager) resumePlan(old Session) *ResumePlan {
 // turn. Every such request is denied resume_replay (R20), decided by the
 // order it was read in (jsonrpc.ReadSeq), however late its handler runs.
 // A request without a read sequence (a direct call) is judged by whether a
-// turn has started.
+// turn has started: before it, resume_replay; after it, turnFor refuses
+// it no_read_seq.
 func (h *host) inReplay(ctx context.Context) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
