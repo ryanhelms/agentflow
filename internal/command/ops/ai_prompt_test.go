@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,23 +40,40 @@ type promptHarness struct {
 	p       *foregroundPrompt
 	in      *io.PipeWriter
 	out     *syncBuffer
+	errOut  *syncBuffer
 	answers chan answered
 	shown   chan string
 	done    chan struct{}
 	exited  chan struct{}
 	// showWait is how long waitShown waits for a prompt.
 	showWait time.Duration
+	// width is the screen's width in columns; 0 is unknown.
+	width atomic.Int32
+	// slow, once, holds the next look at the width up for that long.
+	slow atomic.Int64
+	// elsewhere is a screen that is not the terminal typed at.
+	elsewhere atomic.Bool
+}
+
+// columns is the screen the harness's prompt is read on.
+func (h *promptHarness) columns() (int, bool) {
+	time.Sleep(time.Duration(h.slow.Swap(0)))
+	n := int(h.width.Load())
+	return n, n > 0
 }
 
 func startPrompt(t *testing.T) *promptHarness {
 	t.Helper()
 	r, w := io.Pipe()
-	h := &promptHarness{in: w, out: &syncBuffer{}, answers: make(chan answered, 8), shown: make(chan string, 8), done: make(chan struct{}), exited: make(chan struct{}), showWait: 2 * time.Second}
-	h.p = newForegroundPrompt(r, h.out, io.Discard, func(a aisession.AskRecord, d aisession.Decision) error {
+	h := &promptHarness{in: w, out: &syncBuffer{}, errOut: &syncBuffer{}, answers: make(chan answered, 8), shown: make(chan string, 8), done: make(chan struct{}), exited: make(chan struct{}), showWait: 2 * time.Second}
+	h.p = newForegroundPrompt(r, h.out, h.errOut, func(a aisession.AskRecord, d aisession.Decision) error {
 		h.answers <- answered{a.ID, d}
 		return nil
 	})
 	h.p.shown = func(id string) { h.shown <- id }
+	h.width.Store(80)
+	h.p.columns = h.columns
+	h.p.same = func() bool { return !h.elsewhere.Load() }
 	go func() {
 		defer close(h.exited)
 		h.p.run(h.done)
@@ -265,6 +283,8 @@ func TestPromptIgnoresLineArrivingAsPromptPrints(t *testing.T) {
 	var once sync.Once
 	p.printed = func(string) { once.Do(func() { close(release) }) }
 	p.shown = func(id string) { shown <- id }
+	p.columns = func() (int, bool) { return 80, true }
+	p.same = func() bool { return true }
 	done, exited := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(exited)

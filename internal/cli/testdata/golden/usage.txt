@@ -42,7 +42,8 @@ Work
   task create --ai --description TEXT [the flags above, except --summary and --yes]
                                  draft the ticket from your description first
   task link KEY --url URL [--title T] [--yes]   add a web link to a Jira issue
-  start KEY [--worktree]         branch or worktree for KEY; apply supported start effects.
+  start KEY [--worktree] [--json]
+                                 branch or worktree for KEY; apply supported start effects.
                                  Worktrees go to <worktree.root>/<repo>/<branch> (default ~/.worktrees)
                                  with a git-excluded .agentflow/worktree.yml and, if configured, go.work
   worktree go-work               regenerate go.work in this worktree from worktree.go_work

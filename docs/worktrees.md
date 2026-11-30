@@ -37,7 +37,8 @@ worktree:
   and its commit (`start_commit`), and the branch starts at exactly that commit. If
   `origin/develop` moves before you confirm, the confirmation no longer matches and
   `start` asks again. If `origin/develop` does not exist, it uses a local `develop`. If
-  neither exists, it falls back to the remote's default branch.
+  neither exists, it falls back to the remote's default branch. When `start` creates the
+  branch, its result carries `start_point` and `start_commit` too.
 - The value is looked up only as the branch `refs/remotes/origin/<base>` or
   `refs/heads/<base>`, never as a tag, a stash, a commit or `FETCH_HEAD`.
 - `agentflow pr` proposes `develop` as the base.
@@ -70,6 +71,9 @@ Every task provider (GitHub Issues, Jira, Asana, repository tasks) uses the same
 - A branch with slashes nests: `feat/x` becomes `<root>/<repo>/feat/x`.
 
 `agentflow start --worktree` prints the path and the `cd` command to start your agent there.
+With `--json`, standard output holds only the result that `agentflow_start` returns
+(`worktree` is the path, `next` the command), and the confirmation summary and prompt go to
+standard error. `--json` needs the task key, and asks before it writes unless you add `--yes`.
 It also writes `.agentflow/worktree.yml` with the issue, branch, base, base commit, repository
 and creation time. The file is listed in `.git/info/exclude`, so it is never committed.
 

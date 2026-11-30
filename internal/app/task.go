@@ -252,8 +252,12 @@ type StartResult struct {
 	GoWork *worktree.GoWorkResult `json:"go_work,omitempty"`
 	// Next tells the developer where to start the agent.
 	Next string `json:"next,omitempty"`
-	// startCommit is the confirmed commit the branch starts at, when worktree.base is set.
-	startCommit string
+	// StartPoint and StartCommit are the ref and commit a new branch started
+	// at. Like the summary's fields, they are set only when worktree.base is.
+	StartPoint  string `json:"start_point,omitempty"`
+	StartCommit string `json:"start_commit,omitempty"`
+	// confirmedRef and confirmedCommit are the start point the summary named.
+	confirmedRef, confirmedCommit string
 }
 
 // Start creates a branch (or worktree) for key, assigns it and moves it to the start status.
@@ -358,6 +362,9 @@ func (a *App) Start(ctx context.Context, key string, worktree bool, token string
 	a.audit(policy.Local, "branch", summary, err)
 	if err != nil {
 		return nil, err
+	}
+	if startCommit != "" {
+		res.StartPoint, res.StartCommit = startRef, startCommit
 	}
 	var assignErr error
 	if writes != nil {
