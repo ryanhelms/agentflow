@@ -75,11 +75,11 @@ Lanes:
 | 10A.2 | Work router and work packages: `ai work`, routing for `ai draft`, `--ai` and the console; drafts refused in the primary checkout | O | #187 | #194, #195, #198 | done |
 | 10A.3 | Resume over `session/load`, with MCP and CLI parity | O | #188 | #191, #200 | done |
 | 10A.4 | AI panel: turns, queue, ceiling, where a draft ran | O | #189 | #199 | done |
-| 10B.1 | Standup and EOD summaries; the phase 10B keys (settings hunks after #183) | S | | | pending |
-| 10B.2 | CI failure triage, bounded GitHub reads | O | | | pending |
-| 10B.3 | Session history and search | S | | | pending |
-| 10B.4 | Harness definition sharing; usage ledger, audit line and timeline; its own PR making switching a harness on person-only (step 1: `settings.Save` tells a person from an agent; stop if no; after #183) | S | | | pending |
-| 10B.5 | History, reports and usage views | F | | | pending |
+| 10B.1 | Standup and EOD summaries; the phase 10B keys (settings hunks after #183) | S | #204 | #213, #219 | merged into `develop` |
+| 10B.2 | CI failure triage, bounded GitHub reads | O | #205 | #218, #224, #229; redaction fix #221 | #229 open; the rest merged into `develop` |
+| 10B.3 | Session history and search | S | #206 | #212, #217 | merged into `develop` |
+| 10B.4 | Harness definition sharing; usage ledger, audit line and timeline; its own PR making switching a harness on person-only (step 1: `settings.Save` tells a person from an agent; stop if no; after #183) | S | #207 | #215, #222, #225, #226, #228 | merged into `develop` |
+| 10B.5 | History, reports and usage views | F | #208 | #223, #227 | #227 open; #223 merged into `develop` |
 | 11.1 | Soak tests: retention, overflow, many worktrees, fsnotify limits and polling fallback, concurrent writers | O | | | pending |
 | 11.2 | `make e2e` coverage for the new MCP tools, hooks socket and AI commands against the fake agent | S | | | pending |
 | 11.3 | README, `docs/`, blueprint capability table and skills audit; `TestEveryUIPanelIsEventDriven` | S | | | pending |
@@ -144,3 +144,23 @@ Outside the backlog:
 - Left from phase 10A, for phase 11: turn data on transcript items is not structured (no raised-at turn); the console page waits an hour for a queued turn that was dropped; a request without a read sequence is judged by the running turn (fail closed instead); require a deadline for `LoadSession`; `ai review --send` cuts findings at 4 KiB; the `gitx.PinnedDirs` comment sits between `pinRepo` and its comment; a draft session does not check the primary checkout again at start; a submodule inside a linked worktree is refused and not documented; a same-user process can forge both sides of a worktree's `.git` link; `agentflow start` branches from `main`, not the integration branch.
 - Left from #183, for phase 11: the personal-layer warning wording; a kept `repository` value changes meaning when the provider changes; comments are lost when keys are removed; turning `secops` off asks only the normal confirmation.
 - New flaky tests: #193 (`TestCommanderLongTranscriptHistory`), #196 (`TestDeliverWithoutDaemonStores`), #201 (`TestHarnessSourceRunTriggers`); with #111, #162 and #165, for phase 11.
+- `develop-p10a.1` at `d76a20b` (#203): a docs-only promotion to `main`, with no release.
+- Phase 10B owner decisions: only a person adds or changes a harness program (ADR "Phase 10B amendments from the lanes", row 11); the redaction fix (#221) ships with 10B; agent offers follow the stricter shared-file rules (row 36).
+
+Phase 11 backlog (from phases 10A and 10B; the notes above give more detail):
+
+- 10A leftovers: no structured turn data on `AIItem`; the console waits an hour for a dropped queued turn; an absent `ReadSeq` should fail closed; `LoadSession` needs a deadline; `ai review --send` cuts findings at 4 KiB; no second primary-checkout check at draft start; a submodule in a linked worktree is undocumented.
+- The #183 leftovers.
+- `agentflow start` and `agentflow pr` assume `main`.
+- GoReleaser warns on `develop-p*` tags.
+- A named pipe at a session's `session.json` hangs history and status.
+- A private key split across transcript chunks can show in search.
+- Harness rule: a permanently moved `AGENTFLOW_HOME` is not covered; an offered harness can later merge over one with the same ID.
+- A folder swap race in the settings save and in plugin removal.
+- Redaction: rare terminal codes before a value; changed control file names lose hidden characters instead of marking them.
+- Console: repeating a draft request before confirming gets a misleading 409.
+- Untested: the New session's terminal path, and terminal-command asks in it.
+- UI: the session plan and Reports are not design-reviewed at narrow widths or with a screen reader; a turn's row does not name its requester.
+- Flaky tests: #111, #162, #165, #193, #196, #201, #220.
+- Open question for the owner: should the primary checkout also refuse `ai review` and `ai compare`?
+- Open question for the owner: should enabling a plugin that adds a harness require a person?
