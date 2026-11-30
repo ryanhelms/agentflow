@@ -11,6 +11,7 @@ states, and "owner decisions" the three rules below. The view follows
 | File | Holds |
 | --- | --- |
 | `static/ai-draft.js` | the view: the readers, the features, the request, the list of what would be sent, the drafts and the candidates |
+| `static/ai-report.js` | `read()` and `parts()`: a report, a summary and findings in a draft's result |
 | `static/ai-panel.js` | one line: it creates the view as `drafts` and hands it the helpers that clean text |
 | `static/index.html` | `#ai-draft` and the script tag |
 | `static/app.js` | feeds the view the `ai` state, the stream's state and the page change; `request` puts a refusal's body on the error |
@@ -83,7 +84,7 @@ list reads "This build of Agentflow has no draft feature yet."
 
 | Feature | Inputs |
 | --- | --- |
-| Commit message, PR title and body, Acceptance-criteria check | the hint |
+| Commit message, PR title and body, Acceptance-criteria check, Standup summary, End-of-day notes, CI failure triage | the hint |
 | Ticket | the description (required, at most 16,384 bytes) and the hint. Agentflow uses your default task template |
 | Review replies | one thread ID (optional; empty means every open thread) and the hint |
 
@@ -173,6 +174,78 @@ ID, and a closed **What this draft sent** with the same list as above. It also s
 draft's warnings, and "The harness asked 2 times for a file, a command or a tool. A draft
 gets none, so Agentflow refused."
 
+## A draft that starts a session
+
+A draft routed to a new session (`route.target` `new`, phase 10B) starts a session that
+has the worktree's files and can run commands. The answer of `POST api/ai/draft` then
+carries `start`, the session's plan (`aisession.Plan`). The confirm step shows it in the
+box **Where this draft would run**, under **The session that Send starts**, with the facts
+`agentflow ai draft` prints in a terminal before it asks (`printStart`) and every other
+field of the plan.
+
+| Part | Shows |
+| --- | --- |
+| Lead of the step | "Nothing has been sent yet. Send starts a new session in this worktree, not only a draft: that session can change files and run commands. …" |
+| Warning, first | "Warning: these control files changed. The harness loads them when it starts, before it asks you anything. Read them first." and each path |
+| Session, Ceiling | "A new session in this worktree. Every write and command asks you." when the ceiling is `confirm`; otherwise "The plan does not say that every write and command asks you." |
+| Program, Arguments | the path and each argument, one per line |
+| Home | "A separate, empty home folder." or "Your own home folder, so the harness uses your sign-in." |
+| Variables | the names the harness gets; never a value |
+| Sign-in variables passed to the harness | the names, when there are any |
+| MCP | "Agentflow's read-only tools.", "None (`mcp_skipped`)" or "None." |
+| The rest | harness and version, configured command, identity, worktree, branch, who starts it, limits, foreground or background, the session it continues, the start of the prompt |
+| A field this console does not know | "Also in the plan: NAME" with its value as JSON text, and "Update Agentflow to read them in words." |
+
+- **Send** reads "Start a session and send to Claude Agent".
+- Every value is text. A hidden character that Agentflow wrote as `<U+XXXX>` is drawn as a
+  mark.
+- The page offers no **Send** when it cannot show what the session may use:
+  - `start` is missing for a `new` route: "The console did not say what the new session
+    may use, so this page cannot start it. Run agentflow ai draft FEATURE in a terminal
+    instead: it shows the session before it asks you."
+  - a value has a hidden character that is not marked, is not text, a list is too long, or
+    the plan names no program: "This page cannot show all of what the new session may use
+    as it is (marked �), so it cannot start it. Run agentflow ai draft FEATURE in a
+    terminal instead."
+- The announcement of the step says that Send starts a session, how many control files
+  changed, and why Send is not offered.
+
+`TestAIDraftRouteConfirm` (`testdata/ai-turns/ai-route-confirm-test.js`) covers a `new`
+route without `start`, a plan with every field and a changed control file with hostile
+text, plans the page cannot show, and a plan without a `confirm` ceiling.
+
+## A report, a summary and findings
+
+Three features write a report instead of, or beside, candidates (phase 10B): **Standup
+summary** (one text), **End-of-day notes** (one `eod.post` candidate, shown as any other
+candidate) and **CI failure triage** (a summary and findings). The draft's result shows
+the report, the summary and the findings above the candidates, in the same dashed box
+under **Written by the model. …**, drawn by `AgentflowAIReport.parts()` of
+`static/ai-report.js`, so they read as in the [reports view](ai-report.md). Such a draft
+does not read "The draft has no candidate.", and it is announced as "Standup summary
+draft: ready to read, a report" or "…, 3 findings".
+
+A CI failure triage that a session received (`route.target` other than `draft`) never
+reads "Nothing has been applied." or "in an empty folder": the session that got the
+failure data has the worktree's files. `stateView()` words every state by the route:
+
+| State | A draft session's | A CI triage a session received |
+| --- | --- | --- |
+| `starting` | "Agentflow is starting the harness in an empty folder." | "The work waits for its turn in the session that received it." (route `new`: "Agentflow is starting a session in this worktree for the work.") and the *may* sentence |
+| `running` | "The harness is writing the draft. Nothing is applied when it finishes." | "The session that received the work is writing the draft." and the *may* sentence |
+| `ready` | "The draft is ready. Read it before you use it. Nothing has been applied." | "The draft is ready. Read it before you rely on it." and the *did* sentence |
+| `invalid` | "… Nothing has been applied." | the same first sentence and the *did* sentence |
+| `cancelled` | "The draft was cancelled. Nothing was applied." | "The draft was cancelled." and the *did* sentence |
+| `cancelling`, `failed`, unknown | the state's sentence | the same and the *did* sentence |
+
+- The *may* sentence: "This page applies nothing, but the session that received the work
+  may change files."
+- The *did* sentence: "This page applied nothing, but the session that received the work
+  may have changed files."
+- A draft of another feature that a session received keeps the draft session's words in
+  this view. The [reports view](ai-report.md) uses the routed words for all three report
+  features.
+
 ## A candidate
 
 | Part, top to bottom | Shows | Whose words |
@@ -203,6 +276,12 @@ gets none, so Agentflow refused."
 - The command is also not offered when the page cannot show all of it as it is: a first
   word that is not `agentflow`, more than 64 words or 70,000 characters, or a hidden
   character. The card then shows `agentflow ai status <id>` to read the draft in a terminal.
+- An `eod.post` candidate's command is offered only when its words are `agentflow eod
+  post` followed only by `KEY=NOTE` words, each with a Jira issue key and a note.
+  `agentflow eod post` reads a flag anywhere among its words, and `--yes` accepts its
+  confirmation; a key starts with a letter, so no such word is a flag. Otherwise the card
+  reads "The command Agentflow sent for this candidate is not agentflow eod post with only
+  KEY=NOTE words, so this console does not offer it." and shows `agentflow ai status <id>`.
 - What the model reported and Agentflow did not make a candidate of (a criterion that is
   not met) is listed after the candidates.
 

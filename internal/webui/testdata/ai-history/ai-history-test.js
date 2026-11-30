@@ -72,7 +72,10 @@
     await until(() => !page.hidden,"the AI sessions page did not open");
     // Every request the page makes from here on is counted, whatever makes it; the fixture's own are left out.
     performance.setResourceTimingBufferSize(5000);
-    const requests = () => performance.getEntriesByType("resource").filter(item => !/\/fixture\/|\/result$/.test(item.name)).length;
+    // Only requests that start after this moment count: one the console made while it opened may finish later.
+    const mark = performance.now();
+    const started = () => performance.getEntriesByType("resource").filter(item => item.startTime > mark && !/\/fixture\/|\/result$/.test(item.name));
+    const requests = () => started().length;
     // The counter counts: a request of the page's own shows in it once it has finished. Resource Timing records a request
     // when its response has been read to the end, so one whose answer is never read would not show.
     const probe = requests();
@@ -260,8 +263,8 @@
       && cells()[2][0] === "CI triage draft" && cells()[2][1].startsWith("<img src=x") && cells()[2][4] === "under 1 s" && cells()[2][5] === "None reported" && cells()[3][0] === "new_one" && used.querySelector("tbody tr:last-child th code").textContent === "new_one" && cells()[3][4] === "0 s"
       && JSON.stringify(cells()[4]) === JSON.stringify(["All rows","46","5","2 h 08 min","5.00 USD from 39 of 46 sessions0.0042 EUR from 1 of 46 sessions"]),"the usage table is wrong: " + JSON.stringify(cells()));
     const notes = byID("ai-history-usage-notes").textContent;
-    check(visible(byID("ai-history-usage-notes")) && notes.includes("as reported, may count resumed sessions twice") && notes.includes("not tokens spent") && notes.includes("never stops a session over cost") && used.querySelector("tbody th").scope === "row"
-      && byID("ai-history-usage-body").tabIndex === 0 && byID("ai-history-usage-body").getAttribute("aria-label") === "Usage table" && notes.includes("usage record counts as failed") && !used.querySelector("button:not(.ai-delegate-jump-link), input, select, form"),"the usage labels are missing");
+    check(visible(byID("ai-history-usage-notes")) && notes.includes("ended with any code other than end_turn (the harness finished its turn) or cancelled. The answer is not judged: a draft that was not usable and ended with end_turn is not counted.") && notes.includes("as reported, may count resumed sessions twice") && notes.includes("not tokens spent") && notes.includes("never stops a session over cost") && used.querySelector("tbody th").scope === "row"
+      && byID("ai-history-usage-body").tabIndex === 0 && byID("ai-history-usage-body").getAttribute("aria-label") === "Usage table" && !used.querySelector("button:not(.ai-delegate-jump-link), input, select, form"),"the usage labels are missing");
     // One row has no line of totals.
     await post("emit",delta(8,"ai.session.ended",[entry(state(mixed(),usage([table[0]],{sessions:0})))]));
     await until(() => cells().length === 1,"the single row did not show");
@@ -285,7 +288,7 @@
       && lines[1].textContent === "AI session " + ais(2) + " ended (end code exited). Cost: none reported." && !visible(lines[2]) && !byID("timeline-list").querySelector(".timeline-usage a"),"the timeline's usage is wrong: " + lines[0].textContent + " | " + lines[1].textContent);
 
     // The views sent nothing, and nothing made untrusted text an element.
-    check((await sent()).length === 0 && requests() === opened,"a view sent a request: " + (requests() - opened));
+    check((await sent()).length === 0 && requests() === opened,"a view sent a request: " + started().slice(opened).map(item => item.name));
     check(inert(),"untrusted text became part of the page");
   } catch (error) {
     result = error.stack || error.message;

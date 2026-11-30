@@ -190,6 +190,15 @@ ends; it waits up to an hour for it, not two minutes, and does not say "has not 
 yet". If the session ends before the turn runs, no draft appears: the session's own row
 shows how it ended. An older console sends no route, and the step looks as before.
 
+**A route that starts a session.** For `new` the answer also carries `start`, the new
+session's plan (phase 10B). The box then shows **The session that Send starts**: the
+changed control files with their warning first, then the program, its arguments, the home
+folder, the variable names, the sign-in variables, the MCP server and every other field of
+the plan. The step's lead says that Send starts a session, not only a draft. Without
+`start`, or when the page cannot show the plan as it is, the step offers no **Send** and
+names `agentflow ai draft`. The parts and the wording are in "A draft that starts a
+session" of [ai-draft.md](ai-draft.md).
+
 A turn's draft carries its session's starter and start time, not its own. So its row reads
 "Written by turn 3 of a session", its facts say **Session started by**, and it has no
 **Started**, **Ended** or **Cancel draft** (a cancel would stop the whole session). **What

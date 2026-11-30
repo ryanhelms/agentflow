@@ -1,14 +1,14 @@
 "use strict";
 
-// A scripted history, usage rows and timeline for looking at the phase 10B
+// Scripted reports, history, usage rows and a timeline for looking at the phase 10B
 // views (TestAIPhase10Demo in ai_phase10_browser_test.go). It runs in the
 // page and writes the stream frames lanes 10B.3 and 10B.4's projections
 // send. It is for design review only; no harness or session is started and
 // no session store is read.
 //
-//   /w/first/              kept sessions and drafts of every kind, usage rows in two currencies, a timeline operation with usage
+//   /w/first/              a standup summary, end-of-day notes and a CI triage; kept sessions and drafts of every kind, usage rows in two currencies, a timeline operation with usage
 //   /w/first/?view=empty   nothing kept and nothing used
-//   /w/first/?view=old     a daemon that sends neither history nor usage
+//   /w/first/?view=old     a daemon that sends neither drafts, history nor usage
 //   /w/first/?view=timeline  the same as the first, opened on the Overview page, where the Timeline is
 (async () => {
   const byID = id => document.getElementById(id);
@@ -46,9 +46,27 @@
   ]};
   const session = {id: id(1), harness: "claude-acp", harness_name: "Claude Agent", worktree: "~/wt/agentflow/issue-208", worktree_id: "first", branch: "issue-208-views", state: "ended", code: "end_turn", started_by: "person", client: "cli", home: "real",
     created_at: at(-34 * 60000), ended_at: at(-20 * 60000), prompt: history[0].prompt, items: [{seq: 1, time: at(-34 * 60000), kind: "prompt", text: history[0].prompt}, {seq: 2, time: at(-21 * 60000), kind: "message", text: "The History panel is in place, with its filters and the resume command."}],
-    truncated: false, tool_calls: [], counters: {tools: 9, asks: 2, allowed: 2, denied: 0}, turns: 1, queued: 0};
+    truncated: false, tool_calls: [], counters: {tools: 9, asks: 2, allowed: 2, denied: 0}, turns: 2, queued: 0,
+    changed_files: ["internal/webui/testdata/ai-report/ai-report-test.js", ".github/workflows/ci.yml"]};
+  // The report drafts: ai.Draft's report, the eod.post candidate and a CI triage's findings.
+  const draft = (n, feature, ago, result, extra = {}) => ({session: id(n), feature, harness: "claude-acp", harness_name: "Claude Agent", worktree: "~/wt/agentflow/issue-208", worktree_id: "first", branch: "issue-208-views", state: "ready", started_by: "person",
+    created_at: at(-ago - 40000), ended_at: at(-ago), manifest: null, denied: 0, turn: 0, route: {target: "draft", harness: "claude-acp", reason: "A fresh draft session in an empty folder: it cannot change files."},
+    draft: {session: id(n), feature, state: "ready", finished: at(-ago), note: "x", candidates: [], ...result}, ...extra});
+  const drafts = [
+    draft(1, "ci", 22 * 60000, {summary: "Two checks failed on 1111111. The unit tests read a fixture that is not committed, and the lint job runs an older Go than go.mod asks for. I added the fixture and raised the Go version in the workflow.",
+      findings: [
+        {target: {index: 1, kind: "file", label: "internal/webui/ai_phase10_browser_test.go"}, line: 27, severity: "high", title: "The test reads testdata/ai-report/ai-report-test.js, which is not committed", detail: "go test ./internal/webui fails with: open testdata/ai-report/ai-report-test.js: no such file or directory. The file exists only in the worktree."},
+        {target: {index: 2, kind: "file", label: ".github/workflows/ci.yml"}, line: 41, severity: "medium", title: "The lint job pins Go 1.23, and go.mod needs 1.24", detail: "golangci-lint stops before it lints: the module requires a newer Go than the job installs."},
+        {severity: "note", title: "The e2e job was skipped, not failed", detail: "It runs only on develop."}]},
+      {turn: 2, route: {target: "session", session: id(1), harness: "claude-acp", ceiling: "", reason: "A follow-up turn on the session already running in this worktree."}}),
+    draft(2, "standup", 2 * hour, {report: "Yesterday\n- Merged the history backend review notes into the views (#217).\n- Built the History and Usage panels on the AI sessions page; the browser test covers the filters and the resume command.\n\nToday\n- Reports view: standup, end-of-day notes and CI triage.\n- Design review of #223.\n\nBlocked\n- Nothing."}),
+    draft(3, "eod", 4 * hour, {candidates: [{operation: "eod.post", tool: "agentflow_eod_post", cli: ["agentflow", "eod", "post", "PLAT-208=History and usage views are in review; the reports view is next.", "PLAT-217=Reviewed the history backend's projection fields."],
+      fields: [{name: "note", label: "Note for PLAT-208", value: "History and usage views are in review; the reports view is next."}, {name: "note", label: "Note for PLAT-217", value: "Reviewed the history backend's projection fields."}]}]})
+  ];
+  const features = [["commit", "Commit message"], ["standup", "Standup summary"], ["eod", "End-of-day notes"], ["ci", "CI failure triage"]].map(([f, label]) => ({id: f, label, harness: "claude-acp", harness_name: "Claude Agent", available: true}));
   const base = {sessions: [], running: 0, max_running: 2, drafts: [], features: [], delegations: [], compares: []};
-  const ai = view === "old" ? base : view === "empty" ? {...base, history: [], usage: {since: at(-30 * day), sessions: 0, rows: []}} : {...base, sessions: [session], history, usage};
+  // An old daemon sends no drafts, so the Reports view says that it is too old.
+  const ai = view === "old" ? {...base, drafts: undefined} : view === "empty" ? {...base, features, history: [], usage: {since: at(-30 * day), sessions: 0, rows: []}} : {...base, sessions: [session], drafts, features, history, usage};
   const step = (n, type, state, ms) => ({event_id: "s" + n, seq: n, type, time: at(ms), state});
   const timeline = {operations: view === "empty" || view === "old" ? [] : [
     {id: "op_0123456789abcdef0123456789abcdef", operation: "ai.run", action: "ai_run", class: "local", client: "cli", worktree: "first", subject: "Start an AI session on Claude Agent", branch: "issue-208-views", state: "applied",
