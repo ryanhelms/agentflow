@@ -141,8 +141,8 @@
     check(writes({title:"hidden \u202e text"}).blocked === "values" && writes({title:"hidden \u202e text"}).canAllow === false && ask({options:[{optionId:"a",name:"zero\u200bwidth",kind:"allow_once"}]}).blocked === "values"
       && ask({options:"all"}).blocked === "values" && writes({title:"marked <U+202E> text"}).canAllow === true,"a request whose agent text cannot be shown as it is can be allowed");
     // As the console sends it from #302 on: whole, a line break written as a mark, and as long as the agent made it.
-    const huge = "first line<U+000A>second line " + "x".repeat(1 << 20) + " END";
-    check(writes({title:huge}).title === huge && writes({title:huge}).canAllow === true && ask({options:[{optionId:"a",name:huge,kind:"allow_once"}]}).options[0].name.endsWith(" END"),"a megabyte of the agent's words is cut or stops the request");
+    const megabyte = "first line<U+000A>second line " + "x".repeat(1 << 20) + " END";
+    check(writes({title:megabyte}).title === megabyte && writes({title:megabyte}).canAllow === true && ask({options:[{optionId:"a",name:megabyte,kind:"allow_once"}]}).options[0].name.endsWith(" END"),"a megabyte of the agent's words is cut or stops the request");
     check(A.stateView({state:"ended",code:"end_turn"}).label === "Finished" && A.stateView({state:"ended",code:"host_lost"}).tone === "bad" && A.stateView({state:"ended",code:"new_code"}).detail.includes("new_code")
       && A.stateView({state:"waiting",code:""}).label === "Waiting for you" && A.stateView({state:"creating",code:""}).label === "Starting" && A.stateView({state:"unknown",code:""}).label === "Unknown state","the session states are not told apart");
     check(A.askHeading({kind:"fs_write"}) === "Write a file" && A.askHeading({kind:"terminal"}) === "Run a command" && A.askHeading({kind:"permission",toolKind:"edit"}) === "The agent asks to use one of its own tools"
