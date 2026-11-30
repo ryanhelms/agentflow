@@ -85,6 +85,13 @@ esac
 		}
 	})
 
+	t.Run("full refs cannot masquerade as protected branch names", func(t *testing.T) {
+		_, _, err := r.cli(t, true, "promote", "--from", "refs/heads/develop")
+		if err == nil || !strings.Contains(err.Error(), "invalid promotion branch") {
+			t.Fatalf("full ref: %v", err)
+		}
+	})
+
 	id := request()
 	if _, _, err := r.cli(t, true, "promote", "--from", "develop", "--confirm-token", id); !errors.Is(err, policy.ErrNotApproved) {
 		t.Fatalf("unapproved operation: %v", err)

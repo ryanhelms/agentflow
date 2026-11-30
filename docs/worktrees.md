@@ -160,7 +160,7 @@ policy:
   allow_agent_promotion: true
 ```
 
-This route is available for same-repository promotions into `main` or `master`.
+This route supports same-repository promotions into `main` or `master` on GitHub.com.
 Both branches must be protected by the checkout and release policies. Any applicable
 `suggest` ceiling still stops the write, and an `auto` ceiling still requires a
 developer's approval for this operation.

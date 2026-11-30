@@ -41,14 +41,16 @@ func (a *App) promotionPlan(ctx context.Context, res PromoteResult) (PromotionPl
 		return plan, nil, nil, errors.New("agent promotion must target main or master, where only a person can merge")
 	}
 	for _, branch := range []string{res.Head, res.Base} {
-		if !policy.IsProtected(branch, local.Policy.ProtectedBranches) {
-			return plan, nil, nil, fmt.Errorf("agent promotion branch %q is not protected in this checkout", branch)
-		}
-		if strings.ContainsFunc(branch, func(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Cf) }) {
+		if strings.HasPrefix(branch, "refs/heads/") || strings.ContainsFunc(branch, func(r rune) bool {
+			return unicode.IsControl(r) || unicode.In(r, unicode.Cf)
+		}) {
 			return plan, nil, nil, fmt.Errorf("invalid promotion branch %q", branch)
 		}
 		if _, err := a.Repo.Git(ctx, "check-ref-format", "refs/heads/"+branch); err != nil {
 			return plan, nil, nil, fmt.Errorf("invalid promotion branch %q", branch)
+		}
+		if !policy.IsProtected(branch, local.Policy.ProtectedBranches) {
+			return plan, nil, nil, fmt.Errorf("agent promotion branch %q is not protected in this checkout", branch)
 		}
 	}
 	plan.Repository, err = a.GitHubRepo(ctx)
