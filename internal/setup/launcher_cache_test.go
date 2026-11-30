@@ -3,6 +3,7 @@ package setup
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -475,6 +476,62 @@ func TestPowerShellHasNoColonAfterAVariable(t *testing.T) {
 	for name, src := range sources {
 		for _, bad := range psColonVars(src) {
 			t.Errorf("%s %s: use ${name}: before a colon", name, bad)
+		}
+	}
+}
+
+// Q3: when the plugin launcher finds no checked binary, or refuses the one in
+// the cache, `hook pre-bash` blocks the tool call (exit 2) with the fix, and
+// `hook stop` stays open (exit 0). Neither downloads anything.
+func TestPluginLaunchPreBashFailsClosed(t *testing.T) {
+	launch := repoPath("adapters/claude-code/bin/launch")
+	for _, sh := range shells(t) {
+		for _, tc := range []struct {
+			name string
+			env  func(e *launcherEnv) map[string]string
+		}{
+			{"no binary", func(e *launcherEnv) map[string]string {
+				return map[string]string{"HOME": filepath.Join(e.dir, "home")}
+			}},
+			{"refused binary", func(e *launcherEnv) map[string]string {
+				// A cache outside every repository whose current links to a binary planted
+				// in the repository: af_installed refuses it.
+				e.plant(t, filepath.Join(e.repo, "planted"))
+				cache := filepath.Join(e.outside, "agentflow")
+				if err := os.MkdirAll(cache, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(filepath.Join(e.repo, "planted", "agentflow", "1.0.0"), filepath.Join(cache, "current")); err != nil {
+					t.Fatal(err)
+				}
+				return map[string]string{"XDG_CACHE_HOME": e.outside}
+			}},
+		} {
+			t.Run(sh+"/"+tc.name, func(t *testing.T) {
+				e := newLauncherEnv(t)
+				env := tc.env(e)
+				out, err := e.run(t, env, "{}", sh, launch, "hook", "pre-bash", "--client", "claude")
+				var exit *exec.ExitError
+				if !errors.As(err, &exit) || exit.ExitCode() != 2 {
+					t.Fatalf("hook pre-bash: %v, want exit 2: %s", err, out)
+				}
+				if !strings.Contains(out, "agentflow: blocked: the pre-bash guard cannot run") || !strings.Contains(out, "/agentflow\" version") {
+					t.Fatalf("no fix in the message: %s", out)
+				}
+				if tc.name == "refused binary" && !strings.Contains(out, "agentflow: not running") {
+					t.Fatalf("no refusal reason: %s", out)
+				}
+				out, err = e.run(t, env, "{}", sh, launch, "hook", "stop", "--client", "claude")
+				if err != nil {
+					t.Fatalf("hook stop: %v, want exit 0: %s", err, out)
+				}
+				if e.ran() {
+					t.Fatal("ran the planted binary")
+				}
+				if _, err := os.Stat(e.ghLog); err == nil {
+					t.Fatal("tried to download a release")
+				}
+			})
 		}
 	}
 }

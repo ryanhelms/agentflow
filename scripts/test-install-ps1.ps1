@@ -1,4 +1,5 @@
-# Run with pwsh. All repositories, credentials, and release responses are test fixtures.
+# Run with pwsh or Windows PowerShell 5.1. All repositories, credentials, and release
+# responses are test fixtures.
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $installer = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '../install.ps1')).FullName
@@ -13,17 +14,24 @@ foreach ($key in 'PATH','LOCALAPPDATA','DF_TEST_SHELL','DF_TEST_TEMP','GIT_DIR',
     $vars[$key] = [Environment]::GetEnvironmentVariable($key)
 }
 function Assert([bool]$Pass, [string]$Reason) { if (!$Pass) { throw $Reason } }
+function Join-ProcessArguments([string[]]$Items) {
+    # One command line for ProcessStartInfo.Arguments, quoted as Windows splits it: .NET
+    # Framework (Windows PowerShell 5.1) has no ArgumentList.
+    ($Items | ForEach-Object {
+        if ($_ -ne '' -and $_ -notmatch '[\s"]') { $_ }
+        else { '"' + ($_ -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' }
+    }) -join ' '
+}
 function Run-Installer([string[]]$Options, [string]$InputText = '', [switch]$NonInteractive) {
     $info = [Diagnostics.ProcessStartInfo]::new()
     $info.FileName = $pwsh
     $info.WorkingDirectory = (Get-Location).Path
     $info.UseShellExecute = $false
     $info.RedirectStandardInput = $info.RedirectStandardError = $info.RedirectStandardOutput = $true
-    $info.ArgumentList.Add('-NoProfile')
-    if ($NonInteractive) { $info.ArgumentList.Add('-NonInteractive') }
-    $info.ArgumentList.Add('-File')
-    $info.ArgumentList.Add($installer)
-    foreach ($arg in $Options) { $info.ArgumentList.Add($arg) }
+    $items = @('-NoProfile')
+    if ($NonInteractive) { $items += '-NonInteractive' }
+    $items += @('-File', $installer) + @($Options)
+    $info.Arguments = Join-ProcessArguments $items
     $proc = [Diagnostics.Process]::Start($info)
     try {
         $out = $proc.StandardOutput.ReadToEndAsync()
@@ -178,6 +186,7 @@ exit 0
     } else {
         [IO.File]::WriteAllText((Join-Path $archiveDir 'agentflow.exe'), 'fixture')
     }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory($archiveDir,(Join-Path $temp 'release.zip'))
     $staleDir = [IO.Directory]::CreateDirectory((Join-Path $cache '0.9.0')).FullName
     $staleExe = Join-Path $staleDir 'agentflow.exe'
@@ -287,7 +296,39 @@ exit 0
             }
         } finally { $env:XDG_DATA_HOME = $oldData }
     }
-    'PowerShell project installer tests passed.'
+    if ($windows) {
+        # A LOCALAPPDATA on a drive that does not exist falls back to the account's own
+        # cache, as the POSIX launcher does for a path it cannot check (#141.4).
+        $missing = [char[]]'ZYXWVUTSRQPONMLKJIHGFE' | Where-Object { ![IO.Directory]::Exists("${_}:\") } | Select-Object -First 1
+        Assert ($null -ne $missing) 'No free drive letter for the missing-drive test.'
+        $env:LOCALAPPDATA = "${missing}:\AppData\Local"
+        $warning = Get-Warning { Assert ((Get-AgentflowCacheRoot) -eq $own) 'Used a LOCALAPPDATA on a missing drive.' }
+        Assert ($warning -match 'does not exist') "No reason for a missing drive: $warning"
+        # Forward slashes and an 8.3 short name name the same cache: no new download (#141.13).
+        $longRoot = [IO.Directory]::CreateDirectory((Join-Path $outside 'long cache name')).FullName
+        $longVersion = [IO.Directory]::CreateDirectory((Join-Path $longRoot '1.2.3')).FullName
+        [IO.File]::WriteAllText((Join-Path $longVersion 'agentflow.exe'), 'long')
+        [IO.File]::WriteAllText((Join-Path $longRoot 'current.txt'), $longVersion)
+        Assert ((Get-AgentflowActive ($longRoot -replace '\\', '/')) -eq $longVersion) 'Refused the cache spelled with forward slashes.'
+        $short = ([string](& cmd.exe /d /c "for %I in (""$longRoot"") do @echo %~sI")).Trim()
+        if ($short -and $short -ne $longRoot) {
+            Assert ((Get-AgentflowActive $short) -eq $longVersion) "Refused the cache spelled as the 8.3 name $short."
+        } else {
+            '8.3 names are off on this volume; the short-name case was not run.'
+        }
+        # #141.5: a repository-set USERPROFILE does not move the account folders .NET returns.
+        $realProfile = [Environment]::GetFolderPath('UserProfile')
+        $realLocal = [Environment]::GetFolderPath('LocalApplicationData')
+        $oldProfile = $env:USERPROFILE
+        $env:USERPROFILE = $evil
+        try {
+            $profileNow = [Environment]::GetFolderPath('UserProfile')
+            $localNow = [Environment]::GetFolderPath('LocalApplicationData')
+        } finally { $env:USERPROFILE = $oldProfile }
+        "With USERPROFILE=${evil}: UserProfile=$profileNow, LocalApplicationData=$localNow"
+        Assert ($profileNow -eq $realProfile -and $localNow -eq $realLocal) "A repository-set USERPROFILE changed the account folders: $profileNow, $localNow"
+    }
+    "PowerShell project installer tests passed under $($PSVersionTable.PSEdition) $($PSVersionTable.PSVersion)."
 } finally {
     Set-Location -LiteralPath $original
     foreach ($key in $vars.Keys) {

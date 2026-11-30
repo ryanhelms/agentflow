@@ -1423,7 +1423,10 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   stay allowed. The session-start hook exports `AGENTFLOW_SESSION_REPO`, and the
   `pre-commit` and `pre-push` hooks refuse commits and pushes from another repository's
   session. `policy.coordinator_merge` looks up the base in the PR's own repository.
-  `agentflow delegate` hands the work to a session in the other repository.
+  `agentflow delegate` hands the work to a session in the other repository. When the
+  Claude Code plugin finds no verified agentflow binary, or refuses the installed one, the
+  pre-bash hook blocks every shell command (exit 2) and says how to install the release
+  in your own terminal; it never runs a command unchecked. The stop hook stays open.
   With `--harness` it starts an AI session there in a new worktree, only for a
   repository you listed; every git command it runs there uses a fixed environment and
   `-c` list, so none of that repository's hooks, filters or configured programs run.
@@ -1509,7 +1512,8 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   sits inside a git repository: any checkout, linked worktree or git directory, after
   following links and `..`, and a home whose location cannot be checked. It then uses
   `~/.agentflow` of your OS account (looked up from the account, not `$HOME`: in
-  `/etc/passwd`, then through `/usr/bin/getent` for LDAP or SSSD accounts) and prints
+  `/etc/passwd`, then through `/usr/bin/getent` by user ID for LDAP or SSSD accounts and
+  names with an `@`; the launchers do the same) and prints
   a warning on stderr, also shown by the session-start hook, that names the variable
   and how to fix it. Your account's own `~/.agentflow` is always used, also when it is a
   link into a dotfiles checkout, and so is a home inside a repository whose root is
@@ -1524,7 +1528,7 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   inside a git working tree or git directory is never used to find or install the
   binary, after following links, and neither is one that is relative, has a `.` or `..`
   folder or cannot be checked (on Windows also one that goes through a link or
-  junction). Agentflow then uses your OS account's own cache (`~/.cache/agentflow` from
+  junction, or is on a drive that does not exist). Agentflow then uses your OS account's own cache (`~/.cache/agentflow` from
   the account, not `$HOME`; on Windows the account's local application data folder) and
   prints a warning on stderr. A cache folder reached through a link is used by its real
   path, and a dangling link counts as impossible to check. A `current` link that points

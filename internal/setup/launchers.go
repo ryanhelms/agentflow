@@ -38,24 +38,24 @@ var stockLaunchers = map[string][]string{
 		"b58279dfd914ae7d1dfc132c29111d6d9f39fbf6c1aa508a557a7bb8139d1d3e", // v0.53.0
 		"928b00b9d2d9f7e67a56dce9d19e0db51fdb345356b3d1166986fc0d2375b4aa", // v0.54.0 - v0.60.0
 		"f7628e74eb73e0d3717413c00419c08e25e5b012044fe30a347b1b63a6f6d9ba", // v0.61.0 - v0.66.0
-		"7cba9a2391b49f9fe9d364014365d16b6978c72ec2f8c76a8edfd9f8b9ba8d3b", // unreleased (#236): replace it, do not add one
+		"917545806d5d375a12e76c66d1d5ef6f34ebd2020bbd29461dde67ff22bec0ce", // unreleased (#236): replace it, do not add one
 	},
 	".agentflow/bin/agentflow.ps1": {
 		"c4b59ba292ee93cec33e68c6faed6d6c5ce54280623551cee387fa4e8d53a82b", // v0.53.0
 		"c58858ab02256499800722c6d3502cc59d568f1e1ba719673cbdb04effdaf041", // v0.54.0 - v0.60.0
 		"0cbc097cc4e5f293e8a17974d4f607c24c093abf47a1def4f2fc9254cacaa5d4", // v0.61.0 - v0.66.0
-		"a4f5ea822bbffeba3c0735386e1389302d51c56d5cf211e0e525b529b77865df", // unreleased (#236): replace it, do not add one
+		"773f65d5ebeba48b8886bd4855dd80c9f58193fab58f0db9ddb6aac7822ddf47", // unreleased (#236): replace it, do not add one
 	},
 	".githooks/commit-msg": {
 		"7e8c1307c1b51da8e82582779a12ac78da429b843f3cb13735debc76994b2116", // v0.53.0 - v0.60.0
 		"c70404c2e52342f461998ef3a9bd17f5ea58d6a4cf67fd296e44cbb15f7fcd0d", // v0.61.0 - v0.66.0
-		"ad8d9960d9cf74cd2f4db563ff8b058402d7c9b39ba0096f9a312f61b9345001", // unreleased (#236): replace it, do not add one
+		"3ca9e029107a21455a9df97967bdbc8aa00131950932e96b4662b1e9930837ed", // unreleased (#236): replace it, do not add one
 	},
 	".githooks/pre-push": {
 		"3136cbec7ea3ea52b80ee8a95db7e7e7ac5d414dde12eda47a4a2364447cda5a", // v0.55.0 - v0.55.1
 		"6c577768a02b720a70c7542c9388a45957e97e193158f0e7d49faa242d9284b5", // v0.56.0 - v0.60.0
 		"e5df7be6466dd35cb83e2a1f11b529d7d0ac27a9e85e7fbe985d6e033cd3f98e", // v0.61.0 - v0.66.0
-		"10bee11f9382faab7c82e4d1681f222617db46cc152614b717e5e515c6a45c25", // unreleased (#236): replace it, do not add one
+		"db304a257998ab0b0d2e1d513720f37827a7be491d5aed2223eaebbe9212aace", // unreleased (#236): replace it, do not add one
 	},
 }
 

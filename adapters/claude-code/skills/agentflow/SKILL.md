@@ -218,3 +218,8 @@ Agentflow-managed writes behind its previews and confirmations.
 Use `agentflow_jira_remote_link` to preview and add a web link to an existing Jira
 issue when its native write capability is present. Read the issue context to see
 its web links.
+
+If a shell command is blocked with "agentflow: blocked: the pre-bash guard cannot run",
+no verified agentflow binary is installed, or the launcher refused it. Do not try to work
+around the block. Show the user the install command from the message, which they run in
+their own terminal, and wait.

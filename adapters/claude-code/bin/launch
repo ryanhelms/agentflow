@@ -14,10 +14,27 @@ set -eu
 # one used. A dangling link cannot be checked. Only the file system is read, never git,
 # so GIT_DIR and the other git variables cannot change the answer. Messages go to stderr.
 af_account_home() { # the account's home from the user database, never $HOME
-  af_u=$(id -un 2>/dev/null) || return 1
-  case $af_u in '' | -* | *[!A-Za-z0-9._-]*) return 1 ;; esac
-  af_h=
-  eval "af_h=~$af_u"
+  af_u=$(id -un 2>/dev/null) || af_u=
+  case $af_u in
+    '' | -* | *[!A-Za-z0-9._-]*) ;;
+    *)
+      af_h=
+      eval "af_h=~$af_u"
+      case $af_h in /*) printf '%s\n' "$af_h"; return 0 ;; esac
+      ;;
+  esac
+  # A name ~ cannot expand safely (an SSSD or AD name with an @), or an account the shell
+  # does not find: ask NSS by user ID, by absolute path, as the Go side does.
+  af_i=$(id -u 2>/dev/null) || return 1
+  case $af_i in '' | *[!0-9]*) return 1 ;; esac
+  if [ ! -x /usr/bin/getent ]; then return 1; fi
+  af_h=$(/usr/bin/getent passwd "$af_i" 2>/dev/null) || return 1
+  af_h=${af_h%%"
+"*}
+  af_e=${af_h#*:*:}
+  if [ "${af_e%%:*}" != "$af_i" ]; then return 1; fi
+  af_e=${af_e#*:*:*:}
+  af_h=${af_e%%:*}
   case $af_h in /*) printf '%s\n' "$af_h" ;; *) return 1 ;; esac
 }
 af_physical() { # the absolute, physical form of $1, which need not exist
@@ -128,13 +145,18 @@ if home=$(af_cache_root) && installed=$(af_installed "$home"); then
   exec "$installed" "$@"
 fi
 
-# pre-bash and stop run on every tool call and turn: never download there, and never
-# break a session.
+here=$(cd "$(dirname "$0")" && pwd) || here=$(dirname "$0")
+# pre-bash and stop run on every tool call and turn: never download there. stop never
+# breaks a session. pre-bash fails closed (exit 2 blocks the tool call): without a checked
+# binary the guard cannot check the command, so it does not let it run unchecked.
 case "${1:-} ${2:-}" in
-  "hook pre-bash" | "hook stop") exit 0 ;;
+  "hook stop") exit 0 ;;
+  "hook pre-bash")
+    printf '%s\n' "agentflow: blocked: the pre-bash guard cannot run, because no verified agentflow binary is installed or the launcher refused the installed one (see above). Ask the person to run \"$here/agentflow\" version in their own terminal, which installs the latest verified release, then try again." >&2
+    exit 2
+    ;;
 esac
 
-here=$(cd "$(dirname "$0")" && pwd)
 if [ "${1:-}" = hook ]; then
   # session-start may bootstrap, but must not fail the session if that fails
   "$here/agentflow" "$@" || true
