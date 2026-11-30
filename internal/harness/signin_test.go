@@ -123,9 +123,10 @@ func TestSignInSignedOutLineOnStderr(t *testing.T) {
 }
 
 func TestSignInProfile(t *testing.T) {
+	demoConfig := filepath.Join(t.TempDir(), "x") // never a shared path such as /tmp/x
 	parent := []string{"GH_TOKEN=x", "GITHUB_TOKEN=x", "ANTHROPIC_API_KEY=x", "AWS_SECRET_ACCESS_KEY=x", "SSH_AUTH_SOCK=/x",
 		"HTTPS_PROXY=http://p", "AGENTFLOW_HOME=/x", "CLAUDE_CODE_SESSION_ID=s", "NODE_OPTIONS=--require=x", "LC_TIME=C",
-		"USER=me", "LOGNAME=me", "CODEX_HOME=", "DEMO_CONFIG=/tmp/x", "DEMO_LOGIN=1"}
+		"USER=me", "LOGNAME=me", "CODEX_HOME=", "DEMO_CONFIG=" + demoConfig, "DEMO_LOGIN=1"}
 	check, home := newTestCheck(t, parent...)
 	d := harnessdef.Definition{StatusArgs: []string{"auth", "status"}, ConfigEnv: []string{"DEMO_CONFIG", "NODE_OPTIONS", "DEMO_LOGIN", "DEMO_API_KEY"},
 		CredentialEnv: []string{"DEMO_LOGIN"}}

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ryanhelms/agentflow/internal/configconsole"
@@ -42,8 +43,11 @@ type server struct {
 	gate      *policy.Gate
 	publishTo configconsole.Publisher
 	// Live events (stream.go): nil outside the daemon or when the
-	// repository's store could not be opened.
+	// repository's store could not be opened. It is set before the server
+	// serves; a later successful attach goes to lateEvents. Read both
+	// through liveEvents.
 	events      *repoEvents
+	lateEvents  atomic.Pointer[repoEvents]
 	streams     *streamLimit
 	streamsOnce sync.Once
 }
@@ -59,12 +63,29 @@ func Serve(ctx context.Context, dir string, port int, ready func(string)) error 
 	return ServeAt(ctx, dir, port, Destination{}, func(rawURL string, _ bool) { ready(rawURL) })
 }
 
+// liveEvents is the repository's live events, nil while there are none.
+func (s *server) liveEvents() *repoEvents {
+	if s.events != nil {
+		return s.events
+	}
+	return s.lateEvents.Load()
+}
+
+// setLateEvents makes r the live events of a server whose store could
+// not be opened when it started.
+func (s *server) setLateEvents(r *repoEvents) {
+	if s.events != nil || r == nil || !s.lateEvents.CompareAndSwap(nil, r) {
+		return
+	}
+	r.bindTabs(s.tabRoutes())
+}
+
 func (s *server) handler() http.Handler {
 	files, _ := fs.Sub(assets, "static")
-	if s.events != nil {
+	if ev := s.liveEvents(); ev != nil {
 		// The tabs projection reads this clone's hub, which publishes
 		// ui.tabs.changed to the repository's stream.
-		s.events.bindTabs(s.tabRoutes())
+		ev.bindTabs(s.tabRoutes())
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(files))

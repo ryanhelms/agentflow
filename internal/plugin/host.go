@@ -474,6 +474,9 @@ func (h *Host) transition(p manifest.Installed, to bus.PluginState, code string,
 }
 
 func (h *Host) publishGlobal(t bus.Type, payload any) {
+	if h.o.Bus == nil {
+		return // a host without a bus publishes nothing, as resume does
+	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return
