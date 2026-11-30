@@ -168,15 +168,24 @@ func ciFixture(t *testing.T, r *draftOps) *app.App {
 }
 
 // ai.run's own autonomy level holds for the new session: suggest there
-// refuses the work before anything starts.
+// refuses the work before anything is read from GitHub or starts.
 func TestCIDraftNewSessionKeepsAIRunLevel(t *testing.T) {
 	r := newDraftOps(t, config.Autonomy{Actions: map[string]config.Level{"ai.run": config.Suggest}})
 	a := ciFixture(t, r)
+	// The refusal comes before anything is read from GitHub.
+	http.DefaultTransport = roundTrip(func(req *http.Request) (*http.Response, error) {
+		t.Errorf("request %s before the ai.run check", req.URL)
+		return nil, fmt.Errorf("no network in tests")
+	})
 	_, inv := recording()
 	env := &commandtest.Env{App: a, Answer: true}
 	err := taskRun(t, env, inv, "ai", "draft", "ci", "--json", "--yes")
-	if err == nil || !strings.Contains(err.Error(), "agent_start_off") && !strings.Contains(err.Error(), "do not let ai run") {
+	if err == nil || !strings.Contains(err.Error(), "do not let ai run start one") {
 		t.Fatalf("err = %v, out %s", err, env.Out.String())
+	}
+	// A person is refused: the words never speak of an agent's start.
+	if msg := strings.ToLower(err.Error()); strings.Contains(strings.NewReplacer("agent_start_off", "", "agentflow", "").Replace(msg), "agent") {
+		t.Errorf("the refusal speaks of an agent: %v", err)
 	}
 	if r.sessions(t) != 0 {
 		t.Fatal("a session started")

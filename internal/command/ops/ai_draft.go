@@ -336,6 +336,16 @@ func waitTurnDraft(ctx context.Context, a *app.App, o aisession.Options, q AIDra
 // manager sets for every such start. It always asks first, as ai run does,
 // and its answer is turn 1's draft.
 func aiDraftNew(ctx context.Context, a *app.App, o aisession.Options, in aiDraftIn, rt aiwork.Route) (any, error) {
+	// It starts an ai run session, so ai run's own autonomy level holds
+	// too, checked before anything is read from GitHub: suggest or never
+	// there refuses it, as ai run would. The code is the manager's for the
+	// same rule.
+	k, _ := config.DescribeAutonomyAction(aisession.ActionRun)
+	if d := config.ResolveAutonomy(a.User, a.Cfg, "local", aisession.ActionRun, k.Mandatory); d.Level != config.Auto && d.Level != config.Confirm {
+		return nil, aiRefused(&aisession.Refusal{Code: aisession.RefuseAgentStartOff,
+			Message: "This work needs a new session in this worktree, and your autonomy settings do not let ai run start one (" + string(d.Level) + ").",
+			Fix:     "Set autonomy.actions.ai.run to confirm in Settings, or read the checks with agentflow status and fix them yourself."})
+	}
 	p, err := ai.PrepareTurn(ctx, a, o, in.request())
 	if err != nil {
 		return nil, aiRefused(err)
@@ -343,14 +353,6 @@ func aiDraftNew(ctx context.Context, a *app.App, o aisession.Options, in aiDraft
 	harnessID, err := ai.Route(a.User, ai.FeatureID(in.Feature))
 	if err != nil {
 		return nil, aiRefused(err)
-	}
-	// It starts an ai run session, so ai run's own autonomy level holds
-	// too: suggest or never there refuses it, as ai run would.
-	k, _ := config.DescribeAutonomyAction(aisession.ActionRun)
-	if d := config.ResolveAutonomy(a.User, a.Cfg, "local", aisession.ActionRun, k.Mandatory); d.Level != config.Auto && d.Level != config.Confirm {
-		return nil, aiRefused(&aisession.Refusal{Code: aisession.RefuseAgentStartOff,
-			Message: "Your autonomy settings do not let ai run start sessions (" + string(d.Level) + "), and this work needs a new session.",
-			Fix:     "Change autonomy.actions.ai.run, or ask from your agent session with agentflow ai work " + in.Feature + "."})
 	}
 	foreground := in.foreground && isPerson(ctx)
 	m := aiManagerOf(o)
