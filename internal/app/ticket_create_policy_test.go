@@ -22,7 +22,8 @@ type fakeGitHub struct {
 	mu       sync.Mutex
 	files    map[string]string // path -> content on the default branch tip
 	fork     bool
-	fullName string
+	fullName string // what GitHub returns as full_name; commits and files are served under it
+	path     string // the owner/name the metadata request uses, taken from the remote
 	down     bool
 	writes   int
 	tip      string // files are served only at this commit
@@ -47,7 +48,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case r.URL.Path == "/repos/"+f.fullName:
+	case r.URL.Path == "/repos/"+f.path:
 		_ = json.NewEncoder(w).Encode(map[string]any{"full_name": f.fullName, "default_branch": "main", "fork": f.fork})
 	case r.URL.Path == "/repos/"+f.fullName+"/commits/main":
 		_ = json.NewEncoder(w).Encode(map[string]string{"sha": f.tip})
@@ -70,7 +71,7 @@ func reviewedRemote(t *testing.T, dir, remoteConfig string) *fakeGitHub {
 	t.Setenv("GH_TOKEN", "fixture")
 	t.Setenv("GITHUB_TOKEN", "")
 	mustGit(t, &gitx.Repo{Dir: dir}, "remote", "add", "origin", "git@github.com:ryanhelms/agent-commander.git")
-	f := &fakeGitHub{files: map[string]string{}, fullName: "ryanhelms/agent-commander", tip: strings.Repeat("a", 40)}
+	f := &fakeGitHub{files: map[string]string{}, fullName: "ryanhelms/agent-commander", path: "ryanhelms/agent-commander", tip: strings.Repeat("a", 40)}
 	if remoteConfig != "" {
 		f.files[".agentflow/config.yml"] = remoteConfig
 	}
@@ -201,8 +202,17 @@ func TestTicketCreateTrustedRoute(t *testing.T) {
 	})
 	t.Run("API names another repository", func(t *testing.T) {
 		a, issues, api := reviewedApp(t, reviewedOptIn, reviewedOptIn)
+		// The remote and request name Commander; GitHub answers with another
+		// repository, whose files it would also serve.
 		api.fullName = "other/repo"
+		api.files[".agentflow/config.yml"] = reviewedOptIn
 		assertTicketAsks(t, a, issues, "")
+	})
+	t.Run("renamed remote that GitHub resolves to Commander", func(t *testing.T) {
+		a, issues, api := reviewedApp(t, reviewedOptIn, reviewedOptIn)
+		api.path = "ryanhelms/old-name"
+		mustGit(t, &gitx.Repo{Dir: a.Repo.Dir}, "remote", "set-url", "origin", "git@github.com:ryanhelms/old-name.git")
+		assertTicketAutomatic(t, a, issues)
 	})
 	t.Run("insteadOf rewrite", func(t *testing.T) {
 		a, issues, _ := reviewedApp(t, reviewedOptIn, reviewedOptIn)
@@ -302,14 +312,14 @@ func TestTicketCreateOnlyNamedRepository(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			config := "task_management: {provider: github-issues, settings: {repository: " + name + "}}\npolicy: {allow_auto_ticket_create: true}\n"
 			a, issues, api := reviewedApp(t, config, config)
-			api.fullName = name
+			api.fullName, api.path = name, name
 			mustGit(t, &gitx.Repo{Dir: a.Repo.Dir}, "remote", "set-url", "origin", "git@github.com:"+name+".git")
 			assertTicketAsks(t, a, issues, "")
 		})
 	}
 	t.Run("case differs", func(t *testing.T) {
 		a, _, api := reviewedApp(t, reviewedOptIn, reviewedOptIn)
-		api.fullName = "RyanHelms/Agent-Commander"
+		api.fullName, api.path = "RyanHelms/Agent-Commander", "RyanHelms/Agent-Commander"
 		mustGit(t, &gitx.Repo{Dir: a.Repo.Dir}, "remote", "set-url", "origin", "git@github.com:RyanHelms/Agent-Commander.git")
 		if !a.TicketCreationIsAutomatic(t.Context()) {
 			t.Fatal("GitHub names the same repository")
