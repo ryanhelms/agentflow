@@ -35,7 +35,7 @@ func TestSessionStartReportsStaleLaunchers(t *testing.T) {
 	if strings.Contains(out.String(), "launcher files") {
 		t.Fatalf("no launcher, yet: %s", out.String())
 	}
-	if err := os.WriteFile(".agentflow/bin/agentflow", stock, 0o755); err != nil { //nolint:gosec // a launcher is executable
+	if err := os.WriteFile(".agentflow/bin/agentflow", stock, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()
