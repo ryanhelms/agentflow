@@ -40,7 +40,7 @@ func openTranscriptAppend(path string) (*os.File, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errNotRegularTranscript
 	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -50,3 +50,6 @@ func openTranscriptAppend(path string) (*os.File, error) {
 	}
 	return f, nil
 }
+
+// extraLinks: Windows hard links are not checked.
+func extraLinks(os.FileInfo) bool { return false }
