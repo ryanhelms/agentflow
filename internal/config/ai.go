@@ -38,7 +38,22 @@ type UserAIFeatures struct {
 	AC     UserAIFeature `yaml:"ac,omitempty"`
 	Reply  UserAIFeature `yaml:"reply,omitempty"`
 	Review UserAIReview  `yaml:"review,omitempty"` // phase 9; not a draft feature: IDs() and Harness() leave it out
+	// Phase 10B ("Phase 10B configuration keys").
+	Standup UserAIFeature `yaml:"standup,omitempty"`
+	EOD     UserAIFeature `yaml:"eod,omitempty"`
+	CI      UserAICI      `yaml:"ci,omitempty"`
 }
+
+// UserAICI is CI failure triage's setting: its harness, and whether the
+// tails of failed GitHub Actions job logs are sent (R12). Logs nil is off;
+// it must be on in the account layer too.
+type UserAICI struct {
+	UserAIFeature `yaml:",inline"`
+	Logs          *bool `yaml:"logs,omitempty"`
+}
+
+// LogsOn reports whether ci.logs is set to true.
+func (c UserAICI) LogsOn() bool { return c.Logs != nil && *c.Logs }
 
 // UserAIReview lists the harnesses `agentflow ai review --with` may ask
 // for a second opinion (ADR "Phase 9 configuration keys"). Empty: review
@@ -108,6 +123,10 @@ const (
 	AIFeatureTicket = "ticket"
 	AIFeatureAC     = "ac"
 	AIFeatureReply  = "reply"
+	// Phase 10B.
+	AIFeatureStandup = "standup"
+	AIFeatureEOD     = "eod"
+	AIFeatureCI      = "ci"
 )
 
 // Draft limits ("Phase 8 configuration keys").
@@ -119,7 +138,7 @@ const (
 
 // IDs lists the draft feature IDs in their fixed order.
 func (f UserAIFeatures) IDs() []string {
-	return []string{AIFeatureCommit, AIFeaturePR, AIFeatureTicket, AIFeatureAC, AIFeatureReply}
+	return []string{AIFeatureCommit, AIFeaturePR, AIFeatureTicket, AIFeatureAC, AIFeatureReply, AIFeatureStandup, AIFeatureEOD, AIFeatureCI}
 }
 
 // field returns the setting of feature id, or nil for an unknown ID.
@@ -135,6 +154,12 @@ func (f *UserAIFeatures) field(id string) *UserAIFeature {
 		return &f.AC
 	case AIFeatureReply:
 		return &f.Reply
+	case AIFeatureStandup:
+		return &f.Standup
+	case AIFeatureEOD:
+		return &f.EOD
+	case AIFeatureCI:
+		return &f.CI.UserAIFeature
 	}
 	return nil
 }

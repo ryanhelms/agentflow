@@ -78,6 +78,9 @@ func (p *player) multiTurn(ctx context.Context) acp.PromptResponse {
 	} else {
 		p.playRequests(ctx, p.s.LaterSteps)
 	}
+	if i := strings.Index(prompt, DraftPromptPrefix); i >= 0 {
+		p.playRequests(ctx, p.s.FeatureSteps[DraftFeature(prompt[i:])])
+	}
 	for _, c := range DraftChunks(MultiTurnAnswer(n, prompt)) {
 		p.notifyUpdate(ctx, chunk(c).Update)
 	}

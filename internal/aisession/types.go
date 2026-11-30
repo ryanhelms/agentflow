@@ -745,6 +745,23 @@ type StartRequest struct {
 	// Resume continues an ended ai run session (phase 10A); Dir must be
 	// From's worktree. Only internal/app's AIResume sets it.
 	Resume *ResumeStart
+	// Work makes the first turn routed work (phase 10B, the router's New
+	// target): an ai run session with the confirm ceiling, whose first
+	// turn's answer becomes turn 1's draft. Only a person starts one, and
+	// Prompt is then empty.
+	Work *WorkStart
+}
+
+// WorkStart is routed edit work for a new session's first turn (ADR
+// "Phase 10B amendments from the lanes", row 6). The fields are
+// DraftStart's: the prompt (at most MaxDraftPrompt) is written to
+// draft-prompt.txt, never to the transcript, and the transcript's prompt
+// item is Record.
+type WorkStart struct {
+	Feature string
+	Prompt  string
+	Record  string
+	Targets []byte
 }
 
 // KindDraft is Session.Kind for a draft.

@@ -27,7 +27,9 @@ func TestAITurnsBrowser(t *testing.T) {
 // TestAIDraftRouteConfirm drives the console's confirm step for a routed
 // draft against the fake draft endpoints: the answer of POST /api/ai/draft
 // with a route and a warning (lane 10A.2's shape), the route and warning
-// shown before Send, and a draft queued as a session's turn.
+// shown before Send, a draft queued as a session's turn, and for a New
+// route the session's plan ("start", phase 10B): every field before Send,
+// and no Send without it.
 func TestAIDraftRouteConfirm(t *testing.T) {
 	runBrowserFixture(t, "/w/first/", func(mux *http.ServeMux, origin string) {
 		aiDraftConsoleFixture(t, mux, origin, "testdata/ai-turns/ai-route-confirm-test.js")

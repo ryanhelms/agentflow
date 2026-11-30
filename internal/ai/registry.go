@@ -22,7 +22,7 @@ var (
 
 // order is every feature ID, in the fixed order Features and the console
 // list them.
-var order = []FeatureID{FeatureCommit, FeaturePR, FeatureTicket, FeatureAC, FeatureReply}
+var order = []FeatureID{FeatureCommit, FeaturePR, FeatureTicket, FeatureAC, FeatureReply, FeatureStandup, FeatureEOD, FeatureCI}
 
 // labels are agentflow's words for each feature.
 var labels = map[FeatureID]string{
@@ -32,6 +32,10 @@ var labels = map[FeatureID]string{
 	FeatureAC:     "Acceptance-criteria check",
 	FeatureReply:  "Review replies",
 	FeatureReview: "Second opinion",
+	// Phase 10B.
+	FeatureStandup: "Standup summary",
+	FeatureEOD:     "End-of-day notes",
+	FeatureCI:      "CI failure triage",
 }
 
 // IDs lists every feature ID in the fixed order, registered or not.

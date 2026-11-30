@@ -1555,9 +1555,13 @@
         find("ai-session-title").focus({preventScroll: true});
         find("ai-session").scrollIntoView({block: "nearest"});
       }};
+    const drafts = scope.AgentflowAIDraft ? scope.AgentflowAIDraft.createDraft({...options, kit}) : null; // the draft view (ai-draft.js)
+    const later = scope.AgentflowAIHistory && scope.AgentflowAIDelegate ? scope.AgentflowAIHistory : null; // the History and Usage views (ai-history.js)
     return {
-      show, status, tick, select,
-      drafts: scope.AgentflowAIDraft ? scope.AgentflowAIDraft.createDraft({...options, kit}) : null, // the draft view (ai-draft.js)
+      show, status, tick, select, drafts,
+      reports: drafts && scope.AgentflowAIReport && scope.AgentflowAIDelegate ? scope.AgentflowAIReport.createReport({...options, kit, drafts}) : null, // the Reports view (ai-report.js)
+      history: later ? later.createHistory({...options, kit, drafts}) : null,
+      usage: later ? later.createUsage({...options, kit}) : null,
       delegations: scope.AgentflowAIDelegate ? scope.AgentflowAIDelegate.createDelegate({...options, kit}) : null, // the delegated-session view (ai-delegate.js)
       compares: scope.AgentflowAICompare && scope.AgentflowAIDelegate ? scope.AgentflowAICompare.createCompare({...options, kit}) : null, // the compare view (ai-compare.js)
       get state() { return current; },

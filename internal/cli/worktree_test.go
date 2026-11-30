@@ -39,7 +39,12 @@ func TestWorktreeCommands(t *testing.T) {
 	if sweepErr != nil || !strings.Contains(out.String(), "No linked worktrees.") {
 		t.Fatalf("sweep: %v %q", sweepErr, out.String())
 	}
-	if err := run(t.Context(), "promote", []string{"--dry-run"}); err == nil || !strings.Contains(err.Error(), "CLAUDECODE") {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\nexit 99\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if err := run(t.Context(), "promote", []string{"--yes"}); err == nil || !strings.Contains(err.Error(), "CLAUDECODE") {
 		t.Fatalf("promote inside an agent: %v", err)
 	}
 	if err := run(t.Context(), "finish", nil); err == nil || !strings.Contains(err.Error(), "primary checkout") {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -403,5 +404,72 @@ func TestUntrustedTurnsAlwaysAsk(t *testing.T) {
 	held := &commandtest.Env{App: r.a}
 	if err := taskRun(t, held, inv, "ai", "draft", "commit", "--json"); err != nil || len(m.turns) != 3 || len(held.Tokens) != 1 {
 		t.Errorf("confirm ceiling: %v, %d turns, tokens %v", err, len(m.turns), held.Tokens)
+	}
+}
+
+// standup and eod take since_hours; a standup package has no next call, and
+// its draft prints the report as the model's words. ci without a GitHub
+// origin reads nothing.
+func TestStandupWorkAndDraft(t *testing.T) {
+	r := newDraftOps(t, config.Autonomy{})
+	if out, err := exec.Command("git", "-C", r.wt, "config", "user.email", "t@example.invalid").CombinedOutput(); err != nil {
+		t.Fatalf("git config: %v %s", err, out)
+	}
+	a, err := app.Open(t.Context(), r.wt, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, _ := aiTool(t, a, "agentflow_ai_work")
+	work := func(in map[string]any) (string, bool) { return callText(t, cs, "agentflow_ai_work", in) }
+	text, isErr := work(map[string]any{"feature": "standup", "since_hours": 24})
+	var pkg aiwork.Package
+	if isErr || json.Unmarshal([]byte(text), &pkg) != nil {
+		t.Fatalf("ai work standup: %s", text)
+	}
+	if pkg.Next == nil || len(pkg.Next) != 0 || len(pkg.Parts) != 1 || !strings.Contains(pkg.Parts[0].Text, "- init") {
+		t.Errorf("package %s", text)
+	}
+	for name, c := range map[string]struct {
+		in   map[string]any
+		code string
+	}{
+		"hours before now":           {map[string]any{"feature": "standup", "since_hours": -1}, "(usage)"},
+		"hours no duration holds":    {map[string]any{"feature": "standup", "since_hours": 1 << 40}, "(usage)"},
+		"another feature's window":   {map[string]any{"feature": "commit", "since_hours": 1}, "(usage)"},
+		"another feature's check":    {map[string]any{"feature": "standup", "check": "test"}, "(usage)"},
+		"eod without Jira":           {map[string]any{"feature": "eod"}, "(eod_unsupported)"},
+		"ci without a GitHub origin": {map[string]any{"feature": "ci", "check": "test"}, "(no_github)"},
+	} {
+		if text, isErr := work(c.in); !isErr || !strings.Contains(text, c.code) {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
+
+	file := filepath.Join(r.home, "config.yml")
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(strings.Replace(string(b), "commit:\n", "standup:\n", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	person(t)
+	if a, err = app.Open(t.Context(), r.wt, "claude"); err != nil {
+		t.Fatal(err)
+	}
+	_, inv := recording()
+	out := captureStdout(t, func() {
+		err = taskRun(t, &commandtest.Env{App: a}, inv, "ai", "draft", "standup", "--since", "24h", "--yes")
+	})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{": ready", "Report (the model's words):", "| Added notes.txt with a greeting.", "| Next: open the pull request."} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Candidate") {
+		t.Errorf("a report has no candidate:\n%s", out)
 	}
 }

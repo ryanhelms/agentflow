@@ -314,7 +314,8 @@ func (b *tableBuilder) aiHarnesses() {
 	b.add(l, "ai.harnesses.disabled", "", ctl(groupAI, WidgetChips, "Harnesses to ignore",
 		"Harness IDs agentflow never lists or starts.", withLoosens(LoosensShrink)))
 	b.add(l, "ai.harnesses.overrides", "", ctl(groupAI, WidgetKVTable, "Harness overrides",
-		"Changes how agentflow finds or starts a harness, or adds one that is not in the ACP registry."),
+		"Changes how agentflow finds or starts a harness, or adds one that is not in the ACP registry.",
+		withLoosens(LoosensEnable)),
 		optColumnEnum(map[string][]string{
 			"kind":        {"native", "adapter"},
 			"status_from": {"self", "base"},
@@ -357,9 +358,15 @@ func (b *tableBuilder) aiDrafts() {
 		{AIFeatureTicket, "Harness for ticket drafts", "The harness that drafts a ticket from your description and the task template. Empty turns ticket drafts off, so nothing is sent."},
 		{AIFeatureAC, "Harness for acceptance-criteria checks", "The harness that checks the task's acceptance criteria against your branch and proposes which to tick. Empty turns these checks off, so nothing is sent."},
 		{AIFeatureReply, "Harness for review reply drafts", "The harness that drafts replies to open review threads. Empty turns reply drafts off, so nothing is sent."},
+		{AIFeatureStandup, "Harness for standup summaries", "The harness that summarizes your recent commits, pull requests and tasks in this repository; empty turns standup drafts off, so nothing is sent."},
+		{AIFeatureEOD, "Harness for end-of-day notes", "The harness that drafts a progress note for each task you committed to today; empty turns end-of-day drafts off, so nothing is sent."},
+		{AIFeatureCI, "Harness for CI failure triage", "The harness that explains why the latest commit's checks failed and, in a session that works in the worktree, fixes them; empty turns CI triage off, so nothing is sent."},
 	} {
 		b.add(l, "ai.features."+f.id+".harness", "", ctl(groupAI, WidgetText, f.label, f.description, withLoosens(LoosensEnable)))
 	}
+	b.add(l, "ai.features.ci.logs", "", ctl(groupAI, WidgetToggle, "Send CI job log tails",
+		"Sends the last 32 KiB of up to three failed GitHub Actions job logs, after redaction, with CI triage. Off by default; it must be on in your own agentflow home too.",
+		withLoosens(LoosensEnable)))
 	b.add(l, "ai.drafts.max_duration", "", ctl(groupAI, WidgetDuration, "Draft time limit",
 		"How long one draft may run before agentflow cancels it.",
 		withApplies(AppliesNextRun), withLoosens(LoosensEnable),

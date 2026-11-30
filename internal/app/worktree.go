@@ -175,11 +175,13 @@ const promoteBody = "Promotes the integration branch to the release branch.\n\n"
 	"**Merge with a merge commit** (not squash or rebase) so the release branch keeps the history " +
 	"of the integration branch and later promotions apply cleanly.\n\nOpened by `agentflow promote`."
 
-// Promote opens a pull request from the integration branch into main. Only a
-// person may run it: it refuses inside an AI agent unless AGENTFLOW_ALLOW_PROMOTE=1.
+// Promote previews or opens a pull request from the integration branch into main.
+// Opening a PR from an agent environment requires AGENTFLOW_ALLOW_PROMOTE=1.
 func (a *App) Promote(ctx context.Context, from, to string, dryRun bool, token string, gh worktree.GH) (any, error) {
-	if name := AgentEnvironment(); name != "" && os.Getenv("AGENTFLOW_ALLOW_PROMOTE") != "1" {
-		return nil, fmt.Errorf("promote is for the developer, not an AI agent (%s is set); ask the user to run `agentflow promote`", name)
+	if !dryRun && os.Getenv("AGENTFLOW_ALLOW_PROMOTE") != "1" {
+		if name := AgentEnvironment(); name != "" {
+			return nil, fmt.Errorf("promote is for the developer, not an AI agent (%s is set); ask the user to run `agentflow promote`", name)
+		}
 	}
 	if gh == nil {
 		gh = worktree.ExecGH

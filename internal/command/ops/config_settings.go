@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/ryanhelms/agentflow/internal/aisession"
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/bus"
 	"github.com/ryanhelms/agentflow/internal/command"
@@ -279,6 +280,7 @@ func runConfigSet(ctx context.Context, env command.CLIEnv, inv command.Invoker, 
 		printPreview(os.Stdout, pv)
 		return nil
 	}
+	ctx = cliAIRequester(ctx) // only a person switches a harness on
 	call := func(token string) (any, error) {
 		return command.Invoke(ctx, inv, a, configSetSpec, configSetIn{ChangeSet: cs, ConfirmToken: token}, origin)
 	}
@@ -350,6 +352,7 @@ func runConfigUndo(ctx context.Context, env command.CLIEnv, inv command.Invoker,
 		return err
 	}
 	origin := env.Origin(a)
+	ctx = cliAIRequester(ctx) // only a person switches a harness on
 	call := func(token string) (any, error) {
 		next := in
 		next.ConfirmToken = token
@@ -566,6 +569,8 @@ func (c consoleSettings) Save(ctx context.Context, call webui.SettingsCall, cs s
 	if err != nil {
 		return nil, err
 	}
+	// Only the console's endpoints, behind its checks, reach Save and Undo.
+	ctx = aisession.WithRequester(ctx, aisession.Requester{Kind: aisession.RequesterPerson, Surface: aisession.SurfaceConsole, Client: consoleClient})
 	return command.Invoke(ctx, inv, a, configSetSpec, configSetIn{ChangeSet: cs, ConfirmToken: token}, o)
 }
 
@@ -574,6 +579,7 @@ func (c consoleSettings) Undo(ctx context.Context, call webui.SettingsCall, req 
 	if err != nil {
 		return nil, err
 	}
+	ctx = aisession.WithRequester(ctx, aisession.Requester{Kind: aisession.RequesterPerson, Surface: aisession.SurfaceConsole, Client: consoleClient})
 	return command.Invoke(ctx, inv, a, configUndoSpec, configUndoIn{UndoRequest: req, ConfirmToken: token}, o)
 }
 

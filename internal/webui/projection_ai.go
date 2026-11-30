@@ -72,9 +72,11 @@ func (p *aiProjection) State(_ context.Context, key ProjectionKey) (json.RawMess
 	o := p.runtime()
 	st := aiStateOf(o, string(p.repo.id), osHome())
 	if o.Store != nil {
+		st.History = aiHistory(o.Store, p.repo.common)
 		if h := aisession.StoreHome(o.Store); h != "" {
 			st.Delegations = aiDelegationsOf(o.Store, h, p.repo.common, osHome())
 			st.Compares = aiCompares(o.Store, h, p.repo.common, osHome())
+			st.Usage = aiUsageOf(h, p.repo.common, time.Now())
 		}
 	}
 	return json.Marshal(st)
@@ -84,7 +86,8 @@ func (p *aiProjection) State(_ context.Context, key ProjectionKey) (json.RawMess
 // that cannot be read gives no sessions.
 func aiStateOf(o AIOptions, repo, home string) AIState {
 	st := AIState{Sessions: []AISession{}, MaxRunning: aisession.DefaultMaxRunning, Drafts: []AIDraft{}, Features: aiFeatures(),
-		Delegations: []AIDelegation{}, Compares: []AICompare{}}
+		Delegations: []AIDelegation{}, Compares: []AICompare{},
+		History: []AIHistoryEntry{}, Usage: AIUsageSummary{Rows: []AIUsageRow{}}}
 	if o.MaxRunning != nil {
 		st.MaxRunning = o.MaxRunning()
 	}
@@ -122,6 +125,52 @@ func aiStateOf(o AIOptions, repo, home string) AIState {
 		}
 	}
 	return st
+}
+
+// ---- usage (phase 10B; ADR "Phase 10B usage") ----
+
+// aiUsageOf totals the sessions of the repository whose common git
+// directory is common that ended in the last 30 days, by feature and
+// harness, from home's usage ledger. A ledger that cannot be read gives no
+// usage.
+func aiUsageOf(home, common string, now time.Time) AIUsageSummary {
+	since := now.Add(-30 * 24 * time.Hour).UTC().Truncate(time.Second)
+	records, err := aisession.ReadUsage(home, common, since)
+	if err != nil {
+		return AIUsageSummary{Rows: []AIUsageRow{}}
+	}
+	out := AIUsageSummary{Since: since, Sessions: len(records), Rows: []AIUsageRow{}}
+	for _, r := range aisession.SumUsage(records, "") {
+		row := AIUsageRow{Feature: r.Feature, Harness: r.Harness, HarnessName: r.HarnessName,
+			Sessions: r.Sessions, Failed: r.Failed, DurationMS: r.DurationMS}
+		for _, c := range r.Cost {
+			row.Cost = append(row.Cost, AICost(c))
+		}
+		out.Rows = append(out.Rows, row)
+	}
+	return out
+}
+
+// ---- history (phase 10B; ADR "Phase 10B AI projection additions") ----
+
+// aiHistory lists the kept, ended sessions and drafts of the repository
+// whose common git directory is common, newest first. A store that cannot
+// be read gives none.
+func aiHistory(store aisession.Store, common string) []AIHistoryEntry {
+	out := []AIHistoryEntry{}
+	entries, _, err := aisession.History(store, common, aisession.Query{})
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		out = append(out, AIHistoryEntry{
+			Session: string(e.Session), Kind: e.Kind, Feature: e.Feature, Harness: e.Harness, HarnessName: e.HarnessName,
+			Branch: e.Branch, Code: e.Code, StartedBy: e.StartedBy, CreatedAt: e.CreatedAt, EndedAt: e.EndedAt,
+			Prompt: e.Prompt, ChangedFiles: e.ChangedFiles, Resumes: string(e.Resumes), ResumedBy: string(e.ResumedBy),
+			Transcript: e.Transcript, Resumable: e.Resumable,
+		})
+	}
+	return out
 }
 
 // ---- delegations and compares (phase 9; ADR "Phase 9 AI projection") ----
@@ -387,6 +436,7 @@ func aiDraftOf(store aisession.Store, s aisession.Session, home string) AIDraft 
 const (
 	aiRouteDraft   = "A fresh draft session in an empty folder: it cannot change files."
 	aiRouteSession = "A follow-up turn on the session already running in this worktree."
+	aiRouteNew     = "A new session in this worktree, which asks before every write and command."
 )
 
 // aiTurnDraftOf is the draft a routed draft turn n of s wrote (phase 10A).
@@ -397,6 +447,10 @@ func aiTurnDraftOf(store aisession.Store, s aisession.Session, n int, home strin
 		Worktree: tildePath(s.Worktree, home), WorktreeID: s.WorktreeID, Branch: s.Branch,
 		State: string(ai.DraftFailed), StartedBy: s.StartedBy.Kind, CreatedAt: s.CreatedAt, Turn: n,
 		Route: aiwork.Route{Target: aiwork.Session, Session: s.ID, Harness: s.Harness, Ceiling: s.Ceiling, Reason: aiRouteSession},
+	}
+	if n == 1 {
+		// Turn 1 of a session started for the work (phase 10B, New).
+		out.Route.Target, out.Route.Reason = aiwork.New, aiRouteNew
 	}
 	if raw, err := aisession.ReadTurnDraft(store, s.ID, n); err == nil {
 		var d ai.Draft

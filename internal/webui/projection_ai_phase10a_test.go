@@ -58,3 +58,34 @@ func TestAIStateTurnsAndRoutedDrafts(t *testing.T) {
 		t.Errorf("turns missing from %s", b)
 	}
 }
+
+// Phase 10B: turn 1's draft of a session started for routed work (the
+// router's New target) is listed with the new route.
+func TestAIStateNewSessionDraft(t *testing.T) {
+	home := t.TempDir()
+	st, err := aisession.OpenStore(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps := aisession.Caps{MaxRunning: 10, PerWorktree: 10, StartsPerHour: 100}
+	s, err := st.Create(aisession.Session{ID: "ais_0123456789abcdef0123456789abcdee", Repo: "home", Worktree: t.TempDir(), Harness: "fake",
+		Feature: "ci", Ceiling: aisession.CeilingConfirm}, `{"feature":"ci"}`, caps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(st.Dir(s.ID), "turns", "1")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	doc := `{"session":"` + string(s.ID) + `","feature":"ci","state":"ready","candidates":[],"turn":1}`
+	if err := os.WriteFile(filepath.Join(dir, "draft.json"), []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := aiStateOf(AIOptions{Store: st}, "home", t.TempDir())
+	if len(state.Drafts) != 1 || len(state.Sessions) != 1 {
+		t.Fatalf("drafts %+v, sessions %d", state.Drafts, len(state.Sessions))
+	}
+	if d := state.Drafts[0]; d.Turn != 1 || d.Feature != "ci" || d.Route.Target != aiwork.New || d.Route.Ceiling != aisession.CeilingConfirm {
+		t.Errorf("new-session draft %+v", d)
+	}
+}

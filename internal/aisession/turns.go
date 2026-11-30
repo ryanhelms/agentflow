@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/ryanhelms/agentflow/internal/bus"
@@ -147,6 +148,32 @@ func (h *host) raiseCeiling(ctx context.Context, turn int) {
 	h.record(ctx, Item{Kind: ItemInfo,
 		Text: fmt.Sprintf("Turn %d came from someone other than the person or agent who started the session: from this turn on, every write and command asks.", turn),
 		Data: dataOf(map[string]any{"ceiling": CeilingConfirm, "turn": turn})})
+}
+
+// isWork reports whether the session was started for routed work (phase
+// 10B, the router's New target): an ai run session with a feature.
+func (h *host) isWork() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return !h.draft && h.sess.Kind == "" && h.sess.Feature != ""
+}
+
+// workTurn starts collecting turn 1's answer of a session started for
+// routed work, as a routed follow-up's, and returns that turn; nil for
+// every other session.
+func (h *host) workTurn() *FollowUp {
+	if !h.isWork() {
+		return nil
+	}
+	targets, _ := os.ReadFile(h.st.path(h.id, draftTargetsFile))
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	f := FollowUp{Turn: 1, By: h.sess.StartedBy, Feature: h.sess.Feature, Untrusted: true, Targets: targets}
+	turn := f
+	h.turnDraft = &turn
+	h.answer.Reset()
+	h.overflow = false
+	return &f
 }
 
 // collectingTurn reports whether a routed draft turn is running: its agent

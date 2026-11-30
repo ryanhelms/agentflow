@@ -150,6 +150,22 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 	if selfOrSession(req) {
 		return nil, refuse(RefuseNested, "A session cannot start a session.", "")
 	}
+	if r.Work != nil {
+		// Routed work starts only a plain ai run session, for a person.
+		if r.Draft != nil || r.Delegate != nil || r.Compare != nil || r.Resume != nil || r.Prompt != "" {
+			return nil, errors.New("aisession: routed work starts only a new ai run session")
+		}
+		if req.Kind != RequesterPerson {
+			return nil, refuse(AnswerNeedsPerson, "Only a person's request starts a session for routed work.", "Ask the person to run agentflow ai draft in their own terminal.")
+		}
+		if r.Work.Feature == "" || r.Work.Prompt == "" || len(r.Work.Prompt) > MaxDraftPrompt {
+			return nil, refuse(RefuseTooLarge, "The work's prompt is larger than agentflow sends.", "Draft with less context.")
+		}
+		if acct := m.o.accountLayer(); acct != nil && !draftHarnessListed(acct, r.Work.Feature, r.Harness) {
+			return nil, refuse(RefuseFeatureOffAccount, "Your own agentflow home does not route this feature to the same harness, so agentflow does not start it.",
+				draftFix(r.Work.Feature))
+		}
+	}
 	// Phase 10A resume: the old record's checks first; the session runs
 	// the old one's harness.
 	var old *Session
@@ -312,8 +328,10 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 		return nil, refuse(RefuseTestGuard, "In a test binary, a detached session needs Options.Detach (aisessiontest.InProcessDetach).", "")
 	}
 	ceiling := ""
-	if req.Kind != RequesterPerson || (sd != nil && sd.kind == KindDelegate) {
-		// R1: every delegated session has the confirm ceiling.
+	if req.Kind != RequesterPerson || (sd != nil && sd.kind == KindDelegate) || r.Work != nil {
+		// R1: every delegated session has the confirm ceiling, and so has
+		// a new session for routed work (phase 10B): it asks before each
+		// write and command, under every rule of the person's.
 		ceiling = CeilingConfirm
 	}
 	// R18: a resume keeps the stricter of the old session's ceiling and
@@ -472,6 +490,11 @@ func (m *manager) Start(ctx context.Context, r StartRequest) (Session, error) {
 		sess.Kind, sess.Feature = KindDraft, SanitizeLine(r.Draft.Feature, 32)
 		prompt, caps = r.Draft.Record, draftCaps(p.limits)
 	}
+	if r.Work != nil {
+		// An ai run session (Kind ""), its feature named: the transcript
+		// shows the work's manifest, the prompt is a file.
+		sess.Feature, prompt = SanitizeLine(r.Work.Feature, 32), r.Work.Record
+	}
 	var created Session
 	err = m.withAccountCounts(st, p.root, r.Draft != nil, func(running, here, recent int) (Session, error) {
 		var err error
@@ -493,6 +516,14 @@ func (m *manager) Start(ctx context.Context, r StartRequest) (Session, error) {
 		if err := st.writeDraftFiles(id, r.Draft); err != nil {
 			_, _ = st.Update(id, func(s *Session) error { s.State, s.Code = StateEnded, CodeLaunch; return nil })
 			st.removeDraftTurn(id)
+			m.endStub(id)
+			return Session{}, err
+		}
+	}
+	if r.Work != nil {
+		if err := st.writeWorkFiles(id, r.Work); err != nil {
+			_, _ = st.Update(id, func(s *Session) error { s.State, s.Code = StateEnded, CodeLaunch; return nil })
+			_ = os.Remove(st.path(id, draftPromptFile))
 			m.endStub(id)
 			return Session{}, err
 		}

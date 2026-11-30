@@ -27,6 +27,9 @@ type AIState struct {
 	// Phase 9 (ADR "Phase 9 AI projection and console routes").
 	Delegations []AIDelegation `json:"delegations"` // started from this repository, newest first, at most 20
 	Compares    []AICompare    `json:"compares"`    // this repository's, newest first, at most 20
+	// Phase 10B (ADR "Phase 10B AI projection additions").
+	History []AIHistoryEntry `json:"history"` // every kept ended session and draft of this repository, newest first
+	Usage   AIUsageSummary   `json:"usage"`   // the last 30 days
 }
 
 // AIDelegation is one delegation started from this repository and, once
@@ -237,4 +240,50 @@ type AIOption struct {
 	ID   string `json:"id"`
 	Name string `json:"name"` // the agent's words
 	Kind string `json:"kind"`
+}
+
+// AIHistoryEntry is one kept session or draft that has ended.
+type AIHistoryEntry struct {
+	Session      string     `json:"session"`
+	Kind         string     `json:"kind"` // "", draft, delegate, compare
+	Feature      string     `json:"feature,omitempty"`
+	Harness      string     `json:"harness"`
+	HarnessName  string     `json:"harness_name"`
+	Branch       string     `json:"branch,omitempty"`
+	Code         string     `json:"code,omitempty"`
+	StartedBy    string     `json:"started_by"` // person, agent
+	CreatedAt    time.Time  `json:"created_at"`
+	EndedAt      *time.Time `json:"ended_at,omitempty"`
+	Prompt       string     `json:"prompt,omitempty"` // ai run: its first 200 bytes, sanitized; drafts: none
+	ChangedFiles int        `json:"changed_files"`
+	Resumes      string     `json:"resumes,omitempty"`
+	ResumedBy    string     `json:"resumed_by,omitempty"` // the newest session that continues it
+	Transcript   bool       `json:"transcript"`           // false when keep_transcripts removed it
+	Resumable    bool       `json:"resumable"`            // R17 from the record alone; the harness is checked when resumed
+}
+
+// AIUsageSummary is the usage of this repository's sessions since a time,
+// in rows per feature and harness. AIUsage is one session's own.
+type AIUsageSummary struct {
+	Since    time.Time    `json:"since"`
+	Sessions int          `json:"sessions"`
+	Rows     []AIUsageRow `json:"rows"`
+}
+
+// AIUsageRow totals one feature on one harness.
+type AIUsageRow struct {
+	Feature     string   `json:"feature"` // run, resume, review, delegate, compare, or a draft feature
+	Harness     string   `json:"harness"`
+	HarnessName string   `json:"harness_name"`
+	Sessions    int      `json:"sessions"`
+	Failed      int      `json:"failed"`
+	DurationMS  int64    `json:"duration_ms"`
+	Cost        []AICost `json:"cost,omitempty"` // per currency, as reported
+}
+
+// AICost is the cost the harness reported, in one currency.
+type AICost struct {
+	Currency string  `json:"currency"`
+	Amount   float64 `json:"amount"`
+	Sessions int     `json:"sessions"` // that reported a cost
 }

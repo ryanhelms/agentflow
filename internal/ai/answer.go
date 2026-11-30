@@ -83,8 +83,10 @@ func finish(id aisession.ID, targets []byte, stopReason, answer string) Draft {
 		return d
 	}
 	// The answer is shown only when it is invalid or failed, and never when
-	// it looks like it holds a secret (step 5 applies to it as well).
-	shown, withheld := aisession.Sanitize(aisession.Redact(answer), MaxShownAnswer), false
+	// it looks like it holds a secret (step 5 applies to it as well). Token
+	// shapes are redacted before Sanitize strips terminal codes, so an
+	// escape cannot take a token's first letter and hide it.
+	shown, withheld := aisession.Clamp(redactAssignments(aisession.Sanitize(aisession.Redact(answer), 0)), MaxShownAnswer), false
 	if secretInAnswer(answer, shown) {
 		shown, withheld = "", true
 		d.Issues = append(d.Issues, Issue{Code: IssueSecretInDraft, Message: "The answer looks like it holds a secret, so it is not shown."})
@@ -120,6 +122,9 @@ func finish(id aisession.ID, targets []byte, stopReason, answer string) Draft {
 	c := Context{Feature: tf.Feature, Targets: tf.Targets, Rules: tf.Rules, Fixed: tf.Fixed}
 	if rv, ok := f.(Reviewer); ok {
 		return finishReview(d, rv, c, ans, shown, withheld, aisession.SanitizeLine(tf.HarnessName, 64))
+	}
+	if rp, ok := f.(Reporter); ok {
+		return finishReport(d, rp, c, ans, shown, withheld)
 	}
 	cands, issues := f.Candidates(c, ans)
 	d.Issues = append(d.Issues, issues...)
@@ -196,8 +201,8 @@ func secretInAnswer(answer, shown string) bool {
 }
 
 // notifyingFields are the drafted fields that are posted where people
-// read them: PR bodies, ticket text and replies.
-var notifyingFields = []string{"body", "description", "summary", "reply"}
+// read them: PR bodies, ticket text, replies and end-of-day notes.
+var notifyingFields = []string{"body", "description", "summary", "reply", "note"}
 
 var (
 	mentionRe = regexp.MustCompile(`(^|[^A-Za-z0-9_/.\-])@[A-Za-z0-9](?:[A-Za-z0-9\-]{0,38})`)
@@ -357,7 +362,7 @@ func cleanString(fv reflect.Value, name string, r fieldRule) []Issue {
 		return c
 	}, s)
 	hazard = hazard || len(s) != len(strings.ToValidUTF8(in, ""))
-	red := aisession.Redact(s)
+	red := redactAssignments(aisession.Redact(s))
 	redacted := red != s
 	s = red
 	if r.line {
@@ -372,12 +377,36 @@ func cleanString(fv reflect.Value, name string, r fieldRule) []Issue {
 		out = append(out, Issue{Code: IssueHazardRemoved, Field: name, Message: "Hidden or control characters were removed from the drafted text."})
 	}
 	if redacted {
-		out = append(out, Issue{Code: IssueRedacted, Field: name, Message: "Something shaped like a token was replaced with [redacted]."})
+		out = append(out, Issue{Code: IssueRedacted, Field: name, Message: "Something shaped like a token or a secret's value was replaced with [redacted]."})
 	}
 	if cut {
 		out = append(out, Issue{Code: IssueCut, Field: name, Message: "The drafted text was longer than agentflow keeps and was cut."})
 	}
 	return out
+}
+
+// finishReport is steps 5, 6 and 8 for a feature whose result is one text
+// (ADR "Phase 10B report features"): no candidate is ever made, so nothing
+// can be applied. A report that looks like it holds a secret is dropped, and
+// the answer is then not shown. The draft is ready when the report is not
+// empty after cleaning.
+func finishReport(d Draft, rp Reporter, c Context, ans any, shown string, withheld bool) Draft {
+	report, issues := rp.Report(c, ans)
+	d.Issues = append(d.Issues, issues...)
+	secret := withheld
+	if app.ContainsSecret(report) {
+		report, secret = "", true
+		d.Issues = append(d.Issues, Issue{Code: IssueSecretInDraft, Field: "report", Message: "The report looks like it holds a secret, so it is not shown."})
+	}
+	d.Report = strings.TrimSpace(aisession.Clamp(report, MaxReport))
+	d.State = DraftReady
+	if d.Report == "" {
+		d.State = DraftInvalid
+		if !secret {
+			d.Answer = shown
+		}
+	}
+	return d
 }
 
 // finishReview is steps 5, 6 and 8 for a feature whose result is findings

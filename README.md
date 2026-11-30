@@ -62,7 +62,7 @@ code. agentflow makes git the source of truth and turns the rest into automation
 | **Confluence** | Release notes, docs-as-code sync, epic design pages, sprint reports from shared templates |
 | **Signals** | Slack and webhook notifications with per-destination replay, hygiene checks (stale PRs, idle tickets), incident flow, Jira issues from security alerts and failing builds |
 | **Plugins** | Add behaviour without changing agentflow: YAML rules or a small program, installed from a local path after a confirmation that lists every permission, turned on in your personal settings, with its own settings on the Settings page · see [docs/plugins.md](docs/plugins.md) |
-| **AI assist** | 57 MCP tools, detection of the AI coding agents (ACP harnesses) on your machine, a live event stream of git and configuration changes, ticket context at session start, acceptance-criteria tracking, scope-drift checks, standups, Claude PR drafts (opt-in) |
+| **AI assist** | 71 MCP tools, detection of the AI coding agents (ACP harnesses) on your machine, a live event stream of git and configuration changes, ticket context at session start, acceptance-criteria tracking, scope-drift checks, standups, Claude PR drafts (opt-in) |
 
 ## Architecture
 
@@ -482,7 +482,8 @@ Deployments and release lookup also support local JSON fixtures.
 | Finish merged worktrees, report the rest | `agentflow sweep [--all-repos]` | `/agentflow:sweep` |
 | Hand work to a session in another repository | `agentflow delegate --repo NAME TASK` | `agentflow_delegate` or `/agentflow:delegate` |
 | Start an AI session in a new worktree of a listed repository (always confirmed first) | `agentflow delegate --repo NAME --harness ID TASK` | `agentflow_delegate` with `harness` |
-| Open the develop → main release PR (you, not an agent) | `agentflow promote` | – |
+| Preview the develop → main release PR | `agentflow promote --dry-run` | – |
+| Open the develop → main release PR from a standalone terminal | `agentflow promote` | – |
 | See the ticket context | `agentflow context` | loaded automatically at session start |
 | Track acceptance criteria | `agentflow ac`, `agentflow ac done ITEM --evidence SHA`, [`agentflow ac --ai`](#draft-a-commit-pr-or-criteria-check-with---ai) | `/agentflow:ac` |
 | Check for scope drift | `agentflow scope` | `/agentflow:scope` |
@@ -501,14 +502,18 @@ Deployments and release lookup also support local JSON fixtures.
 | Approve or decline a write a plugin asked for (you, at a terminal) | `agentflow plugin approve OP_ID [--decline]` | – |
 | List the AI harnesses on this machine, with each one's state and fix | `agentflow ai harnesses [--probe] [--all] [--id ID]` | `agentflow_ai_harnesses` or `/agentflow:ai` |
 | Check why a harness is missing or not ready | `agentflow ai doctor [--probe]` | `agentflow_ai_doctor` or `/agentflow:ai` |
+| Print a harness as a file to share, with no sign-in field | `agentflow ai harnesses export ID` | – |
+| Add a harness from a shared file, switched off (always confirmed first) | `agentflow ai harnesses add FILE [--dry-run]` | `agentflow_ai_harness_add` or `/agentflow:ai` |
 | Run one prompt through a harness in this worktree (always confirmed first) | `agentflow ai run --harness ID [--detach] PROMPT` | `agentflow_ai_run` or `/agentflow:ai` |
 | Follow AI sessions, or one session's transcript | `agentflow ai status [SESSION] [--follow] [--since SEQ]` | `agentflow_ai_status` or `/agentflow:ai` |
 | Answer a request a session waits on (agents can only reject) | `agentflow ai respond SESSION ASK (--allow \| --reject)` | `agentflow_ai_respond` (reject only) |
 | Send a follow-up turn to a running session (an agent: only to its own sessions, always confirmed) | `agentflow ai send SESSION PROMPT` | `agentflow_ai_send` or `/agentflow:ai` |
 | Resume an ended session with a new prompt (always confirmed; an agent: only its own sessions) | `agentflow ai resume SESSION PROMPT` | `agentflow_ai_resume` or `/agentflow:ai` |
+| List and search this repository's ended AI sessions and drafts (a read) | `agentflow ai history [SESSION] [--grep TEXT]` | `agentflow_ai_history` or `/agentflow:ai` |
+| Total how long AI sessions ran and the cost their harnesses reported (a read) | `agentflow ai usage [--days N] [--by feature\|harness]` | `agentflow_ai_usage` or `/agentflow:ai` |
 | Stop an AI session, or every run of a compare | `agentflow ai cancel (SESSION \| COMPARE)` | `agentflow_ai_cancel` or `/agentflow:ai` |
 | Remove a delegation's or compare's worktrees after seeing what is lost (you, at a terminal) | `agentflow ai discard ID` | – |
-| Draft a commit message, PR, ticket, criteria check or review reply with a harness (always confirmed first; nothing is applied) | `agentflow ai draft FEATURE [--dry-run [--show-prompt]]` | `agentflow_ai_draft` or `/agentflow:ai` |
+| Draft a commit message, PR, ticket, criteria check, review reply, standup summary or end-of-day notes with a harness (always confirmed first; nothing is applied) | `agentflow ai draft FEATURE [--dry-run [--show-prompt]]` | `agentflow_ai_draft` or `/agentflow:ai` |
 | Get that work to write yourself: the filtered context, the instructions and the tool to call next (a read; nothing starts) | `agentflow ai work FEATURE [--json]` | `agentflow_ai_work` or `/agentflow:ai` |
 | Compare 2 to 4 harnesses on one prompt, each in a new worktree (always confirmed first) | `agentflow ai compare --harness H --harness H [--detach] [--dry-run] PROMPT` | `agentflow_ai_compare` or `/agentflow:ai` |
 | See a compare's runs, diffs and test results | `agentflow ai compare status [ID]` | `agentflow_ai_compare_status` or `/agentflow:ai` |
@@ -516,9 +521,10 @@ Deployments and release lookup also support local JSON fixtures.
 | Ask a harness you listed for a second opinion on the branch (always confirmed first; nothing is posted) | `agentflow ai review --with H [--hint TEXT] [--dry-run [--show-prompt]]` | `agentflow_ai_review` or `/agentflow:ai` |
 | Address review comments | `agentflow review`, `agentflow review reply THREAD_ID BODY` (`reply --ai [THREAD_ID]` drafts replies) | `/agentflow:review` |
 | Check CI, deploys, ticket | `agentflow status` | `/agentflow:status` |
-| Standup | `agentflow standup` | `/agentflow:standup` |
+| Explain why the head commit's CI checks failed, and fix them in the session working here | `agentflow ai draft ci [--check NAME]`; `agentflow ai work ci` (an agent fixes them itself) | `agentflow_ai_work`, `agentflow_ai_draft` or `/agentflow:ai` |
+| Standup | `agentflow standup` (every repository); `agentflow ai draft standup` (this repository, written by your harness) | `/agentflow:standup` |
 | See or follow git and configuration events | `agentflow events [--follow] [--all-repos]` | `agentflow_events` or `/agentflow:events` |
-| End-of-day task comments | `agentflow eod post KEY=NOTE` | `/agentflow:eod` |
+| End-of-day task comments | `agentflow eod post KEY=NOTE` (`agentflow ai draft eod` drafts the notes) | `/agentflow:eod` |
 | Next release version | `agentflow release plan` | "what version will this ship as?" |
 
 Ask Agent Commander “Open the task management provider editor for this repo.”
@@ -693,7 +699,12 @@ choose **Send** or **Discard**; **Send** answers only after it has stood still f
 a moment, and is absent when the page cannot show the whole list. Next to **Send**
 the page shows where the draft would run, which harness gets the data and what
 asks you first; a draft sent into a session you started also shows that session's
-allow-rules warning, and waits for the session's current turn. A draft session
+allow-rules warning, and waits for the session's current turn. When **Send** would
+start a new session in the worktree, the page says so and shows that session
+first: the control files that changed (a warning), the program and its arguments,
+the home folder, the names of the variables and sign-in variables it gets, and
+its MCP server. Without that list, or when the page cannot show all of it, there
+is no **Send**: use `agentflow ai draft` in a terminal. A draft session
 shows as it runs and can be cancelled. A draft that a turn of a running session
 wrote appears once it is written, with no **Cancel draft**: cancelling it would stop
 the session. Each draft has a **Where this draft ran** box: a fresh draft session or
@@ -729,6 +740,51 @@ Every name, path, diff and test output is shown as plain text, and no address in
 a link.
 [Delegated-session view design](docs/design/ui/ai-delegate.md) ·
 [Compare view design](docs/design/ui/ai-compare.md)
+
+**Reports**, below the compares, shows the standup summaries, end-of-day notes and CI
+failure triages drafted in this repository. You request one under **Draft with AI**, like
+any other draft; the panel is where you read it.
+
+- A standup summary shows its report, with **Copy text**. A text longer than 16 KiB
+  is cut, and the page and the copy button say so.
+- End-of-day notes show each note and the command that posts them, quoted for bash,
+  zsh and fish. Nothing is posted until you run it. The page offers the command
+  only when it is `agentflow eod post` followed only by `KEY=NOTE` words, and
+  never on Windows.
+- A CI failure triage shows its summary and findings, each with its severity, file and
+  line. **Where the work went** says whether a fresh draft session, the session already
+  running in the worktree or a new session received it, warns when that session uses
+  your allow rules, and lists the files that session changed.
+- The page posts nothing and changes no file. A report, a note and a finding are the
+  model's words: plain text in a box that says so, and no address in them is a link.
+
+When the console's daemon is too old to send drafts, the panel says so and tells you
+to update Agentflow, instead of saying that nothing was drafted.
+
+The draft view shows the same report in the draft's result.
+[Reports view design](docs/design/ui/ai-report.md)
+
+**History** and **Usage**, at the end of the same page, show what Agentflow kept and
+what the sessions used. Both update over the event stream and send nothing.
+
+- History lists this repository's ended sessions and drafts, newest first. You filter
+  them by kind, harness and how they ended, and **Find** looks through the ID, the
+  harness, the branch and the start of the prompt. It does not search what a session
+  said: the panel shows `agentflow ai history --grep "TEXT"` to copy. A session the
+  page still lists opens in the stream view; any other shows
+  `agentflow ai status SESSION` to copy.
+- The page resumes nothing and deletes nothing. A session that can be resumed shows
+  `agentflow ai resume SESSION "PROMPT"` to copy; any other says why it cannot.
+- Usage is a table for each feature and harness: the sessions, how many did not end
+  well, the time and the cost. Cost is what the harness reported, for each currency:
+  as reported, may count resumed sessions twice. Agentflow enforces no cost.
+- The Timeline shows, on the operation that started a session, how long it ran, its
+  context use (what the harness last reported of its context window, not tokens spent)
+  and its reported cost.
+
+A harness's name, a branch and a prompt are shown as plain text, and no address in them
+is a link.
+[History and usage views design](docs/design/ui/ai-history.md)
 
 The **Configuration** page edits the other registered files (provider
 definitions, release units, the flow map, task templates). Add and reorder
@@ -949,8 +1005,29 @@ off `ai.harnesses.sign_in_check` and no sign-in command runs for anyone. A harne
 that a plugin added runs only when you probe it by name; `ai harnesses` and its card
 show the version command and the command that probe runs. Package runners,
 interpreters and shells are never run, also with a version in the name (`python3.12`).
+`ai.harnesses.disabled` lists the harnesses agentflow ignores, and only you can take
+one off it: in Settings, or with `config set` or `config undo` in your own terminal.
+In your own `~/.agentflow` (or `~/.devflow`), only you can also add, change or remove
+a harness in `ai.harnesses.overrides`. An agent may change a display name, or offer a new harness
+that stays off until you switch it on.
 [AI harnesses](docs/harnesses.md) explains the states, the checks and the
-overrides.
+overrides. Adding or removing an override, or changing anything in it but `name` and
+`base_name`, is a loosening change, because it can change what agentflow runs: the Save
+review marks it, and your `console.autonomy` rule applies to it.
+
+#### Share a harness
+
+```text
+agentflow ai harnesses export my-agent > my-agent.yml   # your definition, with no sign-in field
+agentflow ai harnesses add my-agent.yml --dry-run       # what it would add; writes nothing
+agentflow ai harnesses add my-agent.yml                 # asks, then adds it switched off
+```
+
+A shared file chooses a program on your PATH and its arguments, so read them before you
+add it. The file follows the rules of a plugin's harness, may set no sign-in or
+credential field and needs an ID you do not have yet. The harness starts switched off,
+and only you switch it on. [Share a harness](docs/harnesses.md#share-a-harness)
+explains the file and the refusals.
 
 ### Run an AI session
 
@@ -966,6 +1043,8 @@ agentflow ai status SESSION --follow                 # a detached session's tran
 agentflow ai respond SESSION ASK --allow             # only you, in your own terminal
 agentflow ai send SESSION "Now add a test"           # a follow-up turn on the same session
 agentflow ai resume SESSION "Carry on"               # continue an ended session
+agentflow ai history --grep "greeting"               # find an ended session
+agentflow ai usage                                   # time and reported cost, last 30 days
 agentflow ai cancel SESSION
 ```
 
@@ -1005,6 +1084,26 @@ harness that cannot load sessions is refused; agentflow never pastes a transcrip
 into a prompt. The harness reloads its own record, which agentflow cannot read or
 check. [AI sessions](docs/ai-sessions.md#resuming-a-session)
 
+`ai history` lists this repository's ended sessions and drafts, newest first, and
+with `--grep` searches their transcripts: prompts, the agent's messages, tool
+call titles and command lines. The search is plain text, never a pattern, returns
+at most 50 short snippets and only reads. Agents may use it
+(`agentflow_ai_history`), for this repository only; a session may not. It shows
+only what retention still keeps, and nothing deletes from it.
+[AI sessions](docs/ai-sessions.md#session-history)
+
+`ai usage` totals the last 30 days (`--days`, at most 90) by feature and harness:
+sessions, failed, time and reported cost. Failed counts sessions that ended with any code other than `end_turn` (the harness finished its turn) or `cancelled`; the answer is not judged, so an unusable draft that ended with `end_turn` is not counted.
+Cost is what the harness reported, if anything: as reported, may count resumed
+sessions twice, and agentflow neither checks nor limits it. It is kept for 90
+days in your agentflow home, never in the audit log or an event. Agents may use
+it (`agentflow_ai_usage`), for this repository only; a session may not. Once a
+session ends, the timeline data of the `ai run`, `ai resume`, `ai draft` or
+`ai review` operation that started or used it carries the session's time, context
+use (how much of its context window was last reported, not tokens spent) and
+reported cost.
+[AI sessions](docs/ai-sessions.md#usage)
+
 `delegate --harness ID` starts a session in another repository instead: in a new
 worktree on a new `delegate/<id>` branch at that repository's default branch, and
 only for a repository you listed in `worktree.checkouts`. It always asks first, an
@@ -1020,8 +1119,8 @@ what agentflow cannot control.
 
 ### Draft with AI
 
-`ai draft FEATURE` asks a harness to write text for one operation: `commit`, `pr`,
-`ticket`, `ac` or `reply`. A draft is a candidate only: agentflow never applies it, and
+`ai draft FEATURE` asks a harness to write text: `commit`, `pr`, `ticket`, `ac`,
+`reply`, `standup`, `eod` or `ci`. A draft is a candidate only: agentflow never applies it, and
 you run the operation with its fields through that operation's own checks. Every
 feature is off until you set its harness in your personal settings:
 
@@ -1029,7 +1128,7 @@ feature is off until you set its harness in your personal settings:
 ai:
   features:
     commit:
-      harness: claude-acp   # off when empty; pr, ticket, ac and reply have their own
+      harness: claude-acp   # off when empty; pr, ticket, ac, reply, standup, eod and ci have their own
   drafts:
     max_duration: 3m        # 30s to 15m
 ```
@@ -1047,6 +1146,37 @@ terminal and permission request is denied, and any other tool call ends the draf
 agent's draft always needs your confirmation, and an agent's `--yes` does not give it.
 `--ai` on `commit`, `pr`, `ac`, `task create` and `review reply` is for a person at a
 terminal.
+
+**Standup and end-of-day drafts read this repository only.**
+
+- `ai draft standup` summarizes your work here since the last working day: your commits
+  on local branches, the pull requests of `origin` you opened or reviewed (when it is on
+  GitHub), and the tasks named by those commits and the branch name. The result is text;
+  nothing is posted.
+- `ai draft eod` writes one note for each task with commits since local midnight. Its
+  candidate is the input of `eod post`, so it needs the Jira task provider
+  (`eod_unsupported` otherwise).
+- `--since 48h` (`since_hours` for the MCP tools) changes the window of both.
+- `agentflow standup` is unchanged: it reads every repository and sends nothing to a
+  model. [What each draft sends](docs/ai-drafts.md#standup-and-end-of-day-drafts)
+
+**CI triage reads only HEAD's checks on `origin`.** `ai draft ci` explains why the
+failed GitHub checks of HEAD's exact commit failed: their output and annotations and the
+branch's changes, all as filtered data. It needs a GitHub remote named `origin` and HEAD
+pushed there (`no_github`, `not_pushed` otherwise); no request is made without one.
+
+- The end of each failed GitHub Actions job's log (32 KiB, at most three) is sent only
+  with `ai.features.ci.logs: true` in your settings, and in your own agentflow home's
+  when `AGENTFLOW_HOME` names another. Off by default. With a `gh` login, `gh run view
+  --log-failed` reads it, and gh may keep downloaded run logs on this machine; agentflow
+  does not control that.
+- CI output is written by others (a branch, its dependencies, someone else's pull
+  request) and can try to steer the session that fixes it. agentflow itself writes
+  nothing: an agent's `ai work ci` gives it the fix to make in its own worktree, and your
+  own `ai draft ci` with an agentflow session active here goes to that session as its
+  next turn, under its own rules. With no session active it starts a new session that
+  asks before every write and command, your allow rules included.
+  [CI triage](docs/ai-ci.md)
 
 Drafts run only in a task worktree. In the primary checkout, `ai draft`, every `--ai`,
 `agentflow_ai_draft`, `ai work` and the console's Draft are refused (`primary_checkout`),
@@ -1316,6 +1446,20 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   harness a plugin defines is never probed automatically, for an agent or in a probe of
   every harness, only when you probe it by name (`--id`, or its card's **Probe now**),
   and its arguments must be plain words or flags, never a path, host or URL.
+  A settings save removes an ID from `ai.harnesses.disabled` only for a person: an
+  agent's `config set` or `config undo` that would is refused (`needs_person`),
+  whatever token it holds. The same holds in your own `~/.agentflow` or `~/.devflow` for adding,
+  changing or removing a harness in `ai.harnesses.overrides`; an agent may only change
+  display names, or add a new ID that the same save lists as disabled, with a bare
+  command name, plain arguments and no sign-in or credential field. A save that
+  would leave a `config.yml` that does not load is refused for everyone.
+  A shared harness file is untrusted input: `ai harnesses add` holds it to a plugin's
+  rules, refuses every sign-in, credential and configuration variable field, always
+  asks, and adds the harness switched off; the question says when a harness you have
+  runs the same command or has the same name. An agent can answer that question itself,
+  so the switch, which only you have, is the protection. `ai harnesses export` leaves
+  sign-in fields out and refuses an absolute command and an argument that holds an
+  absolute or `~` path or a common credential shape; it cannot find every secret.
   [AI harnesses](docs/harnesses.md)
 - **AI sessions.** A session runs only in the worktree of the process that starts it,
   never in the primary checkout. It gets a listed environment without tokens, keys,
@@ -1515,8 +1659,8 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. AI agents working on this repo fo
 | [docs/worktrees.md](docs/worktrees.md) | Task worktrees, `go.work`, `finish`, `sweep`, `promote` and the hooks |
 | [docs/plugins.md](docs/plugins.md) | Add, turn on and remove plugins, what a plugin may do, and how to write one |
 | [docs/events.md](docs/events.md) | Live events: `agentflow events`, `agentflow_events` and the console's event stream |
-| [docs/harnesses.md](docs/harnesses.md) | AI harness detection: states, `ai harnesses`, `ai doctor`, what a probe runs and who may ask |
-| [docs/ai-sessions.md](docs/ai-sessions.md) | AI sessions: `ai run`, `status`, `respond` and `cancel`, the request checks, who may answer, limits and what agentflow cannot control |
+| [docs/harnesses.md](docs/harnesses.md) | AI harness detection and sharing: states, `ai harnesses`, `ai doctor`, what a probe runs, who may ask, `ai harnesses add` and `export` |
+| [docs/ai-sessions.md](docs/ai-sessions.md) | AI sessions: `ai run`, `status`, `respond`, `cancel` and `history`, the request checks, who may answer, limits and what agentflow cannot control |
 | [docs/ai-drafts.md](docs/ai-drafts.md) | AI drafts and second opinions: `ai draft`, `ai review`, the feature settings, the manifest, what is filtered and never sent, and the answer rules |
 | [docs/ai-compare.md](docs/ai-compare.md) | AI compares: `ai compare`, `status` and `test`, the worktrees, who runs tests, what is kept and how `ai discard` removes it |
 | [docs/repo-boundary.md](docs/repo-boundary.md) | One session, one repository: what is refused, and `agentflow delegate` |

@@ -55,7 +55,7 @@ Work
                                  an AI session over ACP in a new worktree there (always asks)
                                  finish merged worktrees; report dirty, unpushed, stale and orphaned ones
   promote [--from develop] [--to main] [--dry-run] [--yes]
-                                 open the develop -> main release PR (merge commit); people only, not agents
+                                 preview the develop -> main release PR; only a developer may open it
   context [KEY]                  ticket bundle for the current branch
   ac [list] [KEY] [--json]       acceptance criteria checklist with local done state
   ac --ai [KEY]                  draft criteria checks against the branch; asks before each tick
@@ -87,12 +87,17 @@ Work
                                  run it yourself at a terminal: it always asks; --yes is ignored
   ai harnesses [--probe] [--all] [--id ID]... [--json]
                                  the ACP harnesses on your PATH, each with its state and fix
+  ai harnesses add FILE [--dry-run] [--yes] [--json]
+                                 add a harness from a shared file (- is stdin); it starts switched off
+  ai harnesses export ID [--json]
+                                 print a harness as a file to share, with no sign-in field
   ai doctor [--probe] [--json]   check harness detection; exits 1 when a check fails
   ai run --harness ID [--detach] [--yes] [--json] PROMPT
                                  run one prompt through a harness in this worktree; always asks first
   ai draft FEATURE [--path P]... [--text TEXT | --text -] [--template NAME --template-revision REV] [--project P] [--type T]
-           [--link-to REF] [--key KEY] [--thread ID] [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json]
-                                 draft text for commit, pr, ticket, ac or reply with your harness; shows what it sends first
+           [--link-to REF] [--key KEY] [--thread ID] [--since D] [--check NAME] [--hint TEXT] [--dry-run [--show-prompt]]
+           [--yes] [--json]
+                                 draft text for commit, pr, ticket, ac, reply, standup or eod, or triage ci, with your harness; shows what it sends first
   ai send SESSION [--yes] [--json] PROMPT
                                  queue a follow-up turn on a running AI session of this repository; asks first
   ai resume SESSION [--detach] [--yes] [--json] PROMPT
@@ -100,10 +105,14 @@ Work
   ai review --with H [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json] [--send]
                                  ask a harness you listed for a second opinion on the branch; shows what it sends first, posts nothing
   ai work FEATURE [--path P]... [--text TEXT | --text -] [--template NAME --template-revision REV] [--project P] [--type T]
-           [--link-to REF] [--key KEY] [--thread ID] [--hint TEXT] [--json]
-                                 the context and instructions for commit, pr, ticket, ac or reply, for you to write the text yourself
+           [--link-to REF] [--key KEY] [--thread ID] [--since D] [--check NAME] [--hint TEXT] [--json]
+                                 the context and instructions for commit, pr, ticket, ac, reply, standup, eod or ci, for you to do the work yourself
   ai status [SESSION] [--follow] [--since SEQ] [--json]
                                  AI sessions and their waiting requests, or one session's transcript
+  ai history [SESSION] [--grep TEXT] [--harness H] [--kind K] [--limit N] [--json]
+                                 list and search this repository's ended AI sessions and drafts
+  ai usage [--days N] [--by feature|harness] [--json]
+                                 how long this repository's AI sessions ran and the cost harnesses reported
   ai respond SESSION ASK (--allow | --reject) [--json]
                                  answer a request a session waits on; --allow only in your own terminal, it always asks
   ai discard ID [--json]

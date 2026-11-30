@@ -340,6 +340,8 @@ type aiPolicy struct {
 	// Phase 8: each draft feature's harness, and the draft time limit.
 	features      map[string]string
 	draftDuration time.Duration
+	// Phase 10B: whether CI triage sends job log tails.
+	ciLogs bool
 	// Phase 9: the review harnesses, the compare test command and time
 	// limit, and the primary checkouts (delegation targets).
 	reviewHarnesses []string
@@ -360,6 +362,7 @@ func aiPolicyOf(user *config.User, repo *config.Repo) aiPolicy {
 		repoAsk:      repo.AI.Permissions.Ask, repoDeny: repo.AI.Permissions.Deny,
 		features:        aiFeaturesOf(user.AI.Features),
 		draftDuration:   user.AI.Drafts.EffectiveMaxDuration(),
+		ciLogs:          user.AI.Features.CI.LogsOn(),
 		reviewHarnesses: user.AI.Features.Review.Harnesses,
 		testCommand:     user.AI.Compare.TestCommand,
 		testTimeout:     user.AI.Compare.EffectiveTestTimeout(),
@@ -447,6 +450,9 @@ func aiLoosening(a, b aiPolicy) string {
 		default:
 			return fmt.Sprintf("Sends %s drafts to the harness %s instead of %s, and so to its model provider.", id, h, a.features[id])
 		}
+	}
+	if b.ciLogs && !a.ciLogs {
+		return "Sends the last 32 KiB of up to three failed GitHub Actions job logs to the CI triage harness."
 	}
 	if b.draftDuration > a.draftDuration {
 		return fmt.Sprintf("Lets a draft run for %s instead of %s.", shortDuration(b.draftDuration), shortDuration(a.draftDuration))

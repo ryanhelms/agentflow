@@ -85,7 +85,7 @@ func TestAIImports(t *testing.T) {
 
 // The read allowlist of "Phase 8 nothing is applied automatically".
 var (
-	appReads  = []string{"CommitDraftContext", "PRDraftContext", "ACDraftContext", "TicketDraftContext", "ReplyDraftContext", "ReviewDraftContext", "ReviewThreads", "Checklist", "Context", "CurrentKey", "UsesTaskRefs"}
+	appReads  = []string{"CommitDraftContext", "PRDraftContext", "ACDraftContext", "TicketDraftContext", "ReplyDraftContext", "ReviewDraftContext", "ReportDraftContext", "EODDraftContext", "CIDraftContext", "ReviewThreads", "Checklist", "Context", "CurrentKey", "UsesTaskRefs"}
 	repoReads = []string{"PreviewCommit", "Git", "Branch", "StagedFiles", "DiffStat"}
 	gitReads  = []string{"diff", "log", "merge-base", "rev-parse", "symbolic-ref", "show", "status"}
 	// Package functions and variables of internal/app a draft may use: the
@@ -187,7 +187,7 @@ func checkManager(t *testing.T, file string, fn *ast.FuncDecl) {
 // (a function or variable) must be on the list. The types the ai package
 // names are listed here.
 func isFuncLike(name string) bool {
-	return !slices.Contains([]string{"App", "SecretHit", "Pending"}, name)
+	return !slices.Contains([]string{"App", "SecretHit", "Pending", "CIDraft", "CIDraftCheck", "CIOptions"}, name)
 }
 
 // checkFunc checks the calls in fn on its *app.App parameters and

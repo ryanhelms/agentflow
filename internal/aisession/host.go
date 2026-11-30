@@ -292,7 +292,12 @@ func (h *host) Run(ctx context.Context) (Session, error) {
 	h.turn = 1
 	h.mu.Unlock()
 	h.transition(ctx, "", "", func(s *Session) { s.Turns = 1 })
+	work := h.workTurn()
 	code = h.prompt(ctx, start, text)
+	if work != nil {
+		_ = os.Remove(h.st.path(h.id, draftPromptFile))
+		h.finishTurnDraft(ctx, *work, code)
+	}
 	if h.draft {
 		// A draft's prompt lives only for its one turn.
 		_ = os.Remove(h.st.path(h.id, draftPromptFile))
@@ -589,7 +594,7 @@ func (h *host) firstPrompt() (string, string) {
 	if len(items) > 0 && items[0].Kind == ItemPrompt {
 		text = items[0].Text
 	}
-	if h.draft {
+	if h.draft || h.isWork() {
 		b, err := os.ReadFile(h.st.path(h.id, draftPromptFile))
 		if err != nil || len(b) > MaxDraftPrompt {
 			return "", CodeLaunch
@@ -789,6 +794,9 @@ func (h *host) end(ctx context.Context, code string) Session {
 		t := h.now().UTC()
 		s.EndedAt = &t
 	})
+	// Phase 10B: the usage record and its audit line, so a reader of
+	// ai.session.ended finds the record.
+	h.recordUsage(s)
 	// A compare run's diff is read before ai.session.ended (phase 9).
 	if s.Compare != "" && h.m.o.FinishCompare != nil {
 		h.m.o.FinishCompare(context.WithoutCancel(ctx), s)

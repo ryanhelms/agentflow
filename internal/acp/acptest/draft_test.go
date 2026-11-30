@@ -35,8 +35,11 @@ func draftPrompt(feature string) string {
 	return acptest.DraftPromptPrefix + feature + "\nYou draft text for one operation.\n<<<data abc kind=diff>>>\n+hello\n<<<end abc>>>"
 }
 
+// draftFeatures are the features DraftAnswers answers.
+var draftFeatures = []string{"commit", "pr", "ticket", "ac", "reply", "standup", "eod", "ci"}
+
 func TestDraftModeValidAnswers(t *testing.T) {
-	for _, feature := range []string{"commit", "pr", "ticket", "ac", "reply"} {
+	for _, feature := range draftFeatures {
 		t.Run(feature, func(t *testing.T) {
 			s := launch(t, acptest.SessionModeScripts["draft"](), nil)
 			text := draftPrompt(feature)
@@ -67,7 +70,7 @@ func TestDraftModeValidAnswers(t *testing.T) {
 }
 
 func TestDraftModeInvalidAnswers(t *testing.T) {
-	for _, feature := range []string{"commit", "pr", "ticket", "ac", "reply"} {
+	for _, feature := range draftFeatures {
 		s := launch(t, acptest.SessionModeScripts["draft-invalid"](), nil)
 		if _, err := s.promptText(t, s.start(t), draftPrompt(feature)); err != nil {
 			t.Fatal(err)

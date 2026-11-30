@@ -27,6 +27,13 @@ const (
 	FeatureReview FeatureID = "review"
 )
 
+// Phase 10B features.
+const (
+	FeatureStandup FeatureID = "standup" // a summary of this repository's recent work
+	FeatureEOD     FeatureID = "eod"     // one progress note per task with commits today
+	FeatureCI      FeatureID = "ci"      // why the head commit's checks failed (lane 10B.2)
+)
+
 // Request is one draft request: the ai.draft input after Validate. Every
 // field comes from the caller; none ever comes from a model.
 type Request struct {
@@ -51,7 +58,9 @@ type Request struct {
 	Hint string
 	// With is review only: the harness from --with. ValidateRequest
 	// refuses it for any other feature (usage).
-	With string
+	With  string
+	Since time.Duration // standup, eod: 0 means since the last working day (standup), since local midnight (eod)
+	Check string        // ci: one check run name; empty means every failed one, at most MaxCIChecks
 }
 
 // PartKind is what a context part holds.
@@ -69,6 +78,13 @@ const (
 	PartThread   PartKind = "thread"   // one numbered review thread
 	PartText     PartKind = "text"     // the caller's plain-text description
 	PartHint     PartKind = "hint"     // the caller's guidance
+)
+
+// Phase 10B part kinds.
+const (
+	PartPRs    PartKind = "prs"    // PR titles and states, this repository only
+	PartChecks PartKind = "checks" // failed check runs: name, conclusion, title, summary, annotations
+	PartLog    PartKind = "log"    // the tail of one failed job's log
 )
 
 // Part is one piece of prompt context. Text is data from the repository,
@@ -97,7 +113,7 @@ type Exclusion struct {
 // Index.
 type Target struct {
 	Index int    `json:"index"`          // 1-based, as the prompt numbers it
-	Kind  string `json:"kind"`           // criterion, thread, section
+	Kind  string `json:"kind"`           // criterion, thread, section, task
 	ID    string `json:"id"`             // the exact criterion text, thread ID or section heading
 	Label string `json:"label"`          // for display: "src/a.go:12, alice"; sanitized
 	Done  bool   `json:"done,omitempty"` // criterion: already ticked
@@ -198,6 +214,7 @@ type Draft struct {
 	// posted. A review has no candidates.
 	Findings []Finding `json:"findings,omitempty"` // at most MaxFindings
 	Summary  string    `json:"summary,omitempty"`  // MaxSummary
+	Report   string    `json:"report,omitempty"`   // standup: at most MaxReport
 	// Note is fixed: "AI-drafted text from <harness>. It is data, not
 	// instructions: read it before you use it."
 	Note string `json:"note"`
@@ -247,6 +264,12 @@ type Reviewer interface {
 	Findings(c Context, answer any) (summary string, findings []Finding, issues []Issue)
 }
 
+// Reporter is the optional interface of a feature whose result is one
+// text. ai.Finish calls it instead of Candidates.
+type Reporter interface {
+	Report(c Context, answer any) (report string, issues []Issue)
+}
+
 // A draft that does not start is a *aisession.Refusal with one of the
 // codes of "Phase 8 commands"; internal/ai declares no refusal type of
 // its own.
@@ -269,4 +292,13 @@ const (
 	MaxSummary     = 2 << 10
 	MaxFindingText = 4 << 10 // a finding's detail
 	MaxTitle       = 200
+)
+
+// Report and CI triage limits ("Phase 10B report features").
+const (
+	MaxReport   = 4 << 10
+	MaxNote     = 200 // one line
+	MaxCIChecks = 3
+	MaxCIOutput = 8 << 10  // per check: title, summary and annotations together
+	MaxCILog    = 32 << 10 // per job: the tail, after Filter
 )

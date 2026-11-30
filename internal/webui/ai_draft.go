@@ -231,8 +231,9 @@ func (s *server) aiDraftInvoke(w http.ResponseWriter, r *http.Request, input jso
 		}
 		var m ai.Manifest
 		var routed struct {
-			Route   *aiwork.Route `json:"route"`
-			Warning string        `json:"warning"`
+			Route   *aiwork.Route   `json:"route"`
+			Warning string          `json:"warning"`
+			Start   json.RawMessage `json:"start"` // a New route's session plan (phase 10B)
 		}
 		b, _ := json.Marshal(p.Summary)
 		_ = json.Unmarshal(b, &m)
@@ -240,11 +241,12 @@ func (s *server) aiDraftInvoke(w http.ResponseWriter, r *http.Request, input jso
 		id := keepConfirm(keptConfirm{server: s, input: input, token: p.ConfirmToken, expires: aiNow().Add(aiDraftConfirmTTL)})
 		// The route (phase 10A) is additive: where the draft runs and why.
 		reply(w, http.StatusOK, struct {
-			Confirm  string        `json:"confirm"`
-			Manifest ai.Manifest   `json:"manifest"`
-			Route    *aiwork.Route `json:"route,omitempty"`
-			Warning  string        `json:"warning,omitempty"`
-		}{id, m, routed.Route, routed.Warning})
+			Confirm  string          `json:"confirm"`
+			Manifest ai.Manifest     `json:"manifest"`
+			Route    *aiwork.Route   `json:"route,omitempty"`
+			Warning  string          `json:"warning,omitempty"`
+			Start    json.RawMessage `json:"start,omitempty"`
+		}{id, m, routed.Route, routed.Warning, routed.Start})
 		return
 	}
 	reply(w, http.StatusAccepted, struct{}{})

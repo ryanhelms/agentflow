@@ -154,7 +154,8 @@ Later layers win, field by field:
    fetched while agentflow runs.
 2. Agentflow's own corrections to it.
 3. Enabled declarative plugins, which can only add new harnesses.
-4. Your personal settings, which can change any harness or add one.
+4. Your personal settings, which can change any harness or add one. In your own
+   agentflow home, [only you can do that](#only-a-person-adds-or-changes-a-harness).
 
 A repository cannot add or change a harness. An `ai` section in a repository's
 `.agentflow/config.yml` is ignored.
@@ -184,6 +185,176 @@ ai:
         command: my-agent
         args: [acp]
 ```
+
+## Only a person takes a harness off the ignore list
+
+`ai.harnesses.disabled` lists the harness IDs agentflow never lists or starts. Anyone
+who may save settings can add an ID. Only a person can remove one:
+
+- on the console's **Settings** page, or
+- with `agentflow config set` or `config undo` in a terminal outside an AI agent and
+  outside an AI session.
+
+Anyone else is refused (`needs_person`): every MCP call (`agentflow_config_set`,
+`agentflow_config_undo`), the command line inside an agent or a session, and a script
+with no terminal on standard input. A `confirm_token` or an approval does not change
+this.
+
+The rule covers every save that would remove an ID:
+
+- setting a shorter or different list;
+- `config set --unset ai.harnesses.disabled`;
+- `config undo`. An agent cannot undo a save that added an ID, even its own, because
+  that undo switches the harness back on.
+
+If your `config.yml` does not parse, agentflow cannot tell which harnesses are off. It
+then refuses every `config set` and `config undo` save that is not a person's.
+
+## Only a person adds or changes a harness
+
+An entry of `ai.harnesses.overrides` chooses the program agentflow runs for a harness
+and what that program receives. In your account's own agentflow home (`~/.agentflow`,
+or the older `~/.devflow`), only a person can add, change or remove one: on the
+**Settings** page, or with
+`config set` or `config undo` in a terminal outside an AI agent and outside an AI
+session. Anyone else is refused (`needs_person`), and a `confirm_token` or an approval
+does not change this.
+
+The rule compares the file before and after the save, so it also covers
+`config set --unset` and `config undo`.
+
+Every change this rule covers is also a loosening change, for you too: the Save review
+marks it, and your `console.autonomy` rule applies to it. So is an offer (below), because
+it adds an entry.
+
+Two changes stay open to anyone who may save settings:
+
+- changing an entry's `name` or `base_name`, which are display names only;
+- offering a new harness: an ID that the registry, agentflow, an installed plugin and
+  your overrides do not define yet, listed in `ai.harnesses.disabled` by the same save.
+  Its entry must also keep the rules of a plugin's harness: a bare command name looked
+  up on your `PATH` (no absolute path), never a package runner, interpreter, shell or
+  downloader, arguments that are plain words or flags (no path, host or URL), and no
+  `status_*`, `credential_env` or `config_env` field. It stays off until you take it
+  off that list. Read its command and arguments before you do. An agent cannot change
+  or undo its offer. [`ai harnesses add`](#share-a-harness) offers a harness this way.
+
+Limits of the rule:
+
+- **An offer can meet a later harness.** A plugin or an agentflow update can later add
+  a harness with the ID you offered earlier. The two then merge, and the offered
+  fields win. The harness stays off. If you switch it on, you get the offered fields,
+  so read them first.
+- **Another agentflow home.** A home set with `AGENTFLOW_HOME`, such as the temporary
+  one of a test, is not covered, unless its `config.yml` is or links to the file in
+  your own home. This includes a home of your own that you moved there for good.
+- **Plugins.** The rule covers `ai.harnesses.overrides` only. An enabled plugin can
+  also add a harness under a new ID.
+
+Both rules stop ordinary agent behaviour, not a program running as you that fakes a
+terminal or edits `config.yml` itself.
+
+## Settings that would not load are never saved
+
+A save is refused, for everyone, when it would write a `config.yml` that agentflow
+cannot load, such as `ai.harnesses.poll_interval: 1s`, `probe_timeout: 1h` or more
+than 64 `disabled` IDs. Detection ignores every harness setting of such a file, the
+ignore list included.
+
+## Share a harness
+
+You can give another person your harness definition as a file, or add theirs.
+
+```text
+agentflow ai harnesses export ID [--json]
+agentflow ai harnesses add FILE [--dry-run] [--yes] [--json]
+```
+
+| Command | MCP tool | Does |
+| --- | --- | --- |
+| `ai harnesses export` | none | prints the harness as a shared file |
+| `ai harnesses add` | `agentflow_ai_harness_add` (`share`, the file's text; `dry_run`; `confirm_token`) | adds the harness to your settings, switched off |
+
+**A shared file chooses a program on your PATH and its arguments.** Agentflow starts
+that program when the harness is probed or used. Read both before you add the file.
+
+### The file
+
+```yaml
+agentflow_harness: 1   # required
+id: my-agent           # required: an ID you do not have yet
+command: my-agent-acp  # required: a bare name, looked up on your PATH
+name: My agent
+kind: adapter          # native or adapter
+args: [--acp]
+version_args: [--version]
+no_version: false
+base_name: My CLI
+base_commands: [my-cli]
+min_version: 1.2.0
+```
+
+### What `add` refuses
+
+- A file that is not in this format: larger than 16 KiB, with an unknown key, with YAML
+  anchors or aliases, or with more than one document.
+- `id_taken`: an ID that the registry, agentflow, an installed plugin (turned on or
+  not) or your overrides already define.
+- `share_field`: any `status_*`, `credential_env` or `config_env` field. They would
+  hand your sign-in check or your variables to a program someone else chose.
+- A file with no command.
+- A `name` or `base_name` with a character you cannot see: a control or formatting
+  character (a zero-width space, a tag character), a variation selector, or a space
+  that is not the plain one.
+- What a plugin's harness may not do: an absolute command, a package runner,
+  interpreter, shell or downloader, or an argument that is not a plain word or flag
+  (no path, host or URL).
+
+A file that is in the format gets a list: each ID, sign-in field and missing command
+problem, then only the first problem of the plugin rules. A second one can show after
+you fix the first.
+
+### What the add does
+
+`--dry-run` shows the definition, every problem and the two settings it would save, and
+writes nothing. Without it, the add is one settings save:
+
+- It sets `ai.harnesses.overrides.<id>` and adds the ID to `ai.harnesses.disabled`, so
+  the harness starts switched off and nothing probes it.
+- It always asks. A person answers y/N, or passes `--yes`. An agent's `--yes` is
+  ignored, but an agent can answer its own confirmation: Agentflow cannot tell that you
+  agreed. The harness still lands switched off, and only you can switch it on.
+- The confirmation, and `--dry-run`, say when a harness you already have runs the same
+  command or has the same name. A registry or agentflow harness that runs the same
+  program leaves the list once you switch yours on, so check which one you pick.
+- It is a loosening change, so your `console.autonomy` rule applies.
+- `config undo` takes it back. Only a person can, because the undo takes the ID off the
+  disabled list.
+
+To use the harness, take it off **Harnesses to ignore** in Settings (AI harnesses), or
+use `config set` in your own terminal. An AI session can neither add nor export.
+
+With `-` as FILE, the file comes from standard input, which leaves no answer for the
+question. Use `-` with `--dry-run`.
+
+### What `export` writes
+
+`export` prints the harness as the registry, agentflow, your enabled plugins and your
+overrides define it, also when it is switched off. As in detection, your overrides and
+plugins count only when your agentflow home and `config.yml` pass its checks; if they do
+not, `export` says so in a warning. It leaves out every sign-in field and refuses:
+
+- a command that is an absolute path (`export_absolute`);
+- an argument that holds an absolute or `~` path (`export_path`);
+- an argument that holds a known token shape, an address with a password, or a value for
+  a name such as `--api-key`, `--token` or `password=` (`export_secret`).
+
+The refusal names the argument by its place and flag, never its value. It warns
+(`share_args`) about another argument that `add` would refuse, such as `--log=../run.log`.
+**Read the file before you send it:** these checks find common shapes, not every secret.
+
+A harness that the other person already has, such as one from the registry, is refused
+as `id_taken`: change the `id` in the file.
 
 ## `ai doctor` checks
 

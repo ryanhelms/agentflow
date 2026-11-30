@@ -108,6 +108,7 @@ var aiReviewSpec = command.Spec[aiReviewIn, any]{
 	Describe: func(in aiReviewIn) command.Detail {
 		return command.Detail{Subject: "ai review " + harnessdef.SafeID(in.With)}
 	},
+	Links: aiOutLinks,
 	Run: func(ctx context.Context, a *app.App, in aiReviewIn) (any, error) {
 		ctx = aiRequester(ctx, a)
 		return aiReview(ctx, a, in)

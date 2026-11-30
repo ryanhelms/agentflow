@@ -28,8 +28,9 @@ const (
 )
 
 // TimelineState is the "timeline" state. Key: the repository (Worktree
-// empty). Topics: op.**, approval.**, and from phase 5
-// plugin.annotation.added. It is rebuilt from the repository's
+// empty). Topics: op.**, approval.**, from phase 5
+// plugin.annotation.added, and from phase 10B ai.session.ended, for the
+// usage of linked sessions. It is rebuilt from the repository's
 // store (at most store.MaxReplay events back), then kept up to date from
 // the live events. Operations are newest first by Updated.
 type TimelineState struct {
@@ -72,6 +73,25 @@ type TimelineOperation struct {
 	// first, at most MaxTimelineAnnotations. An annotation whose
 	// operation is not in the state is not shown.
 	Annotations []TimelineAnnotation `json:"annotations,omitempty"`
+	// Usage is the AI session of the operation's ai_session link, once it
+	// ended (phase 10B).
+	Usage *TimelineUsage `json:"usage,omitempty"`
+}
+
+// TimelineUsage is one ended AI session's record in the usage ledger (ADR
+// "Phase 10B usage"). ContextUsed is how much of the context window the
+// harness last reported, not tokens spent; the cost is what the harness
+// reported, if anything, and is never checked.
+type TimelineUsage struct {
+	Session      string  `json:"session"`
+	Harness      string  `json:"harness"`
+	Code         string  `json:"code"`
+	DurationMS   int64   `json:"duration_ms"`
+	ContextUsed  uint64  `json:"context_used"`
+	ContextSize  uint64  `json:"context_size"`
+	CostReported bool    `json:"cost_reported"`
+	CostAmount   float64 `json:"cost_amount"` // a reported 0 is sent
+	CostCurrency string  `json:"cost_currency"`
 }
 
 // TimelineAnnotation is one plugin.annotation.added event. Text and URL
