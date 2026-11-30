@@ -21,6 +21,7 @@ import (
 	"github.com/ryanhelms/agentflow/internal/aiwork"
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/command"
+	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/policy"
 )
 
@@ -309,7 +310,7 @@ func waitTurnDraft(ctx context.Context, a *app.App, o aisession.Options, q AIDra
 		}
 		if s.State == aisession.StateEnded {
 			code := s.Code
-			if s.Turns < q.Turn {
+			if s.Turns < q.Turn && q.Turn > 1 {
 				code = "dropped"
 			}
 			return AIDraftResult{Draft: ai.Draft{Session: q.Session, Feature: ai.FeatureID(q.Feature), State: ai.DraftFailed, Code: code, Candidates: []ai.Candidate{}},
@@ -342,6 +343,14 @@ func aiDraftNew(ctx context.Context, a *app.App, o aisession.Options, in aiDraft
 	harnessID, err := ai.Route(a.User, ai.FeatureID(in.Feature))
 	if err != nil {
 		return nil, aiRefused(err)
+	}
+	// It starts an ai run session, so ai run's own autonomy level holds
+	// too: suggest or never there refuses it, as ai run would.
+	k, _ := config.DescribeAutonomyAction(aisession.ActionRun)
+	if d := config.ResolveAutonomy(a.User, a.Cfg, "local", aisession.ActionRun, k.Mandatory); d.Level != config.Auto && d.Level != config.Confirm {
+		return nil, aiRefused(&aisession.Refusal{Code: aisession.RefuseAgentStartOff,
+			Message: "Your autonomy settings do not let ai run start sessions (" + string(d.Level) + "), and this work needs a new session.",
+			Fix:     "Change autonomy.actions.ai.run, or ask from your agent session with agentflow ai work " + in.Feature + "."})
 	}
 	foreground := in.foreground && isPerson(ctx)
 	m := aiManagerOf(o)
@@ -544,6 +553,9 @@ func runAIDraft(ctx context.Context, call command.CLICall[aiDraftIn], in aiDraft
 	case AIDraftSummary:
 		printManifest(os.Stdout, v.Manifest)
 		printRoute(os.Stdout, v)
+		if v.Start != nil {
+			printStart(os.Stdout, *v.Start)
+		}
 		return nil
 	case ai.Draft:
 		return printDraftResult(os.Stdout, v)
