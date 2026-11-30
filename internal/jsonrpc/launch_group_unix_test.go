@@ -37,4 +37,3 @@ func TestNoGroupSignalAfterTheChildIsReaped(t *testing.T) {
 		t.Fatal("the group was signalled after the child was reaped")
 	}
 }
-
