@@ -3,6 +3,7 @@ package aisession_test
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,15 +16,21 @@ import (
 
 // The one limit left on a request is the transport's: an ACP frame holds
 // at most 8 MiB (acp.SessionLimits.MaxFrame; a larger frame ends the
-// connection, see internal/jsonrpc). A request near that limit, here 1,000
-// paths of 7 KiB each, is asked with every path whole, and Allow once works.
+// connection, see internal/jsonrpc). A large request is asked with every path
+// whole, and Allow once works. With AGENTFLOW_SOAK=1 it is near that limit:
+// 1,000 paths of 7 KiB each. The everyday run uses 100, because under -race
+// on a loaded CI runner the full size takes longer than waitAsk waits.
 func TestAskNearTheFrameLimitIsWhole(t *testing.T) {
 	skipNotUnix(t)
 	if testing.Short() {
-		t.Skip("a 7 MiB request")
+		t.Skip("a large request")
+	}
+	n := 100
+	if os.Getenv("AGENTFLOW_SOAK") == "1" {
+		n = 1000
 	}
 	var locs []map[string]any
-	for i := range 1000 {
+	for i := range n {
 		locs = append(locs, map[string]any{"path": "$CWD/" + strings.Repeat("d", 7<<10) + "/f" + strconv.Itoa(i)})
 	}
 	r := newRig(t, aisessiontest.Script{Steps: []aisessiontest.Step{
@@ -35,7 +42,7 @@ func TestAskNearTheFrameLimitIsWhole(t *testing.T) {
 	ctx := person(context.Background())
 	s := r.start(t, ctx, "edit")
 	a := r.waitAsk(t, s.ID)
-	if len(a.Paths) != 1000 || !strings.HasSuffix(a.Paths[999], "/f999") || !a.CanAllow {
+	if len(a.Paths) != n || !strings.HasSuffix(a.Paths[n-1], "/f"+strconv.Itoa(n-1)) || !a.CanAllow {
 		_, _ = r.m.Answer(ctx, aisession.AnswerRequest{Session: s.ID, Ask: a.ID, Decision: aisession.Deny})
 		r.d.Wait(t, s.ID, 60*time.Second)
 		t.Fatalf("the ask lists %d paths", len(a.Paths))
