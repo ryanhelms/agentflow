@@ -235,3 +235,137 @@ func TestResolveDirWorktrees(t *testing.T) {
 		t.Errorf("refused the primary checkout from a worktree: %v", r)
 	}
 }
+
+// P5.1: wrappers whose options take a value, followed by a push to another
+// repository.
+func TestRefusesThroughWrapperOptionValues(t *testing.T) {
+	const push = "git -C /h/agentflow push"
+	for _, prefix := range []string{
+		"nice -n 5", "nice -n5", "nice --adjustment 5", "nice --adjustment=5", "nice -5",
+		"sudo -u x", "sudo -ux", "sudo --user x", "sudo --user=x", "sudo -E -u x -g staff", "sudo -u x VAR=1",
+		"xargs -I {}", "xargs -I{}", "xargs -n 1 -P 4", "xargs -0 -L 1", "xargs -i", "xargs -i{}", "xargs --max-args 1",
+		"timeout -s KILL 5", "timeout --signal=KILL -k 1 5", "timeout --kill-after 2 5",
+		"env -u HOME", "env -i -u HOME A=1", "env -", "env --unset=HOME",
+		"command -p", "command", "builtin", "exec -a name", "time -f %e", "time -p", "nohup",
+		"doas -u root", "setsid -f", "stdbuf -o L", "stdbuf --output=L", "caffeinate -t 5", "unbuffer",
+		"sudo -u x nice -n 5 timeout -s KILL 5", "env A=1 sudo -u x",
+		"sudo --", "nice -n 5 --",
+	} {
+		cmd := prefix + " " + push
+		if r := checker().Check(cmd); r == nil {
+			t.Errorf("allowed: %s", cmd)
+		}
+	}
+	if r := checker().Check("env -S '" + push + "'"); r == nil {
+		t.Errorf("allowed: env -S")
+	}
+}
+
+// Folder changes through a prefix, a shell's option cluster or a shell
+// keyword reach another repository too.
+func TestRefusesOtherFolderForms(t *testing.T) {
+	for _, cmd := range []string{
+		"env -C /h/agentflow git push",
+		"env --chdir=/h/agentflow git push",
+		"env -C ../agentflow git commit -m x",
+		"sudo -D /h/agentflow git push",
+		"sudo --chdir /h/agentflow git push",
+		"env -S 'git -C /h/agentflow push'",
+		"env -S'git -C /h/agentflow push'",
+		"env --split-string='git -C /h/agentflow push'",
+		"bash -lc 'cd /h/agentflow && git push'",
+		"zsh -ec 'git -C /h/agentflow push'",
+		"ksh -c 'git -C /h/agentflow push'",
+		"if true; then git -C /h/agentflow push; fi",
+		"while true; do git -C /h/agentflow push; done",
+		"! git -C /h/agentflow push",
+		"{ cd /h/agentflow; git push; }",
+	} {
+		if r := checker().Check(cmd); r == nil {
+			t.Errorf("allowed: %s", cmd)
+		}
+	}
+}
+
+// P5.12: an agentflow command run in another repository's folder acts on that
+// repository.
+func TestRefusesAgentflowInOtherRepository(t *testing.T) {
+	for _, cmd := range []string{
+		"cd /h/agentflow && agentflow ai cancel aiw_1 --yes",
+		"cd /h/agentflow; agentflow ai respond aiw_1 --reject",
+		"(cd /h/agentflow && agentflow ai cancel aiw_1)",
+		"pushd /h/agentflow && agentflow ai respond aiw_1 --allow",
+		"cd /w/agentflow/issue-2 && agentflow ai send aiw_1 'go on'",
+		"cd $OTHER && agentflow ai resume aiw_1 'go on'",
+		"cd /h/agentflow && agentflow ai run --harness x 'do it'",
+		"cd /h/agentflow && ~/.cache/agentflow/current/agentflow ai cancel aiw_1",
+		"cd /h/agentflow && \"$CLAUDE_PLUGIN_ROOT/bin/launch\" ai cancel aiw_1",
+		"cd /h/agentflow && go run ./cmd/agentflow ai cancel aiw_1",
+		"cd /h/agentflow && agentflow --native-client codex ai cancel aiw_1",
+		"env -C /h/agentflow agentflow ai cancel aiw_1",
+		"bash -c 'cd /h/agentflow && agentflow ai cancel aiw_1'",
+	} {
+		if r := checker().Check(cmd); r == nil {
+			t.Errorf("allowed: %s", cmd)
+		}
+	}
+}
+
+func TestAllowsWrappersAndAgentflowReads(t *testing.T) {
+	for _, cmd := range []string{
+		"nice -n 5 git push",
+		"sudo -u x git -C /h/agentflow status",
+		"xargs -I {} git -C /h/agentflow log {}",
+		"timeout -s KILL 5 git commit -m x",
+		"env -C /w/agent-commander/issue-3 git push",
+		"env -S 'git status'",
+		"agentflow ai cancel aiw_1 --yes",
+		"cd /w/agent-commander/issue-3 && agentflow ai respond aiw_1 --reject",
+		"cd /h/agentflow && agentflow ai status",
+		"cd /h/agentflow && agentflow context --json",
+		"cd /h/agentflow && agentflow docs search x",
+		"cd /h/agentflow && agentflow policy explain git.push",
+		"cd /h/agentflow && agentflow version",
+		"cd /h/agentflow && agentflow ai harnesses",
+		"cd /h/agentflow && agentflow ai history",
+		"cd /h/agentflow && agentflow ai --help",
+		"cd /h/agentflow && agentflow work",
+		"cd /tmp && agentflow ai cancel aiw_1",
+		"cd /h/agentflow && agentflow ai status && cd /h/agent-commander && agentflow ai cancel aiw_1",
+		"agentflow delegate --repo agentflow 'fix it'",
+		"if git status; then git push; fi",
+	} {
+		if r := checker().Check(cmd); r != nil {
+			t.Errorf("refused: %s: %s", cmd, r.Message())
+		}
+	}
+}
+
+// What the reading before phase 11 refused stays refused: a prefix option
+// that now takes a value must not swallow the program.
+func TestWrapperOptionsRefuseWhatTheyRefusedBefore(t *testing.T) {
+	const push = " git -C /h/agentflow push"
+	for _, w := range []string{"env", "command", "builtin", "exec", "time", "nohup", "nice", "sudo", "xargs"} {
+		for c := 'A'; c <= 'z'; c++ {
+			// env -u, -C and -S took a value before too.
+			if (c > 'Z' && c < 'a') || (w == "env" && strings.ContainsRune("uCS", c)) {
+				continue
+			}
+			cmd := w + " -" + string(c) + push
+			if r := checker().Check(cmd); r == nil {
+				t.Errorf("allowed: %s", cmd)
+			}
+		}
+		for _, long := range []string{"--user", "--chdir", "--split-string", "--signal", "--output", "--arg-file"} {
+			cmd := w + " " + long + push
+			if r := checker().Check(cmd); r == nil {
+				t.Errorf("allowed: %s", cmd)
+			}
+		}
+	}
+	for _, cmd := range []string{"timeout -s 5" + push, "timeout -k 5" + push} {
+		if r := checker().Check(cmd); r == nil {
+			t.Errorf("allowed: %s", cmd)
+		}
+	}
+}

@@ -2,7 +2,6 @@ package webui
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,12 +85,7 @@ func servedIndex(registry string) (string, error) {
 // registry. It mirrors daemonPrefix, which also creates the registry; a read
 // must not, so it cannot call it. A test keeps the two in step.
 func hostPrefix(registry string) (string, error) {
-	hostname, err := os.Hostname()
-	if err != nil {
-		return "", err
-	}
-	hash := sha256.Sum256([]byte(hostname))
-	return filepath.Join(registry, fmt.Sprintf("%x", hash[:12])), nil
+	return prefixFor(registry)
 }
 
 // GlobalStoreDir returns the directory of this host's global event store, and

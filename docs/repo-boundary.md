@@ -24,12 +24,15 @@ GitHub `owner/name` of `origin` identifies it for `gh`.
 | Any other `gh` command: `pr merge`, `pr create`, `pr close`, `issue create`, `release create`, `run rerun`, `workflow run`, ... | allowed (the never-list still applies) | **refused** |
 | `gh api` with GET (no `-X`, no `-f`/`-F`/`--input`) | allowed | allowed |
 | `gh api repos/OWNER/NAME/...` with another method or fields | allowed | **refused** |
+| `agentflow ai` reads: `ai status`, `ai history`, `ai usage`, `ai harnesses`, `ai doctor` | allowed | allowed |
+| Any other `agentflow ai` command run in another repository's folder: `ai cancel`, `ai respond`, `ai send`, `ai resume`, `ai run`, ... (`ai compare status` is a read) | allowed (the never-list still applies) | **refused** |
 
 agentflow finds the target repository of a command from:
 
 - `git -C DIR`, `git --git-dir DIR`, `git --work-tree DIR`, and the `GIT_DIR` and
   `GIT_WORK_TREE` variables;
-- `cd DIR` and `pushd DIR` earlier in the same command line, including `(cd DIR && ...)`;
+- `cd DIR` and `pushd DIR` earlier in the same command line, including `(cd DIR && ...)`,
+  and `env -C DIR` or `sudo -D DIR` before the command;
 - `gh -R`/`--repo`, the `GH_REPO` variable, and `github.com/OWNER/NAME/...` URLs in the
   arguments (`gh pr merge https://github.com/OWNER/NAME/pull/5`). gh acts on the
   repository of a URL even when `-R` or `GH_REPO` names another, so a GitHub URL given
@@ -37,8 +40,16 @@ agentflow finds the target repository of a command from:
   too. `gh api` paths are checked only in the `repos/OWNER/NAME/...` form;
 - `gh api repos/OWNER/NAME/...`; `{owner}/{repo}` placeholders mean the current folder's
   repository;
-- `bash -c`, `sh -c` and `zsh -c` scripts, and the commands inside `$(...)`, backquotes,
-  `<(...)` and `>(...)`, which are checked the same way.
+- `bash -c`, `sh -c`, `zsh -c` and `ksh -c` scripts (also in a cluster such as `bash -lc`),
+  `env -S` command lines, and the commands inside `$(...)`, backquotes, `<(...)` and
+  `>(...)`, which are checked the same way;
+- `bash -c` also after other options or `--` (`bash -c -e 'cmd'`), fish's `--command` and
+  `-C`; a shell given a script file (`bash run.sh -c x`) runs the script, which is not read;
+- prefixes and their options, values included, and GNU long options by any unique
+  prefix (`env --c=DIR`): `env`, `sudo`, `doas`, `nice -n 5`,
+  `timeout -s KILL 5`, `xargs -I {}`, `exec -a NAME`, `time`, `command`, `nohup`,
+  `setsid`, `stdbuf`, `caffeinate`, `unbuffer`, and shell keywords such as `if`, `then`
+  and `do`.
 
 Reads stay allowed because a coordinator needs to see the state of other repositories
 (a PR's checks, a branch's log) to decide what to delegate. Reads change nothing there.
@@ -71,6 +82,19 @@ configured remotes.
 `policy.coordinator_merge` now looks up the PR's base in the PR's own repository: it
 passes the command's `-R`/`--repo`, `GH_REPO` or PR URL on to `gh pr view`. With the
 boundary in place, a merge in another repository is refused before that lookup runs.
+
+The hook reads a command line in time linear in its length. A line past any of these
+limits is refused, whatever it does, and so is the never-list check of it, with or
+without a session home:
+
+- longer than 256 KiB;
+- shells (`bash -c`, `eval`) nested more than 4 deep, or command substitutions more
+  than 8 deep;
+- more than 4 `env -S` command lines, or more than 8 folder changes (`env -C`,
+  `sudo -D`), in one command;
+- more than 1024 folder changes (`cd`, `pushd`, `env -C`, `git -C`) in the line, or a
+  folder longer than 4096 bytes;
+- more than 64 different folders to look up with git.
 
 Limits. A parser cannot see everything: a script file, a Makefile target or an alias
 can still reach another folder. The git hooks cover commits and pushes in those cases.

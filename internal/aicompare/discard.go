@@ -103,6 +103,21 @@ func Discard(ctx context.Context, d Deps, id ID, seen DiscardPlan) (DiscardResul
 	if ctx, err = d.safeCtx(ctx, c.From); err != nil {
 		return DiscardResult{}, err
 	}
+	// The testing lock is held while worktrees go, so no ai compare test
+	// starts in one meanwhile.
+	release, ok, err := holdTesting(d.Home, id)
+	if err != nil {
+		return DiscardResult{}, err
+	}
+	if !ok {
+		return DiscardResult{}, refuse(aisession.RefuseRunning, "The tests of compare "+string(id)+" are running.", "Wait for them, then discard again.")
+	}
+	released := false
+	defer func() {
+		if !released {
+			release()
+		}
+	}()
 	checkout := filepath.Dir(c.Common)
 	res := DiscardResult{ID: id, Removed: []string{}, Loss: []gitx.Loss{}}
 	for i, w := range p.Worktrees {
@@ -115,6 +130,9 @@ func Discard(ctx context.Context, d Deps, id ID, seen DiscardPlan) (DiscardResul
 		res.Removed = append(res.Removed, w.Worktree)
 		res.Loss = append(res.Loss, w.Loss)
 	}
+	// Windows cannot remove the folder while the lock file is open.
+	release()
+	released = true
 	err = withLock(d.Home, func() error { return os.RemoveAll(Dir(d.Home, id)) })
 	if err != nil {
 		return res, err

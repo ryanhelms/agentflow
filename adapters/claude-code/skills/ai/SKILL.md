@@ -320,8 +320,9 @@ Never add one to that list yourself.
 
 When `ai review` refuses, report the code and its fix and stop: `review_off` (the list
 is empty), `review_harness_off` (that harness is not in it), `feature_off_account`,
-`usage`, `nested`, `nothing_to_draft`, `no_base`, `secret_in_context`, `too_large`, or
-a session code from above. `ai draft review` is refused `usage`.
+`usage`, `nested`, `primary_checkout` (reviews run only in a task worktree: give the
+user `agentflow start <task> --worktree`), `nothing_to_draft`, `no_base`,
+`secret_in_context`, `too_large`, or a session code from above. `ai draft review` is refused `usage`.
 
 ```text
 agentflow ai review --with H [--hint TEXT] [--dry-run [--show-prompt]] [--yes] [--json]

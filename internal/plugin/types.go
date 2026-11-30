@@ -203,6 +203,10 @@ type Status struct {
 	Published   uint64 `json:"published"`
 	// Subscriptions are the accepted patterns.
 	Subscriptions []string `json:"subscriptions"`
+	// Held says why the host holds this plugin's writes and starts no
+	// plugin: the personal config.yml cannot be read (decision D7). Empty
+	// when nothing is held.
+	Held string `json:"held,omitempty"`
 }
 
 // Origin values of plugin calls. A plugin's command calls have source and
@@ -219,6 +223,10 @@ const (
 	RefuseUnknownTree  = "unknown_worktree"
 	RefuseInvalid      = "invalid"   // bad input or payload
 	RefuseNotReady     = "not_ready" // before initialize finished, or while the host stops
+	// RefuseConfigUnreadable: the personal config.yml cannot be read, so
+	// a plugin's resume of a held write is refused until it can, and the
+	// host runs no held write meanwhile (decision D7).
+	RefuseConfigUnreadable = "config_unreadable"
 )
 
 // CodeResumedByHost is the failed Code of a plugin's resume that the host

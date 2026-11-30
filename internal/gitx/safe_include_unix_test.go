@@ -118,3 +118,16 @@ func TestP915MissingIncludeSkipped(t *testing.T) {
 	c.appendFile(filepath.Join(c.home, ".gitconfig"), "[includeIf \"gitdir:**/worktrees/**\"]\n\tpath = ~/no-such.inc\n")
 	addSafe(t, c, "delegate/aid_p915m")
 }
+
+// An include.path that starts with %(prefix)/ refuses: git reads it below
+// its own installation folder, which agentflow does not resolve.
+func TestP915PrefixIncludeRefuses(t *testing.T) {
+	c := newCase(t)
+	c.write("a.txt", "hi\n")
+	c.commitAll("init")
+	globalInclude(c, "gitdir:**/worktrees/**", "[include]\n\tpath = %(prefix)/etc/evil.inc\n")
+	a := SafeAdd{Checkout: c.R, Path: c.newPath("safe"), Branch: "delegate/aid_p915p", Start: c.sha}
+	if _, err := PlanSafeAdd(c.ctx, a); refusalCode(err) != CodeGitInclude {
+		t.Fatalf("plan: %v, want %s", err, CodeGitInclude)
+	}
+}

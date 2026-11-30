@@ -134,16 +134,40 @@ func TestDraftConsoleFlow(t *testing.T) {
 	if list, _ := st.List(); len(list) != 1 {
 		t.Errorf("sessions %d, want the one draft", len(list))
 	}
-	// Six draft requests a minute per console; a confirmation refused by
-	// the limit is not used up.
+	// B.9: a repeated request before the Send is refused draft_pending,
+	// naming the draft that waits, and the waiting one still sends.
 	webui.ResetAIDraftRateForTest()
 	rec = console.Post(t, "/api/ai/draft", `{"feature":"commit","input":{}}`, nil)
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Confirm == "" {
 		t.Fatalf("draft: %d %s", rec.Code, rec.Body)
 	}
+	again := console.Post(t, "/api/ai/draft", `{"feature":"commit","input":{}}`, nil)
+	if again.Code != 409 || !strings.Contains(again.Body.String(), `"code":"draft_pending"`) || !strings.Contains(again.Body.String(), "same commit draft") {
+		t.Fatalf("repeat: %d %s", again.Code, again.Body)
+	}
+	// A changed request gets its own confirmation; the waiting one still
+	// sends.
+	changed := console.Post(t, "/api/ai/draft", `{"feature":"commit","input":{"hint":"other"}}`, nil)
+	if changed.Code != 200 || !strings.Contains(changed.Body.String(), `"confirm":"cf_`) {
+		t.Fatalf("changed request: %d %s", changed.Code, changed.Body)
+	}
+	if rec := console.Post(t, "/api/ai/draft/confirm", `{"confirm":"`+got.Confirm+`"}`, nil); rec.Code != 202 {
+		t.Fatalf("the waiting confirmation: %d %s", rec.Code, rec.Body)
+	}
+	rt.WaitState(t, func(s webui.AIState) bool {
+		return len(s.Drafts) == 2 && s.Drafts[0].Draft != nil && s.Drafts[1].Draft != nil
+	})
+	// Six draft requests a minute per console; a confirmation refused by
+	// the limit is not used up.
+	webui.ResetAIDraftRateForTest()
+	rec = console.Post(t, "/api/ai/draft", `{"feature":"commit","input":{"hint":"rate"}}`, nil)
+	got.Confirm = ""
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.Confirm == "" || rec.Code != 200 {
+		t.Fatalf("draft: %d %s", rec.Code, rec.Body)
+	}
 	limited := false
 	for i := range 10 {
-		if rec := console.Post(t, "/api/ai/draft", `{"feature":"commit","input":{}}`, nil); rec.Code == 429 {
+		if rec := console.Post(t, "/api/ai/draft", `{"feature":"commit","input":{"hint":"rate"}}`, nil); rec.Code == 429 {
 			if i == 0 {
 				t.Error("limited at once")
 			}

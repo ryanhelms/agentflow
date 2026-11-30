@@ -109,6 +109,10 @@ func (r runner) includePath(e cfgEntry) (string, error) {
 		return "", nil
 	}
 	switch {
+	case strings.HasPrefix(v, "%(prefix)/"):
+		// git reads it below its own installation folder; agentflow does not
+		// resolve that, so it cannot see the file.
+		return "", includeRefusal(e, "starts with %(prefix)/")
 	case strings.HasPrefix(v, "~/"):
 		if r.env.Home == "" {
 			return "", includeRefusal(e, "starts with ~ and the safe HOME is not set")

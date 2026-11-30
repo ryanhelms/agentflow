@@ -401,6 +401,11 @@ func printCompareList(w io.Writer, l app.AICompareList) {
 		if c.Code != "" {
 			code = " (" + c.Code + ")"
 		}
+		if c.State == aicompare.StateInvalid {
+			// Nothing of the record is shown (phase 11 P9.11, P9.12).
+			fmt.Fprintf(w, "%s  %-9s%s  nothing acts on it; agentflow ai compare status %s says why\n", c.ID, c.State, printable(code), c.ID)
+			continue
+		}
 		fmt.Fprintf(w, "%s  %-9s%s  %s  %s\n", c.ID, c.State, printable(code), printable(strings.Join(hs, ", ")), c.CreatedAt.Local().Format(time.DateTime))
 	}
 }

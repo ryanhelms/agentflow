@@ -2,6 +2,7 @@ package install
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -80,11 +81,38 @@ func (p *AddPlan) Summary(enabled bool) Summary {
 	}
 	if enabled {
 		s.Warnings = append(s.Warnings, fmt.Sprintf("plugins.%s.enabled is already true in your settings, so this version runs as soon as the console sees it.", m.ID))
+		// Q2 (phase 11): turning on a plugin that adds a harness is a
+		// person's act. Replacing an enabled plugin does it at once, so each
+		// harness this version adds or changes is named with its program.
+		for _, h := range changedHarnesses(p.Previous, m) {
+			s.Warnings = append(s.Warnings, fmt.Sprintf("Because it is turned on, harness %s is available at once: it runs %q when probed or started.",
+				h.ID, strings.Join(append([]string{h.Command}, h.Args...), " ")))
+		}
 		s.Next = fmt.Sprintf("It is turned on. To turn it off, run: agentflow config set plugins.%s.enabled=false", m.ID)
 	} else {
 		s.Next = fmt.Sprintf("It stays turned off until you turn it on: open Settings and tick plugins.%s.enabled, or run: agentflow config set plugins.%s.enabled=true", m.ID, m.ID)
 	}
 	return s
+}
+
+// changedHarnesses are the harnesses m adds, or defines differently, than
+// the installed version prev (all of them when prev is nil).
+func changedHarnesses(prev *manifest.Installed, m manifest.Manifest) []manifest.HarnessEntry {
+	var out []manifest.HarnessEntry
+	for _, h := range m.Extensions.Harness {
+		same := false
+		if prev != nil {
+			for _, o := range prev.Manifest.Extensions.Harness {
+				if o.ID == h.ID && reflect.DeepEqual(o, h) {
+					same = true
+				}
+			}
+		}
+		if !same {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 // listsNotNil returns p with empty lists instead of nil, so a summary and

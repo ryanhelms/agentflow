@@ -218,7 +218,8 @@ var ReleaseBranches = []string{"main", "master"}
 
 // ForbiddenWith is Forbidden with the configured relaxations.
 func ForbiddenWith(cmd string, protected []string, currentBranch string, opt NeverOptions) string {
-	if reason := ForbiddenAlways(cmd); reason != "" {
+	read := boundary.Read(cmd)
+	if reason := forbiddenAlways(read); reason != "" {
 		return reason
 	}
 	switch {
@@ -226,7 +227,7 @@ func ForbiddenWith(cmd string, protected []string, currentBranch string, opt Nev
 		return "force-push is never allowed through agentflow-managed agents"
 	case deleteRefRe.MatchString(cmd):
 		return "deleting remote branches is never allowed through agentflow-managed agents"
-	case ghMergeRe.MatchString(cmd) || boundary.RunsGHMerge(cmd):
+	case ghMergeRe.MatchString(cmd) || boundary.MergesIn(read.List):
 		if reason := coordinatorMerge(cmd, opt); reason != "" {
 			return reason
 		}
@@ -249,20 +250,31 @@ func ForbiddenWith(cmd string, protected []string, currentBranch string, opt Nev
 // belong to the user, not to a repository, so no repository's mode lets an
 // agent add, remove or approve one. Allowing what an AI session asks for is
 // a person's decision for the same reason.
+//
+// The line is read once (boundary.Read). A line agentflow cannot read in
+// full, such as one longer than boundary.MaxLine, is refused.
 func ForbiddenAlways(cmd string) string {
-	if changesPlugins(cmd) {
+	return forbiddenAlways(boundary.Read(cmd))
+}
+
+func forbiddenAlways(read boundary.Commands) string {
+	if read.Unparsed != "" {
+		return fmt.Sprintf("agentflow cannot check this command line (%s), so it is refused; run a shorter, flatter command, or a script file", read.Unparsed)
+	}
+	inv := invocations(read.List)
+	if changesPlugins(inv) {
 		return "adding, removing and approving plugins is a human decision; ask the user to run agentflow plugin add, remove or approve in their own terminal"
 	}
-	if allowsSessionAsk(cmd) {
+	if allowsSessionAsk(inv) {
 		return "allowing what an AI session asks for is a human decision; ask the user to answer in the console's AI panel, or to run agentflow ai respond --allow in their own terminal"
 	}
-	if signInCommand(cmd) {
+	if signInCommand(inv) {
 		return "the console's sign-in link is for the user only; use agentflow_ui_open to open the console in their browser, or ask them to run agentflow ui in their own terminal"
 	}
-	if hostsSession(cmd) {
+	if hostsSession(inv) {
 		return "agentflow ai host is started by agentflow itself for a detached session; follow a session with agentflow ai status instead"
 	}
-	if personOnlyAI(cmd) {
+	if personOnlyAI(inv) {
 		return "removing a delegation's or compare's worktrees and running a compare's tests are the user's decisions; ask the user to run agentflow ai discard or agentflow ai compare test in their own terminal"
 	}
 	return ""
@@ -272,8 +284,8 @@ func ForbiddenAlways(cmd string) string {
 // prints the one-time sign-in link) or the console's startup plumbing
 // ui --serve-child. Found the way changesPlugins finds plugin decisions,
 // with the same limits: a cheap layer that indirection gets around.
-func signInCommand(cmd string) bool {
-	for _, args := range agentflowInvocations(cmd) {
+func signInCommand(inv [][]string) bool {
+	for _, args := range inv {
 		if len(args) < 1 || args[0] != "ui" {
 			continue
 		}
@@ -294,8 +306,8 @@ func signInCommand(cmd string) bool {
 }
 
 // hostsSession reports whether cmd runs agentflow ai host.
-func hostsSession(cmd string) bool {
-	for _, args := range agentflowInvocations(cmd) {
+func hostsSession(inv [][]string) bool {
+	for _, args := range inv {
 		if len(args) > 1 && args[0] == "ai" && args[1] == "host" {
 			return true
 		}
@@ -305,8 +317,8 @@ func hostsSession(cmd string) bool {
 
 // personOnlyAI reports agentflow ai discard and agentflow ai compare test
 // (phase 9): only a person runs them, in every mode.
-func personOnlyAI(cmd string) bool {
-	for _, args := range agentflowInvocations(cmd) {
+func personOnlyAI(inv [][]string) bool {
+	for _, args := range inv {
 		if len(args) > 1 && args[0] == "ai" && args[1] == "discard" {
 			return true
 		}
@@ -332,12 +344,12 @@ var pluginDecisions = []string{"add", "remove", "approve"}
 // cached build, or through go run, also inside a shell, script or another
 // wrapper (boundary.SimpleCommands). It does not see every form: not a command
 // built while it runs, piped into a shell or written to a file first, nor one
-// behind an option that takes a separate value (sudo -u me). This stops
+// behind a prefix option that boundary does not know takes a value. This stops
 // ordinary agent use, not a deliberate way around. Unlike the patterns above, a command
 // that only mentions the words in an argument of another program does not
 // match.
-func changesPlugins(cmd string) bool {
-	for _, args := range agentflowInvocations(cmd) {
+func changesPlugins(inv [][]string) bool {
+	for _, args := range inv {
 		if len(args) > 1 && args[0] == "plugin" && slices.Contains(pluginDecisions, args[1]) && namesSomething(args[2:]) {
 			return true
 		}
@@ -348,8 +360,8 @@ func changesPlugins(cmd string) bool {
 // allowsSessionAsk reports whether cmd runs agentflow ai respond with
 // --allow (also --allow=true), found the way changesPlugins finds plugin
 // decisions and with the same limits. --reject stays open to agents.
-func allowsSessionAsk(cmd string) bool {
-	for _, args := range agentflowInvocations(cmd) {
+func allowsSessionAsk(inv [][]string) bool {
+	for _, args := range inv {
 		if len(args) < 2 || args[0] != "ai" || args[1] != "respond" {
 			continue
 		}
@@ -369,28 +381,17 @@ func allowsSessionAsk(cmd string) bool {
 	return false
 }
 
-// agentflowInvocations returns the arguments of every agentflow invocation in
-// cmd, after the program and an optional --native-client NAME. It finds the
-// program by name, by the path of a launcher or of a cached build, or
-// through go run, also inside a shell, script or another wrapper
-// (boundary.SimpleCommands).
-func agentflowInvocations(cmd string) [][]string {
+// invocations returns the arguments of every agentflow invocation among the
+// simple commands of a line (boundary.Read), after the program and an
+// optional --native-client NAME. It finds the program by name, by the path
+// of a launcher or of a cached build, or through go run, also inside a
+// shell, script or another wrapper.
+func invocations(list [][]string) [][]string {
 	var out [][]string
-	for _, words := range boundary.SimpleCommands(cmd) {
-		program, args := words[0], words[1:]
-		switch name := boundary.ProgramName(program); {
-		case name == "agentflow":
-		// The Claude Code plugin's launcher is bin/launch.
-		case name == "launch" && (strings.Contains(strings.ToLower(program), "agentflow") || strings.Contains(program, "CLAUDE_PLUGIN_ROOT")):
-		case name == "go" && len(args) > 1 && args[0] == "run" && boundary.ProgramName(args[1]) == "agentflow":
-			args = args[2:]
-		default:
-			continue
+	for _, words := range list {
+		if args, ok := boundary.AgentflowArgs(words); ok {
+			out = append(out, args)
 		}
-		if len(args) > 1 && args[0] == "--native-client" {
-			args = args[2:]
-		}
-		out = append(out, args)
 	}
 	return out
 }

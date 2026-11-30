@@ -26,7 +26,7 @@ func TestServiceWithoutHomeNeverUsesWorkingDirectory(t *testing.T) {
 		if _, err := s.Journal(t.Context()); !errors.Is(err, errNoHome) {
 			t.Errorf("Home %q: Journal() = %v, want errNoHome", home, err)
 		}
-		if err := s.journalWritable(); !errors.Is(err, errNoHome) {
+		if _, err := s.journalWritable(); !errors.Is(err, errNoHome) {
 			t.Errorf("Home %q: journalWritable() = %v, want errNoHome", home, err)
 		}
 	}
