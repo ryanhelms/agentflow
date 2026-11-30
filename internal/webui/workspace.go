@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/consolecfg"
@@ -200,7 +199,7 @@ func handoffNote(items []item) string {
 }
 
 func (s *server) activity(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), commanderExchange)
 	defer cancel()
 	// Source failures are independent; a missing GitHub connection should not hide a worker question.
 	caller, scope := s.commanderFor(r)
