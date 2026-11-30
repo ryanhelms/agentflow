@@ -63,3 +63,54 @@ func TestAskNearTheFrameLimitIsWhole(t *testing.T) {
 		t.Error("the allow was not recorded")
 	}
 }
+
+// A description near the frame limit is kept whole too: each DEL, one byte
+// in the frame, is an 8-byte mark in the ask file, which still reads back
+// (maxAskFile), and Allow once works. The transcript keeps 512 bytes of
+// it. With AGENTFLOW_SOAK=1 the description is 7 MiB; the everyday run
+// uses 256 KiB.
+func TestAskWithADescriptionNearTheFrameLimitIsWhole(t *testing.T) {
+	skipNotUnix(t)
+	if testing.Short() {
+		t.Skip("a large request")
+	}
+	n := 256 << 10
+	if os.Getenv("AGENTFLOW_SOAK") == "1" {
+		n = 7 << 20
+	}
+	title := strings.Repeat("\x7f", n) + "TITLE-TAIL"
+	r := newRig(t, aisessiontest.Script{Steps: []aisessiontest.Step{
+		call(acp.MethodRequestPermission, map[string]any{"sessionId": "$SESSION",
+			"toolCall": map[string]any{"toolCallId": "t1", "title": title, "kind": acp.ToolExecute, "status": acp.ToolPending},
+			"options":  []map[string]any{{"optionId": "allow-once", "name": "Allow once", "kind": acp.AllowOnce}, {"optionId": "reject-once", "name": "Reject", "kind": acp.RejectOnce}},
+		}),
+	}}, aisessiontest.Settings{})
+	ctx := person(context.Background())
+	s := r.start(t, ctx, "ask")
+	a := r.waitAsk(t, s.ID)
+	if len(a.Title) != 8*n+len("TITLE-TAIL") || !strings.HasSuffix(a.Title, "<U+007F>TITLE-TAIL") || !a.CanAllow {
+		_, _ = r.m.Answer(ctx, aisession.AnswerRequest{Session: s.ID, Ask: a.ID, Decision: aisession.Deny})
+		r.d.Wait(t, s.ID, 60*time.Second)
+		t.Fatalf("the ask's description is %d bytes, can_allow %v", len(a.Title), a.CanAllow)
+	}
+	if _, err := r.m.Answer(ctx, aisession.AnswerRequest{Session: s.ID, Ask: a.ID, Decision: aisession.Allow, Fingerprint: a.Fingerprint}); err != nil {
+		t.Fatal(err)
+	}
+	r.d.Wait(t, s.ID, 60*time.Second)
+	allowed := false
+	for _, it := range r.items(t, s.ID) {
+		switch it.Kind {
+		case aisession.ItemAnswer:
+			var v struct{ Decision string }
+			_ = json.Unmarshal(it.Data, &v)
+			allowed = v.Decision == string(aisession.Allow)
+		case aisession.ItemAsk:
+			if len(it.Data) > 4096 {
+				t.Errorf("the transcript's ask is %d bytes", len(it.Data))
+			}
+		}
+	}
+	if !allowed {
+		t.Error("the allow was not recorded")
+	}
+}

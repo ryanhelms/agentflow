@@ -421,14 +421,17 @@ func (h *host) RequestPermission(ctx context.Context, p acp.RequestPermissionReq
 		kind = acp.ToolOther
 	}
 	r := &Request{Session: h.id, Kind: KindPermission, ToolCallID: SanitizeLine(tc.ToolCallID, 128), ToolKind: kind}
+	// The description and the option names are kept as the harness sent
+	// them: the ask shows them whole and marked, the transcript a
+	// shortened, sanitized copy (see host.ask).
 	if tc.Title != nil {
-		r.Title = SanitizeLine(*tc.Title, 512)
+		r.Title = *tc.Title
 	}
 	for i, o := range p.Options {
 		if i >= 8 {
 			break
 		}
-		r.Options = append(r.Options, acp.PermissionOption{OptionID: SanitizeLine(o.OptionID, 128), Name: SanitizeLine(o.Name, 128), Kind: o.Kind})
+		r.Options = append(r.Options, acp.PermissionOption{OptionID: SanitizeLine(o.OptionID, 128), Name: o.Name, Kind: o.Kind})
 	}
 	locs := tc.Locations
 	if len(locs) == 0 {
