@@ -1644,6 +1644,7 @@ components and tokens. [Website development guide](CONTRIBUTING.md#website)
 
 ```bash
 make check     # vet, race tests, golangci-lint, shellcheck, actionlint, agent docs
+make soak      # soak tests at full scale (minutes; `make test` runs them small)
 make e2e       # end-to-end Claude Code plugin test
 ```
 

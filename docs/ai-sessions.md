@@ -124,7 +124,9 @@ agentflow ai send SESSION "Now add a test for it"
   nothing and writes nothing. A request belongs to the turn whose prompt was
   outstanding when agentflow read it from the harness, not to the turn running
   when it is handled: one read during a turn and handled in the next, or read
-  between turns and handled after the next prompt, is refused `between_turns`. When a turn ends and a follow-up is possible,
+  between turns and handled after the next prompt, is refused `between_turns`.
+  A request agentflow cannot place in a turn, because it carries no read
+  order, is refused `no_read_seq`. When a turn ends and a follow-up is possible,
   agentflow kills the terminals that turn started, with their process group.
   On Windows only the terminal's direct child process is killed; a process it
   started can keep running.
@@ -171,6 +173,12 @@ refuses a prompt file that is a link. Any other file drops the whole queue
 (`protocol`, or `limit_turns` past the limit) and the session goes on. Events
 name the session, the turn number, its state (`queued`, `started`, `ended`,
 `dropped`), who sent it and a code, never the prompt.
+
+Every transcript item names its turn (`turn`, 1 for the first) and who asked
+for that turn (`requester`: `person`, `agent`, or `console` for a person in the
+repository console). A dropped turn is also written to the transcript, one
+`info` item per turn with its number, its requester and the reason as `code`,
+including the turns of a session that ended `host_lost`.
 
 A draft that agentflow routes into a session as a turn (see
 [ai-drafts.md](ai-drafts.md)) and whose answer passes the draft answer limit
@@ -397,8 +405,35 @@ A request waits up to 5 minutes (`ai.sessions.ask_timeout`) and is then denied.
 
 A command request shows the command line, the program it starts (its full
 path), the folder it runs in and each environment variable with its value.
-Characters that hide or change what you read (zero-width, direction marks,
-line separators, unusual spaces) are shown as `<U+XXXX>`. After you allow it,
+Characters that hide or change what you read (escape and other control
+characters, zero-width, direction marks, line separators, unusual spaces) are
+shown as `<U+XXXX>`, and a byte that is not valid UTF-8 as `<0xNN>`. Nothing is
+removed: a terminal escape sequence is shown character by character, so the text
+after it is always on screen. The same holds for the program, folder, paths and
+environment values of every request, and for the paths and command lines in the
+transcript.
+
+A request is never shortened. Every value is stored and shown whole, however
+long, and every path and variable is listed, however many. `ai status`,
+`ai respond`, the prompt of a foreground run, the MCP tools and the console all
+show the whole request; in the console a long value scrolls in its own box.
+**Allow once** is offered only where the whole request is shown. When the
+console cannot show a value as it is, it says so and points to `agentflow ai
+status`, where you can answer it with `agentflow ai respond`.
+
+What limits remain:
+
+- The agent sends a request in one message of at most 8 MiB. A larger one ends
+  the connection, and the session with it.
+- A command may have at most 256 arguments and 32 environment variables of at
+  most 4 KiB each; a larger one is denied. The operating system also limits the
+  size of a command it starts (about 1 MiB on macOS): a longer command is shown
+  and can be allowed, but then fails to start and is denied.
+- The transcript keeps a shortened copy: a value over 4 KiB in a transcript item
+  ends in `[cut: N more bytes]`, and an item over 1 MiB keeps only
+  `{"cut":true}`. The request itself is never shortened.
+
+After you allow it,
 agentflow resolves the folder and the program again; if either changed, the
 command is denied (`changed`). The values are kept only in the request's own
 file, as a write's change is (below).

@@ -3,6 +3,12 @@ version: 2
 
 project_name: agentflow
 
+# develop-pN tags mark the program's phase gates on develop. They are not releases, so
+# GoReleaser never takes one as the current or previous tag.
+git:
+  ignore_tags:
+    - "develop-p*"
+
 before:
   hooks:
     - go mod tidy

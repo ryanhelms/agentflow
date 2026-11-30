@@ -220,6 +220,30 @@ type Requester struct {
 	Session ID     `json:"session,omitempty"` // the caller's own session when Kind is session, else ""
 }
 
+// Turn requesters: who asked for a prompt turn, as transcript items name
+// it (Item.Requester, phase 11 A.1).
+const (
+	TurnByPerson  = "person"
+	TurnByAgent   = "agent"
+	TurnByConsole = "console"
+)
+
+// TurnRequester is how a transcript item names the requester of its turn:
+// console for a person in the console, person for a person elsewhere, and
+// agent for every other kind (an agent, or an AI session as its caller).
+// An empty requester (a queued record that did not read) is "".
+func TurnRequester(r Requester) string {
+	switch {
+	case r.Kind == "":
+		return ""
+	case r.Kind == RequesterPerson && r.Surface == SurfaceConsole:
+		return TurnByConsole
+	case r.Kind == RequesterPerson:
+		return TurnByPerson
+	}
+	return TurnByAgent
+}
+
 type requesterKey struct{}
 
 // WithRequester carries r in ctx.
@@ -362,6 +386,7 @@ const (
 	VerdictTooManyTerminals = "too_many_terminals"
 	VerdictUnknownTerminal  = "unknown_terminal"
 	VerdictBetweenTurns     = "between_turns" // phase 10A: no turn runs (F1)
+	VerdictNoReadSeq        = "no_read_seq"   // phase 11 (A.3): a request with no read sequence
 	// gate and default
 	VerdictGateAuto    = "gate_auto"
 	VerdictGateConfirm = "gate_confirm"
@@ -631,6 +656,14 @@ type Item struct {
 	Text     string          `json:"text,omitempty"` // sanitized, at most 64 KiB
 	ToolCall string          `json:"tool_call,omitempty"`
 	Data     json.RawMessage `json:"data,omitempty"` // the kind's view, sanitized
+	// Phase 11 (A.1, amendment 3): the prompt turn the item belongs to (1
+	// for the first, and for what the session records while it sets up;
+	// 0, omitted, only in a transcript stored before phase 11) and who
+	// asked for that turn
+	// (TurnRequester). A dropped queued turn's record carries the dropped
+	// turn's own number and requester.
+	Turn      int    `json:"turn,omitempty"`
+	Requester string `json:"requester,omitempty"`
 }
 
 // Item kinds.
