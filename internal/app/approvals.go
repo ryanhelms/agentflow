@@ -19,11 +19,31 @@ type ActionPolicy struct {
 	Includes []string `json:"includes,omitempty"`
 }
 
-func ExplainPolicy(user *config.User, repo *config.Repo, action string) ([]ActionPolicy, error) {
-	return explainPolicy(user, repo, user, repo, action)
+// autoTicketCreate applies only to ordinary issue creation directly in
+// GitHub Issues. Jira, Asana, file-backed tasks, publishing and SecOps keep
+// their confirmation. reviewedTicketPolicy adds the repository restriction.
+func autoTicketCreate(repo *config.Repo) bool {
+	return repo != nil && repo.Policy.AllowAutoTicketCreate && repo.Providers.TaskManagement.Configured &&
+		repo.Providers.TaskManagement.Provider == "github-issues"
 }
 
-func explainPolicy(user *config.User, repo *config.Repo, publicationUser *config.User, publicationRepo *config.Repo, action string) ([]ActionPolicy, error) {
+// TicketCreationIsAutomatic reports whether an ordinary ticket creation would
+// run now without a confirmation prompt. It is true only when the checkout and
+// the remote default branch both opt in (see reviewedTicketPolicy).
+func (a *App) TicketCreationIsAutomatic(ctx context.Context) bool {
+	gate := a.ticketGate(ctx, "", nil, nil)
+	return gate != nil && gate.Explain(policy.Remote, "ticket_create", nil, false).Level == config.Auto
+}
+
+// ExplainPolicy describes the rules without contacting a remote, so an
+// automatic ticket creation opt-in is shown as still needing confirmation.
+func ExplainPolicy(user *config.User, repo *config.Repo, action string) ([]ActionPolicy, error) {
+	return explainPolicy(user, repo, user, repo, nil, nil, action)
+}
+
+// explainPolicy uses ticketUser and ticketRepo for ticket_create when the
+// reviewed automatic creation applies; nil keeps the mandatory confirmation.
+func explainPolicy(user *config.User, repo *config.Repo, publicationUser *config.User, publicationRepo *config.Repo, ticketUser *config.User, ticketRepo *config.Repo, action string) ([]ActionPolicy, error) {
 	names := config.AutonomyActions()
 	if action != "" {
 		if !config.ValidAutonomyAction(action) {
@@ -40,8 +60,14 @@ func explainPolicy(user *config.User, repo *config.Repo, publicationUser *config
 			item.Includes = []string{"push"}
 			actionUser, actionRepo = publicationUser, publicationRepo
 		}
-		for _, class := range spec.Classes {
-			item.Rules = append(item.Rules, config.ResolveOperationAutonomy(actionUser, actionRepo, class, name, item.Includes, spec.Mandatory)...)
+		if name == "ticket_create" && ticketRepo != nil {
+			actionUser, actionRepo = ticketUser, ticketRepo
+			item.Classes = []string{"remote"}
+			item.Mandatory = false
+			item.Confirmation = ""
+		}
+		for _, class := range item.Classes {
+			item.Rules = append(item.Rules, config.ResolveOperationAutonomy(actionUser, actionRepo, class, name, item.Includes, item.Mandatory)...)
 		}
 		result = append(result, item)
 	}
@@ -49,15 +75,27 @@ func explainPolicy(user *config.User, repo *config.Repo, publicationUser *config
 }
 
 func (a *App) PolicyExplain(ctx context.Context, action string) ([]ActionPolicy, error) {
+	var ticketUser *config.User
+	var ticketRepo *config.Repo
+	if action == "" || action == "ticket_create" {
+		if ticketRepo = a.reviewedTicketPolicy(ctx, "", nil, nil); ticketRepo != nil {
+			user, err := config.LoadUser()
+			if err != nil {
+				ticketRepo = nil
+			} else {
+				ticketUser = user
+			}
+		}
+	}
 	if action != "" && action != "pr_open" && action != "pr_open_draft" {
-		return ExplainPolicy(a.User, a.Cfg, action)
+		return explainPolicy(a.User, a.Cfg, a.User, a.Cfg, ticketUser, ticketRepo, action)
 	}
 	local, err := a.currentPublicationConfig()
 	if err != nil {
 		return nil, err
 	}
 	if !a.Cfg.Policy.AllowAutoPRPublication && !local.Policy.AllowAutoPRPublication {
-		return ExplainPolicy(a.User, a.Cfg, action)
+		return explainPolicy(a.User, a.Cfg, a.User, a.Cfg, ticketUser, ticketRepo, action)
 	}
 	var target, base string
 	if remotes, err := a.githubRemotes(ctx); err == nil {
@@ -69,7 +107,7 @@ func (a *App) PolicyExplain(ctx context.Context, action string) ([]ActionPolicy,
 	if err != nil {
 		return nil, errors.New("cannot read personal approval settings")
 	}
-	return explainPolicy(a.User, a.Cfg, publicationUser, reviewed, action)
+	return explainPolicy(a.User, a.Cfg, publicationUser, reviewed, ticketUser, ticketRepo, action)
 }
 
 func (a *App) gateWithActions(class policy.Class, primary string, related []string, summary any, token string, force bool, commands []string, bounds ...time.Time) (*Pending, error) {

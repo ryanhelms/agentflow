@@ -122,12 +122,12 @@ func (a *App) createAsanaTask(ctx context.Context, project, typ, title, descript
 	if write != nil {
 		summary["native_write"] = write.taskWritePreview
 	}
-	if p, err := a.gate(policy.Remote, "ticket_create", summary, token, true, nil, write.expiresAt()); p != nil || err != nil {
+	if p, err := a.ticketCreateGate(ctx, d.Scope, nil, nil, summary, token, write.expiresAt()); p != nil || err != nil {
 		return p, err
 	}
 	var result provider.WriteResult
 	if write != nil {
-		result, err = applyTaskAppend(ctx, a.Home, token, write.Call.Provider, write.taskWritePreview, func() (provider.WriteResult, error) {
+		result, err = applyTaskCreate(ctx, a.Home, token, write.Call.Provider, write.taskWritePreview, func() (provider.WriteResult, error) {
 			return createBoundAsanaTask(ctx, d, write)
 		})
 	} else {

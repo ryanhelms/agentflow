@@ -474,7 +474,7 @@ func (s *Server) register(a *app.App) {
 		})
 	add(s, "agentflow_scope_check", "Find changes and new TODOs that look outside the current ticket.", readOnly,
 		func(ctx context.Context, a *app.App, _ noIn) (any, error) { return a.ScopeCheck(ctx) })
-	add(s, "agentflow_ticket_create", "Create a task with confirmation and an optional related task. Repository publication can return a pending review PR.", remote,
+	add(s, "agentflow_ticket_create", "Create a task with an optional related task, subject to approval policy. Repository publication can return a pending review PR.", remote,
 		func(ctx context.Context, a *app.App, in ticketIn) (any, error) {
 			if interactiveClient(a) {
 				ctx = app.WithJiraWriteCLI(ctx)
