@@ -5,6 +5,17 @@ Conventional Commit messages by `scripts/changelog.sh`; do not edit it by hand.
 Features, fixes, performance changes, reverts and breaking changes are listed;
 docs, tests, CI and chores are not.
 
+## [0.69.0](https://github.com/ryanhelms/agentflow/compare/v0.68.0...v0.69.0) - 2026-12-02
+
+### Features
+
+- add --json to agentflow start (#307) ([a768602](https://github.com/ryanhelms/agentflow/commit/a768602543ec7b9bdb0c3ad3ee71aeb651d1898d))
+- support opt-in automatic GitHub issue creation (#259) ([314cc5b](https://github.com/ryanhelms/agentflow/commit/314cc5be0db3c3a80ac2ff21fc6d054caa259f70))
+
+### Fixes
+
+- mark the rows a long permission request wraps onto (#308) ([e372391](https://github.com/ryanhelms/agentflow/commit/e37239162ac6becb8663736878b491b06bf72557))
+
 ## [0.68.0](https://github.com/ryanhelms/agentflow/compare/v0.67.0...v0.68.0) - 2026-11-30
 
 ### Features
