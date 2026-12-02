@@ -61,9 +61,9 @@ var longTails = []string{"LINE-TAIL", "PROGRAM-TAIL", "CWD-TAIL", "PATH-TAIL", "
 // every tail is there, and nothing says it was cut.
 func TestPrintAskShowsVeryLongValuesWhole(t *testing.T) {
 	var b bytes.Buffer
-	printAsk(&b, longAsk("ask_0000000000000001"))
+	printAsk(&b, longAsk("ask_0000000000000001"), 80)
 	for _, tail := range longTails {
-		if !strings.Contains(b.String(), tail) {
+		if !strings.Contains(unwrapRows(b.String()), tail) {
 			t.Errorf("printAsk leaves out %s", tail)
 		}
 	}
@@ -87,7 +87,7 @@ func TestPromptAllowsAVeryLongRequest(t *testing.T) {
 	h := startPrompt(t)
 	h.onLongAsk("ask_0000000000000002")
 	h.waitShown(t, "ask_0000000000000002")
-	out := h.out.String()
+	out := unwrapRows(h.out.String())
 	for _, tail := range longTails {
 		if !strings.Contains(out, tail) {
 			t.Errorf("the prompt leaves out %s", tail)
@@ -103,8 +103,8 @@ func TestPromptAllowsAVeryLongRequest(t *testing.T) {
 func TestLongAskNoteBeforeThePrompt(t *testing.T) {
 	var b bytes.Buffer
 	a := longAsk("ask_0000000000000003")
-	printAskToAnswer(&b, a)
-	out := b.String()
+	printAskToAnswer(&b, a, 80)
+	out := unwrapRows(b.String())
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	note := lines[len(lines)-1]
 	if !strings.HasPrefix(note, "This request is long: the command has ") || !strings.Contains(note, "path 41 has ") ||
@@ -123,12 +123,12 @@ func TestLongAskNoteBeforeThePrompt(t *testing.T) {
 		many.Paths = append(many.Paths, "p"+strconv.Itoa(i))
 	}
 	b.Reset()
-	printAskToAnswer(&b, many)
-	if !strings.Contains(b.String(), "This request is long. Scroll up") {
+	printAskToAnswer(&b, many, 80)
+	if !strings.Contains(unwrapRows(b.String()), "This request is long. Scroll up") {
 		t.Errorf("50 paths: %q", b.String())
 	}
 	b.Reset()
-	printAskToAnswer(&b, testAsk("ask_0000000000000005", time.Minute))
+	printAskToAnswer(&b, testAsk("ask_0000000000000005", time.Minute), 80)
 	if strings.Contains(b.String(), "This request is long") {
 		t.Errorf("a short request: %q", b.String())
 	}
@@ -136,7 +136,7 @@ func TestLongAskNoteBeforeThePrompt(t *testing.T) {
 	h := startPrompt(t)
 	h.onLongAsk("ask_0000000000000006")
 	h.waitShown(t, "ask_0000000000000006")
-	if got := h.out.String(); !strings.Contains(got, "before you allow it.\nAllow once? [y/N]") {
+	if got := unwrapRows(h.out.String()); !strings.Contains(got, "before you allow it.\nAllow once? [y/N]") {
 		t.Errorf("the note is not right before the prompt: %q", got[max(0, len(got)-300):])
 	}
 }
@@ -149,12 +149,12 @@ func TestPrintAskMarksTheDescriptionAndOptionNames(t *testing.T) {
 	a.Title = "Read notes\n  command: true\u200b TITLE-TAIL"
 	a.Options = []acp.PermissionOption{{OptionID: "allow-once", Name: "Allow\nonce\u200b OPTION-TAIL", Kind: acp.AllowOnce}}
 	for name, show := range map[string]func(*bytes.Buffer){
-		"printAsk":         func(b *bytes.Buffer) { printAsk(b, a) },
-		"printAskToAnswer": func(b *bytes.Buffer) { printAskToAnswer(b, a) },
+		"printAsk":         func(b *bytes.Buffer) { printAsk(b, a, 80) },
+		"printAskToAnswer": func(b *bytes.Buffer) { printAskToAnswer(b, a, 80) },
 	} {
 		var b bytes.Buffer
 		show(&b)
-		out := b.String()
+		out := unwrapRows(b.String())
 		for _, want := range []string{
 			"  the harness says: Read notes<U+000A>  command: true<U+200B> TITLE-TAIL\n",
 			"  option (the harness's words): Allow<U+000A>once<U+200B> OPTION-TAIL [allow_once]\n",
@@ -163,7 +163,7 @@ func TestPrintAskMarksTheDescriptionAndOptionNames(t *testing.T) {
 				t.Errorf("%s: %q is not in %q", name, want, out)
 			}
 		}
-		for _, line := range strings.Split(out, "\n") {
+		for _, line := range strings.Split(b.String(), "\n") {
 			if strings.HasPrefix(line, "  command: true") || strings.HasPrefix(line, "once") {
 				t.Errorf("%s: the harness's words start a line of their own: %q", name, line)
 			}
@@ -175,8 +175,8 @@ func TestPrintAskMarksTheDescriptionAndOptionNames(t *testing.T) {
 	printAIStatus(&status, app.AIStatusList{Sessions: []app.AISessionStatus{{
 		Session: aisession.Session{ID: "ais_0123456789abcdef0123456789abcdef", Harness: "h", State: aisession.StateWaiting, CreatedAt: time.Now()},
 		Asks:    []app.AIAsk{{ID: a.ID, Kind: aisession.KindPermission, Title: a.Title, Reason: "kind", CanAllow: true}},
-	}}}, time.Now())
-	if want := "waiting: " + a.ID + " permission Read notes<U+000A>  command: true<U+200B> TITLE-TAIL (kind)\n"; !strings.Contains(status.String(), want) {
+	}}}, time.Now(), 80)
+	if want := "waiting: " + a.ID + " permission Read notes<U+000A>  command: true<U+200B> TITLE-TAIL (kind)\n"; !strings.Contains(unwrapRows(status.String()), want) {
 		t.Errorf("ai status: %q is not in %q", want, status.String())
 	}
 }

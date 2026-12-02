@@ -481,6 +481,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Add a web link to a Jira issue | `agentflow task link KEY --url URL` | `agentflow_jira_remote_link` |
 | Pick up a ticket | `agentflow start` | `/agentflow:start` or "start PLAT-123" |
 | Work in a task worktree | `agentflow start KEY --worktree` | `agentflow_start` with `worktree: true` |
+| Start a task from a script | `agentflow start KEY [--worktree] --json`: standard output holds only the `agentflow_start` result; the confirmation goes to standard error | `agentflow_start` |
 | Branch from and open PRs into an integration branch such as `develop` | `worktree.base: develop` in `.agentflow/config.yml` ([Task worktrees](docs/worktrees.md#the-integration-branch)) | the same key, through `agentflow_config` |
 | Regenerate the worktree's `go.work` | `agentflow worktree go-work` | `agentflow_worktree_go_work` |
 | Clean up after the PR merges | `agentflow finish [BRANCH]` | `/agentflow:finish` |
@@ -923,8 +924,16 @@ policy:
 
 A repo action ceiling can tighten its class ceiling. `suggest` returns commands
 for you to run, `confirm` requires your approval, and `auto` lets Agentflow carry
-out an authorized operation. Task creation, release publication and other writes
-with mandatory review still require confirmation when set to `auto`.
+out an authorized operation. Task creation requires confirmation by default.
+`policy.allow_auto_ticket_create: true` lets a GitHub.com repository opt in to
+automatic creation in its own GitHub Issues. The setting defaults to off. Both
+the checkout and the current default-branch commit must opt in. The GitHub
+identity creating the issue needs repository write access, and the effective
+remote policy must allow automatic writes. Jira, Asana and file-backed
+tasks still require confirmation. Release publication and other writes with
+mandatory review still require confirmation when set to `auto`.
+[Issue creation policy](docs/operations.md#automatic-issue-creation)
+
 The default review window is five minutes. Configured windows accept one minute
 through one hour, subject to the repo maximum.
 
@@ -1106,7 +1115,12 @@ harness sends agentflow is checked: the never-list, the worktree boundary, your
 it. Control-file writes and secret-file reads always ask you, also through a link
 or, on macOS and Windows, a spelling the file system could read as another name (any
 non-ASCII name except one of plain Latin letters such as `café.md`); a command that sets its own
-environment variables always asks and shows each value. `ai status`, `ai respond`
+environment variables always asks and shows each value. In a terminal, agentflow
+wraps a long request itself and starts every row it adds with `more+ `, `old+ ` or
+`new+ `. A request can be allowed from the command line only when it prints to the
+terminal you type at, not into a file or a pipe; on Windows it need only print to a
+terminal
+([how a long line is shown](docs/ai-sessions.md#how-a-long-line-is-shown)). `ai status`, `ai respond`
 and `ai cancel` see only the sessions of the repository you run them in. When
 `AGENTFLOW_HOME` points somewhere else, your own `~/.agentflow` settings still hold
 and can only make a session stricter: their shorter `keep_days`, `keep_transcripts`

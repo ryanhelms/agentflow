@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -544,6 +545,14 @@ func withDraft(ctx context.Context, o aisession.Options, items app.AISessionItem
 // statusPoll is how often ai status --follow reads the store.
 var statusPoll = 500 * time.Millisecond
 
+// statusColumns is the width ai status wraps for: of standard output's
+// terminal, else standard input's. It asks nothing, so a pager or a pipe read
+// at the same terminal is wrapped for it.
+func statusColumns() func() (int, bool) {
+	out, input := os.Stdout.Fd(), os.Stdin.Fd()
+	return func() (int, bool) { return TerminalColumns(out, input) }
+}
+
 func runAIStatus(ctx context.Context, call command.CLICall[aiStatusIn], in aiStatusIn) error {
 	ctx = cliAIRequester(ctx)
 	out, err := call.Invoke(ctx, in)
@@ -552,10 +561,10 @@ func runAIStatus(ctx context.Context, call command.CLICall[aiStatusIn], in aiSta
 	}
 	switch v := out.(type) {
 	case app.AIStatusList:
-		printAIStatus(os.Stdout, v, time.Now())
+		printAIStatus(os.Stdout, v, time.Now(), screenWidth(statusColumns()))
 		return nil
 	case AISessionDraftItems:
-		p := &aiPrinter{w: os.Stdout, json: in.asJSON}
+		p := &aiPrinter{w: os.Stdout, json: in.asJSON, columns: statusColumns()}
 		for {
 			for _, it := range v.Items {
 				p.item(it)
@@ -594,9 +603,37 @@ func runAIStatus(ctx context.Context, call command.CLICall[aiStatusIn], in aiSta
 	}
 }
 
-func printAIStatus(w io.Writer, list app.AIStatusList, now time.Time) {
+// respondHintRe is one of ai status's own respond commands. It holds only IDs
+// of a fixed shape, so it is never wrapped and copies as one line.
+var respondHintRe = regexp.MustCompile(`^      agentflow ai respond ais_[0-9a-f]{32} ask_[0-9a-f]{16} --(allow|reject)$`)
+
+// printAIStatus lists the sessions and their waiting requests, wrapped for a
+// terminal columns wide (writeWrapped), so no value starts a row of its own. It
+// writes line by line: the listing can hold many long requests. The legend of
+// the marks comes before the first line that wraps.
+func printAIStatus(w io.Writer, list app.AIStatusList, now time.Time, columns int) {
+	out := bufio.NewWriter(w)
+	defer func() { _ = out.Flush() }()
+	explained := false
+	writeAIStatus(list, now, func(line string) {
+		if !respondHintRe.MatchString(line) {
+			if !explained && wraps(line, columns) {
+				printRows(out, rowsLegend, columns)
+				explained = true
+			}
+			writeWrapped(out, line, columns)
+		} else {
+			_, _ = out.WriteString(line)
+		}
+		_ = out.WriteByte('\n')
+	})
+}
+
+// writeAIStatus gives the listing's lines to line, one for each thing
+// agentflow says. No line holds a newline.
+func writeAIStatus(list app.AIStatusList, now time.Time, line func(string)) {
 	if len(list.Sessions) == 0 {
-		fmt.Fprintln(w, "No AI sessions. Start one with: agentflow ai run --harness ID \"PROMPT\"")
+		line("No AI sessions. Start one with: agentflow ai run --harness ID \"PROMPT\"")
 		return
 	}
 	for _, s := range list.Sessions {
@@ -613,13 +650,13 @@ func printAIStatus(w io.Writer, list app.AIStatusList, now time.Time) {
 		case s.Compare != "":
 			harness += " compare:" + printable(s.Compare)
 		}
-		fmt.Fprintf(w, "%s  %s  %s  %s  %s  %s\n", s.ID, harness, s.State, printable(code), age(now.Sub(s.CreatedAt)), printable(tilde(s.Worktree)))
+		line(fmt.Sprintf("%s  %s  %s  %s  %s  %s", s.ID, harness, s.State, printable(code), age(now.Sub(s.CreatedAt)), printable(tilde(s.Worktree))))
 		for _, ask := range s.Asks {
-			fmt.Fprintf(w, "    waiting: %s %s %s (%s)\n", printable(ask.ID), printable(string(ask.Kind)), visible(askSubject(ask.Line, ask.Paths, ask.Title)), printable(ask.Reason))
+			line(fmt.Sprintf("    waiting: %s %s %s (%s)", printable(ask.ID), printable(string(ask.Kind)), visible(askSubject(ask.Line, ask.Paths, ask.Title)), printable(ask.Reason)))
 			if ask.CanAllow {
-				fmt.Fprintf(w, "      agentflow ai respond %s %s --allow\n", s.ID, ask.ID)
+				line(fmt.Sprintf("      agentflow ai respond %s %s --allow", s.ID, ask.ID))
 			}
-			fmt.Fprintf(w, "      agentflow ai respond %s %s --reject\n", s.ID, ask.ID)
+			line(fmt.Sprintf("      agentflow ai respond %s %s --reject", s.ID, ask.ID))
 		}
 	}
 }
@@ -778,6 +815,14 @@ var mcpRequesterStage = command.StageFunc(func(ctx context.Context, c *command.C
 
 const aiRespondWhy = "allows what an AI session asked for"
 
+// ArmAnswer runs after ai respond printed a request and before it asks: a line
+// typed before then, while the request was still printing, is dropped, as the
+// foreground prompt drops it (Linux and macOS). A variable for tests.
+var ArmAnswer = func(input uintptr) {
+	time.Sleep(promptArmDelay)
+	flushInput(input)
+}
+
 func runAIRespond(ctx context.Context, call command.CLICall[aiRespondIn], in aiRespondIn) error {
 	if in.Decision == "" {
 		return errors.New("choose --allow or --reject")
@@ -815,28 +860,73 @@ func runAIRespond(ctx context.Context, call command.CLICall[aiRespondIn], in aiR
 	if ask == nil {
 		return fmt.Errorf("session %s has no waiting request %s", in.Session, in.Ask)
 	}
-	printAskToAnswer(os.Stderr, *ask)
-	if !ask.CanAllow {
-		return fmt.Errorf("this request cannot be allowed; reject it: agentflow ai respond %s %s --reject", in.Session, in.Ask)
+	// The request and its question both print to standard error. It is
+	// allowed only when that stream is the terminal the answer is typed at.
+	report, input := os.Stderr.Fd(), os.Stdin.Fd()
+	terminal := false
+	printsTo := func() (int, bool) {
+		n, ok := TerminalColumns(report)
+		terminal = ok
+		return n, ok
 	}
-	if !strings.HasPrefix(strings.ToLower(askLine("Allow once? [y/N]: ")), "y") {
-		return errors.New("cancelled: nothing was answered")
+	typedAt := func() (int, bool) { return TerminalColumns(input) }
+	same := func() bool { return SameTerminal(input, report) }
+	for {
+		width, allow := lookAt(printsTo, typedAt, same)
+		printAskToAnswer(os.Stderr, *ask, width)
+		if !ask.CanAllow {
+			return fmt.Errorf("this request cannot be allowed; reject it: agentflow ai respond %s %s --reject", in.Session, in.Ask)
+		}
+		if allow == 0 {
+			why := fmt.Errorf("%s; or allow it in the console, or reject it: agentflow ai respond %s %s --reject", noAllow("standard error"), in.Session, in.Ask)
+			// With standard error elsewhere the error may not be seen, so it
+			// is said on standard output's terminal too.
+			if !terminal || !same() {
+				if _, seen := TerminalColumns(os.Stdout.Fd()); seen {
+					fmt.Println(why)
+				}
+			}
+			return why
+		}
+		ArmAnswer(input)
+		fmt.Fprint(os.Stderr, "Allow once? [y/N]: ")
+		if !strings.HasPrefix(strings.ToLower(askLine("")), "y") {
+			return errors.New("cancelled: nothing was answered")
+		}
+		if _, now := lookAt(printsTo, typedAt, same); now == allow {
+			break
+		}
+		// The rows were marked for another width: show them again and ask
+		// again.
+		fmt.Fprintf(os.Stderr, widthChanged+"\n", ask.ID)
 	}
 	in.person, in.Fingerprint = true, ask.Fingerprint
 	out, err := call.Invoke(ctx, in)
 	return call.Env.Print(out, err)
 }
 
-// printAskToAnswer prints the whole request before a prompt that answers
-// it. A long request can push its own start out of the terminal's
-// scrollback, so after one it says, right before the prompt, how long each
-// long value is and to read all of it first. Nothing is cut or refused.
-func printAskToAnswer(w io.Writer, ask aisession.AskRecord) {
-	var b strings.Builder
-	printAsk(&b, ask)
-	_, _ = io.WriteString(w, b.String())
-	if note := longAskNote(b.String(), ask); note != "" {
-		fmt.Fprintln(w, note)
+// widthChanged is said when the width changed before a yes.
+const widthChanged = "The terminal's width changed, so here is request %s again."
+
+// noAllow says why a request printed to stream cannot be allowed and what to
+// do about it.
+func noAllow(stream string) string {
+	return fmt.Sprintf("this request cannot be allowed here: %[1]s, where it prints, is not the terminal you type at, at least %[2]d columns wide; run agentflow without redirecting or piping standard input or %[1]s, in a wider window if needed", stream, minColumns)
+}
+
+// printAskToAnswer prints the whole request before a prompt that answers it,
+// wrapped for a terminal columns wide. A long request can push its own start
+// out of the terminal's scrollback, so after one it says, right before the
+// prompt, how long each long value is and to read all of it first. Nothing is
+// cut or refused.
+func printAskToAnswer(w io.Writer, ask aisession.AskRecord, columns int) {
+	rows, wrapped := printAsk(w, ask, columns)
+	if note := longAskNote(rows, ask); note != "" {
+		// A long request scrolls the legend away, so it is said again.
+		if wrapped {
+			printRows(w, rowsLegend, columns)
+		}
+		printRows(w, note, columns)
 	}
 }
 
@@ -848,8 +938,9 @@ const (
 )
 
 // longAskNote is the line printed before the prompt of a long request, or
-// "" for a short one.
-func longAskNote(printed string, ask aisession.AskRecord) string {
+// "" for a short one. rows is how many the request printed on, so the rows a
+// long line wraps onto count.
+func longAskNote(rows int, ask aisession.AskRecord) string {
 	type value struct {
 		name string
 		n    int
@@ -881,7 +972,7 @@ func longAskNote(printed string, ask aisession.AskRecord) string {
 			long = append(long, fmt.Sprintf("%s has %d characters", v.name, v.n))
 		}
 	}
-	if len(long) == 0 && strings.Count(printed, "\n") <= longAskLines {
+	if len(long) == 0 && rows <= longAskLines {
 		return ""
 	}
 	what := "This request is long"
@@ -892,8 +983,28 @@ func longAskNote(printed string, ask aisession.AskRecord) string {
 }
 
 // printAsk shows the whole request: what, where, why, and the harness's own
-// words marked as such.
-func printAsk(w io.Writer, ask aisession.AskRecord) {
+// words marked as such, wrapped for a terminal columns wide (writeWrapped).
+// When a line wraps, the legend of the marks follows the first one. It returns
+// how many rows it printed and whether a line wrapped.
+func printAsk(w io.Writer, ask aisession.AskRecord, columns int) (int, bool) {
+	var b strings.Builder
+	writeAsk(&b, ask)
+	text := b.String()
+	wrapped := wraps(text, columns)
+	out := bufio.NewWriter(w)
+	defer func() { _ = out.Flush() }()
+	head, rest, _ := strings.Cut(text, "\n")
+	rows := strings.Count(text, "\n") + writeWrapped(out, head, columns)
+	_ = out.WriteByte('\n')
+	if wrapped {
+		rows += printRows(out, rowsLegend, columns)
+	}
+	return rows + writeWrapped(out, rest, columns), wrapped
+}
+
+// writeAsk writes the request's lines, one for each thing agentflow says. No
+// value in them holds a newline.
+func writeAsk(w io.Writer, ask aisession.AskRecord) {
 	fmt.Fprintf(w, "Request %s: %s", ask.ID, printable(string(ask.Kind)))
 	if ask.ToolKind != "" {
 		fmt.Fprintf(w, " (%s)", printable(string(ask.ToolKind)))
@@ -918,7 +1029,7 @@ func printAsk(w io.Writer, ask aisession.AskRecord) {
 	case len(ask.Env) > 0:
 		fmt.Fprintln(w, "  env (the harness's values; each can change what runs):")
 		for _, e := range ask.Env {
-			fmt.Fprintf(w, "    %s=%s\n", visible(e.Name), visible(e.Value))
+			fmt.Fprintf(w, "    %s=%s\n", envName(e.Name), visible(e.Value))
 		}
 	case len(ask.EnvNames) > 0:
 		fmt.Fprintf(w, "  env:     %s\n", visible(strings.Join(ask.EnvNames, " ")))
@@ -939,6 +1050,18 @@ func printAsk(w io.Writer, ask aisession.AskRecord) {
 	if !ask.CanAllow {
 		cannotAllow(w, ask)
 	}
+}
+
+// plainEnvName is an ordinary environment variable name.
+var plainEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// envName shows a variable's name, which starts its line. Any name but an
+// ordinary one is quoted, which tells it apart from agentflow's labels.
+func envName(name string) string {
+	if plainEnvName.MatchString(name) {
+		return name
+	}
+	return `"` + visible(name) + `"`
 }
 
 func askSubject(line string, paths []string, title string) string {
@@ -963,14 +1086,25 @@ func printDiff(w io.Writer, d *aisession.AskDiff) {
 	// file can pass for a marker or for the other side.
 	fmt.Fprintln(w, "  ----- old (each line starts with \"old| \") -----")
 	if d.OldText != "" {
-		fmt.Fprintln(w, prefixLines(d.OldText, "  old| "))
+		fmt.Fprintln(w, diffLines(d.OldText, "  old| "))
 	}
 	fmt.Fprintln(w, "  ----- new (each line starts with \"new| \") -----")
-	fmt.Fprintln(w, prefixLines(d.NewText, "  new| "))
+	fmt.Fprintln(w, diffLines(d.NewText, "  new| "))
 	fmt.Fprintln(w, "  ----- end -----")
 	if d.Cut {
 		fmt.Fprintln(w, "  (cut: the change is longer than shown)")
 	}
+}
+
+// diffLines is a file's text in a write's change, every line behind prefix: a
+// tab as four spaces, every hazard character as <U+XXXX>, and the "<" of a
+// literal "<U+" or "<0x" as <U+003C>, so the text never looks like a mark.
+func diffLines(s, prefix string) string {
+	lines := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+	for i, l := range lines {
+		lines[i] = prefix + aisession.VisibleRaw(strings.ReplaceAll(l, "\t", "    "), 0)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // cannotAllow says why an ask offers only Reject.
@@ -1147,6 +1281,22 @@ func indentText(s string) string {
 type aiPrinter struct {
 	w    io.Writer
 	json bool
+	// columns is the width of the screen the items are read on; nil is
+	// unknown.
+	columns func() (int, bool)
+}
+
+// askItem prints a request's record. It repeats the request's own command or
+// description, so it is wrapped and marked as the request is.
+func (p *aiPrinter) askItem(line string) {
+	width := defaultColumns
+	if p.columns != nil {
+		width = screenWidth(p.columns)
+	}
+	if wraps(line, width) {
+		printRows(p.w, rowsLegend, width)
+	}
+	printRows(p.w, line, width)
 }
 
 const (
@@ -1177,15 +1327,18 @@ func (p *aiPrinter) item(it aisession.Item) {
 		fmt.Fprintf(p.w, "%s%s%s\n", dim, text, reset)
 	case aisession.ItemPrompt:
 		fmt.Fprintf(p.w, "> %s\n", strings.ReplaceAll(text, "\n", "\n> "))
+	case aisession.ItemAsk:
+		p.askItem(fmt.Sprintf("[%s] %s", printable(it.Kind), itemDetail(it)))
 	default:
 		fmt.Fprintf(p.w, "[%s] %s\n", printable(it.Kind), itemDetail(it))
 	}
 }
 
 // transcriptMarkers start the lines a foreground run prints itself: the
-// prompt (">"), other items ("[kind]"), a request and its prompt, the
-// session's end, and the escape itself.
-var transcriptMarkers = []string{">", "[", `\`, "Request ", "Allow once?", "Press Enter", "Session "}
+// prompt (">"), other items ("[kind]"), a request, its rows, notes and
+// prompt, the session's end, and the escape itself.
+var transcriptMarkers = []string{">", "[", `\`, "Request ", "Allow once?", "Press Enter", "Session ",
+	"more+ ", "old+ ", "new+ ", "(rows starting", "Note: ", "The terminal's width changed", "This request", "agentflow: "}
 
 // escapeMarkers prefixes with a backslash every line of agent text that
 // starts with a transcript marker, after any leading spaces and tabs, so

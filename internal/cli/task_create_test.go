@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -204,6 +205,97 @@ func TestTaskCreationCLIAndMCP(t *testing.T) {
 			}
 			if name == "asana" && (len(payloads) != 2 || payloads[0] != payloads[1] || !strings.Contains(payloads[0], "Override") || !strings.Contains(payloads[0], "Verify")) {
 				t.Fatalf("Asana payloads %v", payloads)
+			}
+		})
+	}
+}
+
+func TestNoninteractiveAutomaticTicketCreate(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("AGENTFLOW_HOME", t.TempDir())
+	t.Setenv("GH_TOKEN", "fixture")
+	t.Setenv("GITHUB_RUN_ID", "")
+	t.Setenv("AGENTFLOW_OPERATION_ID", "")
+	publicationGit(t, "init", "--quiet", "--template=", "-b", "main")
+	if err := os.Mkdir(".agentflow", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writePublicationFile(t, filepath.Join(os.Getenv("AGENTFLOW_HOME"), "config.yml"), "autonomy: {remote: auto}\n")
+
+	pipe, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	defer pipe.Close()
+	oldStdin := os.Stdin
+	os.Stdin = pipe
+	defer func() { os.Stdin = oldStdin }()
+
+	writes := 0
+	oldTransport := http.DefaultTransport
+	// The remote default branch serves the same file as the checkout, so
+	// each case opts in, or not, on both sides.
+	publicationGit(t, "remote", "add", "origin", "git@github.com:ryanhelms/agent-commander.git")
+	http.DefaultTransport = taskTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method == "GET" {
+			rec := httptest.NewRecorder()
+			switch r.URL.Path {
+			case "/repos/ryanhelms/agent-commander":
+				_, _ = rec.WriteString(`{"full_name":"ryanhelms/agent-commander","default_branch":"main","fork":false,"permissions":{"push":true}}`)
+			case "/repos/ryanhelms/agent-commander/commits/main":
+				_, _ = rec.WriteString(`{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`)
+			case "/repos/ryanhelms/agent-commander/contents/.agentflow/config.yml":
+				if r.URL.Query().Get("ref") != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
+					rec.WriteHeader(http.StatusNotFound)
+					break
+				}
+				raw, err := os.ReadFile(".agentflow/config.yml")
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = json.NewEncoder(rec).Encode(map[string]string{"content": base64.StdEncoding.EncodeToString(raw), "encoding": "base64"})
+			default:
+				rec.WriteHeader(http.StatusNotFound)
+			}
+			return rec.Result(), nil
+		}
+		if r.Method != "POST" || r.URL.String() != "https://api.github.com/repos/ryanhelms/agent-commander/issues" {
+			t.Fatalf("unexpected provider call: %s %s", r.Method, r.URL)
+		}
+		writes++
+		rec := httptest.NewRecorder()
+		_, _ = rec.WriteString(`{"number":42,"state":"open"}`)
+		return rec.Result(), nil
+	})
+	defer func() { http.DefaultTransport = oldTransport }()
+
+	const providerYAML = "task_management: {provider: github-issues, settings: {repository: ryanhelms/agent-commander}}\n"
+	const optIn = "allow_auto_ticket_create: true"
+	for _, tc := range []struct {
+		name, policy string
+		flags        []string
+		want         string
+		wantError    string
+		wantWrites   int
+	}{
+		{name: "default", want: "Add quota", wantError: "--yes"},
+		{name: "repository confirm", policy: optIn + ", max_autonomy: {remote: confirm}", want: "Add quota", wantError: "--yes"},
+		{name: "repository suggest", policy: optIn + ", max_autonomy: {actions: {ticket_create: suggest}}", want: "Add quota", wantError: "suggest"},
+		{name: "dry run", policy: optIn, flags: []string{"--dry-run", "--yes"}, want: "Add quota"},
+		{name: "automatic", policy: optIn, want: "ryanhelms/agent-commander#42", wantWrites: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writePublicationFile(t, ".agentflow/config.yml", providerYAML+"policy: {"+tc.policy+"}\n")
+			before := writes
+			out, err := taskCLI(t, append([]string{"--summary", "Add quota"}, tc.flags...)...)
+			if tc.wantError == "" && err != nil || tc.wantError != "" && (err == nil || !strings.Contains(err.Error(), tc.wantError)) {
+				t.Fatalf("CLI returned %s, %v, expected error containing %q", out, err, tc.wantError)
+			}
+			if !strings.Contains(out, tc.want) || writes-before != tc.wantWrites {
+				t.Fatalf("CLI returned %s with %d writes", out, writes-before)
 			}
 		})
 	}

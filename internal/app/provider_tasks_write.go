@@ -63,6 +63,15 @@ func (w *boundTaskWrite) apply(ctx context.Context) (provider.WriteResult, error
 	return result, nil
 }
 
+// applyTaskCreate runs after the creation gate. A confirmed creation retains
+// its single-use receipt, while an automatic creation has no approval to redeem.
+func applyTaskCreate[T any](ctx context.Context, home, token, destination string, intent any, apply func() (T, error)) (T, error) {
+	if token == "" {
+		return apply()
+	}
+	return applyTaskAppend(ctx, home, token, destination, intent, apply)
+}
+
 // applyTaskAppend makes the single-use approval survive process restarts.
 // Keep an uncertain attempt claimed, since a prior append may have succeeded.
 func applyTaskAppend[T any](ctx context.Context, home, token, destination string, intent any, apply func() (T, error)) (T, error) {

@@ -88,3 +88,83 @@ func TestPolicyExplainWorkingCopyPublicationOptIn(t *testing.T) {
 		t.Fatalf("invalid personal settings: %v", err)
 	}
 }
+
+func TestTicketCreatePolicy(t *testing.T) {
+	const providerYAML = "task_management: {provider: github-issues, settings: {repository: example/widgets}}\n"
+	const optIn = "allow_auto_ticket_create: true"
+	for _, tc := range []struct {
+		name, provider, repo, personal string
+		want                           config.Level
+		mandatory, unsupported         bool
+	}{
+		{"opted in", providerYAML, optIn, "remote: auto", config.Auto, false, false},
+		{"default", providerYAML, "", "remote: auto", config.Confirm, true, false},
+		{"no provider", "", optIn, "remote: auto", config.Confirm, true, true},
+		{"disabled provider", "task_management: {provider: none}\n", optIn, "remote: auto", config.Confirm, true, true},
+		{"personal default", providerYAML, optIn, "", config.Confirm, false, false},
+		{"personal remote confirm", providerYAML, optIn, "remote: confirm", config.Confirm, false, false},
+		{"personal action suggest", providerYAML, optIn, "remote: auto, actions: {ticket_create: suggest}", config.Suggest, false, false},
+		{"repository remote confirm", providerYAML, optIn + ", max_autonomy: {remote: confirm}", "remote: auto", config.Confirm, false, false},
+		{"repository action suggest", providerYAML, optIn + ", max_autonomy: {actions: {ticket_create: suggest}}", "remote: auto", config.Suggest, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := newRepo(t)
+			if err := os.MkdirAll(filepath.Join(dir, ".agentflow"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			repoYAML := tc.provider + "policy: {" + tc.repo + "}\n"
+			if err := os.WriteFile(filepath.Join(dir, ".agentflow", "config.yml"), []byte(repoYAML), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(os.Getenv("AGENTFLOW_HOME"), "config.yml"), []byte("autonomy: {"+tc.personal+"}\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// The remote default branch carries the same reviewed file.
+			reviewedRemote(t, dir, repoYAML)
+			ctx := t.Context()
+			a, err := Open(ctx, dir, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			issues := &fakeIssues{}
+			a.tasks = issues
+			rows, err := a.PolicyExplain(ctx, "ticket_create")
+			if err != nil || len(rows) != 1 || rows[0].Mandatory != tc.mandatory {
+				t.Fatalf("explanation = %+v, %v", rows, err)
+			}
+			rules := rows[0].Rules
+			remote := rules[len(rules)-1]
+			if remote.Class != "remote" || remote.Level != tc.want || remote.ForceConfirm != tc.mandatory {
+				t.Fatalf("remote rule = %+v", remote)
+			}
+
+			out, err := a.CreateTicket(ctx, "example/widgets", "", "Add quota", "", "", "")
+			if tc.unsupported {
+				if err == nil || len(issues.writes) != 0 {
+					t.Fatalf("expected disabled provider, got %+v, %v; writes %v", out, err, issues.writes)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == config.Auto {
+				if result, ok := out.(map[string]string); !ok || result["key"] != "example/widgets#100" || len(issues.writes) != 1 {
+					t.Fatalf("automatic creation: %+v; writes %v", out, issues.writes)
+				}
+				return
+			}
+			p, ok := out.(*Pending)
+			if !ok || p.Policy == nil || *p.Policy != remote || len(issues.writes) != 0 {
+				t.Fatalf("gated creation: %+v; writes %v", out, issues.writes)
+			}
+			wantStatus := "needs_confirmation"
+			if tc.want == config.Suggest {
+				wantStatus = "suggest"
+			}
+			if p.Status != wantStatus {
+				t.Fatalf("status = %q, want %q", p.Status, wantStatus)
+			}
+		})
+	}
+}

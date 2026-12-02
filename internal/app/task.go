@@ -252,8 +252,12 @@ type StartResult struct {
 	GoWork *worktree.GoWorkResult `json:"go_work,omitempty"`
 	// Next tells the developer where to start the agent.
 	Next string `json:"next,omitempty"`
-	// startCommit is the confirmed commit the branch starts at, when worktree.base is set.
-	startCommit string
+	// StartPoint and StartCommit are the ref and commit a new branch started
+	// at. Like the summary's fields, they are set only when worktree.base is.
+	StartPoint  string `json:"start_point,omitempty"`
+	StartCommit string `json:"start_commit,omitempty"`
+	// confirmedRef and confirmedCommit are the start point the summary named.
+	confirmedRef, confirmedCommit string
 }
 
 // Start creates a branch (or worktree) for key, assigns it and moves it to the start status.
@@ -358,6 +362,9 @@ func (a *App) Start(ctx context.Context, key string, worktree bool, token string
 	a.audit(policy.Local, "branch", summary, err)
 	if err != nil {
 		return nil, err
+	}
+	if startCommit != "" {
+		res.StartPoint, res.StartCommit = startRef, startCommit
 	}
 	var assignErr error
 	if writes != nil {
@@ -501,8 +508,7 @@ func (a *App) ScopeCheck(ctx context.Context) (*contextx.Drift, error) {
 	return &d, nil
 }
 
-// CreateTicket creates a linked ticket. It always requires confirmation
-// because its content usually comes from code or ticket text.
+// CreateTicket creates a linked ticket using the configured provider and its approval policy.
 func (a *App) CreateTicket(ctx context.Context, project, issueType, summary, description, linkTo, token string) (any, error) {
 	return a.CreateTicketWithTemplate(ctx, project, issueType, summary, description, linkTo, tasktemplate.Ref{}, token)
 }
@@ -581,7 +587,7 @@ func (a *App) CreateTicketWithTemplate(ctx context.Context, project, issueType, 
 			}
 		}
 	}
-	if p, err := a.gate(policy.Remote, "ticket_create", s, token, true, nil, write.expiresAt()); p != nil || err != nil {
+	if p, err := a.ticketCreateGate(ctx, project, nil, nil, s, token, write.expiresAt()); p != nil || err != nil {
 		return p, err
 	}
 	if apply != nil {
@@ -590,7 +596,7 @@ func (a *App) CreateTicketWithTemplate(ctx context.Context, project, issueType, 
 			// Keep the fingerprint of existing MCP approval receipts.
 			receiptIntent = taskWritePreview(*write)
 		}
-		created, err := applyTaskAppend(ctx, a.Home, token, "jira", receiptIntent, apply)
+		created, err := applyTaskCreate(ctx, a.Home, token, "jira", receiptIntent, apply)
 		a.audit(policy.Remote, "ticket_create", s, err)
 		return map[string]string{"key": created.ID}, err
 	}

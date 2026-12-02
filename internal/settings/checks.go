@@ -540,11 +540,12 @@ func policyLink(c *check) {
 
 // policyState is the effective policy of both layer files.
 type policyState struct {
-	levels    map[string]config.Level // "<class>/<action>", action "" for the class
-	window    time.Duration
-	autoPR    bool
-	merge     bool
-	protected []string
+	levels           map[string]config.Level // "<class>/<action>", action "" for the class
+	window           time.Duration
+	autoPR           bool
+	autoTicketCreate bool
+	merge            bool
+	protected        []string
 	// plugins are the plugins the personal layer enables, and disabled the
 	// plugins the repository turns off for itself.
 	plugins  map[string]bool
@@ -568,8 +569,15 @@ func policyOf(files [2]string) policyState {
 	if err != nil || repo == nil {
 		repo, _, _ = config.ParseRepoCore(nil)
 	}
-	p := policyState{levels: map[string]config.Level{}, autoPR: repo.Policy.AllowAutoPRPublication, merge: repo.Policy.CoordinatorMerge, protected: repo.Policy.ProtectedBranches,
-		plugins: map[string]bool{}, disabled: repo.Plugins.Disabled}
+	p := policyState{
+		levels:           map[string]config.Level{},
+		autoPR:           repo.Policy.AllowAutoPRPublication,
+		autoTicketCreate: repo.Policy.AllowAutoTicketCreate,
+		merge:            repo.Policy.CoordinatorMerge,
+		protected:        repo.Policy.ProtectedBranches,
+		plugins:          map[string]bool{},
+		disabled:         repo.Plugins.Disabled,
+	}
 	for id, plugin := range user.Plugins {
 		p.plugins[id] = plugin.Enabled
 	}
@@ -655,6 +663,8 @@ func loosening(before, after [2]string, rules rulePlugins) string {
 		return fmt.Sprintf("Lengthens the approval window from %s to %s.", shortDuration(a.window), shortDuration(b.window))
 	case b.autoPR && !a.autoPR:
 		return "Turns on automatic pull request publication."
+	case b.autoTicketCreate && !a.autoTicketCreate:
+		return "Turns on automatic issue creation."
 	case b.merge && !a.merge:
 		return "Lets a coordinator agent merge pull requests into branches other than main and master."
 	}

@@ -67,6 +67,66 @@ A declined interactive prompt or an unanswered prompt at end of input cancels
 its request. A worker stops waiting when the reported state is `cancelled`,
 `consumed` or `expired`.
 
+## Automatic issue creation
+
+`policy.allow_auto_ticket_create` lets a canonical GitHub.com repository opt in
+to creating issues in its own GitHub Issues using normal remote autonomy.
+`agentflow task create` and `agentflow_ticket_create` continue to require
+confirmation for Jira, Asana and file-backed tasks.
+
+```yaml
+task_management:
+  provider: github-issues
+  settings:
+    repository: example/widgets
+policy:
+  allow_auto_ticket_create: true
+```
+
+The setting defaults to `false`. Agentflow checks every creation and creates
+without asking only when all of these hold:
+
+- The checkout's `.agentflow/config.yml` sets the opt-in, and the running
+  session still uses the task settings that file gives.
+- The code-hosting target remote names a GitHub.com repository, both as written
+  and after any `url.*.insteadOf` rewrite. The GitHub API must return that
+  canonical repository name, ignoring case. Forks retain confirmation.
+- Agentflow reads the commit at the tip of that repository's default branch once,
+  through the GitHub API, and reads every reviewed file at that commit. The
+  `.agentflow/config.yml` there also sets the opt-in. A local tracking ref does
+  not count, so a revocation pushed after your last fetch still applies.
+- The checkout's file matches the reviewed file outside `policy`, the task
+  template catalog matches the catalog at the same commit, and the checkout has
+  no files in `.agentflow/providers/`. A checkout-only edit therefore cannot
+  change where the issue goes or what template it uses.
+- The configured GitHub Issues repository and the issue destination both match
+  that canonical source repository.
+- GitHub reports repository write access for the connection that will create the
+  issue. When Agentflow uses a native GitHub connection, that same connection
+  must confirm access to the repository. Missing permission information keeps
+  confirmation in place. Policy explanation uses the local GitHub sign-in. A
+  native connection verifies its own access when creating the issue.
+
+Personal action preferences and the lower of the two repository ceilings still
+govern `confirm` and `suggest`; a write proceeds without a prompt only when the
+effective `ticket_create` level is `auto`. If any check fails, including when
+GitHub is unreachable or a file is missing or unreadable at the reviewed commit,
+creation asks for confirmation as it does without the setting. It is never
+refused for that reason. Run `agentflow policy explain ticket_create` to see the
+decision. Previews (`--dry-run`) and `agentflow policy explain` only read. The
+console's static approval view cannot reach GitHub, so it always shows task
+creation as requiring confirmation.
+
+The CLI can create automatically with noninteractive input when the effective
+policy is `auto`. When policy requires confirmation, pass `--yes` to approve
+creation in noninteractive mode. Pass `--dry-run` to preview the resolved task.
+File-backed task creation and SecOps triage keep their own confirmation rules.
+
+These checks limit what an agent can do by editing the checkout. A process
+running as you can still use your own credentials directly, change your personal
+settings and provider definitions in `~/.agentflow`, or push an opt-in to a
+default branch you can push to.
+
 ## PR publication and its branch push
 
 A PR preview covers the source repository and branch, the exact commit,

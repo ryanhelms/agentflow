@@ -146,7 +146,7 @@ func (a *App) createIssue(ctx context.Context, project, issueType, title, descri
 	if issueType != "" && !strings.EqualFold(issueType, "issue") && !strings.EqualFold(issueType, "task") {
 		return nil, provider.Unsupported(issuesInstance, "issue type "+issueType)
 	}
-	draft, err := a.resolveIssueDraft(ctx, project, title, description, ref)
+	draft, used, err := a.resolveIssueDraft(ctx, project, title, description, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -188,10 +188,10 @@ func (a *App) createIssue(ctx context.Context, project, issueType, title, descri
 			return nil, err
 		}
 		if write != nil {
-			id, err := issueRepositoryForWrite(ctx, draft.Scope, write)
+			access, err := issueRepositoryForWrite(ctx, draft.Scope, write)
 			if err == nil {
-				s["repository_id"] = id
-				return a.createBoundIssue(ctx, s, token, write)
+				s["repository_id"] = access.ID
+				return a.createBoundIssue(ctx, s, token, write, used, access)
 			}
 			if !errors.Is(err, native.ErrUnavailable) {
 				return nil, err
@@ -211,7 +211,7 @@ func (a *App) createIssue(ctx context.Context, project, issueType, title, descri
 			}
 		}
 	}
-	if p, err := a.gate(policy.Remote, "ticket_create", s, token, true, nil); p != nil || err != nil {
+	if p, err := a.ticketCreateGate(ctx, draft.Scope, used, nil, s, token); p != nil || err != nil {
 		return p, err
 	}
 	tasks, err := a.issueTasks(ctx)
@@ -232,20 +232,20 @@ func (a *App) createIssue(ctx context.Context, project, issueType, title, descri
 
 // GitHub resolves repository names before creating issues. A same-session
 // lookup rejects stale or aliased names before sending the mutation.
-func issueRepositoryForWrite(ctx context.Context, scope string, write *boundTaskWrite) (int64, error) {
+func issueRepositoryForWrite(ctx context.Context, scope string, write *boundTaskWrite) (nativemap.GitHubIssueRepositoryAccess, error) {
 	read, err := nativemap.GitHubIssueRepository(scope)
 	if err != nil {
-		return 0, err
+		return nativemap.GitHubIssueRepositoryAccess{}, err
 	}
 	return readBoundTaskData(ctx, write, read)
 }
 
-func (a *App) createBoundIssue(ctx context.Context, summary map[string]any, token string, write *boundTaskWrite) (any, error) {
+func (a *App) createBoundIssue(ctx context.Context, summary map[string]any, token string, write *boundTaskWrite, used *tasktemplate.Template, access nativemap.GitHubIssueRepositoryAccess) (any, error) {
 	summary["native_write"] = write.taskWritePreview
-	if p, err := a.gate(policy.Remote, "ticket_create", summary, token, true, nil, write.Binding.ExpiresAt); p != nil || err != nil {
+	if p, err := a.ticketCreateGate(ctx, fmt.Sprint(summary["project"]), used, &access, summary, token, write.Binding.ExpiresAt); p != nil || err != nil {
 		return p, err
 	}
-	result, err := applyTaskAppend(ctx, a.Home, token, write.Call.Provider, write.taskWritePreview, func() (provider.WriteResult, error) { return write.apply(ctx) })
+	result, err := applyTaskCreate(ctx, a.Home, token, write.Call.Provider, write.taskWritePreview, func() (provider.WriteResult, error) { return write.apply(ctx) })
 	a.audit(policy.Remote, "ticket_create", summary, err)
 	if err != nil {
 		return nil, err

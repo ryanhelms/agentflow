@@ -285,6 +285,71 @@ func TestGoldenJiraCommands(t *testing.T) {
 		}
 		g.check("finish/already_finished.txt", g.run("", "finish", "PLAT-1-reach-qa", "--yes"))
 	})
+	// --json: standard output is one document, what agentflow_start returns.
+	startDocument := func(t *testing.T, r goldentest.Run) map[string]any {
+		t.Helper()
+		if r.Err != nil {
+			t.Fatal(r.Err)
+		}
+		var doc map[string]any
+		if err := json.Unmarshal([]byte(r.Stdout), &doc); err != nil {
+			t.Fatalf("standard output is not one JSON document: %v: %q", err, r.Stdout)
+		}
+		return doc
+	}
+	t.Run("start json", func(t *testing.T) {
+		g, _ := goldenJiraRepo(t, user)
+		r := g.run("", "start", "PLAT-1", "--worktree", "--json", "--yes")
+		g.check("start/jira_worktree_json_yes.txt", r)
+		if doc := startDocument(t, r); doc["worktree"] == nil || doc["start_point"] != nil {
+			t.Fatalf("without worktree.base: %v", doc)
+		}
+	})
+	t.Run("start json asks first", func(t *testing.T) {
+		g, jira := goldenJiraRepo(t, user)
+		declined := g.run("n\n", "start", "PLAT-1", "--worktree", "--json")
+		g.check("start/jira_worktree_json_declined.txt", declined)
+		if declined.Err == nil || declined.Stdout != "" || len(jira.writes) != 0 {
+			t.Fatalf("declined start: %v, stdout %q, writes %v", declined.Err, declined.Stdout, jira.writes)
+		}
+		accepted := g.run("y\n", "start", "PLAT-1", "--worktree", "--json")
+		g.check("start/jira_worktree_json_accepted.txt", accepted)
+		startDocument(t, accepted)
+	})
+	t.Run("start json from worktree.base", func(t *testing.T) {
+		g, _ := goldenJiraRepo(t, user)
+		settings, err := os.ReadFile(".agentflow/config.yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(".agentflow/config.yml", append(settings, "worktree: {base: develop}\n"...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		repo, err := os.Getwd()
+		if err != nil {
+			t.Fatal(err)
+		}
+		goldenGit(t, repo, "commit", "-q", "-am", "chore(PLAT-1): set the base")
+		goldenGit(t, repo, "branch", "develop")
+		r := g.run("", "start", "PLAT-1", "--worktree", "--json", "--yes")
+		g.check("start/jira_worktree_base_json_yes.txt", r)
+		doc := startDocument(t, r)
+		if want := goldenGit(t, repo, "rev-parse", "develop"); doc["start_point"] != "refs/heads/develop" || doc["start_commit"] != want {
+			t.Fatalf("start point = %v %v, want refs/heads/develop %s", doc["start_point"], doc["start_commit"], want)
+		}
+	})
+	t.Run("start json suggest", func(t *testing.T) {
+		g, _ := goldenJiraRepo(t, "autonomy: {remote: suggest}\n")
+		r := g.run("", "start", "PLAT-1", "--worktree", "--json")
+		g.check("start/jira_json_suggest.txt", r)
+		if doc := startDocument(t, r); doc["status"] != "suggest" {
+			t.Fatalf("suggest: %v", doc)
+		}
+	})
+	t.Run("start json without a key", func(t *testing.T) {
+		g, _ := goldenJiraRepo(t, user)
+		g.check("start/json_without_key.txt", g.run("", "start", "--json"))
+	})
 	t.Run("start suggest", func(t *testing.T) {
 		g, _ := goldenJiraRepo(t, "autonomy: {remote: suggest}\n")
 		g.check("start/jira_suggest.txt", g.run("", "start", "PLAT-1", "--worktree"))
