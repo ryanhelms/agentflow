@@ -85,14 +85,19 @@ func mergeSetting(dst reflect.Value, value any, path string, rules reflect.Struc
 	return nil
 }
 
-func mergeFields(dst reflect.Value, fields map[string]any, path string) error {
+func settingFields(t reflect.Type) map[string]reflect.StructField {
 	properties := make(map[string]reflect.StructField)
-	for _, field := range reflect.VisibleFields(dst.Type()) {
+	for _, field := range reflect.VisibleFields(t) {
 		// Embedded inline structs expose their tagged fields at the same level.
 		if name := field.Tag.Get("yaml"); name != "" && name != ",inline" {
 			properties[name] = field
 		}
 	}
+	return properties
+}
+
+func mergeFields(dst reflect.Value, fields map[string]any, path string) error {
+	properties := settingFields(dst.Type())
 	for _, name := range slices.Sorted(maps.Keys(fields)) {
 		propertyPath := path + "." + name
 		field, ok := properties[name]

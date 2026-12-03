@@ -244,7 +244,8 @@ each role accepts, its default, which one this repo selects, and how to verify
 readiness. Jira, Confluence, Slack, and Asana support client verification. Headless
 setup can also probe Asana directly with an explicit `ASANA_ACCESS_TOKEN`.
 Add `--explain` to see the selected providers' effective settings and which layer
-set them. Personal defaults can narrow the repository’s configured write targets.
+set them. Release locks distinguish unset settings from explicitly empty maps
+and lists. Personal defaults can narrow the repository’s configured write targets.
 Both native and fallback writes enforce the repository scope. Restart the MCP
 server to pick up configuration edits. [Provider definitions](docs/providers.md#provider-definitions).
 Run `agentflow setup plan --client NAME` to see which providers and companions

@@ -333,14 +333,56 @@ func lookup(data any, parts []string) (any, bool) {
 	return data, true
 }
 
-// plain converts a settings struct to the YAML data model used for comparison.
+// Use the merge schema to snapshot effective values. In particular a nil
+// routes map and an explicitly empty map dispatch to different destinations.
+// A YAML marshal/unmarshal round trip would turn both into an empty object.
 func plain(settings any) (map[string]any, error) {
-	b, err := yaml.Marshal(settings)
-	if err != nil {
-		return nil, err
+	value := reflect.Indirect(reflect.ValueOf(settings))
+	if value.Kind() != reflect.Struct {
+		return nil, fmt.Errorf("expected provider settings struct, got %T", settings)
 	}
+	return plainStruct(value), nil
+}
+
+func plainStruct(value reflect.Value) map[string]any {
 	out := map[string]any{}
-	return out, yaml.Unmarshal(b, &out)
+	for name, field := range settingFields(value.Type()) {
+		out[name] = plainValue(value.FieldByIndex(field.Index))
+	}
+	return out
+}
+
+func plainValue(value reflect.Value) any {
+	switch value.Kind() {
+	case reflect.Struct:
+		return plainStruct(value)
+	case reflect.Pointer:
+		if value.IsNil() {
+			return nil
+		}
+		return plainValue(value.Elem())
+	case reflect.Map:
+		if value.IsNil() {
+			return nil
+		}
+		out := make(map[string]any, value.Len())
+		iter := value.MapRange()
+		for iter.Next() {
+			out[iter.Key().String()] = plainValue(iter.Value())
+		}
+		return out
+	case reflect.Slice:
+		if value.IsNil() {
+			return nil
+		}
+		out := make([]any, value.Len())
+		for i := range out {
+			out[i] = plainValue(value.Index(i))
+		}
+		return out
+	default:
+		return value.Interface()
+	}
 }
 
 // check validates a later layer's value against the release baseline.
