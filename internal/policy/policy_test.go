@@ -41,6 +41,23 @@ func TestGateConfirmFlow(t *testing.T) {
 	}
 }
 
+func TestPreviewUnlessAutoUsesFinalPolicy(t *testing.T) {
+	g, err := NewGate(t.TempDir(), config.Autonomy{Local: config.Confirm, Remote: config.Auto}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.PreviewUnlessAuto = true
+	if d, err := g.Check(Remote, "comment", "payload", "", false); err != nil || d.Outcome != Proceed {
+		t.Fatalf("automatic operation: %+v, %v", d, err)
+	}
+	if d, err := g.Check(Remote, "comment", "payload", "", true); err != nil || d.Outcome != Prepared || d.Token != "" {
+		t.Fatalf("confirmation required: %+v, %v", d, err)
+	}
+	if _, err := g.Check(Remote, "comment", "payload", "invalid", true); err == nil {
+		t.Fatal("accepted an invalid token in preview mode")
+	}
+}
+
 func TestForbidden(t *testing.T) {
 	prot := config.DefaultProtected
 	cases := map[string]bool{

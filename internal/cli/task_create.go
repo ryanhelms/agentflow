@@ -41,7 +41,8 @@ func runTask(ctx context.Context, args []string) error {
 		return err
 	}
 	interactive := term.IsTerminal(int(os.Stdin.Fd()))
-	a.Gate.PreviewOnly = *dry || (!*yes && !interactive && !a.TicketCreationIsAutomatic(ctx))
+	a.Gate.PreviewOnly = *dry
+	a.Gate.PreviewUnlessAuto = !*yes && !interactive
 	if interactive {
 		ctx = app.WithJiraWriteCLI(ctx)
 	}

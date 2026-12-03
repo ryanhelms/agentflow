@@ -933,6 +933,8 @@ identity creating the issue needs repository write access, and the effective
 remote policy must allow automatic writes. Jira, Asana and file-backed
 tasks still require confirmation. Release publication and other writes with
 mandatory review still require confirmation when set to `auto`.
+When a noninteractive creation needs confirmation, the CLI prints a preview
+and asks for `--yes`; it does not acquire an approval prompt.
 [Issue creation policy](docs/operations.md#automatic-issue-creation)
 
 The default review window is five minutes. Configured windows accept one minute
