@@ -147,16 +147,16 @@ func TestEveryWriteOperationEmitsEvents(t *testing.T) {
 	})
 }
 
-// checkScopeNoneWrite checks a write that publishes no events: it has no
-// tool, it runs a gate under a real autonomy action, the Invoker audits it,
-// and no outcome publishes an event, through both Invokers.
+// checkScopeNoneWrite checks a write that publishes no events: it runs a
+// gate under a real autonomy action, the Invoker audits it, and no outcome
+// publishes an event, through both Invokers. It may have a tool.
 func checkScopeNoneWrite(t *testing.T, a *app.App, m command.Meta, reason string) {
 	t.Helper()
 	if reason == "" {
 		t.Error("a ScopeNone write needs its reason")
 	}
-	if m.Events != command.ScopeNone || m.Tool != "" {
-		t.Errorf("%s: events %v, tool %q: want ScopeNone and no tool", m.Name, m.Events, m.Tool)
+	if m.Events != command.ScopeNone {
+		t.Errorf("%s: events %v: want ScopeNone", m.Name, m.Events)
 	}
 	if m.Gate == command.GateNone || !config.ValidAutonomyAction(m.Action) || !m.AuditByInvoker {
 		t.Errorf("%s: gate %v, action %q, AuditByInvoker %v: want a gate, an autonomy action and the Invoker's audit line", m.Name, m.Gate, m.Action, m.AuditByInvoker)

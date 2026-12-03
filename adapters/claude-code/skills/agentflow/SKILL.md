@@ -101,12 +101,14 @@ The config skill describes both workflows.
 
 ### Plugins
 
-Use `agentflow_plugin_list` to see the installed plugins and their state. Do not
-add, remove or turn on a plugin: that is the user's decision at their terminal.
-Agentflow refuses `plugin add` and `plugin remove` from agent sessions, and the
-pre-bash hook blocks them. Give the user the command (`agentflow plugin add PATH`,
-`agentflow plugin remove ID`) and stop. Do not work around a refusal. The plugin
-skill and `docs/plugins.md` have the details.
+Use `agentflow_plugin_list` to see the installed plugins and their state. When
+the user asks for a plugin, you can write it, build it and install it with
+`agentflow_plugin_add` (`agentflow plugin add PATH --yes`), remove one with
+`agentflow_plugin_remove` and answer a plugin's write with
+`agentflow_plugin_approve`. Each first call returns a summary and a
+`confirm_token`: show the summary to the user, then call again with the token.
+Add, remove or approve only what the user asked for. The plugin skill and
+`docs/plugins.md` have the details.
 
 ### AI harnesses
 

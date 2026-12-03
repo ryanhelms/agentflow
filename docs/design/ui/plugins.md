@@ -145,7 +145,7 @@ A plugin's write runs only after a person approves it. An open approval whose
 `requested_by` is `plugin:<id>` shows the command `agentflow plugin approve <operation ID>`
 with a **Copy** button in two places: on the plugin's card, under **Waiting for your
 approval**, and on its row in the Approvals panel, which then reads "Asked by plugin
-<id>". Neither place has an Approve button: the command runs in your own terminal.
+<id>". Neither place has an Approve button: you run the command, or an agent session does.
 
 The command is shown only for an operation ID of the form `op_` and 32 hex characters and
 a plugin ID of the manifest's form, because it is text you copy into a shell. An approvals

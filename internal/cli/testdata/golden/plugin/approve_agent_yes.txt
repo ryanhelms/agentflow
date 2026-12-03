@@ -1,13 +1,12 @@
 $ agentflow plugin approve <operation-id> --yes
---- stdin
-n
 --- stdout
+Approved <operation-id>: notify from plugin ci-notify.
+The console runs it once, now, and its result appears on the timeline. If the console restarted since the plugin asked, nothing runs.
 --- stderr
---yes is ignored: plugin approve always asks you.
 Agentflow plugin.approve: confirm (default)
 Approve what plugin "ci-notify" asked to run:
   command   "notify"
-  what      "notify ci.failed"
+  what      "notify ci.fixed"
   request   <operation-id>
   expires   <time>
   what the command will do, as its own confirmation shows it:
@@ -21,12 +20,9 @@ Approve what plugin "ci-notify" asked to run:
     ],
     "notification": {
       "body": "Failed checks: lint\nSee the run.",
-      "signal": "ci.failed",
+      "signal": "ci.fixed",
       "title": "CI failed on feat"
     }
   }
 ! The console runs it once, as the plugin, right after you approve.
 Approve: plugin "ci-notify", command "notify", request <operation-id>
-Proceed? [y/N]: 
---- error
-cancelled
