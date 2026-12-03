@@ -23,6 +23,7 @@ name: release
 on:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -34,7 +35,7 @@ concurrency:
 jobs:
   release:
     # The rename can merge ahead of cutover without publishing under the old signer.
-    if: github.repository == 'ryanhelms/agentflow' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.repository == 'ryanhelms/agentflow'
     runs-on: ubuntu-latest
     permissions:
       contents: write

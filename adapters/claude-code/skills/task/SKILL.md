@@ -7,8 +7,14 @@ argument-hint: "create [--summary S | --ai --description TEXT] [--template NAME 
 Call `agentflow_ticket_create` with the requested project, type, summary,
 description and linked key. Supply `template` and `template_revision` together
 for an exact catalog revision. Omit both to use the repository default.
-Show the user the resolved preview. After approval, repeat the same request
-with its `confirm_token`. A `suggest` result is a preview only.
+When the result is `needs_confirmation`, show the user the resolved preview.
+After approval, repeat the same request with its `confirm_token`. A `suggest`
+result is a preview only. Direct issue creation can complete in one call
+in the source repository's own GitHub Issues when both the checkout and the
+current default-branch commit enable `policy.allow_auto_ticket_create`, the
+GitHub identity creating the issue has repository write access, and the
+effective policy is `auto`. Jira, Asana and file-backed tasks require
+confirmation.
 
 For an unlinked Jira issue, interactive creation can use the signed-in Teamwork
 Graph CLI when the MCP create operation is unavailable. Show the profile, site,

@@ -77,11 +77,12 @@ While the program is active:
 
 - PRs for program lanes target `develop`, not `main`.
 - Only the coordinator merges into `develop`.
-- At a passing phase gate the coordinator tags the `develop` commit `develop-pN`.
-  The promotion workflow previews the candidate. The owner merges the release PR
-  into `main` after reviewing the exact contents, and CI publishes from that merge.
-- Agents never merge into or push to `main` and never run `agentflow promote` in
-  this repository. Don't edit `CHANGELOG.md`, the README version marker or the plugin
+- At a passing phase gate the coordinator tags the `develop` commit `develop-pN`. CI
+  (`.github/workflows/auto-promote.yml`) then checks it and merges it into `main` and
+  releases. The owner runs `agentflow promote` only for breaking changes and for
+  anything the workflow refuses.
+- Agents never merge into or push to `main` and never run `agentflow promote`. CI does
+  the promotion. Don't edit `CHANGELOG.md`, the README version marker or the plugin
   manifest versions on `develop`: releases write them on `main`, and an edit on `develop`
   makes the next promotion conflict.
 - The same happens for a line next to the version marker, such as the README status

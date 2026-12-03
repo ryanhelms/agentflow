@@ -464,6 +464,9 @@ func (b *tableBuilder) repository() {
 	b.add(l, "policy.allow_agent_promotion", "", ctl(groupPolicy, WidgetToggle, "Agent promotion requests",
 		"Lets an agent request a release pull request for approval in a protected GitHub Actions environment. The release branch normally enables it too.",
 		withLoosens(LoosensEnable)))
+	b.add(l, "policy.allow_auto_ticket_create", "", ctl(groupPolicy, WidgetToggle, "Automatic issue creation",
+		"Lets a GitHub.com repository create its own issues when the signed-in identity has repository write access, both the checkout and default branch opt in, and remote autonomy allows it.",
+		withLoosens(LoosensEnable)))
 	b.add(l, "policy.coordinator_merge", "", ctl(groupPolicy, WidgetToggle, "Coordinator merge",
 		"Lets an agent merge a pull request whose base branch is not main or master. The rest of the never-list still applies.",
 		withLoosens(LoosensEnable)))
