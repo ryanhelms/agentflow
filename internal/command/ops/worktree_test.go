@@ -233,7 +233,7 @@ esac
 	}
 
 	t.Setenv("PROMOTE_EXISTING_PR", "")
-	t.Setenv("AGENTFLOW_ALLOW_PROMOTE", "1")
+	unsetAgentEnvironment(t)
 	em, env, err = r.cli(t, false, "promote", "--from", "develop", "--yes")
 	if err != nil {
 		t.Fatal(err)

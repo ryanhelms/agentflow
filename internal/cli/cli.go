@@ -251,8 +251,6 @@ func run(ctx context.Context, cmd string, args []string) error {
 		return runSweep(ctx, args)
 	case "delegate":
 		return runDelegate(ctx, args)
-	case "promote":
-		return runPromote(ctx, args)
 	case "worktree":
 		return runWorktree(ctx, args)
 	case "context":

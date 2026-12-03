@@ -80,6 +80,7 @@ type Repo struct {
 	FlowMap string `yaml:"flow_map"`
 	Commit  Commit `yaml:"commit"`
 	Policy  struct {
+		AllowAgentPromotion    bool           `yaml:"allow_agent_promotion,omitempty"`
 		AllowAutoTicketCreate  bool           `yaml:"allow_auto_ticket_create,omitempty"`
 		AllowAutoPRPublication bool           `yaml:"allow_auto_pr_publication,omitempty"`
 		MaxAutonomy            Autonomy       `yaml:"max_autonomy"`

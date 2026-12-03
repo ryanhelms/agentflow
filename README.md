@@ -490,6 +490,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Start an AI session in a new worktree of a listed repository (always confirmed first) | `agentflow delegate --repo NAME --harness ID TASK` | `agentflow_delegate` with `harness` |
 | Preview the develop → main release PR | `agentflow promote --dry-run` | – |
 | Open the develop → main release PR from a standalone terminal | `agentflow promote` | – |
+| Request a release PR from an agent session with repository opt-in | `agentflow promote`, then approve the exact request in GitHub Actions | [Approval and first-promotion bootstrap](docs/worktrees.md#agent-requested-promotion-prs) |
 | See the ticket context | `agentflow context` | loaded automatically at session start |
 | Track acceptance criteria | `agentflow ac`, `agentflow ac done ITEM --evidence SHA`, `agentflow ac undo ITEM`, [`agentflow ac --ai`](#draft-a-commit-pr-or-criteria-check-with---ai) | `/agentflow:ac` |
 | Check for scope drift | `agentflow scope` | `/agentflow:scope` |
@@ -1408,7 +1409,7 @@ The Claude Code plugin has a skill for every CLI command: `/agentflow:init`, `re
 `install`, `setup`, `config`, `login`, `logout`, `doctor`, `work`, `start`, `context`, `ac`, `scope`,
 `comment`, `collisions`, `commit`, `preview`, `transition`, `pr`, `review`, `status`, `standup`, `events`,
 `eod`, `docs`, `adr`, `release`, `update`, `version`, `finish`, `sweep`, `delegate`, `worktree`, `ai` and `promote`
-(which only explains that you run `agentflow promote` yourself). The plugin's `bin/agentflow` is on Claude's PATH and installs the latest verified
+(which describes the developer command and the opt-in approval workflow). The plugin's `bin/agentflow` is on Claude's PATH and installs the latest verified
 release on first use, so the skills work in repos agentflow has not set up yet. Skills that
 change the repo or your credentials (`init`, `remove`, `install`, `login`, `logout`,
 `update`) run only when you invoke them. Install directly from the Agentflow repository:
