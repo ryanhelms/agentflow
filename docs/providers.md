@@ -186,7 +186,8 @@ providers:
         repository: {pattern: '^acme/'}
 ```
 
-Constraints apply to merged settings after each layer. Quote literal dots in
+Constraints apply to merged settings after each layer. A lock distinguishes an
+unset map or list from an explicitly empty one. Quote literal dots in
 map keys with a backslash, for example `'transitions.pr\.merged'` and
 `'hosts.forge\.example\.com'`. Use `\\` for a literal backslash.
 

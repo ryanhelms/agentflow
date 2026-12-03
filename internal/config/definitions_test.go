@@ -357,3 +357,28 @@ func TestWinningDefinitionOwnsSemanticError(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+func TestLockDistinguishesUnconfiguredAndEmptyRoutes(t *testing.T) {
+	root, home := layers(t, "version: 1\nproviders: {router: {notifications: {constraints: {routes: {lock: true}}}}}")
+	config(t, root, "notifications: {provider: router}")
+	c, _, err := LoadRepo(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := c.Providers.Notifications.Explain()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, s := range settings {
+		if s.Path == "routes" {
+			found = s.Constraint != nil && s.Value == nil
+		}
+	}
+	if !found {
+		t.Fatalf("unset locked routes lost in explain: %+v", settings)
+	}
+	user(t, home, "router.yml", "version: 1\nproviders: {router: {notifications: {settings: {routes: {}}}}}")
+	if _, _, err := LoadRepo(root); err == nil || !strings.Contains(err.Error(), "routes is locked") {
+		t.Fatalf("accepted a different typed route map: %v", err)
+	}
+}
