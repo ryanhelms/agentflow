@@ -49,14 +49,16 @@ type Gate struct {
 	// PreviewOnly is set by a CLI that displays an informational preview and exits.
 	// Such a preview neither dispatches the operation nor acquires the prompt.
 	PreviewOnly bool
-	secret      []byte
-	owner       string
-	auditDir    string
-	scope       string
-	user        *config.User
-	repo        *config.Repo
-	initial     config.Autonomy
-	now         func() time.Time
+	// PreviewUnlessAuto prevents unattended clients from claiming a prompt.
+	PreviewUnlessAuto bool
+	secret            []byte
+	owner             string
+	auditDir          string
+	scope             string
+	user              *config.User
+	repo              *config.Repo
+	initial           config.Autonomy
+	now               func() time.Time
 	// ceiling caps every level Explain resolves (WithCeiling); "" for none.
 	ceiling config.Level
 	// aiWindow caps the window of ai.* operations (CapAIWindow); 0 for none.
@@ -140,7 +142,7 @@ func (g *Gate) CheckActionsUntil(class Class, action string, related []string, p
 		d.Outcome, d.Reason = SuggestOnly, fmt.Sprintf("%s sets %s to suggest. Run it yourself", rule.Source, rule.Action)
 		return d, nil
 	}
-	if g.PreviewOnly {
+	if g.PreviewOnly || (g.PreviewUnlessAuto && token == "" && rule.Level != config.Auto) {
 		d.Outcome, d.Reason = Prepared, "informational preview only"
 		return d, nil
 	}
