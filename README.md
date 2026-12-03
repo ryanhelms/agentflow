@@ -934,6 +934,8 @@ identity creating the issue needs repository write access, and the effective
 remote policy must allow automatic writes. Jira, Asana and file-backed
 tasks still require confirmation. Release publication and other writes with
 mandatory review still require confirmation when set to `auto`.
+This repository's `develop` policy opts in; the default branch must also opt in
+before automatic creation is available here.
 When a noninteractive creation needs confirmation, the CLI prints a preview
 and asks for `--yes`; it does not acquire an approval prompt.
 [Issue creation policy](docs/operations.md#automatic-issue-creation)
