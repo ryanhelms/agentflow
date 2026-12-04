@@ -55,7 +55,7 @@ index.html              the page: one root element, one script
 vite.config.ts          the two builds
 scripts/
   check-levels.mjs      enforces the atomic levels and writes src/levels.gen.ts
-  browser-tests.cjs     37 tests in Chromium at desktop, tablet and phone size
+  browser-tests.cjs     40 tests in Chromium at desktop, tablet and phone size
 src/
   main.tsx              starts the SDK with its parts and draws the page
   base.css              fonts and the page background

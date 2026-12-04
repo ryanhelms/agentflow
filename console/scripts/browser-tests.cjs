@@ -199,6 +199,36 @@ const T = {
     const r = await S(p, () => { const s = window.__sdk; const run = s.has('plugin:deploy-notes'); const tabs = [...document.querySelectorAll('#btabs .tab')].map((t) => t.dataset.id); const seen = s.catalog.lastSeen('plugin.deploy-notes.note.written'); return [run, tabs.includes('deploy-notes'), seen ? seen.count : 0]; });
     return (r[0] && r[1] && r[2] >= 1) || `running ${r[0]}, panel ${r[1]}, events seen ${r[2]}`;
   }],
+  reach: ['SDK connections: network access asks first, then a network token can be made', async (p) => {
+    await p.click('#rail button[data-view="sdk"]').catch(() => {}); await S(p, () => window.__sdk.use('console').go({ view: 'sdk' })); await wait(400);
+    await p.click('#v-sdk .ph button:has-text("Connections")'); await wait(400);
+    await p.click('#v-sdk button[aria-label="Turn network access on or off"]'); await wait(300);
+    const asked = await p.locator('#v-sdk [aria-label="Confirm network access"]').count();
+    await p.click('#v-sdk button:has-text("Turn on network access")'); await wait(400);
+    await p.fill('#v-sdk input[aria-label="App name"]', 'Grafana');
+    await p.click('#v-sdk .newtok button:has-text("Network")');
+    await p.click('#v-sdk .newtok button:has-text("Create token")'); await wait(400);
+    await p.evaluate((n) => { window.__asked = n; }, asked);
+  }, async (p) => {
+    const g = await S(p, () => window.__sdk.use('gateway').store.get()), asked = await S(p, () => window.__asked);
+    const tok = g.tokens.find((k) => k.name === 'Grafana'), dash = g.clients.find((c) => c.id === 'dash');
+    return (asked === 1 && g.network.on && tok && tok.where === 'network' && dash.connected && await fits(p)) || `asked ${asked}, network ${g.network.on}, token ${tok && tok.where}, dashboard ${dash.connected}`;
+  }],
+  screen: ['Screen events: a public one leaves only when subscribed; a private one never', async (p) => {
+    await p.click('#v-sdk .ph button:has-text("Screen events")'); await wait(400);
+    await p.click('#v-sdk tr[data-event="diagram.pane.clicked"] button:has-text("Subscribe ci-cost")'); await wait(300);
+  }, async (p) => {
+    const pane = await p.textContent('#v-sdk tr[data-event="diagram.pane.clicked"] td:nth-child(3)');
+    const theme = await p.textContent('#v-sdk tr[data-event="ui.theme.changed"] td:nth-child(3)');
+    const btn = await p.locator('#v-sdk tr[data-event="ui.theme.changed"] button').count();
+    return (/^yes/.test(pane) && /^no/.test(theme) && btn === 0) || `pane "${pane}", theme "${theme}", theme buttons ${btn}`;
+  }],
+  packages: ['Packages: npm, Go module and release files, one version', async (p) => {
+    await p.click('#v-sdk .ph button:has-text("Packages")'); await wait(300);
+  }, async (p) => {
+    const ids = await p.$$eval('#v-sdk .pkg', (x) => x.map((e) => e.dataset.pkg));
+    return (ids.join(',') === 'npm,go,release' && await fits(p)) || 'packages ' + ids.join(',');
+  }],
   components: ['Components page lists all five levels', async (p) => { await p.click('#rail button[data-view="components"]'); await wait(600); }, async (p) => {
     const t = await p.textContent('#v-components .ph');
     return ['Atoms', 'Molecules', 'Organisms', 'Templates', 'Pages'].every((x) => t.includes(x)) || `header "${t}"`;
@@ -226,7 +256,7 @@ const T = {
 };
 
 const SUITES = [
-  { name: 'desk', w: 1440, h: 900, list: ['load', 'select', 'edit', 'undo', 'trunk', 'gitflow', 'drag', 'jira', 'site', 'dry', 'search', 'propose', 'apply', 'save', 'history', 'cidry', 'job', 'conflicts', 'files', 'plugin', 'install', 'focus', 'theme', 'sdkParts', 'creator', 'components'] },
+  { name: 'desk', w: 1440, h: 900, list: ['load', 'select', 'edit', 'undo', 'trunk', 'gitflow', 'drag', 'jira', 'site', 'dry', 'search', 'propose', 'apply', 'save', 'history', 'cidry', 'job', 'conflicts', 'files', 'plugin', 'install', 'focus', 'theme', 'sdkParts', 'creator', 'reach', 'screen', 'packages', 'components'] },
   { name: 'tablet', w: 900, h: 1180, list: ['load', 'tabOpen', 'tabEdit', 'trunk', 'gitflow', 'cidry', 'job', 'theme'] },
   { name: 'phone', w: 390, h: 844, touch: true, list: ['phLoad', 'phSheet', 'phNav'] },
 ];

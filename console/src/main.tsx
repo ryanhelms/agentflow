@@ -11,6 +11,7 @@ import { assistantPart } from './sdk/assistant';
 import { configPart } from './sdk/config';
 import { creatorPart } from './sdk/creator';
 import { diagramPart } from './sdk/diagram';
+import { gatewayPart } from './sdk/gateway';
 import { makePluginsPart, type PluginsApi } from './sdk/plugins';
 import { storePart } from './sdk/store';
 import { streamPart } from './sdk/stream';
@@ -26,7 +27,7 @@ const DEMO = import.meta.env.MODE === 'demo';
 
 const sdk = createSdk([
   uiPart, configPart, diagramPart, storePart, streamPart, consolePart, DEMO ? daemonPart : hostPart, assistantPart,
-  makePluginsPart(LISTING, PREINSTALLED), creatorPart,
+  makePluginsPart(LISTING, PREINSTALLED), creatorPart, gatewayPart,
 ]).start();
 (window as unknown as { __sdk: typeof sdk }).__sdk = sdk;
 

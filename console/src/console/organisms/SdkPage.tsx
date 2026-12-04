@@ -6,8 +6,10 @@ import type { StreamApi } from '../../sdk/stream';
 import { Code, Flag, Glyph, IconButton, ListRow, OptionSelect, SegSwitch, Section, Toggle, type UiApi } from '../../sdk/ui';
 import { Button, Input } from '@agentflow/design-components/atoms';
 import { Note } from '../molecules';
-const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 import type { ConsoleApi } from '../part';
+import { ConnectionsTab, PackagesTab, ScreenEventsTab } from './SdkReach';
+
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 const fieldsLine = (fs: Record<string, FieldSpec> | undefined) => Object.entries(fs || {}).map(([k, f]) => `${k}${f.required ? '' : '?'}: ${describeType(f)}`).join(', ') || 'no fields';
 
@@ -222,13 +224,13 @@ function CreatorTab() {
   );
 }
 
-/** The SDK, seen from inside: parts, contracts, queues, and the plugin creator. */
+/** The SDK, seen from inside: parts, contracts, queues, connections, screen events, packages and the plugin creator. */
 export function SdkPage() {
   const con = usePart<ConsoleApi>('console');
   const tab = useStore(con.store, (s) => s.sdkTab);
   const sdk = useSdk();
   useParts();
-  const tabs = [{ value: 'parts', label: 'Parts' }, { value: 'contracts', label: 'Contracts' }, { value: 'queues', label: 'Queues and store' }, ...(sdk.has('creator') ? [{ value: 'creator', label: 'Plugin creator' }] : [])];
+  const tabs = [{ value: 'parts', label: 'Parts' }, { value: 'contracts', label: 'Contracts' }, { value: 'queues', label: 'Queues and store' }, ...(sdk.has('gateway') ? [{ value: 'connections', label: 'Connections' }, { value: 'screen', label: 'Screen events' }] : []), { value: 'packages', label: 'Packages' }, ...(sdk.has('creator') ? [{ value: 'creator', label: 'Plugin creator' }] : [])];
   const cur = tabs.some((x) => x.value === tab) ? tab : 'parts';
   return (
     <div className="pg">
@@ -238,7 +240,7 @@ export function SdkPage() {
         <span className="su">@agentflow/sdk {sdk.parts().length} parts. Eventing, typed contracts, replay and queues are in the core.</span>
       </div>
       <div className="pb">
-        {cur === 'parts' ? <PartsTab /> : cur === 'contracts' ? <ContractsTab /> : cur === 'queues' ? <QueuesTab /> : <CreatorTab />}
+        {cur === 'parts' ? <PartsTab /> : cur === 'contracts' ? <ContractsTab /> : cur === 'queues' ? <QueuesTab /> : cur === 'connections' ? <ConnectionsTab /> : cur === 'screen' ? <ScreenEventsTab /> : cur === 'packages' ? <PackagesTab /> : <CreatorTab />}
       </div>
     </div>
   );

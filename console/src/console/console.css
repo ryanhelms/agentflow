@@ -389,6 +389,28 @@
   .agentflow-ui *, .agentflow-ui *::before, .agentflow-ui *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
 
+/* SDK: connections, screen events, packages */
+.agentflow-ui .reach .ask { padding: var(--s-2) var(--s-3); display: grid; gap: var(--s-2); }
+.agentflow-ui .reach .pats { display: flex; flex-wrap: wrap; gap: var(--s-1); padding: var(--s-1) var(--s-2) var(--s-2); }
+.agentflow-ui .reach .pat { display: inline-flex; align-items: center; gap: 2px; padding: 0 0 0 var(--s-2); border: var(--keyline) solid var(--border); font-size: var(--fs-xs); }
+.agentflow-ui .reach .newtok { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-top: var(--keyline) solid var(--border); }
+.agentflow-ui .reach .newtok .cf { display: flex; align-items: center; gap: var(--s-2); }
+.agentflow-ui .reach .newtok .cf > span { color: var(--text-muted); font-size: var(--fs-xs); }
+.agentflow-ui .reach .scopes { display: flex; flex-wrap: wrap; gap: var(--s-3); }
+.agentflow-ui .reach .chk { display: inline-flex; align-items: center; gap: var(--s-1); font-size: var(--fs-sm); }
+.agentflow-ui .reach .audit { max-height: 240px; overflow: auto; }
+.agentflow-ui .tbl.screen td .su { margin-top: 2px; }
+.agentflow-ui .pkgs { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--s-3); }
+.agentflow-ui .pkg { display: grid; gap: var(--s-2); align-content: start; padding: var(--s-3); border: var(--keyline) solid var(--border); background: var(--surface); }
+.agentflow-ui .pkg p { margin: 0; color: var(--text-muted); font-size: var(--fs-sm); }
+.agentflow-ui .pkg .instl { display: flex; align-items: center; gap: var(--s-1); min-width: 0; }
+.agentflow-ui .pkg .instl code { overflow-x: auto; white-space: nowrap; min-width: 0; }
+.agentflow-ui .qgrid.reach { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
+.agentflow-ui .reach > .sec.wide { grid-column: 1 / -1; border-top: var(--keyline) solid var(--border); }
+.agentflow-ui .reach .cli { min-width: 0; }
+.agentflow-ui .reach .cli code { white-space: nowrap; overflow-x: auto; min-width: 0; }
+.agentflow-ui .tbl.tokens td:nth-child(2) { max-width: 360px; }
+
 /* the embedded build is a preview next to the current console */
 .agentflow-ui .crumb a.pv { color: var(--warn); border-color: var(--warn); text-decoration: none; }
 .agentflow-ui .crumb a.pv:hover, .agentflow-ui .crumb a.pv:focus-visible { text-decoration: underline; }

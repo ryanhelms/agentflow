@@ -321,6 +321,14 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/organisms/SdkReach.tsx",
+   "names": [
+    "ConnectionsTab",
+    "ScreenEventsTab",
+    "PackagesTab"
+   ]
+  },
+  {
    "file": "src/console/organisms/StatusBar.tsx",
    "names": [
     "StatusBar"
@@ -404,6 +412,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "file": "src/sdk/diagram/organisms/LensSwitch.tsx",
    "names": [
     "LensSwitch"
+   ]
+  },
+  {
+   "file": "src/sdk/gateway/part.ts",
+   "names": [
+    "SCOPES"
    ]
   },
   {
