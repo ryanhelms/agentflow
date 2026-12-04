@@ -56,7 +56,7 @@ Status values: `todo`, `built` (code exists, evidence missing), `done` (all evid
 
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| S1 | Rail with all seven screens and counts on entries that need attention | `index.html` nav | | | | todo |
+| S1 | Rail with every screen that carries over and counts on entries that need attention | `index.html` nav | | | | todo |
 | S2 | Repository and branch in the header | `app.js` `renderRepository` | | | | todo |
 | S3 | "Next" link to the item that needs attention | `#nav-next` | | | | todo |
 | S4 | Appearance menu | `#appearance` | | | | todo |
@@ -150,24 +150,25 @@ Status values: `todo`, `built` (code exists, evidence missing), `done` (all evid
 
 ## Configuration
 
+Ryan decided on 2026-12-04 that the flow editor replaces the original Configuration
+editor. The original fields and source editor are not rebuilt. The flow editor must do
+what the original did for a reader: change a real file, preview it and publish it.
+
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| F1 | Choose a repository file | `#file` | | | | todo |
-| F2 | Fields mode and Source mode | `document-editor.js`, `typed-editor.js` | | | | todo |
-| F3 | Fields: search, add a key, set, remove, reset | `#document-*` | | | | todo |
-| F4 | Source: edit text with completion | `#source`, `#document-complete` | | | | todo |
-| F5 | Staged edits survive a reload and can be recovered | `app.js` `storeDrafts`, `restoreDrafts` | | | | todo |
-| F6 | Commit title, task reference and delivery choice | `#commit-title`, `#task-ref`, `#delivery` | | | | todo |
-| F7 | Preview: readiness, patch, source diff, download the patch | `POST api/preview`, `#download-patch` | | | | todo |
-| F8 | Publish, or go back to edit | `POST api/publish` | | | | todo |
-| F9 | Autonomy: show the rule that applies and inspect it | `autonomy.go` | | | | todo |
+| F1 | Open any repository configuration file in the flow editor | `#file` | | | | todo |
+| F2 | Change any value the original could change (set, add, remove, reset) | `document-editor.js`, `typed-editor.js` | | | | todo |
+| F3 | See the file's source text for the change | `#source` | | | | todo |
+| F4 | Staged edits survive a reload and can be recovered | `app.js` `storeDrafts`, `restoreDrafts` | | | | todo |
+| F5 | Commit title, task reference and delivery choice | `#commit-title`, `#task-ref`, `#delivery` | | | | todo |
+| F6 | Preview: readiness, patch, source diff, download the patch | `POST api/preview`, `#download-patch` | | | | todo |
+| F7 | Publish, or go back to edit | `POST api/publish` | | | | todo |
+| F8 | Autonomy: show the rule that applies and inspect it | `autonomy.go` | | | | todo |
 
 ## Handoff
 
-| ID | Feature | Original | React code | Test | Screenshot | Status |
-| --- | --- | --- | --- | --- | --- | --- |
-| N1 | Repository brief | `app.js` `renderHandoff` | | | | todo |
-| N2 | Copy the brief | `#copy-handoff` | | | | todo |
+Ryan decided on 2026-12-04 to drop the Handoff screen. It is not rebuilt, and its code
+goes when the original is removed.
 
 ## Removal
 
