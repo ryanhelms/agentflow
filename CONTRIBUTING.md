@@ -86,6 +86,12 @@ output of write operations. After an intended output change, run
 `go test ./internal/app ./internal/cli -run Golden -update`, then review the diff and commit
 it with your change.
 
+### React console
+
+The new console's source is in `console/`. `make console` rebuilds the files the binary
+embeds (`internal/webui/next/`); commit them with your change. `make console-test` runs
+its browser tests. Both need Node 22 or later. See [console/README.md](console/README.md).
+
 ### Website
 
 From the repository root, start the launch and documentation website with

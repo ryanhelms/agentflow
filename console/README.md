@@ -1,0 +1,83 @@
+# The React console
+
+This folder holds the source of the new agentflow console. It is a React 18 and
+TypeScript application, built with Vite. The graph uses React Flow, and the look comes
+from the agentflow design system.
+
+`agentflow ui` serves it as a preview at `next/` under each worktree's console address,
+beside the current console. The current console stays the default until each of its
+screens has moved here. [Repository console](../docs/repository-console.md#the-new-console-preview)
+describes what a user sees.
+
+## What is real and what is an example
+
+| Part | In the preview served by `agentflow ui` |
+| --- | --- |
+| Sign-in | Real. It uses the session and the remembered browser grant of the current console. |
+| Repository name and branch | Real. They come from `api/state` and then from the event stream. |
+| Live events | Real. They come from the console's one event stream. Nothing polls. |
+| Settings, pipeline, files, plugins | Examples. The flow editor does not read the repository yet. |
+| Save | Off. It tells you to use the current console. |
+
+## Commands
+
+Run these from the repository root. They need Node 22 or later.
+
+| Goal | Command |
+| --- | --- |
+| Rebuild the embedded build after a change | `make console` |
+| Check types, atomic levels and the build | `make console-check` |
+| Run the browser tests on example data | `make console-test` |
+| Work on the interface with example data | `cd console && npm ci && npm run dev` |
+
+`make console` writes `internal/webui/next/`. Commit that folder with your change: the Go
+binary embeds it, so building agentflow needs no Node. CI rebuilds it and fails when the
+committed files differ. Never edit a file under `internal/webui/next/` by hand.
+
+The browser tests use Playwright's own Chromium. Set `AGENTFLOW_TEST_CHROME` to the path of
+an installed Chrome or Chromium to use that one, as for the Go browser tests.
+
+## Two builds of one source tree
+
+| Build | Command | Daemon | Output |
+| --- | --- | --- | --- |
+| Embedded | `npm run build` | The real daemon (`src/console/host.ts`) | `internal/webui/next/` |
+| Demo | `npm run build:demo` | A simulated daemon (`src/console/daemon.ts`) | `console/dist/` |
+
+`src/main.tsx` chooses the daemon part from the build mode. Both parts have the id
+`daemon` and offer the same `DaemonApi`, so the rest of the console does not know which
+one runs.
+
+## Layout
+
+```
+index.html              the page: one root element, one script
+vite.config.ts          the two builds
+scripts/
+  check-levels.mjs      enforces the atomic levels and writes src/levels.gen.ts
+  browser-tests.cjs     37 tests in Chromium at desktop, tablet and phone size
+src/
+  main.tsx              starts the SDK with its parts and draws the page
+  base.css              fonts and the page background
+  sdk/core/             event bus, contract catalog, message store, job queues, part loader
+  sdk/<part>/           ui, config, diagram, store, stream, assistant, plugins, creator
+  console/              the console: atoms, molecules, organisms, templates, pages
+  console/host.ts       the real daemon: session, api client, event stream
+  console/daemon.ts     the simulated daemon of the demo build
+  plugins/              example plugins
+```
+
+## Rules
+
+- **Atomic levels.** A component sits in `atoms`, `molecules`, `organisms`, `templates` or
+  `pages`. An import may go to the same level or a lower one. `npm run levels` fails
+  otherwise.
+- **The daemon's security policy.** The page may load files from its own address only. No
+  inline script, no inline style element, no font or script from another host.
+  `browser-tests.cjs` serves the demo build under the same policy.
+- **One event stream.** Every update from the daemon arrives over the stream. Do not add a
+  timer that fetches.
+- **No business rules here.** The Go engine decides. React parses input and draws output.
+- **Pinned packages.** Every version in `package.json` is exact. The design system packages
+  are installed by path from `plugins/design-system/vendor/`, never by name from a registry.
+  State the reason for any new package in your pull request.

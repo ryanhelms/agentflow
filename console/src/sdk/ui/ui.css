@@ -1,0 +1,128 @@
+/*
+ * SDK part "ui": styles of the console's atoms and molecules.
+ * Scoped under .agentflow-ui. Colours, type sizes, spacing and motion come from the design tokens.
+ * Square and flat: no border radius, no drop shadow. Design-system classes are used as they are;
+ * the rules here only add what the console's own atoms and molecules need.
+ */
+
+/* ── atoms ── */
+.agentflow-ui .ib { width: 28px; height: 28px; padding: 0; flex: none; }
+.agentflow-ui .ib.ib-sm { width: 24px; height: 24px; }
+.agentflow-ui .ib > span { display: grid; place-items: center; }
+.agentflow-ui .ib[aria-pressed='true'] { color: var(--ok); border-color: var(--border-strong); }
+.agentflow-ui .sw { flex: none; }
+.agentflow-ui .af-select-sm { height: 24px; font-size: var(--fs-xs); background-position: calc(100% - 13px) 10px, calc(100% - 9px) 10px; }
+.agentflow-ui .af-spin { display: inline-block; flex: none; color: var(--accent); }
+.agentflow-ui .af-hint { max-width: 60ch; padding: var(--s-4); color: var(--text-muted); font-size: var(--fs-sm); line-height: 1.45; }
+.agentflow-ui .af-code { margin: 0; padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--border); background: var(--bg); color: var(--text); font: 400 var(--fs-xs)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.agentflow-ui .af-codei { font: 400 var(--fs-xs)/1.3 var(--mono); overflow-wrap: anywhere; }
+.agentflow-ui .af-anchor { display: inline-flex; min-width: 0; }
+.agentflow-ui .af-anchor.af-block { display: block; }
+
+.agentflow-ui .stp { display: flex; }
+.agentflow-ui .stp .input { text-align: right; border-right: 0; }
+.agentflow-ui .stp button { width: 28px; height: 30px; flex: none; display: grid; place-items: center; padding: 0; border: var(--keyline) solid var(--border-strong); background: var(--bg); color: var(--text-muted); cursor: pointer; transition: color var(--t-fast), background var(--t-fast); }
+.agentflow-ui .stp button + button { border-left: 0; }
+.agentflow-ui .stp button:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
+.agentflow-ui .stp button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ── molecules: value lists ── */
+.agentflow-ui .chips { display: flex; flex-wrap: wrap; gap: var(--s-1); min-height: 30px; padding: 4px; border: var(--keyline) solid var(--border-strong); background: var(--bg); cursor: text; transition: border-color var(--t-fast), box-shadow var(--t-fast); }
+.agentflow-ui .chips:hover { border-color: var(--accent); }
+.agentflow-ui .chips:focus-within { border-color: var(--focus); box-shadow: inset 0 -2px 0 var(--focus); }
+.agentflow-ui .af-token { display: inline-flex; align-items: center; gap: 2px; height: 20px; padding: 0 2px 0 6px; border: var(--keyline) solid var(--border-strong); background: var(--surface-2); color: var(--text); font: 400 var(--fs-xs)/1 var(--mono); white-space: nowrap; }
+.agentflow-ui .af-token.is-new { animation: agentflow-pop var(--t-med) var(--ease-out) both; }
+.agentflow-ui .af-token button { width: 16px; height: 16px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--text-subtle); cursor: pointer; }
+.agentflow-ui .af-token button:hover { color: var(--bad); }
+.agentflow-ui .chips input { flex: 1; min-width: 64px; height: 20px; padding: 0 4px; border: 0; outline: 0; background: none; color: var(--text); font: 400 var(--fs-sm)/1 var(--mono); }
+.agentflow-ui .chips input::placeholder { color: var(--text-subtle); }
+
+.agentflow-ui .segc { display: inline-flex; flex: none; }
+.agentflow-ui .segc .seg { background: var(--surface); }
+
+.agentflow-ui .radio { display: flex; flex-direction: column; border: var(--keyline) solid var(--border); }
+.agentflow-ui .radio button { display: flex; align-items: center; gap: var(--s-2); height: 28px; padding: 0 var(--s-2); border: 0; border-bottom: var(--keyline) solid var(--border); background: none; color: var(--text); font-size: var(--fs-sm); text-align: left; cursor: pointer; transition: background var(--t-fast); }
+.agentflow-ui .radio button:last-child { border-bottom: 0; }
+.agentflow-ui .radio button:hover:not(:disabled) { background: var(--surface-2); }
+.agentflow-ui .radio button:disabled { cursor: not-allowed; }
+.agentflow-ui .radio button::before { content: ''; width: 10px; height: 10px; flex: none; border: var(--keyline) solid var(--border-strong); transition: background var(--t-fast), border-color var(--t-fast); }
+.agentflow-ui .radio button[aria-checked='true'] { background: var(--surface-2); }
+.agentflow-ui .radio button[aria-checked='true']::before { background: var(--ok); border-color: var(--ok); box-shadow: inset 0 0 0 2px var(--surface-2); }
+
+/* ── molecules: one setting ── */
+.agentflow-ui .af-field { padding: 2px 0; }
+.agentflow-ui .af-field .fl { display: flex; align-items: center; gap: var(--s-2); min-height: 24px; }
+.agentflow-ui .af-field .lb { color: var(--text); }
+.agentflow-ui .af-field.edited .lb::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; background: var(--accent); vertical-align: 1px; }
+.agentflow-ui .af-field .fh { color: var(--text-muted); line-height: 1.4; }
+.agentflow-ui .af-field .fe { color: var(--bad); }
+.agentflow-ui .af-field .fp { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); color: var(--text-subtle); font: 400 var(--fs-2xs)/1.4 var(--mono); }
+.agentflow-ui .af-field .fp button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.agentflow-ui .af-field .fp button:hover { color: var(--accent); }
+
+/* ── molecules: tabs, sections, rows ── */
+.agentflow-ui .af-tabs { flex: 1; min-width: 0; border-bottom: 0; scrollbar-width: none; }
+.agentflow-ui .af-tabs::-webkit-scrollbar { display: none; }
+.agentflow-ui .af-tabs .tab { height: 100%; }
+.agentflow-ui .af-tabs .tab-count { animation: af-bump var(--t-slow) var(--ease-out); }
+.agentflow-ui .af-tabs .tab-count.hot { color: var(--accent); }
+.agentflow-ui .af-tabs .tab-count.badn { color: var(--bad); }
+.agentflow-ui .af-tabs .tab.is-active .tab-count.hot, .agentflow-ui .af-tabs .tab.is-active .tab-count.badn { color: var(--on-blue); }
+/* a change signal, not an entrance: the count drops into place when its number changes */
+@keyframes af-bump { 0% { transform: translateY(-5px); } 100% { transform: none; } }
+
+.agentflow-ui .sec { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-bottom: var(--keyline) solid var(--border); }
+.agentflow-ui .sec > h3 { display: flex; align-items: center; gap: var(--s-2); min-height: 20px; font: inherit; }
+.agentflow-ui .sec > h3 .r { margin-left: auto; display: inline-flex; align-items: center; gap: var(--s-1); font-size: var(--fs-xs); color: var(--text-subtle); }
+
+.agentflow-ui .rw { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-2); min-height: var(--row-h); padding: 4px var(--s-3); border-bottom: var(--keyline) solid var(--border); font-size: var(--fs-sm); }
+.agentflow-ui .rw:hover { background: var(--surface-2); }
+.agentflow-ui .rw.is-link { cursor: pointer; }
+.agentflow-ui .rw.new { animation: agentflow-rise var(--t-med) var(--ease-out) both; }
+.agentflow-ui .rw .ld { display: inline-flex; align-items: center; gap: var(--s-1); }
+.agentflow-ui .rw .p { min-width: 0; overflow-wrap: anywhere; }
+.agentflow-ui .rw .acts { display: flex; align-items: center; gap: 2px; }
+.agentflow-ui .gh2 { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--s-2); min-height: 28px; padding: 4px var(--s-3); border-bottom: var(--keyline) solid var(--border); background: var(--surface); color: var(--text-subtle); font-size: var(--fs-xs); }
+.agentflow-ui .gh2 .r { margin-left: auto; display: inline-flex; align-items: center; gap: var(--s-2); }
+
+.agentflow-ui .steps { display: grid; border: var(--keyline) solid var(--border); }
+.agentflow-ui .steps > div { display: flex; align-items: center; gap: var(--s-2); min-height: var(--row-h); padding: 4px var(--s-3); border-bottom: var(--keyline) solid var(--border); color: var(--text-subtle); font-size: var(--fs-sm); transition: color var(--t-med); }
+.agentflow-ui .steps > div:last-child { border-bottom: 0; }
+.agentflow-ui .steps > div.on { color: var(--text); }
+.agentflow-ui .steps > div.done { color: var(--text-muted); }
+.agentflow-ui .steps .st { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
+.agentflow-ui .steps .st i { width: 6px; height: 6px; background: var(--border-strong); }
+.agentflow-ui .steps .done .st { color: var(--ok); }
+.agentflow-ui .steps .eid { margin-left: auto; color: var(--text-subtle); font: 400 var(--fs-2xs)/1 var(--mono); white-space: nowrap; }
+
+/* ── molecules: floating layers ── */
+.agentflow-ui .pop { position: fixed; z-index: 160; min-width: 190px; max-width: min(380px, calc(100vw - 32px)); max-height: 280px; overflow: auto; padding: var(--s-1); border: var(--keyline) solid var(--border-strong); background: var(--surface); animation: agentflow-rise var(--t-fast) var(--ease-out) both; }
+.agentflow-ui .pop button { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: 28px; padding: 4px var(--s-2); border: 0; background: none; color: var(--text); font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.agentflow-ui .pop button:hover:not(:disabled), .agentflow-ui .pop button.cur { background: var(--surface-2); }
+.agentflow-ui .pop button:disabled { opacity: 0.45; cursor: not-allowed; }
+.agentflow-ui .pop button .d { margin-left: auto; padding-left: var(--s-2); color: var(--text-subtle); font: 400 var(--fs-2xs)/1.3 var(--mono); text-align: right; }
+.agentflow-ui .pop button .x { display: block; color: var(--text-subtle); font-size: var(--fs-xs); font-weight: 400; }
+.agentflow-ui .pop .gh { padding: var(--s-2) var(--s-2) 2px; color: var(--text-subtle); font-size: var(--fs-xs); }
+.agentflow-ui .pop .none { padding: var(--s-2); color: var(--text-subtle); font-size: var(--fs-xs); }
+.agentflow-ui .tip { position: fixed; z-index: 180; display: flex; align-items: center; gap: var(--s-2); padding: 4px var(--s-2); background: var(--text); color: var(--bg); font-size: var(--fs-xs); white-space: nowrap; pointer-events: none; animation: agentflow-fade var(--t-fast) both; }
+.agentflow-ui .tip .kbd { border-color: currentColor; background: transparent; color: inherit; opacity: 0.7; }
+
+/* ── molecules: dialog on the design system's Modal ── */
+.agentflow-ui .af-dtitle { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.agentflow-ui .af-dsub { font-weight: 400; }
+.agentflow-ui .af-dialog { display: flex; flex-direction: column; gap: var(--s-3); min-height: 0; min-width: 0; }
+.agentflow-ui .modal { display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
+.agentflow-ui .modal > .modal-body { min-height: 0; }
+.agentflow-ui .modal:has(> .modal-body > .af-dialog.is-flush) > .modal-body { padding: 0; }
+.agentflow-ui .modal:has(> .modal-body > .af-dialog.is-tall) > .modal-body { display: flex; height: min(520px, calc(100vh - 176px)); max-height: none; overflow: hidden; }
+.agentflow-ui .af-dialog.is-tall { flex: 1; }
+.agentflow-ui .modal-foot { flex-wrap: wrap; }
+.agentflow-ui .modal-foot .r { margin-left: auto; display: flex; align-items: center; gap: var(--s-2); }
+
+/* ── organisms: notices ── */
+.agentflow-ui .af-toasts { bottom: calc(var(--statusbar-h) + var(--s-3) + env(safe-area-inset-bottom, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); max-width: calc(100vw - 32px); }
+.agentflow-ui .af-toast .toast-timer { animation-duration: var(--af-toast-ms, 4200ms); }
+@media (max-width: 720px) {
+  .agentflow-ui .af-toasts { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+  .agentflow-ui .af-toast .toast { min-width: 0; }
+}

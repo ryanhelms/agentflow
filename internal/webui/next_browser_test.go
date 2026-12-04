@@ -1,0 +1,77 @@
+package webui
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Open the embedded React console in a browser, under the real handler and
+// its policy: it signs in with the grant the current console left in the
+// browser, shows the worktree's repository and branch, and draws an event
+// the stream delivers. testdata/next/next-test.js holds the checks.
+func TestNextConsoleBrowser(t *testing.T) {
+	runBrowserFixture(t, "/w/first/next/", func(mux *http.ServeMux, origin string) {
+		s := testServer(t)
+		s.origin = origin
+		s.worktreePath = "/w/first/"
+		handler := s.handler()
+		worktree := http.NewServeMux()
+		mux.Handle("/w/first/", http.StripPrefix("/w/first", worktree))
+		worktree.Handle("/", handler)
+		// The page as the handler serves it, headers included, with the checks
+		// as its first script so they see every refusal of the policy.
+		worktree.HandleFunc("GET /next/{$}", func(w http.ResponseWriter, r *http.Request) {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, r)
+			for name, values := range rec.Header() {
+				if name != "Content-Length" {
+					w.Header()[name] = values
+				}
+			}
+			w.WriteHeader(rec.Code)
+			_, _ = io.WriteString(w, strings.Replace(rec.Body.String(), "<head>", `<head><script src="/fixture/checks.js"></script>`, 1))
+		})
+		checks, err := os.ReadFile("testdata/next/next-test.js")
+		if err != nil {
+			t.Fatal(err)
+		}
+		mux.HandleFunc("GET /fixture/checks.js", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/javascript")
+			_, _ = w.Write(checks)
+		})
+		// What the current console stores after an authorized launch.
+		mux.HandleFunc("POST /fixture/grant", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, grantToken(s.rememberKey, "browser/v1", time.Now().Add(rememberBrowserFor)))
+		})
+		// This server has no event runtime: a scripted stream stands in for
+		// it, with the overview of the worktree and then one commit.
+		worktree.HandleFunc("GET /api/events", func(w http.ResponseWriter, r *http.Request) {
+			if !s.authorized(r) {
+				problem(w, http.StatusUnauthorized, "fixture session ended")
+				return
+			}
+			const repo = "3f2a9c1b7d4e5f60"
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			flusher, _ := w.(http.Flusher)
+			cursor := "v1:" + repo + "=1"
+			_, _ = fmt.Fprintf(w, "retry: 250\n\nevent: snapshot\nid: %s\ndata: {\"cursor\":%q,\"states\":[{\"projection\":\"overview\",\"repo\":%q,\"worktree\":\"first\",\"state\":{\"branch\":\"main\",\"head\":\"abc1234\"}}]}\n\n", cursor, cursor, repo)
+			flusher.Flush()
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(400 * time.Millisecond):
+			}
+			cursor = "v1:" + repo + "=2"
+			_, _ = fmt.Fprintf(w, "event: delta\nid: %s\ndata: {\"event\":{\"id\":\"e2\",\"type\":\"commit.created\",\"source\":\"hook:post-commit\",\"repo\":%q,\"worktree\":\"first\",\"seq\":2,\"time\":\"2026-12-04T10:00:00Z\",\"schema_version\":1,\"payload\":{\"subject\":\"feat: add lane layout\"}},\"states\":[]}\n\n", cursor, repo)
+			flusher.Flush()
+			<-r.Context().Done()
+		})
+	})
+}

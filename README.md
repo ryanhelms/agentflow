@@ -807,6 +807,12 @@ questions for this worktree. The console uses the agentflow design system. The
 **Appearance** control follows your system theme or selects light or dark mode.
 [Repository console guide](docs/repository-console.md)
 
+The console is moving to React. **New console (preview)** in the navigation opens the
+new one at `next/`. It shows the worktree's repository, branch and live events. Its
+settings are examples for now, and it cannot save: keep using the current console to
+change settings.
+[The new console](docs/repository-console.md#the-new-console-preview)
+
 From a connected chat, ask “Show which rule governs
 local commits here” or “Set my local commits to automatic and show me the change
 before saving.” You can also edit provider settings, repository ceilings and the

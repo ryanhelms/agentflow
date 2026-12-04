@@ -493,6 +493,32 @@ link from the intended worktree. **Handoff** provides a copyable summary for
 the next developer or agent; its pull requests follow the live updates. The local configuration editor also works with
 Agent Commander disconnected.
 
+## The new console (preview)
+
+Agentflow is moving its console to React. The new console is in the binary today as a
+preview. The current console stays the default until each of its screens has moved.
+
+To open the preview, open the console with `agentflow ui`, then choose
+**New console (preview)** in the navigation. Its address is `next/` under the worktree's
+console address, for example `http://agentflow.localhost/w/agentflow/next/`.
+
+| Part | In the preview |
+| --- | --- |
+| Sign-in | The same as the current console. Open the current console first in a new browser. |
+| Repository name and branch | Those of the worktree. |
+| Live events | Real. They arrive over the same event stream as in the current console. |
+| Settings, pipeline, files and plugins | Examples. They are not read from your repository yet. |
+| Save | Off. Change settings in the current console. |
+
+The **Preview: example settings** label in the top bar links back to the current console.
+The preview loads every file, fonts included, from the local daemon. It sends nothing to
+another host.
+
+`agentflow ui --screen` and `agentflow_ui_open` still open the current console.
+
+The source is in [`console/`](../console/README.md). `make console` rebuilds the files the
+binary embeds.
+
 ## Update the console design tokens
 
 The Go binary embeds `package/tokens.css` from

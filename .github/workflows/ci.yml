@@ -47,6 +47,46 @@ jobs:
         with:
           version: latest
 
+  # The React console (console/): its types, its atomic levels, its browser tests on example
+  # data, and that the build committed in internal/webui/next is what the source builds.
+  console:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - name: Install the pinned packages
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci
+      - name: Types and atomic levels
+        run: |
+          npm run typecheck
+          npm run levels
+      - name: The committed build is what console/ builds
+        run: |
+          npm run build
+          if [ -n "$(git status --porcelain -- src/levels.gen.ts ../internal/webui/next)" ]; then
+            git status --short -- src/levels.gen.ts ../internal/webui/next
+            echo "::error::internal/webui/next or console/src/levels.gen.ts is out of date: run 'make console' and commit the result"
+            exit 1
+          fi
+      - name: Find the runner's Chrome for the browser tests
+        run: |
+          chrome=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser) || {
+            echo "::error::no Chrome or Chromium on the runner; the browser tests need one"
+            exit 1
+          }
+          echo "AGENTFLOW_TEST_CHROME=$chrome" >> "$GITHUB_ENV"
+      - name: Browser tests on example data
+        run: npm test
+
   windows-commit-approvals:
     runs-on: windows-latest
     steps:
