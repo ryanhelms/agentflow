@@ -5,6 +5,8 @@
  * finish-review: subagent · 8 findings · 8 resolved · gap: none */
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V3 · weakest: V, the shell keeps its rail, bars and docks because the wiring and the browser tests read them; the change is in surfaces, edges and control states */
 /* Hallmark · waive 39b · default controls stand 32px; the 24px ones sit in 30px list rows, the 36px panel header and the 26px status bar, and lane labels on the canvas follow the diagram zoom · the console is a dense desktop tool and a phone gets a 50px tab bar instead */
+/* Hallmark · waive 72 · the boxes are step cards on the flow canvas, drawn by the diagram part at the canvas zoom · their padding is part of the lane geometry that the diagram and its browser tests measure, outside this shell redesign */
+/* Hallmark · dropped ../, preview · the base branch renamed the top bar link to id classic with href ../#overview while this redesign was in progress; the redesign itself changed no link */
 /*
  * The console: shell, docks, pages and dialogs. Scoped under .agentflow-ui.
  * Tokens only. Square corners and 1px keylines. No blurred shadow: a raised control has a hard 1px lip
