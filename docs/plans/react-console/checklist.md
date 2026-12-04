@@ -3,7 +3,7 @@
 This list names every feature of the original console (`internal/webui/static`). The
 original is removed only when every row is checked with evidence.
 
-**Status: first draft.** Rows come from the page markup, the scripts, the design notes
+**Status: first draft.** Rows marked `built` were checked against the React preview on 2026-12-04; they still need a screenshot or have a gap named in the row. Rows come from the page markup, the scripts, the design notes
 in `docs/design/ui/` and the browser tests. Each row is read against the script again
 before its React work starts, and split when it hides more than one behaviour.
 
@@ -23,14 +23,14 @@ Status values: `todo`, `built` (code exists, evidence missing), `done` (all evid
 
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| G1 | One shared event stream per browser (SharedWorker, with a single-tab fallback) | `event-worker.js` | | | no picture | todo |
-| G2 | The stream is read with `fetch`, so the session key stays in a header | `event-worker.js` | | | no picture | todo |
+| G1 | One shared event stream per browser (SharedWorker, with a single-tab fallback) **Gap:** React loads the original `event-worker.js`; it must move into `console/` before removal. | `event-worker.js` | `console/src/console/host.ts` `loadEvents` | `TestNextConsoleBrowser` | no picture | built |
+| G2 | The stream is read with `fetch`, so the session key stays in a header **Gap:** same file as G1. | `event-worker.js` | `console/src/console/host.ts` `connect` | `TestNextConsoleBrowser` | no picture | built |
 | G3 | Every value shown arrives over the stream; nothing polls | all scripts | | | no picture | todo |
-| G4 | Connection states: connecting, live, reconnecting, resync after lost events | `live-stream.md`, `app.js` | | | | todo |
+| G4 | Connection states: connecting, live, reconnecting, resync after lost events **Gap:** only "live" and "signed out" are tested. | `live-stream.md`, `app.js` | `console/src/console/host.ts` `onStatus` | `TestNextConsoleBrowser` |  | built |
 | G5 | A live change is marked and announced to screen readers | `live-stream.md` | | | | todo |
 | G6 | Text from agents, plugins, models and the repository is shown as text, never as markup | all scripts | | | no picture | todo |
 | G7 | Hidden characters in untrusted text show as marks | `ai-panel.js` | | | | todo |
-| G8 | Works under the daemon's content security policy (same-origin files only) | `server.go` | | | no picture | todo |
+| G8 | Works under the daemon's content security policy (same-origin files only) | `server.go` | `console/vite.config.ts` | `TestNextConsoleBrowser` | no picture | built |
 | G9 | Light, dark and system appearance, set before first paint and remembered | `appearance.js` | | | | todo |
 | G10 | Page address (`#page`) selects the screen; back and forward work | `app.js` | | | | todo |
 | G11 | Keyboard use, focus moves to the new heading, labels on every control | each design note, "Accessibility" | | | | todo |
@@ -43,8 +43,8 @@ Status values: `todo`, `built` (code exists, evidence missing), `done` (all evid
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | C1 | Opening screen while the console connects | `index.html` `#connection` | | | | todo |
-| C2 | Accept a session from the launch link; keep it for this tab | `app.js` `acceptSession` | | | no picture | todo |
-| C3 | Remembered browser grant; resume a session without a new link | `app.js` `rememberGrant`, `resumeSession` | | | no picture | todo |
+| C2 | Accept a session from the launch link; keep it for this tab **Gap:** React reads a kept session but does not accept one from the launch link. | `app.js` `acceptSession` | `console/src/console/host.ts` `setup` |  | no picture | todo |
+| C3 | Remembered browser grant; resume a session without a new link | `app.js` `rememberGrant`, `resumeSession` | `console/src/console/host.ts` `resume` | `TestNextConsoleBrowser` | no picture | built |
 | C4 | Session renewal and expiry; an expired session returns to the opening screen | `app.js` `renewSession`, `expireSession` | | | | todo |
 | C5 | Reconnect help: prompt for Agent Commander, terminal command, both with copy | `#copy-prompt`, `#copy-command` | | | | todo |
 | C6 | Retry button | `#connection-retry` | | | | todo |
@@ -57,7 +57,7 @@ Status values: `todo`, `built` (code exists, evidence missing), `done` (all evid
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | S1 | Rail with every screen that carries over and counts on entries that need attention | `index.html` nav | | | | todo |
-| S2 | Repository and branch in the header | `app.js` `renderRepository` | | | | todo |
+| S2 | Repository and branch in the header | `app.js` `renderRepository` | `console/src/console/host.ts` `overview` | `TestNextConsoleBrowser` |  | built |
 | S3 | "Next" link to the item that needs attention | `#nav-next` | | | | todo |
 | S4 | Appearance menu | `#appearance` | | | | todo |
 | S5 | Refresh button | `#refresh` | | | | todo |
