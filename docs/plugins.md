@@ -31,73 +31,78 @@ code.
 
 What agentflow does guarantee, for every plugin:
 
-- It refuses to install or remove one from an agent session or a
-  non-interactive shell. See [Add, remove and approve plugins
-  yourself](#add-remove-and-approve-plugins-yourself) for what that does not stop.
+- It shows every permission and the content hash before it installs, to
+  whoever runs the command: you, or an AI agent working for you. See [Agent
+  sessions can add, remove and approve
+  plugins](#agent-sessions-can-add-remove-and-approve-plugins).
 - It never downloads anything. `plugin add` reads a local path.
-- It shows every permission before it installs, and always asks, whatever your
-  approval settings say.
+- It always takes two steps, whatever your approval settings say: first the
+  summary, then the install. The second step is tied to the files in the
+  summary.
 - It checks the installed files against their hash before every start. A changed
   copy never runs.
 - A plugin never sees a confirmation token. Its writes wait for you.
 - A plugin starts turned off.
 
-## Add, remove and approve plugins yourself
+## Agent sessions can add, remove and approve plugins
 
-Run `plugin add`, `plugin remove` and `plugin approve` in your own terminal.
-Installing a program plugin lets it run as you, removing a plugin can end a rule
-that denies operations, and approving lets a plugin's write run. Agentflow
-therefore does three things:
+An AI agent session, such as Claude Code or Codex, can build a plugin and
+install it without you. So can a script. Agentflow does not refuse `plugin add`,
+`plugin remove` or `plugin approve` from an agent session or a non-interactive
+shell, and its Claude Code hook does not block them.
 
-- The three commands refuse an agent session with `needs_person`: one that sets
-  `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `AGENTFLOW_CODEX_HOST_ACTIVE` or a `CODEX_`
-  variable other than `CODEX_HOME`. The command itself refuses, so this holds without
-  the hook too.
-- They refuse a non-interactive shell, with no terminal on standard
-  input, such as a script, a pipe or a CI job.
-- The Claude Code pre-bash hook blocks an agent from running them. See
-  [What the hook catches](#what-the-hook-catches). This rule also holds in
-  `--convention-only` mode, which switches off the rest of the never-list, because
-  plugins belong to you and not to a repository. Codex has no such hook.
+**What this means for you.** A program plugin that an agent installs and turns
+on runs as you, and you may not have read it. An agent can also remove a plugin
+whose rule denies operations, and approve a write a plugin asked for. If you
+want a person to decide, do not ask an agent to do these things, and read the
+audit log (`audit.log` in your agentflow home): every add, remove and approve is
+written there.
 
-The refusals say `run this in your own terminal`. There is no override flag or
-variable. `--yes` is accepted and ignored: the question is always asked.
+What still holds for every caller:
 
-### What the hook catches
+- **Two steps.** The first call shows the summary and changes nothing. Only a
+  second call applies it: your `y`, the `--yes` flag, or the `confirm_token` of
+  the tool. No approval setting skips the first step.
+- **The summary is always shown.** With `--yes` it is printed before the
+  change. A tool returns it with the token.
+- **The hash check.** The second step is tied to the files in the summary. If a
+  file changed, it fails and nothing is installed.
+- **A plugin starts turned off.** Turning it on is a separate change to your
+  personal settings, with its own review.
+- **Only a person turns on a plugin that adds an AI harness.** For the same
+  reason, `plugin add` from an agent session or a non-interactive shell refuses
+  (`needs_person`) a new version of a plugin that is already turned on, when
+  that version adds or changes a harness. See
+  [Harnesses](harnesses.md#only-a-person-turns-on-a-plugin-that-adds-a-harness).
 
-The hook reads the command line before it runs. It blocks `plugin add`, `remove`
-and `approve` when they name a plugin source or an ID, so `plugin add --help`
-runs. It finds `agentflow`:
+| Task | Command | Tool |
+| --- | --- | --- |
+| Install | `agentflow plugin add PATH [--yes]` | `agentflow_plugin_add` |
+| Remove | `agentflow plugin remove ID [--yes]` | `agentflow_plugin_remove` |
+| Approve a plugin's write | `agentflow plugin approve OP_ID [--decline] [--yes]` | `agentflow_plugin_approve` |
 
-- by name, by the path of a repository launcher or a cached build, through the
-  plugin's `bin/launch` launcher, and as `go run ./cmd/agentflow`;
-- in the command given to `sh -c`, `bash -c`, `bash -lc`, `zsh -c`, `eval`,
-  `script`, `expect -c`, `cmd /c` or `powershell -Command`;
-- behind a simple prefix, such as `env` (with assignments, `-i` or `-u NAME`),
-  `sudo`, `nohup`, `nice`, `time`, `setsid`, `xargs` or `timeout 30`.
+### Build a plugin from an agent session
 
-It does not find every form. For example, it misses:
+Ask the agent for the plugin you want. It follows these steps:
 
-- a prefix with an option that takes a separate value, such as `sudo -u me`,
-  `timeout -k 5 30` or `nice -n 5`;
-- a shell with such an option before `-c`, such as `bash -o pipefail -c`;
-- a command that another program starts, such as `watch`, `find -exec` or `ssh`;
-- a command that is built while it runs: a program named through a variable, a
-  line or here-document fed to a shell, or one written to a file and run from
-  there.
-
-A command that only mentions the words, such as a search or a commit message,
-runs as usual.
-
-These checks stop mistakes and ordinary automation. They are not a security
-boundary: a process that runs as you can still get around them on purpose, for
-example by clearing the variables and creating its own terminal, or by writing the
-files in your agentflow home directly.
+1. **Write the plugin.** A YAML file for rules ([Write a declarative
+   plugin](#write-a-declarative-plugin)), or a directory with a manifest and a
+   program ([Write a process plugin](#write-a-process-plugin)).
+2. **Build the program**, for a process plugin: for example
+   `go build -o my-plugin .`. Agentflow never builds or downloads anything.
+3. **Preview it.** `agentflow plugin add PATH` without `--yes`, or the first
+   call of `agentflow_plugin_add`, checks the manifest and shows the ID, hash,
+   program, extensions and permissions. Nothing is installed.
+4. **Install it.** `agentflow plugin add PATH --yes`, or the second tool call
+   with its `confirm_token`.
+5. **Turn it on.** `agentflow config set plugins.<id>.enabled=true`.
+6. **Check it.** `agentflow plugin list` shows its state once the console
+   (`agentflow ui`) is running.
 
 ## Add a plugin
 
 ```text
-agentflow plugin add PATH [--json]
+agentflow plugin add PATH [--yes] [--json]
 ```
 
 Run the plugin commands from inside a Git repository: agentflow opens it to read
@@ -116,8 +121,9 @@ The command reads the files once and shows:
 - for an upgrade of a plugin that is turned on, each harness the new version adds or
   changes, with its program: it is available at once, without a separate step.
 
-Type `y` to install. Neither `--yes` nor your approval settings skip this
-question: `plugin.install` asks even when your autonomy is `auto`.
+Type `y` to install, or pass `--yes` to install without the question. The
+summary is printed either way. Your approval settings do not skip it:
+`plugin.install` takes both steps even when your autonomy is `auto`.
 
 The confirmation is tied to the files you were shown. If a file changes between
 the preview and your answer, the install fails with `operation_changed`: run
@@ -200,8 +206,7 @@ with `FILES CHANGED` when the installed copy no longer matches its hash. Run
 
 `--json` adds the hash, the extensions, the permissions and each plugin's newest
 undelivered events (`dead_letters`, at most 20, without their payloads). AI clients can read
-the same list with the `agentflow_plugin_list` tool. No tool adds, removes or
-turns on a plugin: that is your decision, at your terminal.
+the same list with the `agentflow_plugin_list` tool.
 
 | State | Meaning |
 | --- | --- |
@@ -221,12 +226,13 @@ could not start or stopped.
 ## Remove a plugin
 
 ```text
-agentflow plugin remove ID [--json]
+agentflow plugin remove ID [--yes] [--json]
 ```
 
-[Run it yourself](#add-remove-and-approve-plugins-yourself): it always asks.
+It shows what it deletes, then asks. `--yes` skips the question, not the
+summary.
 
-After one confirmation, this deletes the plugin's entry, its installed copy, its
+After the confirmation, this deletes the plugin's entry, its installed copy, its
 data directory and the `plugins.<id>` block in your personal settings. Each folder
 is first moved aside, then deleted without following a link: a folder swapped for a
 link while it is removed never leads the removal outside it. The console
@@ -251,8 +257,8 @@ When a failure arrives and a route exists, the plugin's write waits for you. A
 plugin's writes never run on their own, even if your approval level is `auto`.
 
 4. Approve it: copy `agentflow plugin approve <operation ID>` from the Approvals
-   panel or the plugin's card, run it in your terminal and answer `y`. The console
-   then sends the notification once. See [Approve a plugin's
+   panel or the plugin's card, run it and answer `y`. The console then sends
+   the notification once. See [Approve a plugin's
    write](#approve-a-plugins-write).
 
 **`timeline-hints`** is a program. When an operation fails, it adds a one-line hint
@@ -283,7 +289,8 @@ before you install.
 
 A plugin cannot run `commit`, `push`, `pr`, `promote`, `delegate`, anything under
 `approval`, `policy`, `config`, `plugin` or `setup`, or any command it did not list.
-It cannot confirm its own write: under `auto`, a plugin's write still waits for you.
+It cannot confirm its own write: under `auto`, a plugin's write still waits for an
+approval from outside the plugin.
 
 ### Approve a plugin's write
 
@@ -293,6 +300,9 @@ run for a waiting write. Run it in the repository the plugin acted on:
 ```text
 agentflow plugin approve op_0123456789abcdef0123456789abcdef
 ```
+
+You can run it, and so can an agent session, with the command or the
+`agentflow_plugin_approve` tool. `--yes` skips the question, not the summary.
 
 It shows the plugin, the command, when the request expires and, in full, what the
 command will do: the same confirmation summary the command shows you when you run
