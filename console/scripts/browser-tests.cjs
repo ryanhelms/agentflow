@@ -19,6 +19,8 @@ function serve() {
   const server = http.createServer((req, res) => {
     const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html');
     const file = path.join(DIR, rel);
+    // a browser asks for this on its own; the daemon has none either, and it is not the console's request
+    if (rel === '/favicon.ico') { res.writeHead(204); res.end(); return; }
     if (!file.startsWith(DIR + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP });
     fs.createReadStream(file).pipe(res);
@@ -276,6 +278,7 @@ const SUITES = [
     const errs = [];
     p.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
     p.on('console', (m) => { if (m.type() === 'error') errs.push('CONSOLE ' + m.text()); });
+    p.on('response', (r) => { if (r.status() >= 400) errs.push('HTTP ' + r.status() + ' ' + r.url()); });
     p.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|ERR_|Failed to load resource/.test(m.text())) errs.push('CONSOLE ' + m.text().slice(0, 300)); });
     await p.goto(PAGE); await wait(1600);
     if (suite.name === 'tablet' || suite.name === 'phone') {
