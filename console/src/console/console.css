@@ -499,7 +499,7 @@
 .agentflow-ui .reach .cli code { white-space: nowrap; overflow-x: auto; min-width: 0; }
 .agentflow-ui .tbl.tokens td:nth-child(2) { max-width: 360px; }
 
-/* the embedded build is a preview next to the current console */
+/* the embedded build links to the current console until its screens have moved */
 .agentflow-ui .crumb a.pv { color: var(--warn); border-color: var(--warn); text-decoration: none; }
 .agentflow-ui .crumb a.pv:hover, .agentflow-ui .crumb a.pv:focus-visible { text-decoration: underline; }
 .agentflow-ui .status #stlive.wrn { color: var(--warn); }

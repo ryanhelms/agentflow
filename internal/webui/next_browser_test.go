@@ -12,9 +12,12 @@ import (
 )
 
 // Open the embedded React console in a browser, under the real handler and
-// its policy: it signs in with the grant the current console left in the
-// browser, shows the worktree's repository and branch, and draws an event
-// the stream delivers. testdata/next/next-test.js holds the checks.
+// its policy. A browser without a session is told to sign in. A launch link
+// for the overview, as a plain `agentflow ui` makes, is exchanged by the
+// current console, which then hands the tab to the React console: it shows
+// the worktree's repository and branch and draws an event the stream
+// delivers. Its link back opens the current console, which stays.
+// testdata/next/next-test.js holds the checks.
 func TestNextConsoleBrowser(t *testing.T) {
 	runBrowserFixture(t, "/w/first/next/", func(mux *http.ServeMux, origin string) {
 		s := testServer(t)
@@ -26,7 +29,7 @@ func TestNextConsoleBrowser(t *testing.T) {
 		worktree.Handle("/", handler)
 		// The page as the handler serves it, headers included, with the checks
 		// as its first script so they see every refusal of the policy.
-		worktree.HandleFunc("GET /next/{$}", func(w http.ResponseWriter, r *http.Request) {
+		withChecks := func(w http.ResponseWriter, r *http.Request) {
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, r)
 			for name, values := range rec.Header() {
@@ -36,7 +39,9 @@ func TestNextConsoleBrowser(t *testing.T) {
 			}
 			w.WriteHeader(rec.Code)
 			_, _ = io.WriteString(w, strings.Replace(rec.Body.String(), "<head>", `<head><script src="/fixture/checks.js"></script>`, 1))
-		})
+		}
+		worktree.HandleFunc("GET /next/{$}", withChecks)
+		worktree.HandleFunc("GET /{$}", withChecks)
 		checks, err := os.ReadFile("testdata/next/next-test.js")
 		if err != nil {
 			t.Fatal(err)
@@ -45,9 +50,9 @@ func TestNextConsoleBrowser(t *testing.T) {
 			w.Header().Set("Content-Type", "application/javascript")
 			_, _ = w.Write(checks)
 		})
-		// What the current console stores after an authorized launch.
-		mux.HandleFunc("POST /fixture/grant", func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = io.WriteString(w, grantToken(s.rememberKey, "browser/v1", time.Now().Add(rememberBrowserFor)))
+		// The one-time ticket of a launch link.
+		mux.HandleFunc("POST /fixture/ticket", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, mintLaunch(s.instanceKey, time.Now()))
 		})
 		// This server has no event runtime: a scripted stream stands in for
 		// it, with the overview of the worktree and then one commit.

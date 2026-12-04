@@ -200,7 +200,7 @@
     if (!byID("connection-options").hidden) {
       const ticket = await (await nativeFetch("/fixture/ticket", {method: "POST"})).text();
       const wanted = new URLSearchParams(location.search).get("screen") || "settings";
-      location.hash = new URLSearchParams({launch: ticket, screen: wanted}).toString();
+      location.hash = new URLSearchParams({launch: ticket, screen: wanted, console: "classic"}).toString();
       await wait(400);
     }
     await wait(50);

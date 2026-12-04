@@ -343,7 +343,7 @@ function setup(ctx: PartContext) {
       run({ dialog, arg }) {
         // With a real daemon the settings are still examples: a save would report a pull request that does not exist.
         if (dialog === 'save' && ctx.has('daemon') && ctx.use<DaemonApi>('daemon').store.get().real) {
-          notify('Saving is not connected in this preview. Use the current console to change settings.');
+          notify('Saving is not connected here yet. Use the current console to change settings.', { ms: 7000 });
           return;
         }
         put({ dialog: { id: dialog, arg }, palette: false });
