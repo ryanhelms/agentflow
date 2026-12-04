@@ -26,7 +26,7 @@ export function TopBar() {
       <div className="crumb">
         <span className="repo">{host.repository || 'repository'}</span>
         <span className="bt" data-tip={host.real ? 'The branch of this worktree' : 'Settings are read from this branch'}><Glyph name="branch" size={11} />{host.branch || (host.head ? 'detached at ' + host.head : 'no branch')}</span>
-        {host.real ? <a className="bt pv" id="preview" href="../" data-tip="The settings shown here are examples. Open the current console to change settings">Preview: example settings</a> : null}
+        {host.real ? <a className="bt pv" id="classic" href="../#overview" data-tip="The settings shown here are examples for now. Overview, Settings, Plugins, Harnesses, AI sessions, Configuration and Handoff are in the current console">Example settings. Open the current console</a> : null}
       </div>
       <button className="find" id="find" type="button" aria-label="Search settings and commands" onClick={() => con.palette({ open: true })}>
         <Glyph name="search" size={14} />
@@ -39,7 +39,7 @@ export function TopBar() {
         </button>
         <IconButton id="undo" icon="undo" label="Undo" tip={u ? 'Undo: ' + u.label : 'Nothing to undo'} hotkey={MOD + 'Z'} disabled={!u || ro} onClick={() => cfg.undo()} />
         <IconButton id="redo" icon="redo" label="Redo" tip={r ? 'Redo: ' + r.label : 'Nothing to redo'} hotkey={'⇧' + MOD + 'Z'} disabled={!r || ro} onClick={() => cfg.redo()} />
-        <Button id="save" variant="primary" size="sm" disabled={!ch} data-tip={host.real ? 'Saving is not connected in this preview' : !ch ? 'Nothing to save' : nb ? `${nb} check${nb > 1 ? 's' : ''} would refuse this save` : 'Review and save'} data-key={MOD + 'S'}
+        <Button id="save" variant="primary" size="sm" disabled={!ch} data-tip={host.real ? 'Saving is not connected here yet. Use the current console' : !ch ? 'Nothing to save' : nb ? `${nb} check${nb > 1 ? 's' : ''} would refuse this save` : 'Review and save'} data-key={MOD + 'S'}
           onClick={() => con.open({ dialog: 'save' })}>
           Save<Count n={ch} className="savec" />
         </Button>

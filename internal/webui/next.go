@@ -8,8 +8,9 @@ import (
 
 // The React console (console/ at the repository root), built by Vite into
 // next/ and committed, so building agentflow needs no Node. It is served
-// under <worktree>/next/, beside the current console, until every screen has
-// moved to it (docs/repository-console.md, "The new console").
+// under <worktree>/next/ and is the console's home: the current console
+// (static/) hands a launch for the overview over to it, and keeps every
+// screen that has not moved yet (docs/repository-console.md, "The new console").
 //
 // CI rebuilds next/ from console/ and fails when the two differ, so never
 // edit a file under next/ by hand: change console/ and run `make console`.

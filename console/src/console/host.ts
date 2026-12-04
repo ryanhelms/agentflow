@@ -1,6 +1,6 @@
 /**
- * The agentflow daemon, for real. The embedded build of the console is served by `agentflow ui`,
- * next to the current console, and this part is its only way to the daemon:
+ * The agentflow daemon, for real. The embedded build of the console is served by `agentflow ui`
+ * as the console's home, next to the current console, and this part is its only way to the daemon:
  *
  *   - the session: the same tab session and remembered browser grant as the current console;
  *   - `request`: one client for every `api/` address (GoF Facade), which renews an ended session once;
@@ -98,7 +98,7 @@ const NOTES: Record<string, string> = {
   unavailable: 'Live updates are not available for this worktree yet. The console keeps trying.',
   network: 'Cannot reach the local agentflow process. Check that agentflow ui is still running.',
 };
-const SIGN_IN = 'This browser is not signed in to the console. Open the current console with agentflow ui, then come back.';
+const SIGN_IN = 'This browser is not signed in to the console. Run agentflow ui in this worktree to open it.';
 
 function setup(ctx: PartContext): DaemonApi & { request<T>(path: string, body?: unknown): Promise<T> } {
   const { port } = ctx;

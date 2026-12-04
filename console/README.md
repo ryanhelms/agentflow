@@ -4,14 +4,19 @@ This folder holds the source of the new agentflow console. It is a React 18 and
 TypeScript application, built with Vite. The graph uses React Flow, and the look comes
 from the agentflow design system.
 
-`agentflow ui` serves it as a preview at `next/` under each worktree's console address,
-beside the current console. The current console stays the default until each of its
-screens has moved here. [Repository console](../docs/repository-console.md#the-new-console-preview)
-describes what a user sees.
+`agentflow ui` serves it at `next/` under each worktree's console address and opens it
+first. The current console (`internal/webui/static/`) keeps every screen that has not
+moved here yet, and each console links to the other.
+[Repository console](../docs/repository-console.md#the-new-console) describes what a user
+sees.
+
+The hand-over is one line in the current console (`connect` in
+`internal/webui/static/app.js`): after a launch link for the overview has given the tab a
+session, it opens `next/`. A launch for any other screen stays in the current console.
 
 ## What is real and what is an example
 
-| Part | In the preview served by `agentflow ui` |
+| Part | In the console served by `agentflow ui` |
 | --- | --- |
 | Sign-in | Real. It uses the session and the remembered browser grant of the current console. |
 | Repository name and branch | Real. They come from `api/state` and then from the event stream. |
