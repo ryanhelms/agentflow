@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { usePart, useSdk, useStore } from '../../sdk/core';
+import { useCatalog, usePart, useSdk, useStore } from '../../sdk/core';
 import type { ConfigApi } from '../../sdk/config';
 import type { DiagramApi } from '../../sdk/diagram';
 import { Glyph, TipLayer, Toasts, type UiApi } from '../../sdk/ui';
@@ -7,24 +7,13 @@ import { Button } from '@agentflow/design-components/atoms';
 import { ConsoleTemplate } from '../templates';
 import { BottomDock, RightDock } from '../organisms/Dock';
 import { ClassicPage } from '../organisms/ClassicPage';
-import { AiPage } from '../organisms/AiPage';
-import { ComponentsPage } from '../organisms/ComponentsPage';
 import { ConnectionScreen } from '../organisms/ConnectionScreen';
 import { Dialogs } from '../organisms/Dialogs';
-import { FilesPage } from '../organisms/FilesPage';
-import { FlowCanvas } from '../organisms/FlowCanvas';
-import { LiveAnnouncer, OverviewPage } from '../organisms/OverviewPage';
-import { PipelinePage } from '../organisms/PipelinePage';
-import { InstalledPlugins } from '../organisms/InstalledPlugins';
-// the demo keeps its example plugin manager and shows the daemon's plugins below it
-import { PluginsPage } from '../organisms/PluginsPage';
-import { HarnessesScreen } from '../organisms/HarnessesScreen';
+import { LiveAnnouncer } from '../organisms/OverviewPage';
 import { Rail } from '../organisms/Rail';
-import { SdkPage } from '../organisms/SdkPage';
 import { StatusBar } from '../organisms/StatusBar';
-import { SettingsPage } from '../organisms/SettingsPage';
 import { TopBar } from '../organisms/TopBar';
-import { EXAMPLES, VIEWS, type ConsoleApi, type Mode, type ViewItem } from '../part';
+import { HOME, type ConsoleApi, type Mode, type ScreenItem } from '../part';
 import type { HostApi } from '../host';
 
 const modeOf = (w: number): Mode => (w <= 720 ? 'phone' : w <= 1100 ? 'tablet' : 'desk');
@@ -33,15 +22,8 @@ const typingIn = (t: EventTarget | null) => {
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
 };
 
-const PAGES: Record<string, () => ReactNode> = {
-  ai: () => <AiPage />,
-  // Settings is a live worktree page.
-  settings: () => <SettingsPage />,
-  harnesses: () => <HarnessesScreen />,
-  overview: () => <OverviewPage />, flow: () => <FlowCanvas />, pipeline: () => <PipelinePage />, files: () => <FilesPage />, plugins: () => (EXAMPLES ? <><PluginsPage /><InstalledPlugins /></> : <InstalledPlugins />), sdk: () => <SdkPage />, components: () => <ComponentsPage />,
-};
 /** A page that is still in the classic console links there; every other page is its own organism. */
-const pageOf = (v: ViewItem): ReactNode => (v.classic ? <ClassicPage view={v} /> : PAGES[v.id]?.());
+const pageOf = (v: ScreenItem): ReactNode => (v.classic ? <ClassicPage view={v} /> : <v.Page />);
 
 /** The console: the template filled with organisms, plus the shortcuts, the screen size and the address. */
 export function ConsolePage() {
@@ -66,7 +48,7 @@ export function ConsolePage() {
       const address = location.hash;
       const name = address.slice(1).split('?')[0] ?? '';
       const v = name === 'providers' || name === 'autonomy' ? 'settings' : name;
-      if (VIEWS.some((x) => x.id === v) && v !== con.store.get().view) {
+      if (con.screens().some((x) => x.id === v) && v !== con.store.get().view) {
         con.go({ view: v });
         if (v === 'settings' && address !== '#settings') history.replaceState(null, '', address);
       }
@@ -120,9 +102,10 @@ export function ConsolePage() {
         return;
       }
       if (typing || mod || e.altKey || s.dialog || s.palette) return;
-      const view = (i: number) => () => { if (VIEWS[i]) con.go({ view: VIEWS[i].id }); };
+      const screens = con.screens();
+      const view = (i: number) => () => { const screen = screens[i]; if (screen) con.go({ view: screen.id }); };
       const map: Record<string, () => void> = {
-        ...Object.fromEntries(VIEWS.map((_, i) => [String(i + 1), view(i)])),
+        ...Object.fromEntries(screens.map((_, i) => [String(i + 1), view(i)])),
         f: () => { if (s.view === 'flow' && sdk.has('diagram')) sdk.use<DiagramApi>('diagram').fit(); },
         r: () => con.walk(),
         i: () => { if (s.right.open && s.right.tab === 'inspector') con.toggleDock({ side: 'right' }); else con.openDock({ side: 'right', tab: 'inspector' }); },
@@ -145,7 +128,12 @@ export function ConsolePage() {
   const pinned = (d: typeof cs.right) => d.open && d.pin && !cs.focus && cs.mode === 'desk';
   // The AI session's permission cards and side-by-side comparisons need the full page width.
   const aiPage = cs.view === 'ai';
-  const views = VIEWS.filter((v) => (v.id === 'plugins' ? sdk.has('plugins') : true));
+  // The pages are what the console.screen seam holds; the catalog redraws this when one is added or taken away.
+  useCatalog();
+  const views = con.screens().filter((v) => (v.id === 'plugins' ? sdk.has('plugins') : true));
+  // A page that was taken away while it was open gives way to the first page.
+  const gone = views.length > 0 && !views.some((v) => v.id === cs.view);
+  useEffect(() => { if (gone) con.go({ view: HOME }); }, [gone]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       <ConsoleTemplate

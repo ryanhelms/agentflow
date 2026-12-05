@@ -11,7 +11,7 @@ import { Code, Dialog, Flag, Glyph, IconButton, ListHead, SegSwitch, StepList, t
 import { cx } from '../../sdk/ui/cx';
 import { Button, Input } from '@agentflow/design-components/atoms';
 import { ChangeRow, KeyHint, Note } from '../molecules';
-import { VIEWS, type ConsoleApi } from '../part';
+import type { ConsoleApi } from '../part';
 import { RealSaveDialog } from './RealSaveDialog';
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -353,14 +353,14 @@ function Palette() {
     C('Save this panel layout', '', () => con.open({ dialog: 'layout' }));
     C('Keyboard shortcuts', '?', () => con.open({ dialog: 'help' }));
     C('Start the demo again', '', () => { cfg.reset(); con.select({}); });
-    VIEWS.forEach((v, i) => it.push({ g: 'Views', label: v.name, d: String(i + 1), run: () => con.go({ view: v.id }) }));
+    con.screens().forEach((v, i) => it.push({ g: 'Views', label: v.name, d: String(i + 1), run: () => con.go({ view: v.id }) }));
     STEPS.forEach((s) => it.push({ g: 'Steps', label: s.name, d: s.ev, run: () => { con.go({ view: 'flow' }); con.select({ kind: 'step', id: s.id }); } }));
     m.roles.forEach((r) => it.push({ g: 'Providers', label: r.name, d: m.provDef(r.id).name, kw: Object.values(r.prov).map((p) => p.name).join(' '), run: () => { con.go({ view: 'flow' }); con.select({ kind: 'role', id: r.id }); } }));
     m.branches().forEach((b) => it.push({ g: 'Branches', label: laneName(b), d: b.role, run: () => { con.go({ view: 'flow' }); con.select({ kind: 'branch', id: b.name }); } }));
     m.allFields().forEach((f) => it.push({ g: 'Settings', label: (f.ownName ? f.ownName + ': ' : '') + f.label, d: dot(f.p), kw: f.p + ' ' + (f.desc || ''), run: () => con.jump({ path: f.p }) }));
     if (!cs.ro) Object.entries(STRATS).forEach(([k, s]) => it.push({ g: 'Strategies', label: 'Use ' + s.name, d: 'agentflow release strategy ' + k, run: () => { cfg.setStrategy({ key: k }); con.go({ view: 'flow' }); } }));
     con.layouts().forEach((l) => it.push({ g: 'Layouts', label: 'Layout: ' + l.name, d: l.scope, run: () => con.applyLayout({ name: l.name }) }));
-    if (VIEWS.some((v) => v.id === 'sdk')) sdk.catalog.commands().filter((c) => c.cli).forEach((c) => it.push({ g: 'SDK commands', label: c.title, d: c.cli, kw: c.name + ' ' + c.owner, run: () => { con.put({ sdkTab: 'contracts' }); con.go({ view: 'sdk' }); } }));
+    if (con.screens().some((v) => v.id === 'sdk')) sdk.catalog.commands().filter((c) => c.cli).forEach((c) => it.push({ g: 'SDK commands', label: c.title, d: c.cli, kw: c.name + ' ' + c.owner, run: () => { con.put({ sdkTab: 'contracts' }); con.go({ view: 'sdk' }); } }));
     FILES.forEach((f) => it.push({ g: 'Files', label: f.path, d: f.desc, run: () => { con.put({ file: f.id }); con.go({ view: 'files' }); } }));
     return it;
   }, [cs.ro]); // eslint-disable-line react-hooks/exhaustive-deps

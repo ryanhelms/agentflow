@@ -15,7 +15,8 @@ import type { DaemonApi, DaemonState } from './daemon';
 import { connect as connectEvents, type EventsClient } from './events/stream';
 // The stream's worker, built as its own same-origin file (assets/event-worker.js).
 import workerUrl from './events/worker?worker&url';
-import { consoleTabs, settingsNavigationBlock } from './live/tabs';
+import { navigationBlock } from './navigation/guard';
+import { consoleTabs } from './navigation/tabs';
 
 /** The daemon's `bus.Event`, as the stream delivers it. */
 interface WireEvent {
@@ -328,13 +329,11 @@ function setup(ctx: PartContext) {
     credential: () => session, commander: () => commander, unauthorized: renew, request,
     send: (path, options) => fetch(new URL(path, base), options),
     navigate(event) {
-      const screen = typeof event.screen === 'string' ? event.screen : '';
-      const page = Object.hasOwn(SCREENS, screen) ? SCREENS[screen] : '';
+      const page = Object.hasOwn(SCREENS, event.screen) ? SCREENS[event.screen] : '';
       const roles = ['code_hosting', 'task_management', 'knowledge_base', 'devops.checks', 'devops.deployments', 'devops.releases', 'secops', 'notifications'];
-      if (!page || (event.role && (screen !== 'providers' || typeof event.role !== 'string' || !roles.includes(event.role)))) return null;
+      if (!page || (event.role && (event.screen !== 'providers' || !roles.includes(event.role)))) return null;
       let next: URL | undefined;
       if (event.target) {
-        if (typeof event.target !== 'string') return null;
         try { next = new URL(event.target); } catch { return null; }
         if (next.origin !== location.origin || next.username || next.password || next.search || !/^\/w\/[a-z0-9][a-z0-9-]{0,62}\/$/.test(next.pathname)) return null;
       }
@@ -342,7 +341,8 @@ function setup(ctx: PartContext) {
       epoch++;
       store.patch({ requests: [], ...(store.get().requests.length ? { commanderNote: 'Worker requests were cleared when this tab was asked to navigate. Use Resync to load them again.' } : {}) });
       if (!next && location.hash === `#${page}`) return { handled: true };
-      const blocked = settingsNavigationBlock(Boolean(next));
+      // A screen that would lose work says so through its navigation guard.
+      const blocked = navigationBlock(Boolean(next));
       if (blocked) return { blocked };
       return { handled: true, perform() {
         if (next) location.assign(next.href);

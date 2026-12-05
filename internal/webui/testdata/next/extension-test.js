@@ -32,6 +32,25 @@
     remove();
     await until(() => !byID("page-overview").textContent.includes("Deploys panel from a plugin"),"a panel taken out of the seam is still drawn");
     check(byID("approvals-panel") && byID("activity-panel"),"taking one panel away removed another");
+
+    // A page: registered in the console.screen seam, it gets a rail entry in its order, a count, a number key and an address; gone when taken away.
+    const rail = () => [...byID("rail").querySelectorAll("button[data-view]")].map(node => node.dataset.view);
+    const builtIn = rail().join();
+    const removeScreen = sdk.port("screens").contribute("console.screen","deploys",{id:"deploys",name:"Deploys",icon:"layers",order:25,
+      Page:() => "Deploys page from a plugin",useAttention:() => ({n:2,label:", 2 deploys wait"})});
+    await until(() => rail().includes("deploys"),"a registered page has no rail entry");
+    check(rail().join() === builtIn.replace("settings,plugins","settings,deploys,plugins"),"the registered page is not in its order on the rail: " + rail().join());
+    const entry = byID("rail").querySelector("button[data-view=deploys]");
+    check(entry.getAttribute("aria-label") === "Deploys, 2 deploys wait" && byID("deploys-nav-count").textContent === "2" && !byID("deploys-nav-count").hidden && entry.dataset.key === "3","the registered page's rail entry has no count, name or key");
+    entry.click();
+    await until(() => document.body.innerText.includes("Deploys page from a plugin") && location.hash === "#deploys" && entry.getAttribute("aria-current") === "page","the registered page did not open");
+    location.hash = "#overview";
+    await until(() => byID("rail").querySelector("button[data-view=overview]").getAttribute("aria-current") === "page","the address did not leave the registered page");
+    location.hash = "#deploys";
+    await until(() => entry.getAttribute("aria-current") === "page","the address does not open the registered page");
+    removeScreen();
+    await until(() => !rail().includes("deploys") && byID("rail").querySelector("button[data-view=overview]").getAttribute("aria-current") === "page","a page taken out of the seam stays, or the console did not go back to its first page");
+    check(rail().join() === builtIn && !document.body.innerText.includes("Deploys page from a plugin"),"taking one page away changed another");
   } catch (error) {
     result = error.stack || error.message;
   }

@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { usePart, useStore } from '../../sdk/core';
 import { Brand } from '../atoms';
 import type { HostApi } from '../host';
-import type { ConsoleApi, View } from '../part';
+import type { BuiltInView, ConsoleApi } from '../part';
 
 /** The screen `agentflow ui --screen NAME` opens for each page, and its name in a chat request. */
-const REOPEN: Record<View, [screen: string, name: string]> = {
+const REOPEN: Readonly<Record<BuiltInView, readonly [screen: string, name: string]>> = {
   overview: ['overview', 'repository overview'], settings: ['providers', 'settings'], plugins: ['plugins', 'plugins page'],
   harnesses: ['harnesses', 'harnesses page'], ai: ['ai', 'AI sessions page'],
   flow: ['configuration', 'configuration editor'], pipeline: ['configuration', 'configuration editor'], files: ['configuration', 'configuration editor'],
@@ -57,7 +57,8 @@ export function ConnectionScreen() {
   }, [hs.phase, hs.real, name]);
 
   if (!away) return null;
-  const [screen, what] = REOPEN[view];
+  // A page a plugin registered reopens on the overview: the classic console has no screen of that name.
+  const [screen, what] = Object.entries(REOPEN).find(([id]) => id === view)?.[1] ?? REOPEN.overview;
   return (
     <main id="connection" className="conn" aria-labelledby="connection-title">
       <div className="conn-brand"><Brand /></div>

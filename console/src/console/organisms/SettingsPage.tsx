@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { registerSettingsNavigationState } from '../live/tabs';
+import { addNavigationGuard, settingsGuard } from '../navigation/guard';
 import { usePart, useStore } from '../../sdk/core';
 import type { HostApi } from '../host';
 import { EXAMPLES, type ConsoleApi } from '../part';
@@ -53,7 +53,7 @@ function LiveSettingsPageBody() {
       completions: () => ({ branches: [latest.current.loaded?.branch, ...(latest.current.loaded?.completions?.branches || [])].filter(Boolean), files: (latest.current.loaded?.config?.files || []).map(item => item.path) }) });
     controller.current = made;
     // A navigation sent to this tab waits for a save, and does not leave the worktree with a draft the browser could not store.
-    const unregister = registerSettingsNavigationState(() => ({ saveInProgress: made.busy, hasUnsavedDrafts: !made.stored }));
+    const unregister = addNavigationGuard(settingsGuard(() => ({ saveInProgress: made.busy, hasUnsavedDrafts: !made.stored })));
     return () => { unregister(); controller.current = null; };
   }, [host]);
   useEffect(() => {
