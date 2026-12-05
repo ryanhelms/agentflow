@@ -22,7 +22,7 @@ kept current.
 | Overview: approvals, activity and timeline panels | Typed React components, each registered through the `console.overview.panel` seam (converted 2026-12-05; the ported controllers are deleted) |
 | Tab navigation | Typed receiver (`navigation/tabs.ts`) over the generated `TabsState` contract, called by the host part; converted 2026-12-05, the port is deleted |
 | Pages and rail entries | Each page is registered through the `console.screen` seam (`screens/part.tsx`) with its rail count; the rail, the page area, the number keys and the palette draw what the seam holds |
-| Settings | Port (`live/settings.ts`, `live/settings-widgets.ts`), mounted in React |
+| Settings | In conversion. Done: every answer of the daemon is read by the typed model (`screens/settings/model.ts`). Still ports: the controller (`live/settings.ts`) and the widget registry (`live/settings-widgets.ts`), mounted in React |
 | Plugins | Typed React components (`organisms/InstalledPlugins.tsx`) over a pure model (`screens/plugins/model.ts`); converted 2026-12-05, the ported controller is deleted |
 | Harnesses | Typed React components (`organisms/HarnessesScreen.tsx`) over a pure model (`screens/harnesses/model.ts`); its two requests are commands of the `harnesses` part; converted 2026-12-05, the ported controller is deleted |
 | AI sessions: panel, draft, report, delegate, compare, history | Port (`live/ai-*.ts`), mounted in React |

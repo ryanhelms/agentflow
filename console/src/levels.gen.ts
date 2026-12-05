@@ -527,6 +527,19 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/screens/settings/model.ts",
+   "names": [
+    "UNITS",
+    "UNIT_NAMES",
+    "SOURCE_NAMES",
+    "LAYER_NAMES",
+    "LAYER_FILES",
+    "APPLIES_TEXT",
+    "MODE_TEXT",
+    "SEVERITY_NAMES"
+   ]
+  },
+  {
    "file": "src/plugins/ciCost.tsx",
    "names": [
     "CostPanel"

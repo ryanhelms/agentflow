@@ -21,6 +21,8 @@
 //               cannot be read as a value yet)
 // Values are JSON values. Text is always set with textContent.
 
+// Durations and the widget a schema implies are typed, in screens/settings/model.ts.
+import { derive, durationShort, durationText, seconds, split, UNITS as units, UNIT_NAMES as unitNames } from "../screens/settings/model";
   const text = value => typeof value === "string" ? value : "";
   const list = value => Array.isArray(value) ? value : [];
   const record = value => value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
@@ -74,53 +76,6 @@
   }
 
   // Go durations ("90s", "5m", "1h30m") as seconds, or null.
-  const units = {ns: 1e-9, us: 1e-6, "µs": 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600};
-  function seconds(value) {
-    if (typeof value !== "string" || !value) return null;
-    let total = 0, rest = value;
-    const part = /^(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)/;
-    while (rest) {
-      const found = part.exec(rest);
-      if (!found) return null;
-      total += Number(found[1]) * units[found[2]];
-      rest = rest.slice(found[0].length);
-    }
-    return total;
-  }
-  // The largest unit that shows a duration as a whole number.
-  function split(total) {
-    for (const [unit, size] of [["h", 3600], ["m", 60]]) if (total >= size && total % size === 0) return {count: total / size, unit};
-    return {count: total, unit: "s"};
-  }
-  const unitNames = {s: ["second", "seconds"], m: ["minute", "minutes"], h: ["hour", "hours"]};
-  function durationText(value) {
-    const total = seconds(value);
-    if (total === null) return text(value);
-    const {count, unit} = split(total);
-    return count + " " + unitNames[unit][count === 1 ? 0 : 1];
-  }
-
-  // A duration as the picker writes it: "10m0s" is "10m", "1h30m0s" is "90m".
-  function durationShort(value) {
-    const total = seconds(value);
-    if (total === null || !Number.isInteger(total)) return text(value);
-    const {count, unit} = split(total);
-    return count + unit;
-  }
-
-  // The widget for a schema node that has no metadata of its own: a table
-  // cell, or a field of a provider definition.
-  function derive(schema) {
-    schema = record(schema) || {};
-    if (schema.type === "boolean") return "toggle";
-    if (schema.type === "integer") return "stepper";
-    if (schema.type === "string") return list(schema.enum).length ? "select" : "text";
-    if (schema.type === "array" && ["string", "integer"].includes(record(schema.items)?.type)) return "chips";
-    if (schema.type === "array" && record(schema.items)?.type === "object") return "list";
-    if (schema.type === "object" && record(schema.additional_properties)) return "kv-table";
-    return "readonly";
-  }
-
   function kindOf(field) {
     const wanted = text(record(field.meta)?.widget);
     return registry.has(wanted) ? wanted : derive(field.schema);
