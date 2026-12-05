@@ -1,3 +1,4 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full · the full stamp, critique and waivers are in console/src/console/console.css · v2.0.0 */
 /* The page itself, before React draws. The fonts are files in the build: the console never asks
    another host for anything. The two colours are the design system's --bg in dark and light. */
 @font-face {
@@ -28,6 +29,7 @@
 }
 :root[data-theme="light"] { color-scheme: light; --boot-bg: #fdfff8; }
 html { padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); }
-body { margin: 0; background: var(--boot-bg); overflow: hidden; font: 14px system-ui; }
+html, body { overflow-x: clip; }
+body { margin: 0; background: var(--boot-bg); overflow-y: clip; font: 14px system-ui; }
 [hidden] { display: none !important; }
 img { max-width: 100%; }

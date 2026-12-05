@@ -36,7 +36,7 @@ function randomHex(n: number): string {
   let out = '';
   const bytes = new Uint8Array(n);
   try { crypto.getRandomValues(bytes); } catch { for (let i = 0; i < n; i++) bytes[i] = Math.floor(Math.random() * 256); }
-  for (let i = 0; i < n; i++) out += HEX[bytes[i] >> 4] + HEX[bytes[i] & 15];
+  for (const b of bytes) out += HEX.charAt(b >> 4) + HEX.charAt(b & 15);
   return out;
 }
 
@@ -44,7 +44,7 @@ function randomHex(n: number): string {
 export function newId(now = Date.now()): string {
   const ms = now.toString(16).padStart(12, '0');
   const r = randomHex(10);
-  return `${ms.slice(0, 8)}-${ms.slice(8, 12)}-7${r.slice(0, 3)}-${HEX[8 + (parseInt(r[3], 16) & 3)]}${r.slice(4, 7)}-${r.slice(7, 19)}`;
+  return `${ms.slice(0, 8)}-${ms.slice(8, 12)}-7${r.slice(0, 3)}-${HEX[8 + (parseInt(r.charAt(3), 16) & 3)]}${r.slice(4, 7)}-${r.slice(7, 19)}`;
 }
 
 /** Operation IDs correlate a command with the events it causes (`op_` and 32 hex characters). */

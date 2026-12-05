@@ -10,9 +10,9 @@ import { stepFacts } from './walk';
 const pl = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const num = (s: string): number | null => {
   const m = s.match(/\b(\d+)\b/);
-  if (m) return +m[1];
+  if (m && m[1] !== undefined) return +m[1];
   const w: Record<string, number> = { none: 0, zero: 0, one: 1, two: 2, three: 3, four: 4 };
-  for (const k in w) if (new RegExp('\\b' + k + '\\b').test(s)) return w[k];
+  for (const [k, v] of Object.entries(w)) if (new RegExp('\\b' + k + '\\b').test(s)) return v;
   return null;
 };
 const go = (view: string): Call => ({ command: 'console.go', input: { view } });
@@ -50,7 +50,7 @@ export function configResponder(cfg: ConfigApi, ctx: () => { sel: Sel | null; vi
 
       if (/jira/.test(lc)) {
         if (m.prov('task_management') === 'jira') return [{ say: 'Tasks already use Jira.' }];
-        const d = TRANS.jira.def, evs = ['branch.created', 'pr.opened', 'pr.merged'];
+        const d = TRANS.jira?.def ?? {}, evs = ['branch.created', 'pr.opened', 'pr.merged'];
         const values: Record<string, unknown> = { 'task_management/settings/projects': ['PLAT'] };
         evs.forEach((e) => { values['@flow-map/defaults/' + e] = d[e]; });
         return [{ tool: 'agentflow_setup_providers --explain' }, { tool: 'agentflow_config validate --draft', ms: 360 },
@@ -84,13 +84,14 @@ export function configResponder(cfg: ConfigApi, ctx: () => { sel: Sel | null; vi
       }
 
       const sk = /trunk/.test(lc) ? 'trunk' : /github flow/.test(lc) ? 'github-flow' : /git ?flow/.test(lc) ? 'gitflow' : /train/.test(lc) ? 'release-train' : null;
-      if (sk) {
-        if (m.get('@releases/strategy') === sk) return [{ say: `The strategy is already ${STRATS[sk].name}.` }];
+      const strat = sk ? STRATS[sk] : undefined;
+      if (sk && strat) {
+        if (m.get('@releases/strategy') === sk) return [{ say: `The strategy is already ${strat.name}.` }];
         const nb = presetBranches(sk) || [], gone = m.branches().filter((b) => b.role !== 'work' && !nb.some((x) => x.name === b.name)).map((b) => b.name);
         const prot = presetProtected(sk) || [], lo = ((m.get('policy/protected_branches') || []) as string[]).some((x) => !prot.includes(x));
         return [{ tool: 'agentflow_release strategy --explain ' + sk },
-          { say: `${STRATS[sk].name}. ${STRATS[sk].desc} Work would merge into ${STRATS[sk].base}.${gone.length ? ` These branches leave the flow: ${gone.join(', ')}.` : ''} Rules on branches that stay are kept.${lo ? ' Fewer branches are protected, which loosens policy.' : ''}` },
-          { propose: { loose: lo, lines: [{ file: 'releases.yml', key: 'strategy', from: m.get('@releases/strategy'), to: sk }, { file: 'config.yml', key: 'worktree.base', from: m.get('worktree/base'), to: STRATS[sk].base }, { file: 'config.yml', key: 'policy.protected_branches', from: m.get('policy/protected_branches'), to: prot }],
+          { say: `${strat.name}. ${strat.desc} Work would merge into ${strat.base}.${gone.length ? ` These branches leave the flow: ${gone.join(', ')}.` : ''} Rules on branches that stay are kept.${lo ? ' Fewer branches are protected, which loosens policy.' : ''}` },
+          { propose: { loose: lo, lines: [{ file: 'releases.yml', key: 'strategy', from: m.get('@releases/strategy'), to: sk }, { file: 'config.yml', key: 'worktree.base', from: m.get('worktree/base'), to: strat.base }, { file: 'config.yml', key: 'policy.protected_branches', from: m.get('policy/protected_branches'), to: prot }],
             apply: [{ command: 'config.setStrategy', input: { key: sk } }], after: [go('flow'), sel(undefined)] } }];
       }
 
@@ -126,8 +127,8 @@ export function configResponder(cfg: ConfigApi, ctx: () => { sel: Sel | null; vi
       if (/\bsave\b|publish|open (a |the )?(draft )?(pr|pull request)/.test(lc)) {
         const n = m.changes().length;
         if (!n) return [{ say: 'The draft has no changes, so there is nothing to save.' }];
-        const bad = cfg.diags().filter((d) => d.lvl === 'bad');
-        if (bad.length) return [{ tool: 'agentflow_config validate --draft' }, { say: `I cannot save yet. ${pl(bad.length, 'check')} would refuse it. First: ${bad[0].msg} I pass through the same checks as you do.` }, { run: { command: 'console.openDock', input: { side: 'bottom', tab: 'checks' } } }];
+        const bad = cfg.diags().filter((d) => d.lvl === 'bad'), first = bad[0];
+        if (first) return [{ tool: 'agentflow_config validate --draft' }, { say: `I cannot save yet. ${pl(bad.length, 'check')} would refuse it. First: ${first.msg} I pass through the same checks as you do.` }, { run: { command: 'console.openDock', input: { side: 'bottom', tab: 'checks' } } }];
         return [{ tool: 'agentflow_config validate --draft' }, { say: `${pl(n, 'change')} pass validation. The review is open. You confirm it. I pass through the same checks as you do.` }, { run: { command: 'console.open', input: { dialog: 'save' } } }];
       }
 

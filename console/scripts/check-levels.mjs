@@ -39,7 +39,8 @@ function levelOf(f) {
 
 function resolveImport(from, spec) {
   if (!spec.startsWith('.')) return null;
-  const base = join(dirname(join(src, from)), spec);
+  // a Vite query such as `?worker&url` is not part of the file name
+  const base = join(dirname(join(src, from)), spec.replace(/\?.*$/, ''));
   for (const c of [base + '.ts', base + '.tsx', join(base, 'index.ts'), join(base, 'index.tsx'), base]) {
     if (existsSync(c) && statSync(c).isFile()) return relative(src, c);
   }

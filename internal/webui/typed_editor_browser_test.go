@@ -200,6 +200,14 @@ func openFixtureTab(t *testing.T, ctx context.Context, profile, fixture string) 
 			tab.close()
 			t.Fatalf("focus the fixture tab: %v", err)
 		}
+		// AGENTFLOW_TEST_CPU_SLOWDOWN=4 runs the page as on a CPU four times
+		// slower, to look for checks that depend on timing. Off by default.
+		if rate, _ := strconv.ParseFloat(os.Getenv("AGENTFLOW_TEST_CPU_SLOWDOWN"), 64); rate > 1 {
+			if err := tab.call("Emulation.setCPUThrottlingRate", map[string]any{"rate": rate}); err != nil {
+				tab.close()
+				t.Fatalf("slow the fixture tab down: %v", err)
+			}
+		}
 		if err := tab.call("Page.navigate", map[string]any{"url": fixture}); err != nil {
 			tab.close()
 			t.Fatalf("open the fixture: %v", err)

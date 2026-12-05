@@ -497,7 +497,8 @@ Agent Commander disconnected.
 
 Agentflow is moving its console to React. The new console is the console's home:
 a plain `agentflow ui` opens it. The current console keeps every screen that has not
-moved yet, and is one click away.
+moved yet, and is one click away. The new console includes the live Settings page,
+with Providers and Autonomy as groups of Settings, and the live Plugins and Harnesses pages.
 
 ### What opens where
 
@@ -510,8 +511,7 @@ moved yet, and is one click away.
 | Ask a chat to open Overview | The new console |
 | Open a saved address of the current console | The current console |
 
-To go from the new console to the current one, use **Example settings. Open the current
-console** in the top bar. To go back, choose **New console** in the current console's
+To go from the new console to the current one, use **Open the current console** in the top bar. To go back, choose **New console** in the current console's
 navigation. The new console's address is `next/` under the worktree's console address,
 for example `http://agentflow.localhost/w/agentflow/next/`.
 
@@ -525,11 +525,12 @@ A tab that is already open in the current console stays there when you run
 | Sign-in | The same session and remembered browser as the current console. |
 | Repository name and branch | Those of the worktree. |
 | Live events | Real. They arrive over the same event stream as in the current console. |
-| Settings, pipeline, files and plugins | Examples. They are not read from your repository yet. |
-| Save | Off. Change settings in the current console. |
+| AI sessions | Real. The page follows sessions, drafts, reports, delegations, compares, history and usage, and sends the reader's answers and cancellations. |
+| Flow and Files | Real. The diagram and file fields read repository configuration; changes use the current console's document, preview and publication endpoints. |
+| Pipeline | Examples. It is not read from your repository yet. |
+| Save | Repository-file changes are reviewed before publication. |
 
-Use the current console for Overview, Settings, Providers, Autonomy, Plugins, Harnesses,
-AI sessions, Configuration and Handoff until each has moved.
+Use the current console for Handoff until it has moved.
 
 The new console loads every file, fonts included, from the local daemon. It sends nothing
 to another host.

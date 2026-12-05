@@ -21,15 +21,55 @@ import { configResponder } from './brain';
 import { responderSeam } from '../sdk/assistant';
 import { BUILT_IN_PANELS } from './organisms/panels';
 
-export type View = 'flow' | 'pipeline' | 'files' | 'plugins' | 'sdk' | 'components';
-export const VIEWS: Array<{ id: View; name: string; icon: 'flow' | 'pipeline' | 'files' | 'plugin' | 'seam' | 'layers' }> = [
+/** The built-in pages. */
+export type BuiltInView = 'overview' | 'settings' | 'plugins' | 'harnesses' | 'ai' | 'flow' | 'pipeline' | 'files' | 'sdk' | 'components';
+/** The ID of a page: a built-in one, or one a plugin registered through the `console.screen` seam. */
+export type View = string;
+export interface ViewItem {
+  id: View;
+  /** Shown on desk screens only. */
+  desk?: boolean;
+  name: string;
+  icon: 'flow' | 'pipeline' | 'files' | 'plugin' | 'seam' | 'layers' | 'layout' | 'sliders' | 'term' | 'bolt';
+  /** The first page of the flow editor: the rail draws a rule before it. */
+  group?: boolean;
+  /** Not rebuilt here yet: the page links to this screen of the classic console (`../#<screen>`). */
+  classic?: string;
+}
+/**
+ * Two builds, two lists. The demo build (`vite build --mode demo`) is the flow editor on example
+ * data, with the example pages (SDK, Components, example plugins) that are hidden until they are
+ * real. The console `agentflow ui` serves has the screens that carry over from the classic
+ * console, the Overview first, and then the flow editor.
+ */
+export const EXAMPLES = import.meta.env.MODE === 'demo';
+const DEMO_VIEWS: [ViewItem, ...ViewItem[]] = [
   { id: 'flow', name: 'Flow', icon: 'flow' },
   { id: 'pipeline', name: 'Pipeline', icon: 'pipeline' },
   { id: 'files', name: 'Files', icon: 'files' },
   { id: 'plugins', name: 'Plugins', icon: 'plugin' },
-  { id: 'sdk', name: 'SDK', icon: 'seam' },
-  { id: 'components', name: 'Components', icon: 'layers' },
+  { id: 'sdk', name: 'SDK', icon: 'seam', desk: true },
+  { id: 'components', name: 'Components', icon: 'layers', desk: true },
+  // the screens of the real build, on example data
+  { id: 'overview', name: 'Overview', icon: 'layout', group: true },
+  { id: 'ai', name: 'AI sessions', icon: 'bolt' },
+  // Real Settings screen on example data.
+  { id: 'settings', name: 'Settings', icon: 'sliders' },
+  { id: 'harnesses', name: 'Harnesses', icon: 'term' },
 ];
+const REAL_VIEWS: [ViewItem, ...ViewItem[]] = [
+  { id: 'overview', name: 'Overview', icon: 'layout' },
+  { id: 'settings', name: 'Settings', icon: 'sliders' },
+  { id: 'plugins', name: 'Plugins', icon: 'plugin' },
+  { id: 'harnesses', name: 'Harnesses', icon: 'term' },
+  { id: 'ai', name: 'AI sessions', icon: 'bolt' },
+  { id: 'flow', name: 'Flow', icon: 'flow', group: true },
+  { id: 'pipeline', name: 'Pipeline', icon: 'pipeline' },
+  { id: 'files', name: 'Files', icon: 'files' },
+];
+export const VIEWS: [ViewItem, ...ViewItem[]] = EXAMPLES ? DEMO_VIEWS : REAL_VIEWS;
+/** The page a console opens on when the address names none. */
+export const HOME: View = VIEWS[0].id;
 export type Mode = 'desk' | 'tablet' | 'phone';
 export type Side = 'right' | 'bottom';
 
@@ -78,6 +118,23 @@ export interface PanelItem {
   Panel: ComponentType;
 }
 
+/** The count on a rail entry. With `label` the count is also said in words after the page's name. */
+export interface RailAttention { n: number; label?: string }
+
+/** A page of the console with its rail entry. Pages are added through the `console.screen` seam. */
+export interface ScreenItem extends ViewItem {
+  /** Rail entries are drawn in ascending order. The built-in ones use 10, 20, 30 and so on. */
+  order: number;
+  Page: ComponentType;
+  /** A React hook: what the rail entry counts, or null for no count. */
+  useAttention?: () => RailAttention | null;
+}
+
+export const screenSeam = seam<ScreenItem>('console.screen', {
+  title: 'Page of the console', seam: 'contribution', desc: 'Add a page with its rail entry, and optionally a count of what needs attention there.',
+  fields: { id: t.string, name: t.string, order: t.number }, example: { id: 'deploys', name: 'Deploys', order: 45 },
+});
+
 export const panelSeam = seam<PanelItem>('console.panel', {
   title: 'Bottom panel', seam: 'contribution', desc: 'Add a tab to the bottom panel of the console.',
   fields: { id: t.string, name: t.string, order: t.number }, example: { id: 'cost', name: 'CI cost', order: 80 },
@@ -103,7 +160,7 @@ const KEY = 'af.layouts';
 const readMine = (): Layout[] => { try { const l = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
 const writeMine = (l: Layout[]) => { try { localStorage.setItem(KEY, JSON.stringify(l)); } catch { /* private window: layouts last for this visit */ } };
 const clock = () => new Date().toTimeString().slice(0, 8);
-const isView = (v: string): v is View => VIEWS.some((x) => x.id === v);
+const builtIn = (v: string): boolean => VIEWS.some((x) => x.id === v);
 
 /** Diagram references and configuration selections are the same things under two names. */
 export const toRef = (s: Sel | null): NodeRef | null =>
@@ -114,9 +171,11 @@ const toSel = (r: { kind?: string; id?: string }): Sel | null =>
 function setup(ctx: PartContext) {
   const { port, sdk } = ctx;
   const cfg = ctx.use<ConfigApi>('config'), dg = ctx.use<DiagramApi>('diagram'), stream = ctx.use<StreamApi>('stream');
-  const start = (location.hash.slice(1) || 'flow');
+  // Providers and autonomy are addresses within Settings.
+  const initialHash = location.hash.slice(1).split('?')[0];
+  const start = initialHash === 'providers' || initialHash === 'autonomy' ? 'settings' : (initialHash || HOME);
   const store = createStore<ConsoleState>({
-    view: isView(start) ? start : 'flow', sel: null, mode: 'desk', ro: false, focus: false, layout: 'Edit',
+    view: builtIn(start) ? start : HOME, sel: null, mode: 'desk', ro: false, focus: false, layout: 'Edit',
     right: RIGHT, bottom: BOTTOM, last: 'right', dialog: null, palette: false, flash: null,
     shared: SHARED, mine: readMine(), cli: [], walk: null,
     file: 'config', yfile: 'config', ydiff: false, evf: 'all', plugTab: 'installed', sdkTab: 'parts',
@@ -154,6 +213,7 @@ function setup(ctx: PartContext) {
   /* Mediator: the diagram reports, the console decides what it means for the configuration */
   port.subscribe(selectionChanged, (e) => {
     const sel = toSel(e.payload);
+    if (sel) cfg.real()?.activate();
     const cur = s().sel;
     if (JSON.stringify(sel) === JSON.stringify(cur)) return;
     // jobs and files are not on the diagram: its selection reports never replace them
@@ -164,6 +224,7 @@ function setup(ctx: PartContext) {
   port.subscribe(nodeMoved, (e) => {
     const { lane } = e.payload;
     if (s().ro) return;
+    if (cfg.real()) { cfg.setBase({ name: lane, label: 'Merge work into ' + lane }); return; }
     if (cfg.setBase({ name: lane, label: 'Merge work into ' + lane })) notify(`Work now merges into ${lane}.`, { action: { label: 'Undo', command: 'config.undo' } });
   });
   port.subscribe(nodeRefused, (e) => {
@@ -219,6 +280,7 @@ function setup(ctx: PartContext) {
       return;
     }
     const st = STEPS[i];
+    if (!st) return;
     let shown = false;
     const show = () => {
       if (shown || !s().walk) return;
@@ -234,14 +296,15 @@ function setup(ctx: PartContext) {
 
   const api = ctx.commands({
     go: command<{ view: string }, boolean>({
-      title: 'Open a page of the console', fields: { view: t.enum(...VIEWS.map((v) => v.id)) },
+      title: 'Open a page of the console', fields: { view: t.string },
       run({ view }) {
-        if (!isView(view)) return false;
+        if (!builtIn(view) && !port.contributions(screenSeam).some((c) => c.item.id === view)) return false;
         if (s().mode !== 'desk' && s().view !== view) hideFloating(); // a floating sheet would cover the new page
         if (s().view === view) return true;
         if (view !== 'flow') stopWalk();
         put({ view });
-        try { if (location.hash.slice(1) !== view) history.replaceState(null, '', '#' + view); } catch { /* the frame may refuse */ }
+        // a new history entry, so back and forward move between pages
+        try { if (location.hash.slice(1) !== view) history.pushState(null, '', '#' + view); } catch { /* the frame may refuse */ }
         port.publish(viewChanged, { view });
         return true;
       },
@@ -341,8 +404,12 @@ function setup(ctx: PartContext) {
     open: command<{ dialog: string; arg?: unknown }, void>({
       title: 'Open a dialog', fields: { dialog: t.string, arg: t.opt(t.any) },
       run({ dialog, arg }) {
+        if (cfg.real() && (dialog === 'presets' || dialog === 'conflicts')) {
+          notify('Example presets and conflicts are not available for repository files.');
+          return;
+        }
         // With a real daemon the settings are still examples: a save would report a pull request that does not exist.
-        if (dialog === 'save' && ctx.has('daemon') && ctx.use<DaemonApi>('daemon').store.get().real) {
+        if (dialog === 'save' && ctx.has('daemon') && ctx.use<DaemonApi>('daemon').store.get().real && !Object.keys(cfg.real()?.store.get().drafts || {}).length) {
           notify('Saving is not connected here yet. Use the current console to change settings.', { ms: 7000 });
           return;
         }
@@ -383,6 +450,8 @@ function setup(ctx: PartContext) {
     /** Run any command on the bus, by name: fixes, notice actions and the palette use it. */
     run(name: string, input?: unknown): unknown { return port.request(name, input); },
     layouts(): Layout[] { return [...BUILT_IN, ...s().shared, ...s().mine]; },
+    /** The pages, in rail order. */
+    screens(): ScreenItem[] { return port.contributions(screenSeam).map((c) => c.item).sort((a, b) => a.order - b.order); },
     panels(): PanelItem[] { return port.contributions(panelSeam).map((c) => c.item).sort((a, b) => a.order - b.order); },
     stepOf,
   };
@@ -399,7 +468,7 @@ export const consolePart = definePart<ConsoleApi>({
   source: 'console',
   requires: ['ui', 'config', 'diagram', 'stream'],
   events: [viewChanged, layoutApplied],
-  seams: [panelSeam],
+  seams: [panelSeam, screenSeam],
   subscribes: ['diagram.selection.changed', 'diagram.node.moved', 'diagram.node.refused', 'diagram.pane.clicked', 'diagram.pulse.arrived'],
   setup,
 });

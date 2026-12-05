@@ -239,8 +239,57 @@ func (e *emulation) serve(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// screenshot returns a PNG of the whole page, not only the window.
-func (c *cdpConn) screenshot() ([]byte, error) {
+// region scrolls the first element that matches selector into view and returns where it sits in
+// the window, in CSS pixels. The console scrolls inside its shell, so page coordinates would miss it.
+func (c *cdpConn) region(selector string) (map[string]any, error) {
+	name, err := json.Marshal(selector)
+	if err != nil {
+		return nil, err
+	}
+	answer, err := c.ask("Runtime.evaluate", map[string]any{"returnByValue": true, "expression": `(() => { const node = document.querySelector(` + string(name) +
+		`); if (!node) return ""; node.scrollIntoView({block: "start"}); const box = node.getBoundingClientRect(); return JSON.stringify({x: Math.max(0, box.x), y: Math.max(0, box.y), width: box.width, height: Math.min(box.height, innerHeight - Math.max(0, box.y))}); })()`})
+	if err != nil {
+		return nil, err
+	}
+	var value struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(answer, &value); err != nil {
+		return nil, err
+	}
+	box := map[string]any{}
+	if value.Result.Value == "" {
+		return nil, fmt.Errorf("no element matches %q", selector)
+	}
+	if err := json.Unmarshal([]byte(value.Result.Value), &box); err != nil {
+		return nil, err
+	}
+	box["scale"] = 1
+	return box, nil
+}
+
+// screenshotOf returns a PNG of the element that matches selector, or of the whole page
+// (not only the window) without one.
+func (c *cdpConn) screenshotOf(selector string) ([]byte, error) {
+	if selector != "" {
+		clip, err := c.region(selector)
+		if err != nil {
+			return nil, err
+		}
+		shot, err := c.ask("Page.captureScreenshot", map[string]any{"format": "png", "clip": clip})
+		if err != nil {
+			return nil, err
+		}
+		var picture struct {
+			Data []byte `json:"data"`
+		}
+		if err := json.Unmarshal(shot, &picture); err != nil {
+			return nil, err
+		}
+		return picture.Data, nil
+	}
 	metrics, err := c.ask("Page.getLayoutMetrics", map[string]any{})
 	if err != nil {
 		return nil, err
@@ -271,6 +320,9 @@ func (c *cdpConn) screenshot() ([]byte, error) {
 // shot serves POST /fixture/shot?name=overview-dark-360. With
 // AGENTFLOW_TEST_SCREENSHOTS set to a folder it writes a picture of the page
 // there, for a person's design review; otherwise it does nothing.
+// With width and scheme it sets that viewport and colour scheme for the
+// picture only and clears them after; with clip (a CSS selector) the picture
+// shows that element alone. A run without the folder is not changed at all.
 func (e *emulation) shot(w http.ResponseWriter, r *http.Request) {
 	dir := os.Getenv("AGENTFLOW_TEST_SCREENSHOTS")
 	name := r.URL.Query().Get("name")
@@ -283,7 +335,21 @@ func (e *emulation) shot(w http.ResponseWriter, r *http.Request) {
 	case <-r.Context().Done():
 		return
 	}
-	picture, err := e.conn.screenshot()
+	query := r.URL.Query()
+	width, _ := strconv.Atoi(query.Get("width"))
+	if width > 0 && width <= 4000 {
+		err := e.conn.emulate(width, query.Get("scheme"), false)
+		if err == nil { // a tall window, so a whole panel fits in one picture
+			err = e.conn.call("Emulation.setDeviceMetricsOverride", map[string]any{"width": width, "height": 2400, "deviceScaleFactor": 1, "mobile": false})
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		defer func() { _ = e.conn.emulate(0, "", false) }()
+		time.Sleep(400 * time.Millisecond) // let the page lay out at the new width
+	}
+	picture, err := e.conn.screenshotOf(query.Get("clip"))
 	if err == nil {
 		err = os.WriteFile(filepath.Join(dir, name+".png"), picture, 0600)
 	}

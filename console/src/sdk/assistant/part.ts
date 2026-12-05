@@ -12,7 +12,7 @@
 import { command, createStore, definePart, event, seam, t, type PartContext } from '../core';
 
 export interface Harness { id: string; name: string; models: string[] }
-export const HARNESSES: Harness[] = [
+export const HARNESSES: [Harness, ...Harness[]] = [
   { id: 'claude-code', name: 'Claude Code', models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'] },
   { id: 'codex', name: 'Codex', models: ['default', 'fast'] },
   { id: 'gemini-cli', name: 'Gemini CLI', models: ['default', 'fast'] },

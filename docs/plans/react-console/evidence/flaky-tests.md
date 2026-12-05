@@ -1,0 +1,64 @@
+# Tests that fail sometimes without this branch
+
+Measured on 2026-12-05 on one Mac with Google Chrome. Each test ran alone, repeatedly,
+with `go test ./internal/webui/ -run '^<Test>$' -count=1`. "develop" is `origin/develop`
+at `402bbd5f`, in a separate worktree without any change of this branch. "branch" is
+`claude/project-thread-23nzph` at `58ecd4c7`.
+
+| Test | develop | branch | Failure text |
+| --- | --- | --- | --- |
+| `TestHarnessesBrowser` | 8 of 20 failed | 6 of 20 failed | `"Harness detection stopped" is folded away: Harness Claude Agent found: ready. Harness Codex CLI found: sign-in needed. Harness goose found: incompatible. and 1 more change. ...` |
+| `TestEventStreamBrowser` | 2 of 12 failed | 2 of 12 failed | `the per-tab stream did not deliver a snapshot` |
+| `TestNextEventStreamBrowser` | not on develop | 2 of 12 failed | `the per-tab stream did not deliver a snapshot` |
+
+What this shows:
+
+- `TestHarnessesBrowser` and `TestEventStreamBrowser` fail at about the same rate on
+  develop as on the branch, with the same text. The branch does not cause them.
+- `TestNextEventStreamBrowser` runs the same checks file as `TestEventStreamBrowser`
+  against the React console's copy of the stream reader, and fails at the same step
+  and rate. It has no run on develop to compare with.
+
+The branch does not change these tests or the code of the original console they cover
+(`internal/webui/static`). They are not fixed here.
+
+## A test of this branch that failed sometimes, now fixed
+
+`TestNextAIReport` failed 3 of 25 runs with `the request counter does not count a
+request`. The original test with the same checks (`TestAIPhase10Views/report`) failed 0
+of 25, so the branch caused it. The check counts requests that start after a time mark.
+In the React version the probe request was sent in the same clock instant as the mark
+(for example both at 504 ms), so it did not count as "after". The check now waits 5 ms
+after the mark before it sends the probe. After the fix: 0 failures in 30 runs.
+
+`TestNextHarnessesBrowser` failed 5 of 20 runs at `a24ec8a6` (before the Harnesses
+conversion) and 7 of 20 after it, with `"Harness detection stopped" is folded away:
+Harness Claude Agent found: ready. ...`. It is the race `TestHarnessesBrowser` has on
+develop (table above). The console writes an announcement one frame after it draws the
+cards. The test saw the cards, emptied the announcer and sent the next update, and the
+earlier announcement then landed in the emptied announcer. The React test now waits for
+that announcement before it empties the announcer. The original test is not changed.
+
+## A timing fault that CI found, now fixed
+
+CI failed on `3d70e295` in `TestNextTimelineBrowser` and `TestNextPluginsBrowser` with
+`a requested resync highlighted or announced values`. With the page slowed ten times
+(`AGENTFLOW_TEST_CPU_SLOWDOWN=10`, a new option of the browser test harness) the two tests
+failed 3 of 16 runs at `3d70e295` and 7 of 24 at `a24ec8a6`, which CI had passed. The
+Harnesses conversion did not cause it.
+
+Cause: Resync makes the page forget the stream's states and asks the hub for a fresh
+snapshot. The hub kept its stored states. The page then read the checkout and said hello
+to the hub again, and the hub answered with the stored states. When that answer came
+before the fresh snapshot, the page showed the old values and then took the fresh
+snapshot as a change. The hub now sends no stored states between a requested resync and
+the fresh snapshot, and the page drops stream messages queued before the hub confirmed
+the resync (`console/src/console/events/stream.ts`). After the fix: 0 of 24 slowed runs
+failed. The tests are not changed.
+
+## Seen once, cause not found
+
+`TestNextHarnessesBrowser` failed 1 of 180 runs after the Harnesses conversion with
+`Copy did not copy the fix command`. 160 further runs with a print of what the step saw
+all passed, so the cause is not known. It is open: the next failure should record the
+copied text, the announcement and the button label.

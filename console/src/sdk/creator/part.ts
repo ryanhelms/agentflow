@@ -34,7 +34,8 @@ export interface PluginRuntime { received: Received[]; sent: number }
 
 export interface CreatorState { draft: Draft; tried: string | null; published: string[] }
 
-export const TEMPLATES: Array<{ id: string; name: string; desc: string; draft: Draft }> = [
+type Template = { id: string; name: string; desc: string; draft: Draft };
+export const TEMPLATES: [Template, ...Template[]] = [
   { id: 'notifier', name: 'Notifier', desc: 'Listens to delivery events and announces its own.', draft: {
     id: 'deploy-notes', title: 'Deploy notes', desc: 'Writes a short note when a deploy finishes.', kind: 'code',
     events: [{ name: 'note.written', fields: 'env:string, text:string' }], listens: ['deploy.**'], lens: '', panel: true } },
@@ -53,12 +54,12 @@ const ID = /^[a-z][a-z0-9-]{1,38}$/;
 export function parseFields(s: string): { fields: Record<string, FieldSpec>; error: string | null } {
   const fields: Record<string, FieldSpec> = {};
   for (const raw of s.split(',').map((x) => x.trim()).filter(Boolean)) {
-    const m = /^([a-z][a-z0-9_]*)\s*:\s*([a-z]+)(\?)?$/.exec(raw);
-    if (!m) return { fields, error: `"${raw}" is not name:type.` };
-    const base = TYPES[m[2]];
-    if (!base) return { fields, error: `${m[2]} is not a type. Use string, number, boolean, list, map or any.` };
-    if (fields[m[1]]) return { fields, error: `${m[1]} appears twice.` };
-    fields[m[1]] = m[3] ? { ...base, required: false } : base;
+    const m = /^([a-z][a-z0-9_]*)\s*:\s*([a-z]+)(\?)?$/.exec(raw), name = m?.[1], type = m?.[2];
+    if (!m || name === undefined || type === undefined) return { fields, error: `"${raw}" is not name:type.` };
+    const base = TYPES[type];
+    if (!base) return { fields, error: `${type} is not a type. Use string, number, boolean, list, map or any.` };
+    if (fields[name]) return { fields, error: `${name} appears twice.` };
+    fields[name] = m[3] ? { ...base, required: false } : base;
   }
   return { fields, error: null };
 }
@@ -94,7 +95,7 @@ export function implementsOf(d: Draft): string[] {
 /** The generated TypeScript source, in the same shape as the example plugins. */
 export function sourceOf(d: Draft): string {
   const L: string[] = [];
-  const evName = (e: DraftEvent) => e.name.split('.').map((w, i) => (i ? w[0].toUpperCase() + w.slice(1) : w)).join('').replace(/-/g, '');
+  const evName = (e: DraftEvent) => e.name.split('.').map((w, i) => (i ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join('').replace(/-/g, '');
   L.push(`/** Plugin ${d.id}: ${d.desc || d.title} */`);
   L.push(`import { definePart, event, t } from '@agentflow/sdk';`);
   if (d.lens) L.push(`import { lensSeam } from '@agentflow/sdk-diagram';`);

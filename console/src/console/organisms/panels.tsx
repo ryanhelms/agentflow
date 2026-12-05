@@ -54,6 +54,7 @@ export function YamlPanel() {
   const ch = cfg.model().changes();
   const fs = FILES.filter((f) => !f.example);
   const f = fs.find((x) => x.id === yfile) || fs[0];
+  if (!f) return null;
   const cnt = (id: string) => ch.filter((c) => c.file.id === id).length;
   const draft = yamlLines(f.id, st.V, st.saved);
   return (

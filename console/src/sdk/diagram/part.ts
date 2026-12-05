@@ -63,8 +63,8 @@ function setup(ctx: PartContext) {
   const lenses = (): LensItem[] => port.contributions(lensSeam).map((c) => c.item);
   // a lens that leaves (its plugin was turned off) must not stay chosen
   const off = ctx.sdk.catalog.subscribe(() => {
-    const list = lenses();
-    if (list.length && !list.some((l) => l.id === store.get().lens)) store.patch({ lens: list[0].id });
+    const list = lenses(), first = list[0];
+    if (first && !list.some((l) => l.id === store.get().lens)) store.patch({ lens: first.id });
   });
   ctx.onStop(off);
 

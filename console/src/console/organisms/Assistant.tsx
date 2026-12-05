@@ -51,7 +51,7 @@ export function AssistantPanel() {
       <div className="hd">
         <div className="rowc">
           <OptionSelect small label="Harness" value={st.harness} options={as.harnesses().map((x) => ({ v: x.id, l: x.name }))} onChange={(v) => as.setHarness({ harness: v })} />
-          <OptionSelect small label="Model" value={st.model} options={h.models} onChange={(v) => as.setHarness({ harness: st.harness, model: v })} />
+          <OptionSelect small label="Model" value={st.model} options={h ? h.models : []} onChange={(v) => as.setHarness({ harness: st.harness, model: v })} />
         </div>
         <div className="ctx">Reads repository settings and your effective autonomy. Never your personal file.</div>
       </div>

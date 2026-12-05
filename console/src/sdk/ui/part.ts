@@ -24,23 +24,37 @@ export interface ToastItem {
   action?: ToastAction;
 }
 
+/** What the reader chose. `system` follows the operating system. */
+export type Appearance = 'system' | 'light' | 'dark';
+
 export interface UiState {
   toasts: ToastItem[];
   theme: Theme;
+  appearance: Appearance;
+}
+
+/** The classic console stores the choice under the same key, so both consoles agree. */
+const APPEARANCE_KEY = 'agentflow.appearance';
+const asAppearance = (v: unknown): Appearance => (v === 'light' || v === 'dark' ? v : 'system');
+function storedAppearance(): Appearance {
+  try { return asAppearance(localStorage.getItem(APPEARANCE_KEY)); } catch { return 'system'; }
 }
 
 export const themeChanged = event('ui.theme.changed', { theme: t.enum('dark', 'light') },
   { title: 'The theme changed', desc: 'Interface only. It stays in the browser.', visibility: 'private', delivery: 'transient', example: { theme: 'light' } });
 
 function systemTheme(): Theme {
+  try { return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; } catch { return 'dark'; }
+}
+/** The theme on the page: `public/assets/appearance.js` set it before the first paint. */
+function pageTheme(): Theme {
   const set = document.documentElement.dataset.theme;
-  if (set === 'dark' || set === 'light') return set;
-  try { return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; } catch { return 'dark'; }
+  return set === 'dark' || set === 'light' ? set : systemTheme();
 }
 
 function setup(ctx: PartContext) {
   const { port } = ctx;
-  const store = createStore<UiState>({ toasts: [], theme: systemTheme() });
+  const store = createStore<UiState>({ toasts: [], theme: pageTheme(), appearance: storedAppearance() });
   let seq = 0;
   const timers = new Map<number, ReturnType<typeof setTimeout>>();
 
@@ -56,13 +70,29 @@ function setup(ctx: PartContext) {
     port.publish(themeChanged, { theme });
   };
 
-  // the host page or the system may change the theme at any time
-  const watch = new MutationObserver(() => applyTheme(systemTheme()));
+  // the choice decides the theme; with `system` the operating system does
+  const paint = () => {
+    const mode = store.get().appearance;
+    const theme = mode === 'system' ? systemTheme() : mode;
+    if (document.documentElement.dataset.theme !== theme) document.documentElement.dataset.theme = theme;
+    applyTheme(theme);
+  };
+  const choose = (appearance: Appearance, remember = true) => {
+    if (store.get().appearance !== appearance) store.patch({ appearance });
+    if (remember) { try { localStorage.setItem(APPEARANCE_KEY, appearance); } catch { /* the choice still applies to this tab */ } }
+    paint();
+  };
+  paint();
+
+  // the host page may set the theme, the system may change, and another tab may choose
+  const watch = new MutationObserver(() => applyTheme(pageTheme()));
   watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   let media: MediaQueryList | null = null;
-  const onMedia = () => applyTheme(systemTheme());
-  try { media = window.matchMedia('(prefers-color-scheme: light)'); media.addEventListener('change', onMedia); } catch { media = null; }
-  ctx.onStop(() => { watch.disconnect(); media?.removeEventListener('change', onMedia); timers.forEach((tm) => clearTimeout(tm)); });
+  const onMedia = () => paint();
+  try { media = window.matchMedia('(prefers-color-scheme: dark)'); media.addEventListener('change', onMedia); } catch { media = null; }
+  const onStorage = (e: StorageEvent) => { if (e.key === APPEARANCE_KEY || e.key === null) choose(asAppearance(e.newValue), false); };
+  window.addEventListener('storage', onStorage);
+  ctx.onStop(() => { watch.disconnect(); media?.removeEventListener('change', onMedia); window.removeEventListener('storage', onStorage); timers.forEach((tm) => clearTimeout(tm)); });
 
   const api = ctx.commands({
     toast: command<{ text: string; tone?: Tone; ms?: number; action?: ToastAction }, number>({
@@ -78,16 +108,20 @@ function setup(ctx: PartContext) {
       },
     }),
     dismiss: command<{ id: number }, void>({ title: 'Close a notice', fields: { id: t.number }, run: ({ id }) => drop(id) }),
+    setAppearance: command<{ appearance: Appearance }, void>({
+      title: 'Choose light, dark or the system appearance', desc: 'Remembered in this browser, for this console and the classic one.',
+      fields: { appearance: t.enum('system', 'light', 'dark') },
+      run({ appearance }) { choose(appearance); },
+    }),
     setTheme: command<{ theme: Theme }, void>({
       title: 'Set light or dark', fields: { theme: t.enum('dark', 'light') },
-      run({ theme }) { document.documentElement.dataset.theme = theme; applyTheme(theme); },
+      run({ theme }) { choose(theme); },
     }),
     toggleTheme: command<void, Theme>({
       title: 'Switch light and dark',
       run() {
         const theme: Theme = store.get().theme === 'dark' ? 'light' : 'dark';
-        document.documentElement.dataset.theme = theme;
-        applyTheme(theme);
+        choose(theme);
         return theme;
       },
     }),
