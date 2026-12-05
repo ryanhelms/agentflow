@@ -1,6 +1,7 @@
 // @ts-nocheck
 // Port of the classic AI compare controller.
 import { scope } from "./ai-scope";
+import { compareForm, compareStates, runStates, testStates, testCodes, maxCompares, maxRuns, maxFiles, maxDiff, maxDiffRows, maxOutput, maxStat, size, diffRows, runView as runViewOf, unaskedRuns, unaskedText, stateView as compareView, cancellable, read as compareReaders } from "../screens/ai/compare-model";
 
 // The compare view on the AI sessions page (docs/design/ui/ai-compare.md).
 // It shows one part of the repository's "ai" state from the event stream:
@@ -21,182 +22,11 @@ import { scope } from "./ai-scope";
 // The helpers that clean text come from the AI sessions page (options.kit),
 // and the shared parts from the delegated-session view (ai-delegate.js).
 
-  const compareForm = /^aic_[0-9a-f]{16}$/;
-  // invalid: Agentflow refused the compare's record. Its state carries the ID and a code only, and no run.
-  const compareStates = ["creating", "running", "ended", "testing", "done", "failed", "cancelled", "invalid"];
-  const invalidCodes = {
-    record_changed: "Its record names a worktree, a branch or a harness that is not this compare's own.",
-    outside_worktree_root: "Its record names a worktree outside the folder where Agentflow puts this repository's compares, for example after your worktree folder setting changed. Set worktree.root back to what it was, or remove the worktrees and their branches yourself with git. Agentflow keeps them until you do."
-  };
-  const sessionStates = ["starting", "initializing", "creating", "running", "waiting", "cancelling", "ended"];
-  const runStates = [...sessionStates, "failed", "cancelled"];
-  const testStates = ["done", "testing", "not_run: needs_person", "not_run: no_test_command"];
-  const testCodes = {passed: ["Passed", "ok"], failed: ["Failed", "bad"], timeout: ["Timed out", "warn"], refused: ["Refused", "warn"], unknown: ["Unknown result", "neutral"]};
-  // Bounds on what the page draws. aicompare has its own: 4 runs, and 64 KiB
-  // of each diff and each test output in this state.
-  const maxCompares = 20, maxRuns = 8, maxFiles = 200, maxDiff = 70000, maxDiffRows = 6000, maxOutput = 70000, maxStat = 16384;
+  // The readers and the words are typed in screens/ai/compare-model.ts. The kit arguments are kept for the callers that pass them.
+  const runView = run => runViewOf(run);
+  const stateView = item => compareView(item);
+  const reader = () => compareReaders;
 
-  const size = n => n < 1024 ? n + (n === 1 ? " byte" : " bytes") : (n / 1024).toFixed(1) + " KiB";
-
-  // The rows of a unified diff, as git wrote it. op is what the row is:
-  // meta (a file's header lines), hunk (an @@ line), add, remove or same.
-  // The text keeps its first character, so "+" and "-" say what the colour
-  // repeats. rows.left is how many lines the page left out.
-  function diffRows(value, limit = maxDiffRows) {
-    const lines = value === "" ? [] : value.replace(/\n$/, "").split("\n");
-    const rows = [];
-    let inHunk = false;
-    for (const line of lines.slice(0, limit)) {
-      let op = "meta";
-      if (line.startsWith("diff --git ")) inHunk = false;
-      else if (line.startsWith("@@")) { inHunk = true; op = "hunk"; }
-      else if (inHunk) op = line.startsWith("+") ? "add" : line.startsWith("-") ? "remove" : line.startsWith("\\") ? "meta" : "same";
-      rows.push({op, text: line});
-    }
-    rows.left = Math.max(0, lines.length - limit);
-    return rows;
-  }
-
-  // One tag per run. A run is a session of its own.
-  function runView(run, k, shared) {
-    const failureText = shared.failureText;
-    const code = run.code ? " Reason code " + run.code + "." : "";
-    if (run.state === "failed") return {label: "Failed", tone: "bad", live: false, detail: "This run did not start. " + failureText(k, run.code, "this repository")};
-    if (run.state === "cancelled") return {label: "Cancelled", tone: "neutral", live: false, detail: "This run was cancelled."};
-    if (run.state === "unknown") return {label: "Unknown state", tone: "neutral", live: false, detail: "This console does not know this run state. Update Agentflow." + code};
-    const view = k.stateView({state: run.state, code: run.code});
-    // asks counts the run's waiting requests; a daemon that sends none says it with the state alone.
-    if (run.state === "waiting" || (view.live && run.asks > 0)) return {label: "Waiting for you", tone: "warn", live: true, detail: "The agent asked for permission and waits for an answer."};
-    // A run whose diff git refused has no diff: Agentflow ran no git command to read one. diff_code carries
-    // the refusal; code stays the session's end code. An older daemon sent the refusal as code.
-    const refusal = run.diffCode || (shared.gitFailure(run.code, "") ? run.code : "");
-    if (run.state === "ended" && refusal) return {label: "No diff kept", tone: "warn", live: false, detail: "The session ended, and Agentflow kept no diff. " + failureText(k, refusal, "this repository")};
-    return {label: view.label, tone: view.tone, live: view.live, detail: view.detail};
-  }
-
-  // The runs of a compare that kept no diff or did not end well. A compare with one never reads as a success.
-  const troubled = item => (item.runs || []).filter(run => run.view.label === "No diff kept" || run.view.tone === "bad").length;
-  const troubleText = n => n === 1 ? "1 run kept no diff or did not end well: its card says why." : n + " runs kept no diff or did not end well: their cards say why.";
-
-  // The runs whose harness made tool calls with its own tools that Agentflow's checks would not have allowed without asking.
-  // A compare with one never reads as a success either.
-  const unaskedRuns = item => (item.runs || []).filter(run => run.unasked > 0);
-  const unaskedText = runs => runs.length === 1 ? (runs[0].name || "1 run's harness") + " acted without asking Agentflow first." : "The harnesses of " + runs.length + " runs acted without asking Agentflow first.";
-
-  // One tag per compare. Its runs are read first.
-  function stateView(item, k, shared) {
-    const failureText = shared.failureText;
-    const code = item.code ? " Reason code " + item.code + "." : "";
-    switch (item.state) {
-    case "creating": return {label: "Creating", tone: "info", live: true, detail: "Agentflow is creating a worktree for each harness and starting the sessions."};
-    case "running": return {label: "Running", tone: "info", live: true, detail: "Each harness works on the same prompt in its own worktree. A run's diff appears when its session ends."};
-    case "ended": {
-      const short = troubled(item), acted = unaskedRuns(item);
-      return {label: "Runs ended", tone: short || acted.length ? "warn" : "ok", live: false, detail: "Every run has ended. Read the diffs side by side. Nothing was merged, and tests have not run." + (short ? " " + troubleText(short) : "") + (acted.length ? " " + unaskedText(acted) : "")};
-    }
-    case "testing": return {label: "Testing", tone: "info", live: true, detail: "Every run has ended, and the test command is running in each worktree in turn."};
-    case "done": {
-      const short = troubled(item), runs = item.runs || [], acted = unaskedRuns(item);
-      const without = acted.length ? " " + unaskedText(acted) : "";
-      const failed = runs.filter(run => run.test && run.test !== "passed").length, untested = runs.filter(run => !run.test).length;
-      const detail = "Every run has ended and the tests have run. Each run shows its result beside its diff. Nothing was merged.";
-      if (failed) return {label: "Tests failed", tone: "bad", live: false, detail: detail + " The tests did not pass in " + failed + " of " + runs.length + " runs." + (short ? " " + troubleText(short) : "") + without};
-      if (short || untested || acted.length) return {label: "Done", tone: "warn", live: false, detail: detail + (untested ? " " + untested + " of " + runs.length + " runs have no test result." : "") + (short ? " " + troubleText(short) : "") + without};
-      return {label: "Done", tone: "ok", live: false, detail};
-    }
-    case "failed": return {label: "Failed", tone: "bad", live: false, detail: "Agentflow could not create a worktree or start a session, so it started nothing more. " + (item.code ? failureText(k, item.code, "this repository") + " " : "") + "Nothing is undone: what was created is kept."};
-    case "cancelled": return {label: "Cancelled", tone: "neutral", live: false, detail: "The compare was cancelled. Its worktrees and branches are kept."};
-    // The code is always named: it is what the terminal prints for this compare too.
-    case "invalid": return {label: "Invalid record", tone: "bad", live: false, detail: "Agentflow refused this compare's record, so it shows no runs and will not cancel, test or discard it. "
-      + (invalidCodes[item.code] ? invalidCodes[item.code] + " " : "") + (item.code ? "Reason code " + item.code + "." : "The reason code cannot be shown.")};
-    default: return {label: "Unknown state", tone: "neutral", live: false, detail: "This console does not know this compare state. Update Agentflow." + code};
-    }
-  }
-  // Cancel stops the runs; tests run in a terminal and stop there.
-  const cancellable = item => item.state === "creating" || item.state === "running";
-
-  // The reader. It is defensive: unknown fields are ignored and missing ones
-  // read as empty, so the shape can grow. k is the kit of ai-panel.js.
-  function reader(k, shared) {
-    const {text, list, record, count, time, pick, shown, exact, plainCode, sessionForm} = k;
-
-    function run(raw) {
-      raw = record(raw);
-      const harness = shared.named(k, raw?.harness, 64);
-      if (!raw || !harness) return null;
-      const diff = text(raw.diff), output = text(raw.test_output), paths = list(raw.files).filter(path => typeof path === "string" && path !== "");
-      const rows = diffRows(diff.slice(0, maxDiff));
-      const item = {
-        harness, name: shared.named(k, raw.harness_name, 64) || harness, session: sessionForm.test(text(raw.session)) ? raw.session : "",
-        worktree: shown(raw.worktree, 1024), branch: shown(raw.branch, 256), state: pick(raw.state, runStates, "unknown"), code: plainCode.test(text(raw.code)) ? raw.code : "",
-        diffCode: plainCode.test(text(raw.diff_code)) ? raw.diff_code : "", asks: count(raw.asks),
-        // The tool calls the harness made with its own tools that Agentflow's checks would not have allowed without asking.
-        // They include commands and fetches, so the diff need not show them. Anything but a whole number above 0 reads as none.
-        unasked: count(raw.unasked),
-        files: paths.slice(0, maxFiles).map(path => exact(path, 1024)), moreFiles: Math.max(0, paths.length - maxFiles),
-        stat: text(raw.diffstat).slice(0, maxStat), rows, diffBytes: k.bytes(diff), shownBytes: k.bytes(rows.map(row => row.text).join("\n")),
-        added: rows.filter(row => row.op === "add").length, removed: rows.filter(row => row.op === "remove").length,
-        // cut: Agentflow shows less than the whole diff. clipped: this page shows less than it received.
-        cut: raw.cut === true, clipped: diff.length > maxDiff || rows.left > 0,
-        test: pick(raw.test_code, Object.keys(testCodes), raw.test_code ? "unknown" : ""),
-        // Test output is a tail, so the page keeps its end.
-        output: output.slice(-maxOutput), outputClipped: output.length > maxOutput
-      };
-      item.view = runView(item, k, shared);
-      // The requests this run waits on: the projection's count, and never none while the run says it waits.
-      item.waits = item.view.live ? Math.max(item.asks, item.state === "waiting" ? 1 : 0) : 0;
-      // Why the run has no list of changed files: "" when Agentflow listed them (an empty list then means no change),
-      // "git" when git refused the listing, "start" when the run did not start, "unread" when Agentflow says only
-      // that it did not list them. files_listed says it; an older daemon sends none, and the reason is read from the codes.
-      const refused = item.view.label === "No diff kept";
-      if (paths.length) item.unlisted = "";
-      else if (typeof raw.files_listed === "boolean") item.unlisted = raw.files_listed ? "" : refused ? "git" : item.state === "failed" ? "start" : "unread";
-      else item.unlisted = item.state === "failed" ? "start" : refused ? "git" : "";
-      return item;
-    }
-
-    function compare(raw) {
-      raw = record(raw);
-      const id = text(raw?.id);
-      if (!raw || !compareForm.test(id)) return null;
-      const runs = [], seen = new Set();
-      for (const entry of list(raw.runs)) {
-        const next = run(entry);
-        if (next && !seen.has(next.harness) && runs.length < maxRuns) { seen.add(next.harness); runs.push(next); }
-      }
-      const item = {
-        id, base: shown(raw.base, 64), branch: shown(raw.branch, 256),
-        state: pick(raw.state, compareStates, "unknown"), code: plainCode.test(text(raw.code)) ? raw.code : "",
-        startedBy: pick(raw.started_by, ["person", "agent"]), created: time(raw.created_at), ended: time(raw.ended_at),
-        tests: pick(raw.tests, testStates, ""), runs, moreRuns: Math.max(0, list(raw.runs).length - runs.length)
-      };
-      item.view = stateView(item, k, shared);
-      item.waiting = item.view.live ? runs.filter(entry => entry.waits > 0).length : 0;
-      item.acted = unaskedRuns(item).length;
-      return item;
-    }
-
-    // The part of AIState this view shows. offers says whether the daemon
-    // sends compares at all: an older one does not.
-    function state(raw) {
-      raw = record(raw);
-      if (!raw) return null;
-      // The console sends its newest compares and, after them, every invalid record. An invalid record does not
-      // count toward the newest ones, so a full list never hides it; the page keeps at most as many of each.
-      const items = [], seen = new Set();
-      let valid = 0, invalid = 0;
-      for (const entry of list(raw.compares)) {
-        const next = compare(entry);
-        if (!next || seen.has(next.id)) continue;
-        if (next.state === "invalid" ? invalid >= maxCompares : valid >= maxCompares) continue;
-        if (next.state === "invalid") invalid++; else valid++;
-        seen.add(next.id);
-        items.push(next);
-      }
-      return {items, offers: Array.isArray(raw.compares), full: valid >= maxCompares};
-    }
-    return {state, compare, run};
-  }
 
   // options: those of AgentflowAI.createAI ({root, announce, request,
   // settingsRoute, copy}) and kit, the helpers of ai-panel.js. root holds

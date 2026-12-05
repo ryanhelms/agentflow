@@ -1,6 +1,7 @@
 // @ts-nocheck
 // Port of the classic AI history controller.
 import { scope } from "./ai-scope";
+import { kinds, kindNames, kindFilters, draftNames, usageNames, maxEntries, pageSize, maxRows, maxCosts, maxFind, span, money, unresumable, read as historyReaders } from "../screens/ai/history-model";
 
 // The History and Usage views on the AI sessions page
 // (docs/design/ui/ai-history.md). They show two parts of the repository's
@@ -24,119 +25,8 @@ import { scope } from "./ai-scope";
 // The helpers that clean text come from the AI sessions page (options.kit),
 // and the shared parts from the delegated-session view (ai-delegate.js).
 
-  const kinds = ["", "draft", "delegate", "compare"];
-  const kindNames = {"": "Session", draft: "Draft", delegate: "Delegated session", compare: "Compare run", unknown: "Session of an unknown kind"};
-  const kindFilters = [["", "All kinds"], ["run", "Sessions"], ["draft", "Drafts"], ["delegate", "Delegated sessions"], ["compare", "Compare runs"]];
-  const draftNames = {commit: "Commit message", pr: "PR title and body", ticket: "Ticket", ac: "Acceptance-criteria check", reply: "Review replies", standup: "Standup summary", eod: "End-of-day notes", ci: "CI triage", review: "Second opinion"};
-  const usageNames = {run: "Session", resume: "Resumed session", review: "Second opinion", delegate: "Delegated session", compare: "Compare run"};
-  const currencyForm = /^[A-Z]{3}$/;
-  // Bounds on what the page draws. Retention keeps 50 ended sessions and 20 drafts by default.
-  const maxEntries = 500, pageSize = 12, maxRows = 200, maxCosts = 8, maxFind = 256;
-
-  // "2 h 05 min", "3 min 12 s", "45 s": how long something ran.
-  function span(ms) {
-    if (!(ms > 0)) return "0 s";
-    const total = Math.round(ms / 1000);
-    if (total < 1) return "under 1 s";
-    const hours = Math.floor(total / 3600), minutes = Math.floor(total % 3600 / 60), seconds = total % 60;
-    if (hours) return hours + " h " + String(minutes).padStart(2, "0") + " min";
-    return minutes ? minutes + " min " + String(seconds).padStart(2, "0") + " s" : seconds + " s";
-  }
-  // A reported cost, as "1.24 USD". A small one keeps four places.
-  function money(amount, currency) {
-    const places = amount > 0 && amount < 0.01 ? 4 : 2;
-    return amount.toLocaleString("en-US", {minimumFractionDigits: places, maximumFractionDigits: places}) + " " + currency;
-  }
-  // A cost or a time beyond these is not a figure the page can show in a line: the cost reads as none, the time stops at the cap.
-  const maxAmount = 1e9, maxDuration = 100000 * 3600000;
-  const amountOf = value => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= maxAmount ? value : -1;
-
-  // The readers. They are defensive: unknown fields are ignored and missing
-  // ones read as empty, so the shapes can grow. k is the kit of ai-panel.js.
-  function reader(k, shared) {
-    const {text, list, record, count, time, pick, shown, plainCode, sessionForm} = k;
-    const session = value => sessionForm.test(text(value)) ? value : "";
-
-    function entry(raw) {
-      raw = record(raw);
-      const id = session(raw?.session);
-      if (!raw || !id) return null;
-      const kind = raw.kind === undefined ? "" : pick(raw.kind, kinds, "unknown");
-      const feature = plainCode.test(text(raw.feature)) ? raw.feature : "";
-      const harness = shared.named(k, raw.harness, 64), code = plainCode.test(text(raw.code)) ? raw.code : "";
-      const created = time(raw.created_at), ended = time(raw.ended_at);
-      const item = {
-        id, kind, feature, harness, name: shared.named(k, raw.harness_name, 64) || harness || "Harness", branch: shown(raw.branch, 256), code,
-        startedBy: pick(raw.started_by, ["person", "agent"]), created, ended, ran: created && ended > created ? ended - created : 0,
-        // The projection sends the first 200 bytes; the page bounds it again.
-        prompt: text(raw.prompt).slice(0, 800), changed: count(raw.changed_files),
-        resumes: session(raw.resumes), resumedBy: session(raw.resumed_by), transcript: raw.transcript === true,
-        // Only an ai run session can be resumed, whatever the record says.
-        resumable: raw.resumable === true && kind === ""
-      };
-      item.title = kind === "draft" ? (draftNames[feature] ? draftNames[feature] + " draft" : "Draft") : kindNames[kind];
-      item.view = k.stateView({state: "ended", code});
-      item.line = shown(item.prompt, 140);
-      // What Find looks at, in lower case.
-      item.words = [id, item.title, harness, item.name, item.branch, shown(item.prompt, 800), code].join("\n").toLowerCase();
-      return item;
-    }
-
-    // The part of AIState the History view shows. offers says whether the
-    // daemon sends a history at all: an older one does not.
-    function state(raw) {
-      raw = record(raw);
-      if (!raw) return null;
-      const items = [], seen = new Set();
-      for (const each of list(raw.history)) {
-        const next = entry(each);
-        if (next && !seen.has(next.id) && items.length < maxEntries) { seen.add(next.id); items.push(next); }
-      }
-      return {items, offers: Array.isArray(raw.history), left: Math.max(0, list(raw.history).length - maxEntries)};
-    }
-
-    function cost(raw) {
-      raw = record(raw);
-      const amount = amountOf(raw?.amount);
-      if (!raw || amount < 0 || !currencyForm.test(text(raw.currency))) return null;
-      return {currency: raw.currency, amount, sessions: count(raw.sessions)};
-    }
-    function row(raw) {
-      raw = record(raw);
-      const feature = plainCode.test(text(raw?.feature)) ? raw.feature : "", harness = shared.named(k, raw?.harness, 64);
-      if (!raw || !feature || !harness) return null;
-      const costs = [], seen = new Set();
-      for (const each of list(raw.cost)) {
-        const next = cost(each);
-        if (next && !seen.has(next.currency) && costs.length < maxCosts) { seen.add(next.currency); costs.push(next); }
-      }
-      return {
-        feature, label: usageNames[feature] || (draftNames[feature] ? draftNames[feature] + " draft" : ""), harness, name: shared.named(k, raw.harness_name, 64) || harness,
-        sessions: count(raw.sessions), failed: count(raw.failed), duration: Math.min(count(raw.duration_ms), maxDuration), costs
-      };
-    }
-    // AIState.Usage. offers says whether the daemon sends it at all.
-    function usage(raw) {
-      raw = record(raw);
-      if (!raw) return null;
-      const from = record(raw.usage), rows = [], seen = new Set();
-      for (const each of list(from?.rows)) {
-        const next = row(each);
-        if (next && !seen.has(next.feature + "\n" + next.harness) && rows.length < maxRows) { seen.add(next.feature + "\n" + next.harness); rows.push(next); }
-      }
-      return {offers: Boolean(from), since: time(from?.since), sessions: count(from?.sessions), rows, left: Math.max(0, list(from?.rows).length - rows.length)};
-    }
-    return {state, entry, usage, row};
-  }
-
-  // Why a kept session cannot be continued, from its record alone.
-  function unresumable(item) {
-    if (item.kind === "draft") return "A draft cannot be resumed. Request a new draft instead.";
-    if (item.kind === "delegate") return "A delegated session cannot be resumed.";
-    if (item.kind === "compare") return "A compare run cannot be resumed.";
-    if (item.kind === "unknown") return "This console does not know this kind of session, so it offers no command for it. Update Agentflow.";
-    return "Agentflow kept no harness session ID for this session, so the harness cannot reload its conversation.";
-  }
+  // The readers and the words are typed in screens/ai/history-model.ts.
+  const reader = () => historyReaders;
 
   // options: those of AgentflowAI.createAI ({root, announce, settingsRoute,
   // copy}), kit (the helpers of ai-panel.js) and drafts (the draft view, to
