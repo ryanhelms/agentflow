@@ -43,13 +43,16 @@ function LiveAiPage() {
     controller.current?.usage.show(hs.live.ai);
     seen.current = hs.live.ai;
   }, [hs.live.ai]);
+  // Told only when one of the four facts changes: a redraw for the same facts
+  // would read the Send button's place again and make it wait again.
+  const streamState = hs.stream.state, offline = OFFLINE_NOTES[hs.stream.reason || ''] || '', present = !!hs.live.ai;
   useEffect(() => {
-    const state = { state: hs.stream.state, offline: OFFLINE_NOTES[hs.stream.reason || ''] || '', ready: hs.ready, present: !!hs.live.ai };
+    const state = { state: streamState, offline, ready: hs.ready, present };
     controller.current?.status(state);
     controller.current?.drafts.status(state);
     controller.current?.delegations.status(state);
     controller.current?.compares.status(state);
-  }, [hs.stream, hs.ready, hs.live.ai]);
+  }, [streamState, offline, hs.ready, present]);
   useEffect(() => {
     controller.current?.tick();
     controller.current?.drafts.tick();

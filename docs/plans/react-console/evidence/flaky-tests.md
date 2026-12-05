@@ -56,7 +56,30 @@ the fresh snapshot, and the page drops stream messages queued before the hub con
 the resync (`console/src/console/events/stream.ts`). After the fix: 0 of 24 slowed runs
 failed. The tests are not changed.
 
+## A layout fault the AI draft test found, now fixed
+
+`TestNextAIFullDraft` failed with `Send answered before the reader could read`: 5 of 15
+runs in the working tree and 3 of 15 on a clean copy of `c338bb6f`. The original test
+(`TestAIDraftBrowser`) failed 0 of 30 runs on `origin/develop` (`402bbd5f`), so this
+branch caused it.
+
+Cause: the test makes the window 360 pixels wide and back, then clicks Send at once. The
+React shell chose its phone layout in a script that ran on the `resize` event, which the
+browser sends later than the new width. For a moment the wide window still had the phone
+layout, the Send button stood 16 pixels away from where the page had last seen it, and
+the page answered "The button just moved" instead of "The button just appeared". The
+original console chooses its layout in CSS media queries, which follow the window at
+once. The shell's phone and tablet rules are now media queries too
+(`console/src/console/console.css`). `[data-mode]` stays on `.app` for the components.
+After the fix: 0 of 120 runs failed with that message. The test is not changed.
+
 ## Seen once, cause not found
+
+`TestNextAIFullDraft` failed 1 of 150 runs after that fix with
+`the new draft was not announced` (the announcement of a draft that the page sent). The
+announcer text was not recorded. It is open: it is not yet known whether the original
+test fails the same way on `origin/develop`.
+
 
 `TestNextHarnessesBrowser` failed 1 of 180 runs after the Harnesses conversion with
 `Copy did not copy the fix command`. 160 further runs with a print of what the step saw
