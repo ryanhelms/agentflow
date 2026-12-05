@@ -1,6 +1,9 @@
 /**
  * The console's event stream (ADR event-driven-platform, "SSE wire format"), ported from the
  * original console's `event-worker.js` with the same behaviour.
+ * One difference: after a tab asks for a resync, the hub does not send the states it stored
+ * before to a tab that says hello, and the tab drops what was queued before the hub confirmed.
+ * The page forgot those states; showing them again made the fresh snapshot look like a change.
  *
  * A browser holds one stream per console origin. This code runs in two places:
  *   - in a SharedWorker (`worker.ts`), where the hub owns the stream and every tab is a port;
@@ -180,6 +183,9 @@ export function createHub() {
   let status: StreamStatus = { state: 'idle', reason: '' };
   let controller: AbortController | null = null, running = '', failures = 0, denied = 0, delay = firstDelay, retry = firstDelay;
   let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
+  // A tab asked for a resync and the fresh snapshot has not arrived: the stored states are the
+  // ones that tab forgot, so a tab that says hello meanwhile is not sent them.
+  let stale = false;
 
   function send(port: Port, message: HubMessage) {
     try { port.postMessage(message); } catch { /* The tab is gone. */ }
@@ -249,6 +255,7 @@ export function createHub() {
       failures = 0;
       denied = 0;
       delay = retry;
+      stale = false;
       broadcast({ type: 'snapshot', cursor: store.cursor, states: store.list() });
       setStatus('live');
     } else {
@@ -335,7 +342,7 @@ export function createHub() {
     const tab = typeof message.tab === 'string' && tabForm.test(message.tab) ? message.tab : '';
     ports.set(port, { endpoint, credential: typeof message.credential === 'string' ? message.credential : '', topics: wanted.slice(0, maxTopics), tab });
     send(port, { type: 'status', status });
-    if (store.ready) send(port, { type: 'snapshot', cursor: store.cursor, states: store.list() });
+    if (store.ready && !stale) send(port, { type: 'snapshot', cursor: store.cursor, states: store.list() });
     if (!controller || plan() !== running) restart();
   }
 
@@ -350,9 +357,13 @@ export function createHub() {
       if (!controller || plan() !== running || status.state === 'idle') restart();
     } else if (m.type === 'resync') {
       store.forget();
+      stale = true;
       failures = 0;
       delay = firstDelay;
-      setStatus('resyncing', 'requested');
+      // Always reported, also when the status already says so: the tab that asked takes this
+      // message as the mark after which what it receives is fresh (see `connect`).
+      status = { state: 'resyncing', reason: 'requested' };
+      broadcast({ type: 'status', status });
       restart();
     } else if (m.type === 'bye') {
       ports.delete(port);
@@ -402,10 +413,15 @@ export interface EventsClient { readonly mode: string; start(): void; stop(): vo
  */
 export function connect(options: ConnectOptions): EventsClient {
   let port: Port | null = null, mode = '', started = false, delivered = false;
+  // Resyncs this tab asked for that the hub has not confirmed yet. Until the hub confirms, a
+  // snapshot or delta in the queue is from before the request: it is dropped, so the page does
+  // not show old values again after it forgot them.
+  let awaiting = 0;
   // Read the stream in this tab: SharedWorker is missing, failed to start,
   // or cannot reach the console (some embedded browsers).
   function alone() {
     if (mode === 'shared' && port) port.postMessage({ type: 'bye' });
+    awaiting = 0;
     port = local();
     listen(port);
     if (started) greet();
@@ -422,8 +438,10 @@ export function connect(options: ConnectOptions): EventsClient {
       if (!started || target !== port || message === null || typeof message !== 'object') return;
       if (message.type === 'status') {
         if (mode === 'shared' && !delivered && message.status.state === 'offline' && message.status.reason === 'network') { alone(); return; }
+        if (awaiting && message.status.state === 'resyncing' && message.status.reason === 'requested') awaiting--;
         options.onStatus?.(message.status);
-      } else if (message.type === 'snapshot') { delivered = true; options.onSnapshot?.(message); }
+      } else if (awaiting && (message.type === 'snapshot' || message.type === 'delta')) return;
+      else if (message.type === 'snapshot') { delivered = true; options.onSnapshot?.(message); }
       else if (message.type === 'delta') options.onDelta?.(message);
       else if (message.type === 'unauthorized') {
         const renewed = await options.unauthorized?.(message.credential);
@@ -456,10 +474,13 @@ export function connect(options: ConnectOptions): EventsClient {
     stop() {
       if (!started) return;
       started = false;
+      awaiting = 0;
       (port as Port).postMessage({ type: 'bye' });
     },
     resync() {
-      if (started) (port as Port).postMessage({ type: 'resync' });
+      if (!started) return;
+      awaiting++;
+      (port as Port).postMessage({ type: 'resync' });
     },
   };
 }
