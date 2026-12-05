@@ -61,7 +61,7 @@ Status values: `todo`, `built` (code exists, evidence missing), `done` (all evid
 | G11 | Keyboard use, heading focus, labels on every control **Gap:** only selected paths and labels checked. | `live-stream.md` Accessibility | `pages/ConsolePage.tsx` `ConsolePage`; `OverviewPage.tsx` `ReplyForm` | `TestNextConsoleBrowser` (heading focus); `TestNextReplyBrowser` (reply label); `TestNextOverviewBrowser` (Resync focus) | see test `TestNextConsoleBrowser` | built |
 | G12 | Empty, loading and error states for every panel **Gap:** only migrated panels have coverage. | `live-stream.md` Empty and error states | `OverviewPage.tsx` `OverviewPage`, `Attention`; `ApprovalsPanel.tsx`, `ActivityPanel.tsx`, `Timeline.tsx`; `screens/overview/live.ts` `streamNote` | `TestNextPanelsBrowser`, `TestNextTimelineBrowser` (waiting, offline and empty) | see test `TestNextPanelsBrowser` | built |
 | G13 | Copy buttons report success or failure **Gap:** timeline copy outcome is not checked; other pages remain unmigrated. | `app.js` `copyText`; `timeline.js` `copyID` | `ConnectionScreen.tsx` `copyText`; `organisms/Timeline.tsx` `copyID` | `TestNextConsoleBrowser` (next-test.js: command copy feedback) | see test `TestNextConsoleBrowser` | built |
-| G14 | The UI review audit passes on every screen. The same rules (`testdata/review/audit.js`) and the same page states as the original, in light, dark and forced colours at 360, 768 and 1440 pixels. The original's Configuration scene is the Files and Flow pages here; its handoff scene waits for row O6. | `ui_review_browser_test.go` | `console.css` tap targets, light `--text-subtle`, phone rail; `organisms/Rail.tsx` `--rail-h`; `sdk/diagram/organisms/Diagram.tsx` `--dg-zoom` | `TestNextUIReviewBrowser` (`testdata/next/review-matrix.js`), no findings | no picture | done |
+| G14 | The UI review audit passes on every screen. The same rules (`testdata/review/audit.js`) and the same page states as the original, in light, dark and forced colours at 360, 768 and 1440 pixels. The original's Configuration scene is the Files and Flow pages here; its handoff scene is dropped with the Handoff screen (see Handoff below). | `ui_review_browser_test.go` | `console.css` tap targets, light `--text-subtle`, phone rail; `organisms/Rail.tsx` `--rail-h`; `sdk/diagram/organisms/Diagram.tsx` `--dg-zoom` | `TestNextUIReviewBrowser` (`testdata/next/review-matrix.js`), no findings | no picture | done |
 
 ## Example pages
 
@@ -110,7 +110,7 @@ Approvals, activity and timeline are typed React panels (`organisms/ApprovalsPan
 | O3 | Approvals rows, count, state marks and countdowns | `live-panels.js` `createPanels`, `updateApproval`, `tick` | `organisms/ApprovalsPanel.tsx` `ApprovalsPanel`; `screens/overview/panels-model.ts` `approvalsModel`, `approvalRow`, `tickChanges` | `TestNextPanelsBrowser` (panels-test.js: pending, countdown, expiry and outcomes) | [picture](evidence/overview-approvals.webp) | done |
 | O4 | Why a reply approval is needed | `app.js` `approvalExplanation` | `live/overview.ts` `approvalExplanation`; `OverviewPage.tsx` `ReplyForm` | `TestNextReplyBrowser` (reply-test.js: policy and reason) | [picture](evidence/overview-reply.webp) | done |
 | O5 | One readiness tag per pull request | `live-panels.js` `pullReadiness` | `panels-model.ts` `pullReadiness`; `organisms/ActivityPanel.tsx` | `TestNextPanelsBrowser` (panels-test.js: ready and draft) | [picture](evidence/overview-activity.webp) | done |
-| O6 | Activity live rows and announcements **Gap:** handoff brief is absent from Overview. | `live-panels.js` `showActivity`, `activityChanges` | `organisms/ActivityPanel.tsx` `ActivityPanel`; `panels-model.ts` `activityModel`, `activityChanges` | `TestNextPanelsBrowser` (panels-test.js: rows and announcements) | [picture](evidence/overview-activity.webp) | built |
+| O6 | Activity live rows and announcements. The repository brief was shown only on the Handoff screen, which Ryan dropped on 2026-12-04 (see Handoff below), so it is not rebuilt. | `live-panels.js` `showActivity`, `activityChanges` | `organisms/ActivityPanel.tsx` `ActivityPanel`; `panels-model.ts` `activityModel`, `activityChanges` | `TestNextPanelsBrowser` (panels-test.js: rows and announcements) | [picture](evidence/overview-activity.webp) | done |
 | O7 | Reply to an agent **Gap:** option picker is not implemented; original `replyForm` also accepts text. | `app.js` `replyForm` | `OverviewPage.tsx` `ReplyForm` | `TestNextReplyBrowser` (reply-test.js: review, edit, confirm and delivery) | [picture](evidence/overview-reply.webp) | built |
 | O8 | Timeline operations, states and failure codes | `timeline.js` `createTimeline`, `codeText` | `organisms/Timeline.tsx` `Timeline`; `screens/overview/timeline-model.ts` `timelineModel`, `STATE_VIEWS`, `codeText` | `TestNextTimelineBrowser` (timeline-test.js: applied, waiting, failure and unknown) | [picture](evidence/overview-timeline.webp) | done |
 | O9 | Timeline filters, reset and more | `timeline.js` `matches`, `refilter` | `timeline-model.ts` `matches`, `controls`, `summary`; `Timeline.tsx` | `TestNextTimelineBrowser` (timeline-test.js: filters, reset and pagination) | [picture](evidence/overview-timeline.webp) | done |
@@ -206,8 +206,8 @@ what the original did for a reader: change a real file, preview it and publish i
 
 ## Handoff
 
-Ryan decided on 2026-12-04 to drop the Handoff screen. It is not rebuilt, and its code
-goes when the original is removed.
+Ryan decided on 2026-12-04 to drop the Handoff screen and its repository brief with the
+Copy brief button. They are not rebuilt, and their code goes when the original is removed.
 
 ## Removal
 

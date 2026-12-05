@@ -350,7 +350,7 @@ func reactDemo(demo []byte) []byte {
 // of the React console: the pages of TestUIReviewBrowser, filled by the same demo scripts, at
 // 360, 768 and 1440 pixels, in light, dark and forced colours.
 // reactScenes names the React pages that stand for the original console's scenes. Configuration is
-// the Files and Flow pages; the handoff brief has no React page yet (checklist row O6).
+// the Files and Flow pages; the Handoff screen is dropped (checklist, Handoff).
 func reactScenes(scenes string) string {
 	var out []string
 	for _, scene := range strings.Split(scenes, ",") {
