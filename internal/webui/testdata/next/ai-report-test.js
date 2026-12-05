@@ -84,12 +84,14 @@
     const started = () => performance.getEntriesByType("resource").filter(item => item.startTime > mark && !/\/fixture\/|\/result$/.test(item.name));
     const requests = () => started().length;
     // The counter counts a request once its answer has been read to the end.
+    // The clock is coarse: a request sent in the same instant as the mark would not count as after it.
+    await new Promise(resolve => setTimeout(resolve,5));
     const probe = requests();
     await (await fetch("assets/index.css?counted")).text();
     // The probe's own entry must show up: that is what proves the counter counts. (It did not in about 1 run in 5:
     // the test's polling had filled the browser's 250 entries before this point, so the probe was dropped. The
     // buffer is now enlarged at the top of this file.)
-    await until(() => started().some(item => item.name.endsWith("assets/index.css?counted")),"the request counter does not count a request: " + probe + " before, now " + started().map(item => item.name).join(" ") + " | all " + performance.getEntriesByType("resource").length + " last " + performance.getEntriesByType("resource").slice(-3).map(item => item.name + "@" + Math.round(item.startTime)).join(" ") + " mark " + Math.round(mark));
+    await until(() => started().some(item => item.name.endsWith("assets/index.css?counted")),"the request counter does not count a request: " + probe + " before, now " + started().map(item => item.name).join(" "));
     // The baseline is taken once the console's own late requests have finished: the count has stood still for 400 ms.
     let opened = requests(), still = Date.now();
     while (Date.now() - still < 400) {

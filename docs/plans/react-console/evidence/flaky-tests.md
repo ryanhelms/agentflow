@@ -21,3 +21,12 @@ What this shows:
 
 The branch does not change these tests or the code of the original console they cover
 (`internal/webui/static`). They are not fixed here.
+
+## A test of this branch that failed sometimes, now fixed
+
+`TestNextAIReport` failed 3 of 25 runs with `the request counter does not count a
+request`. The original test with the same checks (`TestAIPhase10Views/report`) failed 0
+of 25, so the branch caused it. The check counts requests that start after a time mark.
+In the React version the probe request was sent in the same clock instant as the mark
+(for example both at 504 ms), so it did not count as "after". The check now waits 5 ms
+after the mark before it sends the probe. After the fix: 0 failures in 30 runs.
