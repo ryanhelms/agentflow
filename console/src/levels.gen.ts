@@ -253,7 +253,8 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
   {
    "file": "src/console/live/example.ts",
    "names": [
-    "EXAMPLE_LOADED"
+    "EXAMPLE_LOADED",
+    "EXAMPLE_REQUESTS"
    ]
   },
   {
@@ -262,7 +263,8 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
     "OPERATIONS",
     "ROLE_NAMES",
     "STREAM_LABELS",
-    "OFFLINE_NOTES"
+    "OFFLINE_NOTES",
+    "ACTION_NAMES"
    ]
   },
   {
@@ -327,6 +329,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
     "TransField",
     "JOB_ON",
     "Inspector"
+   ]
+  },
+  {
+   "file": "src/console/organisms/LivePanels.tsx",
+   "names": [
+    "LivePanels"
    ]
   },
   {

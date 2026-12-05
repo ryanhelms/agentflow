@@ -29,7 +29,39 @@ const OVERVIEW = [
   { ...base, changed: 1, staged: 0, unstaged: 0, untracked: 1, config: { valid: false, problems: ['commit.types must be a list'] } },
 ];
 
+const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+const pull = (number: number, title: string, extra: Record<string, unknown>) => ({ number, title, url: 'https://github.com/ryanhelms/agentflow/pull/' + number, state: 'open', draft: false, head_ref: 'feat/' + number, base_ref: 'develop', author: 'ryanhelms', ...extra });
+
+/** The "activity" state: pull requests, issues, recent commits and stopped hooks. */
+const activity = (n: number) => ({
+  pulls: [
+    pull(241, 'feat(482): add lane layout', { review_decision: n % 3 ? 'approved' : 'review_required', merge_state: 'clean', ci: n % 3 === 1 ? 'pending' : 'success', worktree: 'main' }),
+    pull(240, 'fix(479): keep the base lane next to work', { ci: 'failure', failed: ['convention'], merge_state: 'blocked' }),
+    pull(242, 'docs: describe the flow editor', { draft: true, depends_on: 241, base_ref: 'feat/241' }),
+  ],
+  issues: [{ number: 482, title: 'Flow editor', url: 'https://github.com/ryanhelms/agentflow/issues/482', state: 'open', labels: ['console'], assignees: ['ryanhelms'], worktree: 'main' }],
+  recent: [
+    ...(n % 2 ? [{ event_id: 'c' + n, type: 'commit.created', time: at(-5000), worktree: 'main', commit: { oid: '5e6f7a8b9c0d', branch: 'feat/482-flow-editor', subject: 'feat(482): add lane layout', type: 'feat', scope: '482' } }] : []),
+    { event_id: 'c0', type: 'commit.created', time: at(-900000), worktree: 'main', commit: { oid: '9f8e7d6c5b4a', branch: 'develop', subject: 'fix(479): keep base lane next to work', type: 'fix', scope: '479' } },
+    { event_id: 'h0', type: 'hook.ran', time: at(-1800000), worktree: 'main', hook: { hook: 'commit-msg', client: 'claude-code', outcome: 'blocked', reason: 'convention', duration_ms: 12 } },
+  ],
+  github: { state: 'ok' }, handoff: '',
+});
+
+// the approval's times are fixed when the page opens, so its countdown runs
+const ASKED = at(-60000), DUE = at(240000);
+/** The "approvals" state: one request that waits, then is approved and used. */
+const approvals = (n: number) => {
+  const push = { operation_id: 'op_' + '4'.repeat(32), action: 'push', class: 'remote', client: 'claude-code', policy_source: '.agentflow/config.yml', issued_at: ASKED, expires_at: DUE };
+  const used = { operation_id: 'op_' + '1'.repeat(32), action: 'commit', class: 'local', client: 'claude-code', policy_source: '.agentflow/config.yml', issued_at: at(-3600000), expires_at: at(-3300000), state: 'consumed' };
+  const step = n % 4;
+  return step < 2 ? { open: [{ ...push, state: step ? 'approved' : 'pending' }], recent: [used] } : { open: [], recent: [{ ...push, state: 'consumed' }, used] };
+};
+
+/** Worker requests, as `api/activity` would report them to a tab that Agent Commander opened. */
+export const EXAMPLE_REQUESTS = [{ title: 'Worker asks: which base branch?', detail: 'feat/482-flow-editor · asked 2 minutes ago', run_id: 'run-example', request_id: 'req-example' }];
+
 /** The stream states at step `n` of the example. */
 export function exampleStates(n: number): LiveStates {
-  return { overview: OVERVIEW[n % OVERVIEW.length], activity: null, approvals: null, timeline: null, tabs: null };
+  return { overview: OVERVIEW[n % OVERVIEW.length], activity: activity(n), approvals: approvals(n), timeline: null, tabs: null };
 }

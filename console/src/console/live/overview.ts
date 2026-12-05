@@ -106,3 +106,22 @@ export const OFFLINE_NOTES: Record<string, string> = {
 };
 
 export const clock = (at: number | Date) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/** Names of the common actions an approval or an operation is about (commonActions of app.js). */
+export const ACTION_NAMES: Record<string, string> = {
+  commit: 'Create a local commit', push: 'Push a branch', pr_open_draft: 'Open a draft pull request',
+  pr_open: 'Open a ready pull request', pr_ready_for_review: 'Mark a pull request ready',
+  ticket_create: 'Create a task', review_reply: 'Reply to a review',
+};
+
+/** A worker request or the notice that Agent Commander cannot be reached (commanderItem of app.js). */
+export const commanderItem = (entry: AttentionItem) => Boolean(entry.run_id || entry.request_id) || entry.title === 'Agent Commander unavailable';
+
+/** Why a reply waits for a confirmation (approvalExplanation of app.js). */
+export function approvalExplanation(data: { policy?: { action?: string; level?: string; source?: string }; request?: { expires_at?: string }; reason?: string }): string {
+  if (!data.policy) return data.reason || '';
+  const rule = data.policy;
+  let message = rule.action + ' requires ' + rule.level + ' under ' + rule.source + '.';
+  if (data.request?.expires_at) message += ' Review by ' + new Date(data.request.expires_at).toLocaleTimeString() + '.';
+  return message + (data.reason ? ' ' + data.reason : '');
+}

@@ -6,7 +6,7 @@
 import { createStore, definePart, event, t, type PartContext, type Store } from '../sdk/core';
 import type { ConfigApi } from '../sdk/config';
 import type { HostState } from './host';
-import { EXAMPLE_LOADED, exampleStates } from './live/example';
+import { EXAMPLE_LOADED, EXAMPLE_REQUESTS, exampleStates } from './live/example';
 
 /** How the console is connected to the daemon. `example` is the simulated daemon of the demo build. */
 export type Link = 'example' | 'connecting' | 'live' | 'reconnecting' | 'offline' | 'signed-out';
@@ -61,7 +61,7 @@ function setup(ctx: PartContext) {
   const store = createStore<HostState>({
     real: false, link: 'example', note: '', repository: 'ryanhelms/agentflow', branch: 'develop', head: '',
     phase: 'connected', reason: '', signed: true, loaded: EXAMPLE_LOADED, loadedAt: Date.now(),
-    stream: { state: 'live', reason: '' }, ready: true, live: exampleStates(0), commander: false, loading: false,
+    stream: { state: 'live', reason: '' }, ready: true, live: exampleStates(0), commander: true, loading: false, requests: EXAMPLE_REQUESTS, commanderNote: '',
   });
   // #connection shows the reconnect help; "Try again" goes back to the Overview
   const AWAY = 'This is the reconnect help on example data. In the real console it appears when the sign-in has expired.';
@@ -95,6 +95,15 @@ function setup(ctx: PartContext) {
     warm(n: number) { for (let k = 0; k < n; k++) next(); },
     run,
     halt,
+    worktree: 'main',
+    /** The example answers a reply as the daemon does: first a confirmation is asked, then the reply is delivered. */
+    request<T>(path: string, body?: { approval?: string }): Promise<T> {
+      if (path !== 'api/reply') return Promise.reject(new Error('The demo has no daemon to ask.'));
+      return Promise.resolve((body?.approval
+        ? { state: 'answered' }
+        : { approval: 'example', policy: { action: 'review_reply', level: 'confirm', source: '.agentflow/config.yml' }, reason: 'Example data: nothing is sent.' }) as T);
+    },
+    loadRequests() { store.patch({ requests: [] }); return Promise.resolve(); },
     retry() { location.hash = '#overview'; return Promise.resolve(); },
     /** As Resync does: the stream starts over and is live again. */
     resync() {

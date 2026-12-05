@@ -561,3 +561,54 @@
 .agentflow-ui .stream-state[data-state='offline'] .stream-mark { border-color: var(--bad); background: var(--bad); transform: rotate(45deg); }
 .agentflow-ui .stream-state[data-state='reconnecting'] .stream-mark, .agentflow-ui .stream-state[data-state='resyncing'] .stream-mark { border-color: var(--warn); }
 .agentflow-ui .app[data-mode='phone'] .top .stream-state span:last-child { display: none; }
+
+/* Approvals and Activity (live/panels.ts keeps the rows). A mark's shape carries the state; colour repeats it:
+   circle fine or neutral, hollow waiting, square stopped. */
+.agentflow-ui .live-panels { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
+.agentflow-ui .ov .tag { display: inline-flex; align-items: center; height: 22px; padding: 0 var(--s-2); border: var(--keyline) solid var(--sh-line); color: var(--sh-ink-2); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; }
+.agentflow-ui .ov .tag:empty, .agentflow-ui .ov .tag[hidden], .agentflow-ui .ov .fact[hidden] { display: none; }
+.agentflow-ui .ov .tag[data-state=good] { border-color: var(--ok); color: var(--sh-ink); }
+.agentflow-ui .ov .tag[data-state=warn] { border-color: var(--warn); color: var(--sh-ink); }
+.agentflow-ui .ov .tag[data-state=bad] { border-color: var(--bad); color: var(--sh-ink); }
+.agentflow-ui .ov h3 { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-2); color: var(--sh-ink-2); font-size: var(--fs-sm); font-weight: 600; }
+.agentflow-ui .activity-columns { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--s-5); }
+.agentflow-ui .activity-columns[hidden], .agentflow-ui #approvals-body[hidden] { display: none; }
+.agentflow-ui .panel-hint { margin-top: var(--s-2); color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .live-empty { color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .row-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-1) var(--s-3); }
+.agentflow-ui .row-head > .tag, .agentflow-ui .row-head > .row-time { flex: none; }
+.agentflow-ui .row-title { min-width: 0; font-size: var(--fs-md); font-weight: 600; overflow-wrap: anywhere; }
+.agentflow-ui a.row-title:not([href]) { color: var(--sh-ink); text-decoration: none; }
+.agentflow-ui .row-number { color: var(--sh-ink-2); font-family: var(--mono); font-size: var(--fs-sm); }
+.agentflow-ui .row-time { color: var(--sh-ink-2); font-size: var(--fs-xs); white-space: nowrap; }
+.agentflow-ui .row-facts { display: flex; flex-wrap: wrap; gap: 2px var(--s-3); margin-top: 2px; color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .row-facts code { font-family: var(--mono); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui .row-note { margin-top: 2px; color: var(--bad); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .fact, .agentflow-ui .health { display: inline-flex; align-items: baseline; gap: var(--s-1); min-width: 0; overflow-wrap: anywhere; }
+.agentflow-ui .health { color: var(--sh-ink-2); font-size: var(--fs-xs); font-weight: 500; }
+.agentflow-ui .health[hidden] { display: none; }
+.agentflow-ui .state-mark { flex: none; align-self: center; width: 8px; height: 8px; border: 1.5px solid currentColor; border-radius: 50%; color: var(--sh-ink-2); }
+.agentflow-ui [data-state=success] > .state-mark, .agentflow-ui [data-state=ok] > .state-mark { color: var(--ok); background: currentColor; }
+.agentflow-ui [data-state=commit] > .state-mark { background: currentColor; }
+.agentflow-ui [data-state=pending] > .state-mark, .agentflow-ui [data-state=waiting] > .state-mark, .agentflow-ui [data-state=blocked] > .state-mark { color: var(--warn); }
+.agentflow-ui [data-state=pending] > .state-mark { animation: agentflow-pulse 1.2s var(--ease-in-out) infinite alternate; }
+.agentflow-ui [data-state=rate_limited] > .state-mark, .agentflow-ui [data-state=soon] > .state-mark { color: var(--warn); background: linear-gradient(to right, currentColor 50%, transparent 50%); }
+.agentflow-ui [data-state=failure] > .state-mark, .agentflow-ui [data-state=failed] > .state-mark, .agentflow-ui [data-state=unavailable] > .state-mark { color: var(--bad); background: currentColor; border-radius: 0; }
+.agentflow-ui [data-state=blocked] > .state-mark { border-radius: 0; }
+.agentflow-ui .fact[data-state=soon], .agentflow-ui .health[data-state=rate_limited] { color: var(--warn); }
+.agentflow-ui .fact[data-state=failure], .agentflow-ui .health[data-state=unavailable] { color: var(--bad); }
+.agentflow-ui .fact[data-fact=expiry] { font-variant-numeric: tabular-nums; }
+.agentflow-ui .approval-plugin { margin-top: var(--s-2); font-size: var(--fs-sm); }
+.agentflow-ui .approval-plugin[hidden] { display: none; }
+.agentflow-ui .pg-command { display: flex; align-items: stretch; gap: var(--s-2); max-width: 44rem; margin-top: var(--s-2); }
+.agentflow-ui .pg-command pre { flex: 1; min-width: 0; margin: 0; padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--sh-line); background: var(--ctl-well); overflow-x: auto; }
+.agentflow-ui .pg-command pre code { font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.agentflow-ui .pg-command pre::before { content: "$ "; color: var(--sh-ink-2); font-family: var(--mono); font-size: var(--fs-sm); user-select: none; }
+.agentflow-ui .pg-command .btn { flex: none; align-self: stretch; min-width: 68px; }
+.agentflow-ui .reply-form { display: grid; justify-items: start; gap: var(--s-2); margin: var(--s-2) 0; }
+.agentflow-ui .reply-form label { display: grid; gap: var(--s-1); width: 100%; color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .reply-form textarea { width: 100%; min-height: 56px; padding: var(--s-2); border: var(--keyline) solid var(--ctl-edge); background: var(--ctl-well); color: var(--sh-ink); font: inherit; resize: vertical; box-shadow: var(--ctl-sink); }
+.agentflow-ui .reply-status { color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .reply-status:empty { display: none; }
+@media (max-width: 1040px) { .agentflow-ui .activity-columns { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .agentflow-ui .state-mark { animation: none !important; } }

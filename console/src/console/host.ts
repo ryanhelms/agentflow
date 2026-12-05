@@ -90,6 +90,7 @@ const NOTES: Record<string, string> = {
 };
 const SIGN_IN = 'This browser is not signed in to the console. Run agentflow ui in this worktree to open it.';
 const ENDED = 'Your local console session has ended.';
+const RECONNECT_COMMANDER = 'Open this worktree again from its Agent Commander session to see worker requests or send a reply.';
 
 /** What the reader sees: the opening screen, the console, or the reconnect help. */
 export type Phase = 'opening' | 'connected' | 'reconnect';
@@ -133,6 +134,10 @@ export interface HostState extends DaemonState {
   commander: boolean;
   /** A reload is running. */
   loading: boolean;
+  /** Worker requests from Agent Commander (`api/activity`): the one part of the Overview the stream does not carry. */
+  requests: AttentionItem[];
+  /** Why worker requests are missing or a reply cannot be sent. */
+  commanderNote: string;
 }
 
 /** Screens of a launch link (`agentflow ui --screen NAME`) and the page each opens here. */
@@ -154,7 +159,7 @@ function setup(ctx: PartContext) {
   const store = createStore<HostState>({
     real: true, link: 'connecting', note: '', repository: '', branch: '', head: '',
     phase: 'opening', reason: '', signed: false, loaded: null, loadedAt: 0,
-    stream: { state: 'connecting', reason: '' }, ready: false, live: NO_STATES, commander: false, loading: false,
+    stream: { state: 'connecting', reason: '' }, ready: false, live: NO_STATES, commander: false, loading: false, requests: [], commanderNote: '',
   });
 
   let session = '';
@@ -162,6 +167,7 @@ function setup(ctx: PartContext) {
   // The Agent Commander capability of the launching session. It stays in this tab and never
   // enters the remembered browser grant.
   let commander = '';
+  let epoch = 0; // counts changes of the Agent Commander capability
   try { commander = sessionStorage.getItem(commanderKey) || ''; } catch { /* a fresh launch still works in memory */ }
   let memoryGrant = '';
   let resuming: Promise<boolean> | null = null;
@@ -194,7 +200,20 @@ function setup(ctx: PartContext) {
       if (commander) sessionStorage.setItem(commanderKey, commander);
       else sessionStorage.removeItem(commanderKey);
     } catch { /* use the context only in this page */ }
-    if (store.get().commander !== !!commander) store.patch({ commander: !!commander });
+    // worker requests belong to the capability they were read with
+    epoch++;
+    store.patch({ commander: !!commander, requests: [], ...(commander ? { commanderNote: '' } : {}) });
+  }
+
+  /** Read the worker requests. Only a tab that Agent Commander opened asks; the daemon reads the capability from the header. */
+  async function loadRequests() {
+    if (!commander) return;
+    const mine = epoch;
+    let requests: AttentionItem[] = [], note: string | undefined;
+    try { requests = (await request<{ attention?: AttentionItem[] }>('api/activity')).attention || []; }
+    catch (err) { note = err instanceof Error ? err.message : String(err); }
+    if (mine !== epoch || stopped) return;
+    store.patch(note === undefined ? { requests } : { requests: [], commanderNote: note });
   }
 
   function accept(data: { session?: unknown; remember?: unknown; commander?: unknown }, freshLaunch = false) {
@@ -256,6 +275,8 @@ function setup(ctx: PartContext) {
     const credential = session;
     const bootstrap = path === 'api/session' || path === 'api/resume';
     const commanderRequest = path === 'api/activity' || path === 'api/reply';
+    if (path === 'api/reply' && !commander) throw new Error(RECONNECT_COMMANDER);
+    const asked = epoch;
     if (commanderRequest && commander) headers['X-Agentflow-Commander'] = commander;
     if (credential && !bootstrap) headers.Authorization = 'Bearer ' + credential;
     const options: RequestInit = { headers, cache: 'no-store', credentials: 'omit', redirect: 'error' };
@@ -268,7 +289,13 @@ function setup(ctx: PartContext) {
     let res: Response;
     try { res = await fetch(new URL(path, base), options); } catch { throw new Error(NOTES.network); }
     const data = await res.json().catch(() => ({})) as Record<string, unknown>;
-    if (commanderRequest && data.commander_reconnect === true) setCommander('');
+    if (commanderRequest && asked !== epoch) throw new Error('The Commander session changed. Use Resync to load its worker requests.');
+    if (commanderRequest && data.commander_reconnect === true) {
+      setCommander('');
+      const why = (typeof data.error === 'string' && data.error) || (typeof data.warning === 'string' && data.warning) || RECONNECT_COMMANDER;
+      store.patch({ commanderNote: why });
+      if (path === 'api/reply') throw new Error((typeof data.error === 'string' && data.error) || RECONNECT_COMMANDER);
+    }
     if (!res.ok) {
       if (res.status === 401) {
         const error: Failure = new Error(path === 'api/session' ? 'This one-time link was already used or has expired.' : ENDED);
@@ -367,6 +394,7 @@ function setup(ctx: PartContext) {
       });
       if (store.get().link === 'signed-out' || store.get().link === 'offline') store.patch({ link: 'connecting', note: '' });
       events().start();
+      void loadRequests();
     } catch (err) {
       if (!session || revision !== loads || stopped) return;
       const message = err instanceof Error ? err.message : String(err);
@@ -427,6 +455,8 @@ function setup(ctx: PartContext) {
     },
     /** The Agent Commander capability of this tab, for the request that attaches it. */
     commander: () => commander,
+    /** Read the worker requests again, after a reply was delivered. */
+    loadRequests,
     session: () => session,
     renew,
     worktree,

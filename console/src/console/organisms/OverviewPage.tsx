@@ -1,9 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { usePart, useStore } from '../../sdk/core';
 import { LiveFact } from '../molecules';
-import type { HostApi } from '../host';
+import type { AttentionItem, HostApi } from '../host';
+import { EXAMPLES, type ConsoleApi } from '../part';
+import { LivePanels } from './LivePanels';
 import { announce } from '../live/announce';
-import { checkoutAttention, checkoutFacts, clock, OFFLINE_NOTES, OPERATIONS, outbound, overviewState, plural, ROLE_NAMES, STREAM_LABELS } from '../live/overview';
+import { approvalExplanation, checkoutAttention, commanderItem, checkoutFacts, clock, OFFLINE_NOTES, OPERATIONS, outbound, overviewState, plural, ROLE_NAMES, STREAM_LABELS } from '../live/overview';
 
 /** Polite announcements of live changes, for screen readers. `announce` writes into it. */
 export function LiveAnnouncer() {
@@ -75,23 +77,70 @@ function Checkout() {
 }
 
 /** What needs attention in this checkout. Text from the repository is text; a link opens only http and https. */
+/**
+ * Reply to a worker that asked through Agent Commander. The first send asks the daemon to review
+ * the reply; where the policy wants a confirmation, the button becomes "Confirm send" and the
+ * second send carries the approval. Editing the reply starts over.
+ */
+function ReplyForm({ entry }: { entry: AttentionItem }) {
+  const host = usePart<HostApi>('daemon');
+  const [answer, setAnswer] = useState('');
+  const [approval, setApproval] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!answer.trim()) return;
+    setBusy(true);
+    try {
+      const body: Record<string, string> = { run_id: entry.run_id || '', request_id: entry.request_id || '', answer };
+      if (approval) body.approval = approval;
+      const result = await host.request<{ approval?: string; state?: string; reason?: string }>('api/reply', body);
+      if (result.approval) {
+        setApproval(result.approval);
+        setMessage(approvalExplanation(result));
+      } else if (result.state === 'answered') {
+        setApproval('');
+        setMessage('Reply delivered.');
+        await host.loadRequests();
+      } else throw new Error(result.reason || 'The reply has no confirmed delivery status. Use Resync to check.');
+    } catch (err) {
+      setApproval('');
+      setMessage(err instanceof Error ? err.message : String(err));
+    } finally { setBusy(false); }
+  };
+  return (
+    <form className="reply-form" onSubmit={send}>
+      <label>Reply to this worker
+        <textarea rows={2} required readOnly={busy} value={answer} onChange={(e) => { setAnswer(e.target.value); setApproval(''); setMessage(''); }} />
+      </label>
+      <button type="submit" className="btn btn-sm" disabled={busy}>{approval ? 'Confirm send' : 'Review reply'}</button>
+      <p className="reply-status" role="status" aria-live="polite">{message}</p>
+    </form>
+  );
+}
+
+/** What needs attention: this checkout's own items, then the worker requests of the Agent Commander session that opened this tab. */
 function Attention() {
   const hs = useStore(usePart<HostApi>('daemon').store);
-  const entries = checkoutAttention(hs.loaded || {}, overviewState(hs.live.overview));
+  const entries = [...checkoutAttention(hs.loaded || {}, overviewState(hs.live.overview)), ...hs.requests.filter(commanderItem)]
+    .filter((entry) => !(entry.run_id || entry.request_id) || hs.commander);
+  const note = hs.commanderNote || (entries.length ? '' : 'Nothing in this checkout needs attention.');
   return (
     <section className="ov-sec" aria-labelledby="attention-title">
       <div className="ov-head"><h2 id="attention-title">Needs attention</h2></div>
-      <p className="ov-empty" id="activity-note" hidden={entries.length > 0}>{entries.length ? '' : 'Nothing in this checkout needs attention.'}</p>
+      <p className="ov-empty" id="activity-note" hidden={!note}>{note}</p>
       <ul className="ov-rows" id="attention-list">
         {entries.map((entry, i) => {
           const href = outbound(entry.url);
           return (
-            <li key={entry.title + i}>
+            <li key={(entry.request_id || entry.title) + i}>
               <div className="attention-item">
                 <strong>{entry.title}</strong>
                 {href ? <a href={href} target="_blank" rel="noopener noreferrer">Open</a> : null}
               </div>
               {entry.detail ? <p className="attention-detail">{entry.detail}</p> : null}
+              {entry.run_id && entry.request_id ? <ReplyForm entry={entry} /> : null}
             </li>
           );
         })}
@@ -127,11 +176,15 @@ function Roles() {
 /** The repository overview: the checkout, what needs attention, approvals, activity, the timeline and provider roles. */
 export function OverviewPage() {
   const loaded = useStore(usePart<HostApi>('daemon').store, (s) => !!s.loaded);
+  // The demo draws this page only while it is open: its example reply form would otherwise be the
+  // first form of every demo page. The real build keeps it mounted, so changes are announced from any page.
+  const open = useStore(usePart<ConsoleApi>('console').store, (s) => s.view === 'overview');
+  if (EXAMPLES && !open) return null;
   return (
     <div className="pg">
       <div className="ph"><h1 id="overview-title" tabIndex={-1}>Overview</h1></div>
       <div className="pb ov" id="page-overview">
-        {loaded ? <><Checkout /><Attention /><Roles /></> : <p className="ov-empty" role="status">Opening the checkout…</p>}
+        {loaded ? <><Checkout /><Attention /><LivePanels /><Roles /></> : <p className="ov-empty" role="status">Opening the checkout…</p>}
       </div>
     </div>
   );
