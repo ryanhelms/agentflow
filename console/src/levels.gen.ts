@@ -21,6 +21,13 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/atoms/Marked.tsx",
+   "names": [
+    "Marked",
+    "Untrusted"
+   ]
+  },
+  {
    "file": "src/sdk/diagram/atoms/Mark.tsx",
    "names": [
     "Mark"
@@ -173,7 +180,6 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "file": "src/console/molecules/ai/parts.tsx",
    "names": [
     "StateTag",
-    "Marked",
     "TextBox",
     "Command",
     "Offer",
