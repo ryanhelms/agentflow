@@ -18,7 +18,7 @@ import { PipelinePage } from '../organisms/PipelinePage';
 import { InstalledPlugins } from '../organisms/InstalledPlugins';
 // the demo keeps its example plugin manager and shows the daemon's plugins below it
 import { PluginsPage } from '../organisms/PluginsPage';
-import { LiveHarnessesPage } from '../organisms/LiveHarnessesPage';
+import { HarnessesScreen } from '../organisms/HarnessesScreen';
 import { Rail } from '../organisms/Rail';
 import { SdkPage } from '../organisms/SdkPage';
 import { StatusBar } from '../organisms/StatusBar';
@@ -37,7 +37,7 @@ const PAGES: Record<string, () => ReactNode> = {
   ai: () => <AiPage />,
   // Settings is a live worktree page.
   settings: () => <SettingsPage />,
-  harnesses: () => <LiveHarnessesPage />,
+  harnesses: () => <HarnessesScreen />,
   overview: () => <OverviewPage />, flow: () => <FlowCanvas />, pipeline: () => <PipelinePage />, files: () => <FilesPage />, plugins: () => (EXAMPLES ? <><PluginsPage /><InstalledPlugins /></> : <InstalledPlugins />), sdk: () => <SdkPage />, components: () => <ComponentsPage />,
 };
 /** A page that is still in the classic console links there; every other page is its own organism. */

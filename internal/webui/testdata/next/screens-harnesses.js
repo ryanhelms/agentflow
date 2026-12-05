@@ -66,6 +66,7 @@
   const visible = node => !!node && (node.closest(".view") ? node.closest(".view").classList.contains("on") : true) && getComputedStyle(node).display !== "none";
   const current = () => document.querySelector("#rail button[aria-current=page]")?.dataset.view || "";
   // The browser asks for /favicon.ico by itself; the page asks for no image.
+  const picture = (name, clip) => fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
   const pictures = () => performance.getEntriesByType("resource").filter(item => !item.name.endsWith("/favicon.ico") && (item.initiatorType === "img" || /\.(svg|png|ico|gif|jpe?g|webp)(\?|$)/.test(item.name))).map(item => item.name);
 
   const cspViolations = [];
@@ -149,6 +150,7 @@
       && byID("harnesses-skipped-list").children[0].textContent === "~/GitHub/agentflow/bin inside a repository Agentflow is working in","the skipped PATH entries are wrong: " + byID("harnesses-skipped-list").textContent);
     check(!byID("harnesses-problems").hidden && byID("harnesses-problems-title").textContent === "1 harness definition has a problem" && byID("harnesses-problem-list").textContent === "codex-acp from your settings command \"npx\" is a package runner. Reason code launcher.","the problems are wrong: " + byID("harnesses-problem-list").textContent);
 
+    await picture("harnesses-header","#page-harnesses .hn-header");
     // A ready native harness: its facts, no fix, sign-in not known with guidance kept closed.
     check(card("gemini").dataset.mark === "ready" && card("gemini").dataset.kind === "native" && shows("gemini","status") === "Ready" && fact("gemini","status").dataset.state === "good" && shows("gemini","name") === "Gemini CLI"
       && shows("gemini","kind") === "Native" && shows("gemini","version") === "Version 0.71.1" && shows("gemini","registry") === "" && shows("gemini","description") === "Google's agent for the terminal.","the ready card is wrong");
@@ -204,6 +206,9 @@
     const box = card("pi-acp").querySelector(".hn-command pre");
     check(box.getAttribute("role") === "group" && box.getAttribute("aria-label") === "Fix command" && box.tabIndex === 0,"a command box that takes focus has no role or name");
 
+    await picture("harnesses-ready","#harnesses-ready");
+    await picture("harnesses-attention","#harnesses-attention");
+    await picture("harnesses-signed-out","#harnesses-attention-list [data-key=codex-acp]");
     // The summary leads to the group that needs attention.
     const jump = byID("harnesses-summary").querySelector("button");
     check(jump && jump.textContent === "5 need attention","the summary has no way to the Needs attention group");
@@ -271,6 +276,7 @@
     await pause(200);
     check((await sent("probe")).length === 2 && said().startsWith("Probe requested. The results"),"a waiting probe button sent a request, or did not say why it waits: " + said());
 
+    await picture("harnesses-probe","#page-harnesses .hn-bar");
     // The stream shows the probe running, then its result. The card moves to Ready and keeps focus.
     await post("emit",delta(3,"harness.changed",[entry(state(base(),{skipped_path:skipped,problems,probing:["cursor"]}))]));
     await until(() => shows("cursor","probing") === "Probing","the card does not show that it is being probed");
@@ -376,6 +382,7 @@
       && byID("harnesses-empty-title").textContent === "No ACP harnesses found on your PATH" && byID("harnesses-summary").textContent.startsWith("Checked at "),"the empty state is wrong");
     await until(() => said() === "Harness Gemini CLI is no longer found. Harness Claude Agent is no longer found.","the empty list is not announced: " + said());
 
+    await picture("harnesses-empty","#harnesses-empty");
     // A daemon without harness detection: a notice, no probe button and no check.
     await post("emit",delta(11,"config.layer.changed",[entry({detector:false,registry,auto_probe:true,harnesses:[],checked_at:""})]));
     await until(() => !byID("harnesses-detector").hidden,"a daemon without detection is not explained");
@@ -427,6 +434,8 @@
     check(part("goose","fix").querySelector(".hn-fix-text").textContent.includes("is a common program name") && part("goose","fix").querySelector(".hn-fix-text").textContent.includes("so Agentflow does not start it")
       && shows("goose","status") === "Incompatible" && !outside("goose").includes("ambiguous_name"),"ambiguous_name shows its code outside Detection details, or no text: " + outside("goose").slice(0,700));
     check(part("nova","fix").querySelector(".hn-fix-text").textContent.startsWith("Its command is a common program name") && !outside("nova").includes("ambiguous_name"),"ambiguous_name without fix text has no sentence of its own: " + card("nova").textContent.slice(0,500));
+    // The announcement of the snapshot above is written one frame after the cards: wait for it, so it cannot land after the clearing below.
+    await until(() => said().startsWith("Harness Claude Agent found: ready."),"the returned harnesses are not announced: " + said());
     byID("live-announcer").textContent = "";
     await post("emit",delta(16,"config.layer.changed",[entry({detector:false,registry,auto_probe:true,harnesses:[],checked_at:""})]));
     await until(() => said() !== "","the stopped detection was not announced");

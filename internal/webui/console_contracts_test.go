@@ -177,6 +177,9 @@ func (w *contractWriter) decoder(t reflect.Type) string {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Float32, reflect.Float64:
 		return "count"
 	case reflect.Slice, reflect.Array:
+		if isContractStruct(t.Elem()) {
+			return "rows(" + w.decoder(t.Elem()) + ")"
+		}
 		return "list(" + w.decoder(t.Elem()) + ")"
 	case reflect.Map:
 		return "table(" + w.decoder(t.Elem()) + ")"
@@ -184,6 +187,15 @@ func (w *contractWriter) decoder(t reflect.Type) string {
 		return "decode" + w.nameOf(t)
 	}
 	panic("console contracts: no decoder for " + t.String())
+}
+
+// isContractStruct reports whether t is read by a decoder of its own: a struct,
+// or a pointer to one, that is neither a time nor free-form JSON.
+func isContractStruct(t reflect.Type) bool {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t.Kind() == reflect.Struct && t != timeType && t != rawType
 }
 
 func consoleContracts() []byte {
@@ -199,12 +211,14 @@ func consoleContracts() []byte {
 // One interface and one decoder per Go struct. A decoder takes whatever the
 // stream sent and returns the typed state: unknown fields are ignored, a
 // missing or wrongly typed field becomes its empty value, and a field that Go
-// may leave out (a pointer or free-form JSON) stays undefined.
+// may leave out (a pointer or free-form JSON) stays undefined. A list of
+// objects drops what is not an object, and an optional object that is not an
+// object is read as absent.
 
 type Decoder<T> = (raw: unknown) => T;
 
-const fields = (raw: unknown): Readonly<Record<string, unknown>> =>
-  typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Readonly<Record<string, unknown>>) : {};
+const isObject = (raw: unknown): boolean => typeof raw === 'object' && raw !== null && !Array.isArray(raw);
+const fields = (raw: unknown): Readonly<Record<string, unknown>> => (isObject(raw) ? (raw as Readonly<Record<string, unknown>>) : {});
 const text: Decoder<string> = (raw) => (typeof raw === 'string' ? raw : '');
 const flag: Decoder<boolean> = (raw) => raw === true;
 const count: Decoder<number> = (raw) => (typeof raw === 'number' && Number.isFinite(raw) ? raw : 0);
@@ -212,7 +226,9 @@ const anything: Decoder<unknown> = (raw) => raw;
 const list = <T>(item: Decoder<T>): Decoder<readonly T[]> => (raw) => (Array.isArray(raw) ? raw.map(item) : []);
 const table = <T>(item: Decoder<T>): Decoder<Readonly<Record<string, T>>> => (raw) =>
   Object.fromEntries(Object.entries(fields(raw)).map(([key, value]) => [key, item(value)]));
+const rows = <T>(item: Decoder<T>): Decoder<readonly T[]> => (raw) => (Array.isArray(raw) ? raw.filter(isObject).map(item) : []);
 const maybe = <T>(item: Decoder<T>): Decoder<T | undefined> => (raw) => (raw === undefined || raw === null ? undefined : item(raw));
+const part = <T>(item: Decoder<T>): Decoder<T | undefined> => (raw) => (isObject(raw) ? item(raw) : undefined);
 `)
 	// nameOf appends while tsType runs, so walk by index.
 	for i := 0; i < len(w.order); i++ {
@@ -230,7 +246,9 @@ const maybe = <T>(item: Decoder<T>): Decoder<T | undefined> => (raw) => (raw ===
 		fmt.Fprintf(&b, "}\n\nexport function decode%s(raw: unknown): %s {\n  const o = fields(raw);\n  return {\n", name, name)
 		for _, f := range fs {
 			d := w.decoder(f.typ)
-			if f.optional {
+			if f.optional && isContractStruct(f.typ) {
+				d = "part(" + d + ")"
+			} else if f.optional {
 				d = "maybe(" + d + ")"
 			}
 			fmt.Fprintf(&b, "    %s: %s(o[%s]),\n", tsKey(f.name), d, strconv.Quote(f.name))

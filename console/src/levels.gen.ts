@@ -370,6 +370,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/organisms/HarnessesScreen.tsx",
+   "names": [
+    "HarnessesScreen"
+   ]
+  },
+  {
    "file": "src/console/organisms/Inspector.tsx",
    "names": [
     "TransField",
@@ -381,12 +387,6 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "file": "src/console/organisms/InstalledPlugins.tsx",
    "names": [
     "InstalledPlugins"
-   ]
-  },
-  {
-   "file": "src/console/organisms/LiveHarnessesPage.tsx",
-   "names": [
-    "LiveHarnessesPage"
    ]
   },
   {
@@ -490,6 +490,18 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
     "VIEWS",
     "HOME",
     "BUILT_IN"
+   ]
+  },
+  {
+   "file": "src/console/screens/harnesses/model.ts",
+   "names": [
+    "ID_FORM",
+    "SETTINGS_GROUP",
+    "PROBE_EVERY",
+    "CHECK_EVERY",
+    "ASKED_FOR",
+    "STATE_NAMES",
+    "KIND_VIEWS"
    ]
   },
   {

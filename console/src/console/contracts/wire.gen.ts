@@ -5,12 +5,14 @@
 // One interface and one decoder per Go struct. A decoder takes whatever the
 // stream sent and returns the typed state: unknown fields are ignored, a
 // missing or wrongly typed field becomes its empty value, and a field that Go
-// may leave out (a pointer or free-form JSON) stays undefined.
+// may leave out (a pointer or free-form JSON) stays undefined. A list of
+// objects drops what is not an object, and an optional object that is not an
+// object is read as absent.
 
 type Decoder<T> = (raw: unknown) => T;
 
-const fields = (raw: unknown): Readonly<Record<string, unknown>> =>
-  typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Readonly<Record<string, unknown>>) : {};
+const isObject = (raw: unknown): boolean => typeof raw === 'object' && raw !== null && !Array.isArray(raw);
+const fields = (raw: unknown): Readonly<Record<string, unknown>> => (isObject(raw) ? (raw as Readonly<Record<string, unknown>>) : {});
 const text: Decoder<string> = (raw) => (typeof raw === 'string' ? raw : '');
 const flag: Decoder<boolean> = (raw) => raw === true;
 const count: Decoder<number> = (raw) => (typeof raw === 'number' && Number.isFinite(raw) ? raw : 0);
@@ -18,7 +20,9 @@ const anything: Decoder<unknown> = (raw) => raw;
 const list = <T>(item: Decoder<T>): Decoder<readonly T[]> => (raw) => (Array.isArray(raw) ? raw.map(item) : []);
 const table = <T>(item: Decoder<T>): Decoder<Readonly<Record<string, T>>> => (raw) =>
   Object.fromEntries(Object.entries(fields(raw)).map(([key, value]) => [key, item(value)]));
+const rows = <T>(item: Decoder<T>): Decoder<readonly T[]> => (raw) => (Array.isArray(raw) ? raw.filter(isObject).map(item) : []);
 const maybe = <T>(item: Decoder<T>): Decoder<T | undefined> => (raw) => (raw === undefined || raw === null ? undefined : item(raw));
+const part = <T>(item: Decoder<T>): Decoder<T | undefined> => (raw) => (isObject(raw) ? item(raw) : undefined);
 
 /** webui.OverviewState */
 export interface OverviewState {
@@ -43,7 +47,7 @@ export function decodeOverviewState(raw: unknown): OverviewState {
     head: text(o["head"]),
     oid: text(o["oid"]),
     detached: flag(o["detached"]),
-    upstream: maybe(decodeOverviewUpstream)(o["upstream"]),
+    upstream: part(decodeOverviewUpstream)(o["upstream"]),
     changed: count(o["changed"]),
     staged: count(o["staged"]),
     unstaged: count(o["unstaged"]),
@@ -96,9 +100,9 @@ export interface ActivityState {
 export function decodeActivityState(raw: unknown): ActivityState {
   const o = fields(raw);
   return {
-    pulls: list(decodeActivityPull)(o["pulls"]),
-    issues: list(decodeActivityIssue)(o["issues"]),
-    recent: list(decodeActivityEntry)(o["recent"]),
+    pulls: rows(decodeActivityPull)(o["pulls"]),
+    issues: rows(decodeActivityIssue)(o["issues"]),
+    recent: rows(decodeActivityEntry)(o["recent"]),
     github: decodeActivityGitHub(o["github"]),
     handoff: text(o["handoff"]),
   };
@@ -195,8 +199,8 @@ export function decodeActivityEntry(raw: unknown): ActivityEntry {
     type: text(o["type"]),
     time: text(o["time"]),
     worktree: text(o["worktree"]),
-    commit: maybe(decodeCommitCreated)(o["commit"]),
-    hook: maybe(decodeHookRan)(o["hook"]),
+    commit: part(decodeCommitCreated)(o["commit"]),
+    hook: part(decodeHookRan)(o["hook"]),
   };
 }
 
@@ -267,8 +271,8 @@ export interface ApprovalsState {
 export function decodeApprovalsState(raw: unknown): ApprovalsState {
   const o = fields(raw);
   return {
-    open: list(decodeApprovalItem)(o["open"]),
-    recent: list(decodeApprovalItem)(o["recent"]),
+    open: rows(decodeApprovalItem)(o["open"]),
+    recent: rows(decodeApprovalItem)(o["recent"]),
   };
 }
 
@@ -313,7 +317,7 @@ export interface TimelineState {
 export function decodeTimelineState(raw: unknown): TimelineState {
   const o = fields(raw);
   return {
-    operations: list(decodeTimelineOperation)(o["operations"]),
+    operations: rows(decodeTimelineOperation)(o["operations"]),
     truncated: flag(o["truncated"]),
   };
 }
@@ -355,14 +359,14 @@ export function decodeTimelineOperation(raw: unknown): TimelineOperation {
     branch: text(o["branch"]),
     state: text(o["state"]),
     code: text(o["code"]),
-    approval: maybe(decodeTimelineApproval)(o["approval"]),
-    links: list(decodeOpLink)(o["links"]),
+    approval: part(decodeTimelineApproval)(o["approval"]),
+    links: rows(decodeOpLink)(o["links"]),
     started: text(o["started"]),
     updated: text(o["updated"]),
-    steps: list(decodeTimelineStep)(o["steps"]),
+    steps: rows(decodeTimelineStep)(o["steps"]),
     truncated: flag(o["truncated"]),
-    annotations: list(decodeTimelineAnnotation)(o["annotations"]),
-    usage: maybe(decodeTimelineUsage)(o["usage"]),
+    annotations: rows(decodeTimelineAnnotation)(o["annotations"]),
+    usage: part(decodeTimelineUsage)(o["usage"]),
   };
 }
 
@@ -477,8 +481,8 @@ export interface TabsState {
 export function decodeTabsState(raw: unknown): TabsState {
   const o = fields(raw);
   return {
-    tabs: list(decodeTabView)(o["tabs"]),
-    navigation: maybe(decodeTabNavigation)(o["navigation"]),
+    tabs: rows(decodeTabView)(o["tabs"]),
+    navigation: part(decodeTabNavigation)(o["navigation"]),
   };
 }
 
@@ -532,9 +536,9 @@ export function decodeSettingsState(raw: unknown): SettingsState {
   return {
     revisions: decodeRevisions(o["revisions"]),
     catalog_revision: text(o["catalog_revision"]),
-    values: list(decodeFieldValue)(o["values"]),
-    problems: list(decodeDiagnostic)(o["problems"]),
-    last_save: maybe(decodeSaveSummary)(o["last_save"]),
+    values: rows(decodeFieldValue)(o["values"]),
+    problems: rows(decodeDiagnostic)(o["problems"]),
+    last_save: part(decodeSaveSummary)(o["last_save"]),
     branch: text(o["branch"]),
     protected: flag(o["protected"]),
   };
@@ -637,7 +641,7 @@ export function decodeSaveSummary(raw: unknown): SaveSummary {
     time: text(o["time"]),
     client: text(o["client"]),
     ids: list(text)(o["ids"]),
-    publication: maybe(decodePublication)(o["publication"]),
+    publication: part(decodePublication)(o["publication"]),
     undo_of: text(o["undo_of"]),
     undoable: flag(o["undoable"]),
     removed: count(o["removed"]),
@@ -677,8 +681,8 @@ export function decodePluginsState(raw: unknown): PluginsState {
   return {
     host: flag(o["host"]),
     held: text(o["held"]),
-    plugins: list(decodePluginItem)(o["plugins"]),
-    dead_letters: list(decodePluginLetter)(o["dead_letters"]),
+    plugins: rows(decodePluginItem)(o["plugins"]),
+    dead_letters: rows(decodePluginLetter)(o["dead_letters"]),
   };
 }
 
@@ -730,7 +734,7 @@ export function decodePluginItem(raw: unknown): PluginItem {
     dropped: count(o["dropped"]),
     invocations: count(o["invocations"]),
     published: count(o["published"]),
-    extensions: list(decodePluginExtension)(o["extensions"]),
+    extensions: rows(decodePluginExtension)(o["extensions"]),
     permissions: decodePluginPermissions(o["permissions"]),
     settings_group: text(o["settings_group"]),
   };
@@ -814,9 +818,9 @@ export function decodeHarnessesState(raw: unknown): HarnessesState {
     detector: flag(o["detector"]),
     registry: decodeRegistryInfo(o["registry"]),
     auto_probe: flag(o["auto_probe"]),
-    harnesses: list(decodeHarness)(o["harnesses"]),
-    skipped_path: list(decodeSkippedDir)(o["skipped_path"]),
-    problems: list(decodeProblem)(o["problems"]),
+    harnesses: rows(decodeHarness)(o["harnesses"]),
+    skipped_path: rows(decodeSkippedDir)(o["skipped_path"]),
+    problems: rows(decodeProblem)(o["problems"]),
     checked_at: text(o["checked_at"]),
     probing: list(text)(o["probing"]),
   };
@@ -883,15 +887,15 @@ export function decodeHarness(raw: unknown): Harness {
     version_args: list(text)(o["version_args"]),
     no_version: flag(o["no_version"]),
     path: text(o["path"]),
-    base: maybe(decodeBase)(o["base"]),
+    base: part(decodeBase)(o["base"]),
     version: text(o["version"]),
     version_code: text(o["version_code"]),
     registry_version: text(o["registry_version"]),
     probe: decodeProbe(o["probe"]),
-    acp: maybe(decodeACPInfo)(o["acp"]),
-    sign_in: list(decodeSignIn)(o["sign_in"]),
+    acp: part(decodeACPInfo)(o["acp"]),
+    sign_in: rows(decodeSignIn)(o["sign_in"]),
     auth: decodeSignInStatus(o["auth"]),
-    fix: maybe(decodeFix)(o["fix"]),
+    fix: part(decodeFix)(o["fix"]),
     notes: list(text)(o["notes"]),
   };
 }
@@ -1066,14 +1070,14 @@ export interface AIState {
 export function decodeAIState(raw: unknown): AIState {
   const o = fields(raw);
   return {
-    sessions: list(decodeAISession)(o["sessions"]),
+    sessions: rows(decodeAISession)(o["sessions"]),
     running: count(o["running"]),
     max_running: count(o["max_running"]),
-    drafts: list(decodeAIDraft)(o["drafts"]),
-    features: list(decodeAIFeature)(o["features"]),
-    delegations: list(decodeAIDelegation)(o["delegations"]),
-    compares: list(decodeAICompare)(o["compares"]),
-    history: list(decodeAIHistoryEntry)(o["history"]),
+    drafts: rows(decodeAIDraft)(o["drafts"]),
+    features: rows(decodeAIFeature)(o["features"]),
+    delegations: rows(decodeAIDelegation)(o["delegations"]),
+    compares: rows(decodeAICompare)(o["compares"]),
+    history: rows(decodeAIHistoryEntry)(o["history"]),
     usage: decodeAIUsageSummary(o["usage"]),
   };
 }
@@ -1127,13 +1131,13 @@ export function decodeAISession(raw: unknown): AISession {
     created_at: text(o["created_at"]),
     ended_at: maybe(text)(o["ended_at"]),
     prompt: text(o["prompt"]),
-    usage: maybe(decodeAIUsage)(o["usage"]),
-    plan: list(decodeAIPlanEntry)(o["plan"]),
-    items: list(decodeAIItem)(o["items"]),
+    usage: part(decodeAIUsage)(o["usage"]),
+    plan: rows(decodeAIPlanEntry)(o["plan"]),
+    items: rows(decodeAIItem)(o["items"]),
     truncated: flag(o["truncated"]),
-    tool_calls: list(decodeAIToolCall)(o["tool_calls"]),
-    terminals: list(decodeAITerminal)(o["terminals"]),
-    asks: list(decodeAIAsk)(o["asks"]),
+    tool_calls: rows(decodeAIToolCall)(o["tool_calls"]),
+    terminals: rows(decodeAITerminal)(o["terminals"]),
+    asks: rows(decodeAIAsk)(o["asks"]),
     changed_files: list(text)(o["changed_files"]),
     counters: decodeCounters(o["counters"]),
     turns: count(o["turns"]),
@@ -1200,7 +1204,7 @@ export function decodeAIItem(raw: unknown): AIItem {
     tool_call: text(o["tool_call"]),
     turn: count(o["turn"]),
     requester: text(o["requester"]),
-    dropped: maybe(decodeAIDroppedTurn)(o["dropped"]),
+    dropped: part(decodeAIDroppedTurn)(o["dropped"]),
   };
 }
 
@@ -1239,7 +1243,7 @@ export function decodeAIToolCall(raw: unknown): AIToolCall {
     kind: text(o["kind"]),
     status: text(o["status"]),
     locations: list(text)(o["locations"]),
-    diffs: list(decodeAIDiff)(o["diffs"]),
+    diffs: rows(decodeAIDiff)(o["diffs"]),
     terminal: text(o["terminal"]),
     asked: flag(o["asked"]),
     unasked: flag(o["unasked"]),
@@ -1318,11 +1322,11 @@ export function decodeAIAsk(raw: unknown): AIAsk {
     line: text(o["line"]),
     cwd: text(o["cwd"]),
     env_names: list(text)(o["env_names"]),
-    env: list(decodeAIEnv)(o["env"]),
+    env: rows(decodeAIEnv)(o["env"]),
     program: text(o["program"]),
     resolved_paths: list(text)(o["resolved_paths"]),
-    options: list(decodeAIOption)(o["options"]),
-    diff: maybe(decodeAIDiff)(o["diff"]),
+    options: rows(decodeAIOption)(o["options"]),
+    diff: part(decodeAIDiff)(o["diff"]),
     reason: text(o["reason"]),
     can_allow: flag(o["can_allow"]),
     expires_at: text(o["expires_at"]),
@@ -1427,10 +1431,10 @@ export function decodeAIDraft(raw: unknown): AIDraft {
     started_by: text(o["started_by"]),
     created_at: text(o["created_at"]),
     ended_at: maybe(text)(o["ended_at"]),
-    manifest: maybe(decodeManifest)(o["manifest"]),
-    draft: maybe(decodeDraft)(o["draft"]),
+    manifest: part(decodeManifest)(o["manifest"]),
+    draft: part(decodeDraft)(o["draft"]),
     denied: count(o["denied"]),
-    warnings: list(decodeIssue)(o["warnings"]),
+    warnings: rows(decodeIssue)(o["warnings"]),
     turn: count(o["turn"]),
     route: decodeRoute(o["route"]),
   };
@@ -1468,15 +1472,15 @@ export function decodeManifest(raw: unknown): Manifest {
     worktree: text(o["worktree"]),
     branch: text(o["branch"]),
     started_by: decodeRequester(o["started_by"]),
-    parts: list(decodePart)(o["parts"]),
-    targets: list(decodeTarget)(o["targets"]),
+    parts: rows(decodePart)(o["parts"]),
+    targets: rows(decodeTarget)(o["targets"]),
     hint: text(o["hint"]),
     text: text(o["text"]),
     bytes: count(o["bytes"]),
     prompt_sha256: text(o["prompt_sha256"]),
     max_duration: count(o["max_duration"]),
     never_sent: list(text)(o["never_sent"]),
-    would_refuse: maybe(decodeRefusal)(o["would_refuse"]),
+    would_refuse: part(decodeRefusal)(o["would_refuse"]),
   };
 }
 
@@ -1520,7 +1524,7 @@ export function decodePart(raw: unknown): Part {
     original_bytes: count(o["original_bytes"]),
     cut: flag(o["cut"]),
     redacted: count(o["redacted"]),
-    excluded: list(decodeExclusion)(o["excluded"]),
+    excluded: rows(decodeExclusion)(o["excluded"]),
   };
 }
 
@@ -1598,12 +1602,12 @@ export function decodeDraft(raw: unknown): Draft {
     feature: text(o["feature"]),
     state: text(o["state"]),
     code: text(o["code"]),
-    candidates: list(decodeCandidate)(o["candidates"]),
-    issues: list(decodeIssue)(o["issues"]),
-    warnings: list(decodeIssue)(o["warnings"]),
+    candidates: rows(decodeCandidate)(o["candidates"]),
+    issues: rows(decodeIssue)(o["issues"]),
+    warnings: rows(decodeIssue)(o["warnings"]),
     answer: text(o["answer"]),
     finished: text(o["finished"]),
-    findings: list(decodeFinding)(o["findings"]),
+    findings: rows(decodeFinding)(o["findings"]),
     summary: text(o["summary"]),
     report: text(o["report"]),
     note: text(o["note"]),
@@ -1629,10 +1633,10 @@ export function decodeCandidate(raw: unknown): Candidate {
     tool: text(o["tool"]),
     input: maybe(anything)(o["input"]),
     cli: list(text)(o["cli"]),
-    target: maybe(decodeTarget)(o["target"]),
-    fields: list(decodeField)(o["fields"]),
-    issues: list(decodeIssue)(o["issues"]),
-    warnings: list(decodeIssue)(o["warnings"]),
+    target: part(decodeTarget)(o["target"]),
+    fields: rows(decodeField)(o["fields"]),
+    issues: rows(decodeIssue)(o["issues"]),
+    warnings: rows(decodeIssue)(o["warnings"]),
   };
 }
 
@@ -1680,7 +1684,7 @@ export interface Finding {
 export function decodeFinding(raw: unknown): Finding {
   const o = fields(raw);
   return {
-    target: maybe(decodeTarget)(o["target"]),
+    target: part(decodeTarget)(o["target"]),
     line: count(o["line"]),
     severity: text(o["severity"]),
     title: text(o["title"]),
@@ -1763,7 +1767,7 @@ export function decodeAIDelegation(raw: unknown): AIDelegation {
     code: text(o["code"]),
     started_by: text(o["started_by"]),
     created_at: text(o["created_at"]),
-    session: maybe(decodeAISession)(o["session"]),
+    session: part(decodeAISession)(o["session"]),
     asks: count(o["asks"]),
   };
 }
@@ -1794,7 +1798,7 @@ export function decodeAICompare(raw: unknown): AICompare {
     created_at: text(o["created_at"]),
     ended_at: maybe(text)(o["ended_at"]),
     tests: text(o["tests"]),
-    runs: list(decodeAICompareRun)(o["runs"]),
+    runs: rows(decodeAICompareRun)(o["runs"]),
   };
 }
 
@@ -1896,7 +1900,7 @@ export function decodeAIUsageSummary(raw: unknown): AIUsageSummary {
   return {
     since: text(o["since"]),
     sessions: count(o["sessions"]),
-    rows: list(decodeAIUsageRow)(o["rows"]),
+    rows: rows(decodeAIUsageRow)(o["rows"]),
   };
 }
 
@@ -1920,7 +1924,7 @@ export function decodeAIUsageRow(raw: unknown): AIUsageRow {
     sessions: count(o["sessions"]),
     failed: count(o["failed"]),
     duration_ms: count(o["duration_ms"]),
-    cost: list(decodeAICost)(o["cost"]),
+    cost: rows(decodeAICost)(o["cost"]),
   };
 }
 

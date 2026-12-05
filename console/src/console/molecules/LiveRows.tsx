@@ -105,14 +105,21 @@ export function Fact({ name, value, state, tone, as = 'span', className = 'fact'
  * One row of a live list. A row that arrives with an update that replaced earlier values is
  * highlighted whole, and the values and rows inside it are then not highlighted one by one.
  */
+/** The update as a row sees it: the values of a row that arrived with this update are not highlighted one by one. */
+export function useRowUpdate(): LiveUpdate {
+  const update = useContext(Update);
+  const born = useRef(update.version);
+  const inner = useRef<LiveUpdate>(update);
+  if (inner.current.version !== update.version || inner.current.drawn !== update.drawn) inner.current = born.current === update.version ? { ...update, flash: false } : update;
+  return inner.current;
+}
+
 export function LiveRow({ id, className = 'live-row', state, level, labelledBy, children }: { id: string; className?: string; state?: string; level?: string; labelledBy?: string; children: ReactNode }) {
   const update = useContext(Update);
   const node = useRef<HTMLLIElement>(null);
-  const born = useRef(update.version);
   useLayoutEffect(() => { if (update.flash && !update.drawn.done && node.current) mark(node.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const inner = useRef<LiveUpdate>(update);
-  if (inner.current.version !== update.version || inner.current.drawn !== update.drawn) inner.current = born.current === update.version ? { ...update, flash: false } : update;
-  return <li ref={node} className={className || undefined} data-key={id} data-state={state} data-level={level} aria-labelledby={labelledBy}><Update.Provider value={inner.current}>{children}</Update.Provider></li>;
+  const inner = useRowUpdate();
+  return <li ref={node} className={className || undefined} data-key={id} data-state={state} data-level={level} aria-labelledby={labelledBy}><Update.Provider value={inner}>{children}</Update.Provider></li>;
 }
 
 /**
@@ -145,8 +152,12 @@ export function LiveList({ as = 'ul', id, className = 'ov-rows live-list', label
     before, children.length || empty === undefined ? children : <li className="muted live-empty">{empty}</li>);
 }
 
-/** A terminal command the reader copies: the text and one Copy button. Copying reports success or failure. */
-export function CommandBox({ command, what, onSaid, id }: { command: string; what: string; onSaid(message: string): void; id?: string }) {
+/**
+ * A terminal command the reader copies: the text and one Copy button. It is shown, never run.
+ * Copying reports success or failure. `scrolls` is for a command that may be long: the box
+ * scrolls sideways and takes focus, so the keyboard can scroll it.
+ */
+export function CommandBox({ command, what, onSaid, id, prefix = 'pg', scrolls = false }: { command: string; what: string; onSaid(message: string): void; id?: string; prefix?: 'pg' | 'hn'; scrolls?: boolean }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   useLayoutEffect(() => () => clearTimeout(timer.current), []);
@@ -162,9 +173,9 @@ export function CommandBox({ command, what, onSaid, id }: { command: string; wha
     }
   };
   return (
-    <div className="pg-command" id={id}>
-      <pre><code>{command}</code></pre>
-      <button type="button" className="btn btn-sm" aria-label={'Copy the command: ' + command} onClick={() => void copy()}><span className="pg-copy-label">{copied ? 'Copied' : 'Copy'}</span></button>
+    <div className={prefix + '-command'} id={id}>
+      <pre tabIndex={scrolls ? 0 : undefined} role={scrolls ? 'group' : undefined} aria-label={scrolls ? what : undefined}><code>{command}</code></pre>
+      <button type="button" className="btn btn-sm" aria-label={'Copy the command: ' + command} onClick={() => void copy()}><span className={prefix + '-copy-label'}>{copied ? 'Copied' : 'Copy'}</span></button>
     </div>
   );
 }

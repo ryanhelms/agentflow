@@ -20,6 +20,7 @@ import { consolePart } from './console/part';
 import { daemonPart, type DaemonApi, type ExampleDaemonApi } from './console/daemon';
 import { hostPart } from './console/host';
 import { overviewPart } from './console/screens/overview/part';
+import { harnessesPart } from './console/screens/harnesses/part';
 import { ConsolePage } from './console/pages';
 import { LISTING, PREINSTALLED } from './plugins';
 
@@ -29,7 +30,7 @@ const DEMO = import.meta.env.MODE === 'demo';
 // Example plugins and the plugin creator are hidden until they are real: the demo build has them,
 // the embedded build starts with no plugin, so none of their panels reaches the bottom dock.
 const sdk = createSdk([
-  uiPart, configPart, diagramPart, storePart, streamPart, consolePart, DEMO ? daemonPart : hostPart, overviewPart, assistantPart,
+  uiPart, configPart, diagramPart, storePart, streamPart, consolePart, DEMO ? daemonPart : hostPart, overviewPart, harnessesPart, assistantPart,
   makePluginsPart(DEMO ? LISTING : [], DEMO ? PREINSTALLED : []), ...(DEMO ? [creatorPart] : []), gatewayPart,
 ]).start();
 (window as unknown as { __sdk: typeof sdk }).__sdk = sdk;

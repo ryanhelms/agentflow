@@ -1633,7 +1633,7 @@
 .agentflow-ui .live-harnesses-page .hn-command pre { flex: 1; min-width: 0; margin: 0; padding: .5rem var(--s-3); border: 1px solid var(--sh-line); background: var(--sh-head); overflow-x: auto; }
 .agentflow-ui .live-harnesses-page #page-harnesses .hn-command pre code { padding: 0; background: none; font-size: var(--fs-sm); white-space: pre; overflow-wrap: normal; }
 .agentflow-ui .live-harnesses-page .hn-command pre::before { content: "$ "; color: var(--sh-ink-2); font-family: var(--mono); font-size: var(--fs-sm); user-select: none; }
-.agentflow-ui .live-harnesses-page .hn-command .button { flex: none; align-self: stretch; min-width: 4.25rem; }
+.agentflow-ui .live-harnesses-page .hn-command .button, .agentflow-ui .live-harnesses-page .hn-command .btn { flex: none; align-self: stretch; min-width: 4.25rem; }
 .agentflow-ui .live-harnesses-page .hn-empty p { max-width: 78ch; }
 .agentflow-ui .live-harnesses-page .hn-empty .hn-command + p { margin-top: var(--s-4); }
 
