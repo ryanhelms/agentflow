@@ -3,7 +3,7 @@
 This list names every feature of the original console (`internal/webui/static`). The
 original is removed only when every row is checked with evidence.
 
-**Status: first draft.** Rows marked `built` were checked against the React preview on 2026-12-04; they still need a screenshot or have a gap named in the row. Rows come from the page markup, the scripts, the design notes
+**Status: evidence review.** Scoped rows marked `built` have code references but their browser tests could not be verified in the sandbox; additional gaps are named in the rows and STATUS.md. Rows come from the page markup, the scripts, the design notes
 in `docs/design/ui/` and the browser tests. Each row is read against the script again
 before its React work starts, and split when it hides more than one behaviour.
 
@@ -25,17 +25,17 @@ Status values: `todo`, `built` (code exists, evidence missing), `done` (all evid
 | --- | --- | --- | --- | --- | --- | --- |
 | G1 | One shared event stream per browser (SharedWorker, with a single-tab fallback) | `event-worker.js` | `console/src/console/events/stream.ts` `createHub`, `connect`; `events/worker.ts`; `host.ts` `connect` | `TestNextEventStreamBrowser`, `TestNextConsoleBrowser` | no picture | done |
 | G2 | The stream is read with `fetch`, so the session key stays in a header | `event-worker.js` | `console/src/console/events/stream.ts` `run` | `TestNextEventStreamBrowser` | no picture | done |
-| G3 | Every value shown arrives over the stream; nothing polls | all scripts | | | no picture | todo |
-| G4 | Connection states: connecting, live, reconnecting, resync after lost events **Gap:** the stream reader's states are tested; on the page only "live" and "signed out" are, and there is no picture. | `live-stream.md`, `app.js` | `console/src/console/events/stream.ts` `setStatus`; `host.ts` `onStatus` | `TestNextEventStreamBrowser`, `TestNextConsoleBrowser` |  | built |
-| G5 | A live change is marked and announced to screen readers | `live-stream.md` | | | | todo |
-| G6 | Text from agents, plugins, models and the repository is shown as text, never as markup | all scripts | | | no picture | todo |
+| G3 | Initial and Resync checkout reads and worker requests; other live values follow the stream | `app.js` `loadState`, `loadCommanderActivity` | `host.ts` `load`, `loadRequests`, `resync` | `TestNextOverviewBrowser` (overview-test.js: Resync); `TestNextReplyBrowser` (reply-test.js: activity calls) | no picture | built |
+| G4 | Connecting, live, reconnecting, resyncing and offline | `live-stream.md`, `app.js` `renderStream` | `events/stream.ts` `setStatus`; `host.ts` `onStatus`; `organisms/StreamState.tsx` `StreamState` | `TestNextOverviewBrowser` (overview-test.js: live, resync, reconnect, offline and recovery) | see test `TestNextOverviewBrowser` | built |
+| G5 | Live change marked and announced | `app.js` `showFact`, `announce` | `molecules/LiveFact.tsx` `LiveFact`; `live/announce.ts` `announce` | `TestNextOverviewBrowser` (branch highlight and polite announcement) | see test `TestNextOverviewBrowser` | built |
+| G6 | Untrusted text displayed as text **Gap:** coverage is representative, not every source. | `app.js` `element`; `timeline.js` `element` | `OverviewPage.tsx` `Attention`; `live/timeline.ts` `element` | `TestNextReplyBrowser` (hostile worker text); `TestNextTimelineBrowser` (hostile subject) | no picture | built |
 | G7 | Hidden characters in untrusted text show as marks | `ai-panel.js` | | | | todo |
 | G8 | Works under the daemon's content security policy (same-origin files only), the stream's worker file included | `server.go` | `console/vite.config.ts` | `TestNextConsoleBrowser` | no picture | built |
-| G9 | Light, dark and system appearance, set before first paint and remembered **Gap:** React follows the system and switches light and dark; the choice is not remembered, "system" cannot be chosen again, and nothing is set before first paint. | `appearance.js` | `console/src/sdk/ui/part.ts` `systemTheme`, `toggleTheme`; tokens in `console/src/console/console.css` | `theme` in `console/scripts/browser-tests.cjs` (example data) | | built |
-| G10 | Page address (`#page`) selects the screen; back and forward work | `app.js` | | | | todo |
-| G11 | Keyboard use, focus moves to the new heading, labels on every control | each design note, "Accessibility" | | | | todo |
-| G12 | Empty, loading and error state for every panel | each design note, "Page states" | | | | todo |
-| G13 | Copy buttons report success or failure | all scripts | | | | todo |
+| G9 | System, light and dark appearance remembered and applied before paint | `appearance.js` | `console/public/assets/appearance.js`; `sdk/ui/part.ts` `storedAppearance`, `choose`; `TopBar.tsx` `TopBar` | `TestNextConsoleBrowser` (next-test.js: menu, storage, before paint) | see test `TestNextConsoleBrowser` | built |
+| G10 | Page address selects screen; back and forward | `app.js` navigation | `pages/ConsolePage.tsx` `fromHash`; `part.ts` `go` | `TestNextConsoleBrowser` (next-test.js: rail, back and forward) | see test `TestNextConsoleBrowser` | built |
+| G11 | Keyboard use, heading focus, labels on every control **Gap:** only selected paths and labels checked. | `live-stream.md` Accessibility | `pages/ConsolePage.tsx` `ConsolePage`; `OverviewPage.tsx` `ReplyForm` | `TestNextConsoleBrowser` (heading focus); `TestNextReplyBrowser` (reply label); `TestNextOverviewBrowser` (Resync focus) | see test `TestNextConsoleBrowser` | built |
+| G12 | Empty, loading and error states for every panel **Gap:** only migrated panels have coverage. | `live-stream.md` Empty and error states | `OverviewPage.tsx` `OverviewPage`, `Attention`; `live/panels.ts` `showActivity`, `showApprovals`; `live/timeline.ts` `status` | `TestNextPanelsBrowser`, `TestNextTimelineBrowser` (waiting, offline and empty) | see test `TestNextPanelsBrowser` | built |
+| G13 | Copy buttons report success or failure **Gap:** timeline copy outcome is not checked; other pages remain unmigrated. | `app.js` `copyText`; `timeline.js` `copyID` | `ConnectionScreen.tsx` `copyText`; `live/timeline.ts` `copyID` | `TestNextConsoleBrowser` (next-test.js: command copy feedback) | see test `TestNextConsoleBrowser` | built |
 | G14 | The UI review audit passes on every screen | `ui_review_browser_test.go` | | | no picture | todo |
 
 ## Example pages
@@ -51,46 +51,50 @@ back when the row it belongs to is built on real data.
 
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| C1 | Opening screen while the console connects | `index.html` `#connection` | | | | todo |
-| C2 | Accept a session from the launch link; keep it for this tab **Gap:** React reads a kept session but does not accept one from the launch link. | `app.js` `acceptSession` | `console/src/console/host.ts` `setup` |  | no picture | todo |
-| C3 | Remembered browser grant; resume a session without a new link | `app.js` `rememberGrant`, `resumeSession` | `console/src/console/host.ts` `resume` | `TestNextConsoleBrowser` | no picture | built |
-| C4 | Session renewal and expiry; an expired session returns to the opening screen | `app.js` `renewSession`, `expireSession` | | | | todo |
-| C5 | Reconnect help: prompt for Agent Commander, terminal command, both with copy | `#copy-prompt`, `#copy-command` | | | | todo |
-| C6 | Retry button | `#connection-retry` | | | | todo |
-| C7 | Staged edits found in this tab are listed on the opening screen | `#reconnect-drafts` | | | | todo |
+| C1 | Opening screen while connecting **Gap:** transient opening phase is not asserted. | `index.html` `#connection` | `ConnectionScreen.tsx` `ConnectionScreen` | `TestNextConsoleBrowser` checks reconnect screen, not opening phase | see test `TestNextConsoleBrowser` | built |
+| C2 | Accept a session from the launch link; keep it for this tab | `app.js` `acceptSession` | `host.ts` `takeLaunch`, `accept` | `TestNextConsoleBrowser` (next-test.js: launch removed from URL, tab session) | no picture | built |
+| C3 | Remembered browser grant; resume a session without a new link | `app.js` `rememberGrant`, `resumeSession` | `host.ts` `rememberGrant`, `resume` | `TestNextConsoleBrowser` (next-test.js: grant renews session) | no picture | built |
+| C4 | Session renewal and expiry returns to opening screen | `app.js` `renewSession`, `expireSession` | `host.ts` `renew`, `expire`; `ConnectionScreen.tsx` `ConnectionScreen` | `TestNextConsoleBrowser` (next-test.js: renewal, expiry, focus) | see test `TestNextConsoleBrowser` | built |
+| C5 | Reconnect help: prompt, command and copy feedback | `app.js` `copyText`; `#copy-prompt`, `#copy-command` | `ConnectionScreen.tsx` `ConnectionScreen`, `copyText` | `TestNextConsoleBrowser` (next-test.js: both copies and feedback) | see test `TestNextConsoleBrowser` | built |
+| C6 | Retry button after a load failure | `app.js` `loadState`; `#connection-retry` | `ConnectionScreen.tsx` `ConnectionScreen`; `host.ts` `retry` | `TestNextConsoleBrowser` (next-test.js: failed load and retry) | see test `TestNextConsoleBrowser` | built |
+| C7 | Staged edits listed on opening screen **Gap:** not built. | `app.js` `restoreDrafts`; `#reconnect-drafts` |  |  |  | todo |
 | C8 | Workspace picker: list worktrees and open one | `workspace-picker.html`, `workspace-picker.js` | | | | todo |
-| C9 | Agent Commander context is kept for the tab and sent only in the attach header | `app.js` `setCommanderContext` | | | no picture | todo |
+| C9 | Commander capability kept per tab and sent on activity and reply **Gap:** tab attach is another task. | `app.js` `setCommanderContext`, `request` | `host.ts` `setCommander`, `request` | `TestNextReplyBrowser` (reply-test.js: tab storage, headers, no stray requests) | no picture | built |
 
 ## Shell
 
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| S1 | Rail with every screen that carries over and counts on entries that need attention | `index.html` nav | | | | todo |
-| S2 | Repository and branch in the header | `app.js` `renderRepository` | `console/src/console/host.ts` `overview` | `TestNextConsoleBrowser` |  | built |
+| S1 | Rail with carried-over screens **Gap:** attention counts are not built; unmigrated screens link to classic. | `index.html` nav | `part.ts` `REAL_VIEWS`; `Rail.tsx` `Rail`; `ClassicPage.tsx` `ClassicPage` | `TestNextConsoleBrowser` (next-test.js: rail and classic links) | see test `TestNextConsoleBrowser` | built |
+| S2 | Repository and branch in header | `app.js` `renderRepository` | `TopBar.tsx` `TopBar`, `RealBranch` | `TestNextConsoleBrowser` (repository); `TestNextOverviewBrowser` (live branch) | see test `TestNextOverviewBrowser` | built |
 | S3 | "Next" link to the item that needs attention | `#nav-next` | | | | todo |
-| S4 | Appearance menu **Gap:** React has one light and dark switch in the rail, not a menu with System. | `#appearance` | `console/src/console/organisms/Rail.tsx` | `theme` in `console/scripts/browser-tests.cjs` (example data) | | built |
-| S5 | Refresh button | `#refresh` | | | | todo |
+| S4 | Appearance menu with System, Light and Dark | `index.html` `#appearance`; `appearance.js` | `TopBar.tsx` `TopBar`; `sdk/ui/part.ts` `choose` | `TestNextConsoleBrowser` (next-test.js: choices and storage) | see test `TestNextConsoleBrowser` | built |
+| S5 | Resync reloads checkout and stream | `app.js` `loadState`; `#refresh` | `StreamState.tsx` `StreamState`; `host.ts` `resync` | `TestNextOverviewBrowser` (overview-test.js: fresh cursor and live recovery) | see test `TestNextOverviewBrowser` | built |
 | S6 | Tab control: the tab attaches, acknowledges and follows a navigation sent to it | `tab-navigation.js` | | | | todo |
 | S7 | A tab that leaves tells the console | `tab-navigation.js`, `POST api/tabs/leave` | | | no picture | todo |
-| S8 | Notice when configuration changed on disk | `app.js` `configChangedOnDisk` | | | | todo |
+| S8 | Configuration changed on disk **Gap:** no notice for pending edits; automatic reload is untested. | `app.js` `configChangedOnDisk` | `host.ts` `onDelta` | No matching React browser check found |  | built |
 
 ## Overview
 
+Approvals, activity and timeline rows use line-for-line ports of the original controllers in `live/panels.ts` and `live/timeline.ts`, mounted by React. Timeline reader functions are exercised through the page, not directly. The flow editor’s bottom dock and inspector remain visible on every page. Browser-test references below are checks inspected in source, not claims of a passing run.
+
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| O1 | Checkout facts, working state and git operation in progress | `app.js` `checkoutFacts` | | | | todo |
-| O2 | Needs attention list | `app.js` `checkoutAttention` | | | | todo |
-| O3 | Approvals panel: rows, count, state marks, countdowns | `live-panels.js` | | | | todo |
-| O4 | Approvals: why an approval is needed | `app.js` `approvalExplanation` | | | | todo |
-| O5 | One readiness tag per pull request | `live-panels.js` | | | | todo |
-| O6 | Activity panel: live rows and announcements | `live-panels.js` | | | | todo |
-| O7 | Activity: reply to an agent, choose an option | `app.js` `replyForm`, `POST api/reply` | | | | todo |
-| O8 | Timeline: one operation per row, states and failure codes | `timeline.js` | | | | todo |
-| O9 | Timeline filters (worktree, state, origin), reset, "more" | `#timeline-filters` | | | | todo |
-| O10 | Timeline: "Show in Approvals" and copy an ID | `timeline.js` | | | | todo |
-| O11 | Timeline: links to branch, pull request, commit, document, session | `timeline.js` | | | | todo |
-| O12 | Timeline: plugin annotations and AI usage | `plugins.md`, `ai-history.md` | | | | todo |
-| O13 | Provider roles panel with a link to manage them | `app.js` `checkoutRoles` | | | | todo |
+| O1 | Checkout facts, working state and git operation | `app.js` `checkoutFacts` | `live/overview.ts` `checkoutFacts`; `OverviewPage.tsx` `Checkout` | `TestNextOverviewBrowser` (overview-test.js: changes, clean state, rebase) | see test `TestNextOverviewBrowser` | built |
+| O2 | Needs attention list | `app.js` `checkoutAttention`, `renderActivity` | `live/overview.ts` `checkoutAttention`; `OverviewPage.tsx` `Attention` | `TestNextOverviewBrowser` (configuration problems and worktree changes); `TestNextReplyBrowser` (worker request) | see test `TestNextOverviewBrowser` | built |
+| O3 | Approvals rows, count, state marks and countdowns | `live-panels.js` `createPanels`, `updateApproval`, `tick` | `organisms/LivePanels.tsx` `LivePanels`; `live/panels.ts` `createPanels`, `updateApproval`, `tick` | `TestNextPanelsBrowser` (panels-test.js: pending, countdown, expiry and outcomes) | see test `TestNextPanelsBrowser` | built |
+| O4 | Why a reply approval is needed | `app.js` `approvalExplanation` | `live/overview.ts` `approvalExplanation`; `OverviewPage.tsx` `ReplyForm` | `TestNextReplyBrowser` (reply-test.js: policy and reason) | see test `TestNextReplyBrowser` | built |
+| O5 | One readiness tag per pull request | `live-panels.js` `pullReadiness` | `live/panels.ts` `pullReadiness`, `updatePull` | `TestNextPanelsBrowser` (panels-test.js: ready and draft) | see test `TestNextPanelsBrowser` | built |
+| O6 | Activity live rows and announcements **Gap:** handoff brief is absent from Overview. | `live-panels.js` `showActivity`, `activityChanges` | `live/panels.ts` `showActivity`, `activityChanges`; `LivePanels.tsx` `LivePanels` | `TestNextPanelsBrowser` (panels-test.js: rows and announcements) | see test `TestNextPanelsBrowser` | built |
+| O7 | Reply to an agent **Gap:** option picker is not implemented; original `replyForm` also accepts text. | `app.js` `replyForm` | `OverviewPage.tsx` `ReplyForm` | `TestNextReplyBrowser` (reply-test.js: review, edit, confirm and delivery) | see test `TestNextReplyBrowser` | built |
+| O8 | Timeline operations, states and failure codes | `timeline.js` `createTimeline`, `codeText` | `organisms/Timeline.tsx` `Timeline`; `live/timeline.ts` `createTimeline`, `codeText` | `TestNextTimelineBrowser` (timeline-test.js: applied, waiting, failure and unknown) | see test `TestNextTimelineBrowser` | built |
+| O9 | Timeline filters, reset and more | `timeline.js` `matches`, `refilter` | `live/timeline.ts` `matches`, `refilter`, `render` | `TestNextTimelineBrowser` (timeline-test.js: filters, reset and pagination) | see test `TestNextTimelineBrowser` | built |
+| O10a | Show in Approvals | `timeline.js` `showApproval` | `live/timeline.ts` `showApproval` | `TestNextTimelineBrowser` (timeline-test.js: jump and focus) | see test `TestNextTimelineBrowser` | built |
+| O10b | Copy operation ID **Gap:** copy outcome is not tested. | `timeline.js` `copyID` | `live/timeline.ts` `copyID` | No matching React browser check found | | built |
+| O11 | Timeline links to branch, pull request, commit and document **Gap:** document link is not checked; AI session ID is text in the original too. | `timeline.js` `linkLabel`, `buildLink`; `ai-history.md` Usage in Timeline | `live/timeline.ts` `linkLabel`, `buildLink`, `usageText` | `TestNextTimelineBrowser` (timeline-test.js: commit, branch, task, PR and unsafe URL) | see test `TestNextTimelineBrowser` | built |
+| O12a | Timeline plugin annotations **Gap:** no React browser check. | `timeline.js` `buildAnnotation`; `plugins.md` | `live/timeline.ts` `buildAnnotation` | No matching React browser check found | | built |
+| O12b | Timeline AI usage **Gap:** no React browser check. | `timeline.js` `usageOf`, `usageText`; `ai-history.md` | `live/timeline.ts` `usageOf`, `usageText` | No matching React browser check found | | built |
+| O13 | Provider roles and link to manage | `app.js` `checkoutRoles`, `renderOverview` | `OverviewPage.tsx` `Roles` | `TestNextOverviewBrowser` (overview-test.js: role table and links) | see test `TestNextOverviewBrowser` | built |
 
 ## Settings
 
