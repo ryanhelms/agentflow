@@ -14,7 +14,7 @@ const storageKey = 'agentflow.drafts:' + new URL('../', location.href).pathname;
 export function realConfig(host: HostApi) {
   const store = createStore<RealState>({ root: '', files: [], documents: {}, originals: {}, drafts: {}, undo: [], redo: [], status: 'loading', error: '', busy: false });
   let revision = 0, seen = 0, restored = false, active = false, pending = Promise.resolve();
-  let storageFailed = false;
+  let storageFailed = false, publishing = false;
   function persist() {
     const s = store.get();
     try {
@@ -146,7 +146,11 @@ export function realConfig(host: HostApi) {
   window.addEventListener('beforeunload', protectUnload);
   const unsubscribe = host.store.subscribe(() => { void load(); });
   void load();
-  return { store, edit, switchProvider, activate() { if (!active) { active = true; seen = 0; void load(); } }, undo: () => move('undo'), redo: () => move('redo'), discard, published, stop() { revision++; unsubscribe(); window.removeEventListener('agentflow-before-config-reload', protect); window.removeEventListener('beforeunload', protectUnload); } };
+  return { store, edit, switchProvider,
+    /** A publication of a staged edit started or ended. */
+    setPublishing(on: boolean) { publishing = on; },
+    /** What a navigation away would lose: a publication under way, or a staged edit the browser could not store. */
+    leaving: () => ({ saveInProgress: publishing, hasUnsavedDrafts: storageFailed && Object.keys(store.get().drafts).length > 0 }), activate() { if (!active) { active = true; seen = 0; void load(); } }, undo: () => move('undo'), redo: () => move('redo'), discard, published, stop() { revision++; unsubscribe(); window.removeEventListener('agentflow-before-config-reload', protect); window.removeEventListener('beforeunload', protectUnload); } };
 }
 export type RealConfig = ReturnType<typeof realConfig>;
 

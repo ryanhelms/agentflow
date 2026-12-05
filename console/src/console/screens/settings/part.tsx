@@ -9,7 +9,7 @@ import type { HostApi } from '../../host';
 import { announce } from '../../live/announce';
 import { BranchControl, ChipsControl, CredentialControl, DurationControl, FileControl, manyBranches, ProviderControl, ReadonlyControl, SelectControl, StepperControl, TextControl, ToggleControl } from '../../molecules/settings/controls';
 import { ListControl, MapControl } from '../../molecules/settings/TableControl';
-import { addNavigationGuard, settingsGuard } from '../../navigation/guard';
+import { addNavigationGuard, draftGuard } from '../../navigation/guard';
 import { createBench, readWidgetField } from './bench';
 import { SettingsController } from './controller';
 import {
@@ -76,7 +76,7 @@ function setup(ctx: PartContext) {
     go: (group) => { location.hash = groupRoute(group); },
   });
   // A navigation sent to this tab waits for a save, and does not leave the worktree with a draft the browser could not store.
-  addNavigationGuard(settingsGuard(() => ({ saveInProgress: controller.busy, hasUnsavedDrafts: !controller.stored })));
+  addNavigationGuard(draftGuard(() => ({ saveInProgress: controller.busy, hasUnsavedDrafts: !controller.stored })));
 
   // The browser fixture reads the model's readers and drives single controls through these.
   Object.assign(globalThis, {

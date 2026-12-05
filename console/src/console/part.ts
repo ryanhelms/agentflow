@@ -20,6 +20,7 @@ import { stepFacts } from './walk';
 import { configResponder } from './brain';
 import { responderSeam } from '../sdk/assistant';
 import { BUILT_IN_PANELS } from './organisms/panels';
+import { addNavigationGuard, draftGuard } from './navigation/guard';
 
 /** The built-in pages. */
 export type BuiltInView = 'overview' | 'settings' | 'plugins' | 'harnesses' | 'ai' | 'flow' | 'pipeline' | 'files' | 'sdk' | 'components';
@@ -209,6 +210,9 @@ function setup(ctx: PartContext) {
 
   /* the console's own panels go into the same seam plugins use */
   BUILT_IN_PANELS.forEach((p) => port.contribute(panelSeam, p.id, p));
+
+  /* a navigation sent to this tab waits for a publication, and does not leave with a staged edit the browser could not store */
+  addNavigationGuard(draftGuard(() => cfg.real()?.leaving() ?? { saveInProgress: false, hasUnsavedDrafts: false }));
 
   /* Mediator: the diagram reports, the console decides what it means for the configuration */
   port.subscribe(selectionChanged, (e) => {

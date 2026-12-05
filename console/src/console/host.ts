@@ -15,6 +15,7 @@ import type { DaemonApi, DaemonState } from './daemon';
 import { connect as connectEvents, type EventsClient } from './events/stream';
 // The stream's worker, built as its own same-origin file (assets/event-worker.js).
 import workerUrl from './events/worker?worker&url';
+import { announce } from './live/announce';
 import { navigationBlock } from './navigation/guard';
 import { consoleTabs } from './navigation/tabs';
 
@@ -343,7 +344,10 @@ function setup(ctx: PartContext) {
       if (!next && location.hash === `#${page}`) return { handled: true };
       // A screen that would lose work says so through its navigation guard.
       const blocked = navigationBlock(Boolean(next));
-      if (blocked) return { blocked };
+      if (blocked) {
+        announce(blocked === 'publishing' ? 'A save is in progress. Request the page again once it finishes.' : 'This tab holds edits the browser could not store. Save or discard them before this tab opens another worktree.');
+        return { blocked };
+      }
       return { handled: true, perform() {
         if (next) location.assign(next.href);
         else { location.hash = page; window.dispatchEvent(new HashChangeEvent('hashchange')); }

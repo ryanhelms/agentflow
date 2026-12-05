@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 )
@@ -118,11 +119,35 @@ func TestNextFlowFieldsBrowser(t *testing.T) {
 	flowFieldsFixture(t, "testdata/next/flow-fields-test.js")
 }
 
+// TestNextTabsDraftBrowser: a navigation sent to the tab does not leave the worktree with a
+// staged edit the browser could not store.
+func TestNextTabsDraftBrowser(t *testing.T) {
+	flowFieldsFixture(t, "testdata/next/tabs-draft-test.js")
+}
+
 func flowFieldsFixture(t *testing.T, checks string) {
 	nextLiveFixture(t, checks, func(mux *http.ServeMux, worktree *http.ServeMux, s *server) {
 		var revised, ended atomic.Bool
 		// The session ends: the next read of the checkout is refused.
 		mux.HandleFunc("POST /fixture/end-session", func(w http.ResponseWriter, _ *http.Request) { ended.Store(true); w.WriteHeader(http.StatusNoContent) })
+		// Tab control: the calls a tab makes are kept for the checks.
+		var tabsMu sync.Mutex
+		tabCalls := []map[string]any{}
+		for _, path := range []string{"attach", "ack", "leave"} {
+			worktree.HandleFunc("POST /api/tabs/"+path, func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				tabsMu.Lock()
+				tabCalls = append(tabCalls, map[string]any{"path": path, "body": body})
+				tabsMu.Unlock()
+				w.WriteHeader(http.StatusNoContent)
+			})
+		}
+		mux.HandleFunc("GET /fixture/tabs", func(w http.ResponseWriter, _ *http.Request) {
+			tabsMu.Lock()
+			defer tabsMu.Unlock()
+			_ = json.NewEncoder(w).Encode(tabCalls)
+		})
 		mux.HandleFunc("POST /fixture/revise-file", func(w http.ResponseWriter, _ *http.Request) { revised.Store(true); w.WriteHeader(http.StatusNoContent) })
 		worktree.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 			if ended.Load() || !s.authorized(r) {

@@ -56,10 +56,10 @@ export function RealSaveDialog({ real, close }: { real: RealConfig; close: () =>
   };
   const publish = async () => {
     if (!review?.data.approval || !reviewCurrent || review.data.publishable === false || busy || publishing.current || state.busy || stale) return;
-    const current = review; publishing.current = true; setBusy(true); setMessage('Publishing the reviewed change…');
+    const current = review; publishing.current = true; real.setPublishing(true); setBusy(true); setMessage('Publishing the reviewed change…');
     try { const result = await host.request<Receipt>('api/publish', { ...current.intent, approval: current.data.approval }); real.published(current.intent.path, current.intent.content); setReview(null); setReceipt(result); setMessage(''); }
     catch (error) { setReview(null); setMessage((error instanceof Error ? error.message : String(error)) + ' Preview the current candidate again before retrying.'); }
-    finally { publishing.current = false; setBusy(false); }
+    finally { publishing.current = false; real.setPublishing(false); setBusy(false); }
   };
   const patch = review?.data.plan?.diff || '';
   const download = () => { const url = URL.createObjectURL(new Blob([patch], { type: 'text/x-diff;charset=utf-8' })); const link = document.createElement('a'); link.href = url; link.download = 'agentflow-config.patch'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };

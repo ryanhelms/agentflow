@@ -1,7 +1,7 @@
 /**
  * Navigation guards. A screen that holds work a navigation would lose registers a guard; the
  * tab-navigation receiver asks every guard before it moves the page. The receiver has no list
- * of screens to edit: Settings registers its own guard while it is open.
+ * of screens to edit: Settings and the configuration editor register their own guards.
  */
 
 /** Why a navigation may not happen now. The daemon reports the word to the caller. */
@@ -27,11 +27,11 @@ export function navigationBlock(switching: boolean): NavigationBlock | undefined
   return undefined;
 }
 
-/** What Settings knows about its drafts. `hasUnsavedDrafts` means a draft the browser could not store, which would be lost with the page. */
-export interface SettingsNavigationState { readonly hasUnsavedDrafts: boolean; readonly saveInProgress: boolean }
+/** What a screen with drafts knows about them: Settings, and the configuration editor. `hasUnsavedDrafts` means a draft the browser could not store, which would be lost with the page. */
+export interface DraftNavigationState { readonly hasUnsavedDrafts: boolean; readonly saveInProgress: boolean }
 
-/** The guard of the Settings screen: a save in progress blocks every navigation, an unstored draft blocks a switch. */
-export function settingsGuard(read: () => SettingsNavigationState): NavigationGuard {
+/** The guard of a screen with drafts: a save in progress blocks every navigation, an unstored draft blocks a switch. */
+export function draftGuard(read: () => DraftNavigationState): NavigationGuard {
   return (switching) => {
     const state = read();
     if (state.saveInProgress) return 'publishing';
