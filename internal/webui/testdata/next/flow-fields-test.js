@@ -20,6 +20,20 @@
     if (phase === 'stale') {
       await until(() => id('v-files').textContent.includes('checkout changed') && source().includes('added'), 'stale draft could not be recovered');
       sessionStorage.removeItem('flow-fields-reloading');
+      // The session ends: the opening screen lists the staged edit, and a copy can be downloaded.
+      await fetch('/fixture/end-session',{method:'POST'});
+      id('refresh').click();
+      await until(() => id('reconnect-drafts'), 'the staged edit is not listed on the opening screen');
+      const copies = [...id('draft-downloads').querySelectorAll('button')];
+      check(copies.length === 1 && copies[0].textContent === 'Download .agentflow/config.yml' && id('terminal-instructions').textContent === 'Run this command in the same worktree to resume its saved edits.', 'the staged edit has no download, or the command is not explained: ' + id('connection-options').textContent);
+      let saved = null;
+      const click = HTMLAnchorElement.prototype.click, make = URL.createObjectURL;
+      HTMLAnchorElement.prototype.click = function () { saved.name = this.download; };
+      URL.createObjectURL = blob => { saved = {blob}; return make.call(URL,blob); };
+      try { copies[0].click(); } finally { HTMLAnchorElement.prototype.click = click; URL.createObjectURL = make; }
+      check(saved && saved.name === 'config.yml' && (await saved.blob.text()).includes('added'), 'the download is not the staged text');
+      check(id('connection').getBoundingClientRect().width === innerWidth && id('connection').getBoundingClientRect().height === innerHeight, 'the opening screen does not fill the window: ' + id('connection').getBoundingClientRect().width + ' by ' + id('connection').getBoundingClientRect().height);
+      await fetch('/fixture/shot?' + new URLSearchParams({name:'connection-staged-edits',width:'1440',scheme:'dark',clip:'.conn-card'}),{method:'POST'});
     } else if (phase === 'recover') {
       await until(() => source().includes('added'), 'staged draft did not survive reload');
       await fetch('/fixture/revise-file',{method:'POST'}); sessionStorage.setItem('flow-fields-reloading','stale'); location.reload(); return;

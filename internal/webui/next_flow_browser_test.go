@@ -120,10 +120,12 @@ func TestNextFlowFieldsBrowser(t *testing.T) {
 
 func flowFieldsFixture(t *testing.T, checks string) {
 	nextLiveFixture(t, checks, func(mux *http.ServeMux, worktree *http.ServeMux, s *server) {
-		var revised atomic.Bool
+		var revised, ended atomic.Bool
+		// The session ends: the next read of the checkout is refused.
+		mux.HandleFunc("POST /fixture/end-session", func(w http.ResponseWriter, _ *http.Request) { ended.Store(true); w.WriteHeader(http.StatusNoContent) })
 		mux.HandleFunc("POST /fixture/revise-file", func(w http.ResponseWriter, _ *http.Request) { revised.Store(true); w.WriteHeader(http.StatusNoContent) })
 		worktree.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
-			if !s.authorized(r) {
+			if ended.Load() || !s.authorized(r) {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
