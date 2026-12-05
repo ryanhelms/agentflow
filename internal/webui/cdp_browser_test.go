@@ -239,9 +239,6 @@ func (e *emulation) serve(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// screenshot returns a PNG of the whole page, not only the window.
-func (c *cdpConn) screenshot() ([]byte, error) { return c.screenshotOf("") }
-
 // region scrolls the first element that matches selector into view and returns where it sits in
 // the window, in CSS pixels. The console scrolls inside its shell, so page coordinates would miss it.
 func (c *cdpConn) region(selector string) (map[string]any, error) {
@@ -273,7 +270,8 @@ func (c *cdpConn) region(selector string) (map[string]any, error) {
 	return box, nil
 }
 
-// screenshotOf returns a PNG of the element that matches selector, or of the whole page without one.
+// screenshotOf returns a PNG of the element that matches selector, or of the whole page
+// (not only the window) without one.
 func (c *cdpConn) screenshotOf(selector string) ([]byte, error) {
 	if selector != "" {
 		clip, err := c.region(selector)
