@@ -45,6 +45,8 @@ const DEMO_VIEWS: ViewItem[] = [
   { id: 'plugins', name: 'Plugins', icon: 'plugin' },
   { id: 'sdk', name: 'SDK', icon: 'seam' },
   { id: 'components', name: 'Components', icon: 'layers' },
+  // the screens of the real build, on example data
+  { id: 'overview', name: 'Overview', icon: 'layout', group: true },
 ];
 const REAL_VIEWS: ViewItem[] = [
   { id: 'overview', name: 'Overview', icon: 'layout' },

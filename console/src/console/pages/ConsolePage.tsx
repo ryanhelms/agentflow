@@ -124,7 +124,7 @@ export function ConsolePage() {
         exit={cs.focus ? <div className="exitfocus"><Button size="sm" onClick={() => con.focus({ on: false })}><Glyph name="shrink" size={12} />Leave focus mode</Button></div> : null}
         overlays={<Dialogs />}
       />
-      {EXAMPLES ? null : <ConnectionScreen />}
+      <ConnectionScreen />
       <LiveAnnouncer />
       <Toasts />
       <TipLayer />

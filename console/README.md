@@ -72,6 +72,8 @@ src/
   console/host.ts       the real daemon: session, api client, event stream
   console/events/       the event stream reader and its SharedWorker (built as assets/event-worker.js)
   console/daemon.ts     the simulated daemon of the demo build
+  console/live/example.ts   example data for the screens that read the daemon (demo build only):
+                        `#overview` shows the Overview and `#connection` the reconnect help
   plugins/              example plugins (demo build only)
 ```
 

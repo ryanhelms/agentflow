@@ -5,6 +5,8 @@
  */
 import { createStore, definePart, event, t, type PartContext, type Store } from '../sdk/core';
 import type { ConfigApi } from '../sdk/config';
+import type { HostState } from './host';
+import { EXAMPLE_LOADED, exampleStates } from './live/example';
 
 /** How the console is connected to the daemon. `example` is the simulated daemon of the demo build. */
 export type Link = 'example' | 'connecting' | 'live' | 'reconnecting' | 'offline' | 'signed-out';
@@ -55,7 +57,19 @@ export const FEED_MS = 5600;
 
 function setup(ctx: PartContext) {
   const { port } = ctx;
-  const store = createStore<DaemonState>({ real: false, link: 'example', note: '', repository: 'ryanhelms/agentflow', branch: 'develop', head: '' });
+  // the fields the real host fills, on example data, so the screens that read the daemon can be seen here
+  const store = createStore<HostState>({
+    real: false, link: 'example', note: '', repository: 'ryanhelms/agentflow', branch: 'develop', head: '',
+    phase: 'connected', reason: '', signed: true, loaded: EXAMPLE_LOADED, loadedAt: Date.now(),
+    stream: { state: 'live', reason: '' }, ready: true, live: exampleStates(0), commander: false, loading: false,
+  });
+  // #connection shows the reconnect help; "Try again" goes back to the Overview
+  const AWAY = 'This is the reconnect help on example data. In the real console it appears when the sign-in has expired.';
+  const place = () => store.patch(location.hash === '#connection' ? { phase: 'reconnect', reason: AWAY } : { phase: 'connected', reason: '' });
+  place();
+  addEventListener('hashchange', place);
+  ctx.onStop(() => removeEventListener('hashchange', place));
+  let frame = 0;
   let i = 0;
   const stepOf = (type: string) => (DAEMON_EVENTS.find((e) => e.type === type)?.example?.step as string) || '';
   const next = () => {
@@ -66,6 +80,8 @@ function setup(ctx: PartContext) {
       text = raw.replace('{base}', m.baseBranch().name).replace('{def}', m.defaultBranch().name);
     }
     port.publish({ type, payload: { text, step: stepOf(type) } });
+    // every second event the example checkout changes too, as a delta of the stream would
+    if (i % 2 === 0) store.patch({ live: exampleStates(++frame) });
   };
   let timer: ReturnType<typeof setInterval> | null = null;
   const run = () => { if (!timer) timer = setInterval(() => { if (!document.hidden) next(); }, FEED_MS); };
@@ -79,10 +95,17 @@ function setup(ctx: PartContext) {
     warm(n: number) { for (let k = 0; k < n; k++) next(); },
     run,
     halt,
+    retry() { location.hash = '#overview'; return Promise.resolve(); },
+    /** As Resync does: the stream starts over and is live again. */
+    resync() {
+      store.patch({ loading: true, stream: { state: 'resyncing', reason: '' } });
+      setTimeout(() => store.patch({ loading: false, loadedAt: Date.now(), stream: { state: 'live', reason: '' } }), 600);
+      return Promise.resolve();
+    },
   };
 }
 
-export type ExampleDaemonApi = ReturnType<typeof setup> & DaemonApi;
+export type ExampleDaemonApi = ReturnType<typeof setup>;
 
 export const daemonPart = definePart<ExampleDaemonApi>({
   id: 'daemon',

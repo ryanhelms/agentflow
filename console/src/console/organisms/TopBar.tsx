@@ -48,7 +48,7 @@ export function TopBar() {
       <Brand />
       <div className="crumb">
         <span className="repo">{host.repository || 'repository'}</span>
-        {host.real ? <RealBranch /> : <span className="bt" data-tip="Settings are read from this branch"><Glyph name="branch" size={11} />{host.branch || (host.head ? 'detached at ' + host.head : 'no branch')}</span>}
+        <RealBranch />
         {host.real ? <a className="bt pv" id="classic" href="../#overview" data-tip="The settings shown here are examples for now. Overview, Settings, Plugins, Harnesses, AI sessions, Configuration and Handoff are in the current console">Example settings. Open the current console</a> : null}
       </div>
       <button className="find" id="find" type="button" aria-label="Search settings and commands" onClick={() => con.palette({ open: true })}>
@@ -60,7 +60,7 @@ export function TopBar() {
         <button className="ib" id="live" type="button" aria-label="Event stream" data-tip={on ? 'Event stream: connected. Click to pause' : 'Event stream: paused. Click to resume'} onClick={() => stream.toggle()}>
           <LiveDot on={on} beat={last} />
         </button>
-        {host.real ? <StreamState /> : null}
+        <StreamState />
         <MenuButton small right items={looks} glyph="theme" tip="Appearance" label={'Appearance: ' + LOOKS[look]} className="look" id="appearance">{LOOKS[look]}</MenuButton>
         <IconButton id="undo" icon="undo" label="Undo" tip={u ? 'Undo: ' + u.label : 'Nothing to undo'} hotkey={MOD + 'Z'} disabled={!u || ro} onClick={() => cfg.undo()} />
         <IconButton id="redo" icon="redo" label="Redo" tip={r ? 'Redo: ' + r.label : 'Nothing to redo'} hotkey={'⇧' + MOD + 'Z'} disabled={!r || ro} onClick={() => cfg.redo()} />

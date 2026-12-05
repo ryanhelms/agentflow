@@ -7,7 +7,7 @@ import { eventText } from '../molecules';
 import { BUILT_IN, type ConsoleApi } from '../part';
 import type { DaemonApi, Link } from '../daemon';
 
-const LINK: Record<Link, string> = { example: 'live', live: 'live', connecting: 'connecting', reconnecting: 'reconnecting', offline: 'offline', 'signed-out': 'not signed in' };
+const LINK: Record<Link, string> = { example: 'example data', live: 'live', connecting: 'connecting', reconnecting: 'reconnecting', offline: 'offline', 'signed-out': 'not signed in' };
 
 /** Stream state, the latest event, checks, CI conflicts, layouts and the panel switches. */
 export function StatusBar() {

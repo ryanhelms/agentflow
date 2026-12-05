@@ -52,8 +52,9 @@ export function ConnectionScreen() {
     was.current = hs.phase;
   }, [hs.phase, away]);
   useEffect(() => {
+    if (!hs.real) return; // the demo keeps its own title
     document.title = hs.phase === 'reconnect' ? 'Reconnect · agentflow' : hs.phase === 'connected' ? name + ' · agentflow' : 'agentflow · Repository console';
-  }, [hs.phase, name]);
+  }, [hs.phase, hs.real, name]);
 
   if (!away) return null;
   const [screen, what] = REOPEN[view];
