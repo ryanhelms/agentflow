@@ -91,10 +91,17 @@ func runBrowserFixtureWithin(t *testing.T, limit time.Duration, path string, con
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { removeProfile(t, profile) })
-	cmd := exec.CommandContext(ctx, chrome, "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+	flags := []string{"--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
 		"--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-default-apps",
 		"--disable-extensions", "--enable-automation", "--use-mock-keychain", "--remote-debugging-port=0",
-		"--proxy-server=http://127.0.0.1:1", "--proxy-bypass-list=127.0.0.1", "--user-data-dir="+profile, "about:blank")
+		"--proxy-server=http://127.0.0.1:1", "--proxy-bypass-list=127.0.0.1", "--user-data-dir=" + profile}
+	// The React console is desktop only (Ryan's decision of 2026-12-05), so its
+	// tests open a desktop window. The original console's tests keep Chrome's
+	// own window size.
+	if strings.HasPrefix(t.Name(), "TestNext") {
+		flags = append(flags, "--window-size=1440,900")
+	}
+	cmd := exec.CommandContext(ctx, chrome, append(flags, "about:blank")...)
 	// Stop Chrome with SIGTERM, so it shuts down its helper processes, and kill
 	// it only if it has not exited 5 s later. Where SIGTERM cannot be sent
 	// (Windows), WaitDelay kills it at once.

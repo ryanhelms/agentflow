@@ -117,3 +117,15 @@ never opened a page, so no code of either console ran. The Mac's load average wa
 the time, from other work on it. The test passed when it ran again alone on the same
 copy. `TestHarnessesBrowser` failed in the same run with the text in the table above and
 also passed alone.
+
+## The per-tab stream gave no snapshot, in two full runs
+
+On 2026-12-05 `TestEventStreamBrowser` (the original console) failed with
+`the per-tab stream did not deliver a snapshot` in a full `-race` run on a clean copy of
+`f850faa4`, while a type check ran in the worktree. In a later full run on a clean copy
+of `db3c185c` it failed again, and `TestNextEventStreamBrowser` failed with the same
+text; both use `testdata/event-worker-test.js`. Each failed after about 8.6 s, where a
+pass takes about 3 s. Both passed in an idle full `-race` run of `f850faa4`, in CI on
+`f850faa4`, and 10 of 10 times when run alone. It is open: it has not yet been run on
+`origin/develop`, so it is not written off. The next step is the full package on a clean
+copy of `origin/develop`, several times, with the machine's load recorded.
