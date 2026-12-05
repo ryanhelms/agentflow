@@ -1718,3 +1718,6 @@
 .agentflow-ui .live-harnesses-page .hn-fix-link a { display: inline-block; padding-block: .3rem; }
 /* Small labels in the inspector: the faintest ink is under 4.5 to 1 on the light panel. */
 .agentflow-ui .insp .sec h3 .eyebrow, .agentflow-ui .af-field .fp { color: var(--sh-ink-2); }
+/* Why a navigation sent to this tab was refused: one line under the top bar, on every page and at every width. */
+.agentflow-ui .nav-note { position: fixed; z-index: 12; top: calc(var(--topbar-h) + var(--s-2)); left: 16px; right: 16px; display: flex; align-items: center; gap: var(--s-3); max-width: 720px; margin-inline: auto; border: var(--keyline) solid var(--sh-line); border-left: 2px solid var(--warn); background: var(--sh-panel); box-shadow: 0 4px 12px var(--ctl-shade); }
+.agentflow-ui .nav-note p { flex: 1; min-width: 0; }

@@ -36,12 +36,16 @@
     await until(() => ack('nav-away'), 'the navigation was not acknowledged');
     check((await ack('nav-away')).body.handled === false && (await ack('nav-away')).body.blocked === 'storage' && location.href === here, 'the tab left with an edit the browser could not store: ' + JSON.stringify((await ack('nav-away')).body) + ' ' + location.href);
     await until(() => id('live-announcer').textContent.includes('edits the browser could not store'), 'the block was not announced');
+    // The reason also stays on the page, in a line that is not read out a second time.
+    const line = id('navigation-note');
+    check(line && line.querySelector('p').textContent.includes('edits the browser could not store') && !line.closest('[aria-live]') && line.getBoundingClientRect().height > 0, 'the reason is not shown on the page');
 
     // A page of this worktree keeps the edit in memory, so that navigation happens.
     await send(delta(3, tabs(tab, {id:'nav-here', screen:'plugins'})));
     await until(() => ack('nav-here'), 'the second navigation was not acknowledged');
     check((await ack('nav-here')).body.handled === true, 'a navigation inside the worktree was blocked');
     await until(() => location.hash === '#plugins', 'the navigation inside the worktree was not followed');
+    check(!id('navigation-note'), 'the reason stayed after a navigation was followed');
     Storage.prototype.setItem = set;
   } catch (error) { result = error.stack || error.message; }
   await fetch('/result',{method:'POST',body:String(result).slice(0,4000)});

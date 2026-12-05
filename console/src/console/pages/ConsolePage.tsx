@@ -10,6 +10,7 @@ import { ClassicPage } from '../organisms/ClassicPage';
 import { ConnectionScreen } from '../organisms/ConnectionScreen';
 import { Dialogs } from '../organisms/Dialogs';
 import { LiveAnnouncer } from '../organisms/OverviewPage';
+import { NavigationNote } from '../organisms/NavigationNote';
 import { Rail } from '../organisms/Rail';
 import { StatusBar } from '../organisms/StatusBar';
 import { TopBar } from '../organisms/TopBar';
@@ -149,6 +150,7 @@ export function ConsolePage() {
         overlays={<Dialogs />}
       />
       <ConnectionScreen />
+      <NavigationNote />
       <LiveAnnouncer />
       <Toasts />
       <TipLayer />

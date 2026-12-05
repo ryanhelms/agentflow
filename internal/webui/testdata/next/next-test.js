@@ -16,6 +16,15 @@
     if (!themed.length) themed.push({theme: document.documentElement.dataset.theme, state: document.readyState, body: Boolean(document.body)});
   }).observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme"]});
 
+  // What the connection screen said while it stood: the opening phase lasts only until the session answers.
+  const stood = [];
+  new MutationObserver(() => {
+    const title = document.getElementById("connection-title");
+    if (!title) return;
+    const now = [title.textContent, document.getElementById("connection-message")?.textContent || "", Boolean(document.getElementById("app")?.inert), Boolean(document.getElementById("copy-command")), document.title].join("|");
+    if (stood[stood.length - 1] !== now) stood.push(now);
+  }).observe(document.documentElement, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["inert"]});
+
   function check(test, message) { if (!test) throw new Error(message); }
   const trouble = () => (refused.length ? " (policy refused: " + refused.join("; ") + ")" : "") + (failed.length ? " (errors: " + failed.join("; ") + ")" : "");
   async function until(test, message) {
@@ -145,6 +154,8 @@
       check(localStorage.getItem("agentflow.browser"), "the launch did not leave the browser grant");
       check(!location.hash.includes("launch"), "the launch ticket reached the React console's address");
       await until(() => text(".crumb .repo") !== "" && text(".crumb .repo") !== "repository", () => "the repository name did not arrive");
+      // While the checkout was read, the screen said that it was opening: no message, no reconnect help, and the console under it out of reach.
+      check(stood[0] === "Opening your console…||true|false|agentflow · Repository console" && stood.length === 1, "the opening screen was not shown while connecting, or showed more: " + JSON.stringify(stood));
       await until(() => text(".crumb .bt").includes("main"), () => "the branch did not arrive");
       await until(() => text("#stlive").trim() === "live", () => "the stream did not go live: " + text("#stlive"));
       // The commit the stream delivers reaches the bus under its own type and the status bar.

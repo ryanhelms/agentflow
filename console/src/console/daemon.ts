@@ -63,7 +63,7 @@ function setup(ctx: PartContext) {
   const store = createStore<HostState>({
     real: false, link: 'example', note: '', repository: 'ryanhelms/agentflow', branch: 'develop', head: '',
     phase: 'connected', reason: '', signed: true, loaded: EXAMPLE_LOADED, loadedAt: Date.now(),
-    stream: { state: 'live', reason: '' }, ready: true, live: exampleStates(0), commander: true, loading: false, requests: EXAMPLE_REQUESTS, commanderNote: '',
+    stream: { state: 'live', reason: '' }, ready: true, live: exampleStates(0), commander: true, loading: false, requests: EXAMPLE_REQUESTS, commanderNote: '', navigationNote: '',
   });
   const settingsDemo = createSettingsDemo((settings: unknown) => store.patch({ live: { ...store.get().live, settings } }));
   store.patch({ live: { ...store.get().live, settings: settingsDemo.state() } });

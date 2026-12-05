@@ -145,6 +145,8 @@ export interface HostState extends DaemonState {
   requests: AttentionItem[];
   /** Why worker requests are missing or a reply cannot be sent. */
   commanderNote: string;
+  /** Why the last navigation sent to this tab was refused. Empty once one is followed or the reader dismisses it. */
+  navigationNote: string;
 }
 
 /** Screens of a launch link (`agentflow ui --screen NAME`) and the page each opens here. */
@@ -169,7 +171,7 @@ function setup(ctx: PartContext) {
   const store = createStore<HostState>({
     real: true, link: 'connecting', note: '', repository: '', branch: '', head: '',
     phase: 'opening', reason: '', signed: false, loaded: null, loadedAt: 0,
-    stream: { state: 'connecting', reason: '' }, ready: false, live: NO_STATES, commander: false, loading: false, requests: [], commanderNote: '',
+    stream: { state: 'connecting', reason: '' }, ready: false, live: NO_STATES, commander: false, loading: false, requests: [], commanderNote: '', navigationNote: '',
   });
 
   let session = '';
@@ -345,9 +347,13 @@ function setup(ctx: PartContext) {
       // A screen that would lose work says so through its navigation guard.
       const blocked = navigationBlock(Boolean(next));
       if (blocked) {
-        announce(blocked === 'publishing' ? 'A save is in progress. Request the page again once it finishes.' : 'This tab holds edits the browser could not store. Save or discard them before this tab opens another worktree.');
+        const why = blocked === 'publishing' ? 'A save is in progress. Request the page again once it finishes.' : 'This tab holds edits the browser could not store. Save or discard them before this tab opens another worktree.';
+        // Said once and left on the page: the reader may be looking elsewhere when it is read out.
+        announce(why);
+        store.patch({ navigationNote: why });
         return { blocked };
       }
+      if (store.get().navigationNote) store.patch({ navigationNote: '' });
       return { handled: true, perform() {
         if (next) location.assign(next.href);
         else { location.hash = page; window.dispatchEvent(new HashChangeEvent('hashchange')); }
@@ -518,6 +524,8 @@ function setup(ctx: PartContext) {
     halt() { tabs.stop(); client?.stop(); },
     /** "Try again" on the reconnect help: read the checkout with the session this tab has. */
     retry() { return load(); },
+    /** Take away the line that says why a navigation was refused. */
+    dismissNavigationNote() { store.patch({ navigationNote: '' }); },
     /** Resync: forget what the stream delivered, ask it for a fresh snapshot and read the checkout again. */
     resync() {
       store.patch({ live: NO_STATES, ready: false });
