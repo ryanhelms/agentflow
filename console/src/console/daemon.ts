@@ -7,6 +7,7 @@ import { createStore, definePart, event, t, type PartContext, type Store } from 
 import type { ConfigApi } from '../sdk/config';
 import type { HostState } from './host';
 import { EXAMPLE_LOADED, EXAMPLE_REQUESTS, exampleStates } from './live/example';
+import { createSettingsDemo } from './live/settings-demo';
 
 /** How the console is connected to the daemon. `example` is the simulated daemon of the demo build. */
 export type Link = 'example' | 'connecting' | 'live' | 'reconnecting' | 'offline' | 'signed-out';
@@ -63,6 +64,10 @@ function setup(ctx: PartContext) {
     phase: 'connected', reason: '', signed: true, loaded: EXAMPLE_LOADED, loadedAt: Date.now(),
     stream: { state: 'live', reason: '' }, ready: true, live: exampleStates(0), commander: true, loading: false, requests: EXAMPLE_REQUESTS, commanderNote: '',
   });
+  const settingsDemo = createSettingsDemo((settings: unknown) => store.patch({ live: { ...store.get().live, settings } }));
+  store.patch({ live: { ...store.get().live, settings: settingsDemo.state() } });
+  let demoHarnesses = store.get().live.harnesses as { harnesses: Array<{ id: string; [key: string]: unknown }>; [key: string]: unknown };
+  let harnessTimer: ReturnType<typeof setTimeout> | undefined;
   // #connection shows the reconnect help; "Try again" goes back to the Overview
   const AWAY = 'This is the reconnect help on example data. In the real console it appears when the sign-in has expired.';
   const place = () => store.patch(location.hash === '#connection' ? { phase: 'reconnect', reason: AWAY } : { phase: 'connected', reason: '' });
@@ -81,12 +86,12 @@ function setup(ctx: PartContext) {
     }
     port.publish({ type, payload: { text, step: stepOf(type) } });
     // every second event the example checkout changes too, as a delta of the stream would
-    if (i % 2 === 0) store.patch({ live: exampleStates(++frame) });
+    if (i % 2 === 0) { const frameStates = exampleStates(++frame); demoHarnesses = { ...demoHarnesses, checked_at: new Date().toISOString() }; store.patch({ live: { ...frameStates, settings: settingsDemo.state(), harnesses: demoHarnesses } }); }
   };
   let timer: ReturnType<typeof setInterval> | null = null;
   const run = () => { if (!timer) timer = setInterval(() => { if (!document.hidden) next(); }, FEED_MS); };
   const halt = () => { if (timer) clearInterval(timer); timer = null; };
-  ctx.onStop(halt);
+  ctx.onStop(() => { halt(); clearTimeout(harnessTimer); });
   return {
     store,
     /** Publish the next example event now. */
@@ -98,6 +103,20 @@ function setup(ctx: PartContext) {
     worktree: 'main',
     /** The example answers a reply as the daemon does: first a confirmation is asked, then the reply is delivered. */
     request<T>(path: string, body?: { approval?: string }): Promise<T> {
+      if (path === 'api/harnesses/check') return Promise.resolve({} as T);
+      if (path === 'api/harnesses/probe') {
+        const ids = (body as { ids?: string[] } | undefined)?.ids || demoHarnesses.harnesses.map(item => item.id);
+        demoHarnesses = { ...demoHarnesses, probing: ids };
+        store.patch({ live: { ...store.get().live, harnesses: demoHarnesses } });
+        clearTimeout(harnessTimer);
+        harnessTimer = setTimeout(() => {
+          demoHarnesses = { ...demoHarnesses, probing: [], checked_at: new Date().toISOString(), harnesses: demoHarnesses.harnesses.map(item => ids.includes(item.id) ? { ...item, code: 'ok', probe: { status: 'ok', code: 'ok', probed_at: new Date().toISOString(), duration_ms: 500 } } : item) };
+          store.patch({ live: { ...store.get().live, harnesses: demoHarnesses } });
+        }, 2000);
+        return Promise.resolve({} as T);
+      }
+      const settings = settingsDemo.request(path, body);
+      if (settings !== undefined) return Promise.resolve(settings as T);
       if (path !== 'api/reply') return Promise.reject(new Error('The demo has no daemon to ask.'));
       return Promise.resolve((body?.approval
         ? { state: 'answered' }

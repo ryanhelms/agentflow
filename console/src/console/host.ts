@@ -110,12 +110,14 @@ export interface LoadedState {
   dirty?: boolean;
   dirty_count?: number;
   attention?: AttentionItem[];
-  config?: { problems?: string[]; providers?: { roles?: Array<{ role: string; selected?: string }> } };
+  config?: { problems?: string[]; providers?: { roles?: Array<{ role: string; selected?: string }> }; files?: Array<{ path: string }> };
 }
 
 /** The states the stream delivers, as received. `null` until the stream has one. */
-export interface LiveStates { overview: unknown; activity: unknown; approvals: unknown; timeline: unknown; tabs: unknown; ai: unknown }
-const NO_STATES: LiveStates = { overview: null, activity: null, approvals: null, timeline: null, tabs: null, ai: null };
+// Settings data read by the original settings page from api/state and the stream.
+export interface LoadedState { completions?: { branches?: string[] } }
+export interface LiveStates { overview: unknown; activity: unknown; approvals: unknown; timeline: unknown; tabs: unknown; ai: unknown; settings: unknown; plugins: unknown; harnesses: unknown }
+const NO_STATES: LiveStates = { overview: null, activity: null, approvals: null, timeline: null, tabs: null, ai: null, settings: null, plugins: null, harnesses: null };
 
 export interface HostState extends DaemonState {
   phase: Phase;
@@ -188,7 +190,9 @@ function setup(ctx: PartContext) {
     const params = new URLSearchParams(location.hash.slice(1));
     if (!params.has('launch')) return false;
     launch = params.get('launch') || '';
-    const page = SCREENS[params.get('screen') || ''] || 'overview';
+    // Providers and Autonomy retain their Settings group addresses.
+    const screen = params.get('screen') || '';
+    const page = screen === 'providers' || screen === 'autonomy' ? screen : SCREENS[screen] || 'overview';
     try { history.replaceState(null, '', location.pathname + location.search + '#' + page); } catch { /* the frame may refuse */ }
     // the address changed without an event: tell the page which screen it now names
     window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -350,6 +354,12 @@ function setup(ctx: PartContext) {
   // A stream serves one repository, so a state without a worktree is this one's.
   const repo = (name: string) => (e: StateEntry) => e.projection === name && !e.worktree;
   const FINDERS: Array<[keyof LiveStates, (e: StateEntry) => boolean]> = [
+    // Settings is a worktree projection.
+    ['settings', own('settings')],
+    // Plugins is a repository projection.
+    ['plugins', repo('plugins')],
+    // Harness detection is a repository projection.
+    ['harnesses', repo('harnesses')],
     ['overview', own('overview')], ['activity', repo('activity')], ['approvals', repo('approvals')], ['timeline', repo('timeline')], ['tabs', ownTabs],
     // The AI projection covers the whole repository.
     ['ai', repo('ai')],

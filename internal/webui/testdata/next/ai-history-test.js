@@ -90,6 +90,8 @@
     const requests = () => started().length;
     // The counter counts: a request of the page's own shows in it once it has finished. Resource Timing records a request
     // when its response has been read to the end, so one whose answer is never read would not show.
+    // The clock is coarse: a request sent in the same instant as the mark would not count as after it.
+    await new Promise(resolve => setTimeout(resolve,5));
     const probe = requests();
     const probed = await fetch("style.css?counted");
     await probed.text();

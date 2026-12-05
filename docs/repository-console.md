@@ -497,7 +497,8 @@ Agent Commander disconnected.
 
 Agentflow is moving its console to React. The new console is the console's home:
 a plain `agentflow ui` opens it. The current console keeps every screen that has not
-moved yet, and is one click away.
+moved yet, and is one click away. The new console includes the live Settings page,
+with Providers and Autonomy as groups of Settings, and the live Plugins and Harnesses pages.
 
 ### What opens where
 
@@ -510,8 +511,7 @@ moved yet, and is one click away.
 | Ask a chat to open Overview | The new console |
 | Open a saved address of the current console | The current console |
 
-To go from the new console to the current one, use **Example settings. Open the current
-console** in the top bar. To go back, choose **New console** in the current console's
+To go from the new console to the current one, use **Open the current console** in the top bar. To go back, choose **New console** in the current console's
 navigation. The new console's address is `next/` under the worktree's console address,
 for example `http://agentflow.localhost/w/agentflow/next/`.
 

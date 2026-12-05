@@ -8,6 +8,7 @@ type Options = {
 };
 
 // Settings registers its current state; until then there are no Settings drafts or saves.
+// hasUnsavedDrafts means a draft the browser could not store, which would be lost with the page (app.js navigateTab).
 export type SettingsNavigationState = { hasUnsavedDrafts: boolean; saveInProgress: boolean };
 let settingsState: () => SettingsNavigationState = () => ({ hasUnsavedDrafts: false, saveInProgress: false });
 export function registerSettingsNavigationState(read: () => SettingsNavigationState): () => void {

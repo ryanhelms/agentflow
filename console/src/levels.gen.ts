@@ -268,6 +268,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/live/settings-example.ts",
+   "names": [
+    "SETTINGS_CATALOG"
+   ]
+  },
+  {
    "file": "src/console/organisms/AiPage.tsx",
    "names": [
     "AiPage"
@@ -338,9 +344,21 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/organisms/LiveHarnessesPage.tsx",
+   "names": [
+    "LiveHarnessesPage"
+   ]
+  },
+  {
    "file": "src/console/organisms/LivePanels.tsx",
    "names": [
     "LivePanels"
+   ]
+  },
+  {
+   "file": "src/console/organisms/LivePluginsPage.tsx",
+   "names": [
+    "LivePluginsPage"
    ]
   },
   {
@@ -380,6 +398,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
     "ConnectionsTab",
     "ScreenEventsTab",
     "PackagesTab"
+   ]
+  },
+  {
+   "file": "src/console/organisms/SettingsPage.tsx",
+   "names": [
+    "SettingsPage"
    ]
   },
   {

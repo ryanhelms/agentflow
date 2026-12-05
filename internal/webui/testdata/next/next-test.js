@@ -162,7 +162,7 @@
       check(location.hash === "#overview" && current() === "overview" && text("#v-overview h1") === "Overview", "the console did not open on the Overview: " + location.hash);
       // A screen that has not moved yet says so and links to the same screen of the classic console.
       // When a screen is rebuilt here, take it out of this list: it must then have no such link.
-      const classic = ["settings", "plugins", "harnesses"];
+      const classic = [];
       for (const [view, name] of [["settings", "Settings"], ["plugins", "Plugins"], ["harnesses", "Harnesses"], ["ai", "AI sessions"]]) {
         document.querySelector('#rail button[data-view="' + view + '"]').click();
         await until(() => current() === view && location.hash === "#" + view, () => "the rail did not open " + view);

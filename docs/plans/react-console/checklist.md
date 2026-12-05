@@ -100,43 +100,43 @@ Approvals, activity and timeline rows use line-for-line ports of the original co
 
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | One control per catalog field, by widget kind | `settings-widgets.js` | | | | todo |
-| T2 | Field row: label, help, source layer, modified mark, reset | `settings.js` | | | | todo |
-| T3 | Search, "modified only", "advanced", clear, show all, groups | `#settings-tools` | | | | todo |
-| T4 | Edits are checked as you type (preview) and problems show on the field | `POST api/settings/preview` | | | | todo |
-| T5 | Switching a provider | `settings.md` | | | | todo |
-| T6 | Save bar: count, discard, open review | `#settings-discard`, `#settings-review-open` | | | | todo |
-| T7 | Review dialog: diff, commit title, task, save | `#settings-review` | | | | todo |
-| T8 | Undo the last save, or skip undo | `#settings-undo`, `POST api/settings/undo` | | | | todo |
-| T9 | Outside edits: current values change live under an open draft | `settings.md` | | | | todo |
-| T10 | The draft survives a reload | `settings.js` storage | | | | todo |
-| T11 | Checkout connections: check and show results | `#check-connections` | | | | todo |
-| T12 | Catalog load failure and retry | `#settings-retry` | | | | todo |
+| T1 | One control per catalog field, by widget kind | `settings-widgets.js` | `live/settings-widgets.ts` `settingsWidgets`; `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
+| T2 | Field row: label, help, source layer, modified mark, reset | `settings.js` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
+| T3 | Search, "modified only", "advanced", clear, show all, groups | `#settings-tools` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
+| T4 | Edits are checked as you type (preview) and problems show on the field | `POST api/settings/preview` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
+| T5 | Switching a provider | `settings.md` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
+| T6 | Save bar: count, discard, open review | `#settings-discard`, `#settings-review-open` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
+| T7 | Review dialog: diff, commit title, task, save | `#settings-review` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
+| T8 | Undo the last save, or skip undo | `#settings-undo`, `POST api/settings/undo` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
+| T9 | Outside edits: current values change live under an open draft | `settings.md` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
+| T10 | The draft survives a reload | `settings.js` storage | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
+| T11 | Checkout connections: check and show results | `#check-connections` | `organisms/SettingsPage.tsx` `SettingsPage` | `TestNextSettingsConnectionsAndRetryBrowser` | no picture yet | built |
+| T12 | Catalog load failure and retry | `#settings-retry` | `live/settings.ts` `createSettings` | `TestNextSettingsConnectionsAndRetryBrowser` | no picture yet | built |
 
 ## Plugins
 
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| P1 | One card per plugin with its state | `plugins.js` | | | | todo |
-| P2 | All plugin states, including held and failed | `plugins.md` "States" | | | | todo |
-| P3 | A plugin's write waits for approval | `plugins.md` | | | | todo |
-| P4 | Failed deliveries of plugins no longer installed | `#plugins-orphans` | | | | todo |
-| P5 | Add a plugin: terminal commands with copy | `#plugins-add-title` | | | | todo |
-| P6 | Rail entry count | `plugins.md` | | | | todo |
-| P7 | Link from a plugin to its Settings field | `destination.go` | | | | todo |
+| P1 | One card per plugin with its state | `plugins.js` | `live/plugins.ts` `createPlugins`, `organisms/LivePluginsPage.tsx` | `TestNextPluginsBrowser` | no picture yet | built |
+| P2 | All plugin states, including held and failed | `plugins.md` "States" | `live/plugins.ts` `createPlugins`, `organisms/LivePluginsPage.tsx` | `TestNextPluginsBrowser` | no picture yet | built |
+| P3 | A plugin's write waits for approval | `plugins.md` | `live/plugins.ts` `createPlugins`, `organisms/LivePluginsPage.tsx` | `TestNextPluginsBrowser` | no picture yet | built |
+| P4 | Failed deliveries of plugins no longer installed | `#plugins-orphans` | `live/plugins.ts` `createPlugins`, `organisms/LivePluginsPage.tsx` | `TestNextPluginsBrowser` | no picture yet | built |
+| P5 | Add a plugin: terminal commands with copy | `#plugins-add-title` | `live/plugins.ts` `createPlugins`, `organisms/LivePluginsPage.tsx` | `TestNextPluginsBrowser` | no picture yet | built |
+| P6 | Rail entry count | `plugins.md` | `live/plugins.ts` `createPlugins`, `organisms/LivePluginsPage.tsx` | `TestNextPluginsBrowser` | no picture yet | built |
+| P7 | Link from a plugin to its Settings field | `destination.go` | `live/plugins.ts` `createPlugins`, `organisms/LivePluginsPage.tsx` | `TestNextPluginsBrowser` | no picture yet | built |
 
 ## Harnesses
 
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| H1 | Detection header with last check time | `harnesses.js` | | | | todo |
-| H2 | Ready and Needs attention groups with counts | `harnesses.js` | | | | todo |
-| H3 | One card per harness, all states | `harnesses.md` "States" | | | | todo |
-| H4 | Sign-in state: signed out is different from not known | `harnesses.md` | | | | todo |
-| H5 | Harnesses that were not probed | `#harnesses-skipped` | | | | todo |
-| H6 | Probe now | `#harnesses-probe`, `POST api/harnesses/probe` | | | | todo |
-| H7 | Check again when the window comes back into view | `POST api/harnesses/check` | | | no picture | todo |
-| H8 | Empty state: no harness on PATH | `#harnesses-empty` | | | | todo |
+| H1 | Detection header with last check time | `harnesses.js` | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture yet | built |
+| H2 | Ready and Needs attention groups with counts | `harnesses.js` | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture yet | built |
+| H3 | One card per harness, all states | `harnesses.md` "States" | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture yet | built |
+| H4 | Sign-in state: signed out is different from not known | `harnesses.md` | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture yet | built |
+| H5 | Harnesses that were not probed | `#harnesses-skipped` | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture yet | built |
+| H6 | Probe now | `#harnesses-probe`, `POST api/harnesses/probe` | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture yet | built |
+| H7 | Check again when the window comes back into view | `POST api/harnesses/check` | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture | built |
+| H8 | Empty state: no harness on PATH | `#harnesses-empty` | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture yet | built |
 
 ## AI sessions
 

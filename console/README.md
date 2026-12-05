@@ -22,8 +22,10 @@ session, it opens `next/`. A launch for any other screen stays in the current co
 | Repository name and branch | Real. They come from `api/state` and then from the event stream. |
 | Live events | Real. They come from one event stream per browser, read by `src/console/events/` in a SharedWorker. Nothing polls. |
 | AI sessions | Real. Sessions, permissions, drafts, reports, delegations, compares, history and usage follow the repository's live AI state. |
-| Settings, pipeline, files | Examples. The flow editor does not read the repository yet. |
-| Plugins page | Empty. The example plugins are in the demo build only. |
+| Settings | Real. Values follow the event stream; the catalog and reader actions use the same requests as the current console. |
+| Pipeline, files | Examples. The flow editor does not read the repository yet. |
+| Plugins page | Real. Installed plugins and their state follow the event stream. |
+| Harnesses page | Real. Detection and sign-in state follow the stream; probes are requested by the reader. |
 | SDK page, Components page, plugin creator | Hidden until they show real data. They are in the demo build only. |
 | Save | Off. It tells you to use the current console. |
 
