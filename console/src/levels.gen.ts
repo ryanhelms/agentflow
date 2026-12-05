@@ -108,6 +108,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/molecules/LiveFact.tsx",
+   "names": [
+    "LiveFact"
+   ]
+  },
+  {
    "file": "src/console/molecules/Note.tsx",
    "names": [
     "Note"
@@ -245,6 +251,15 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/live/overview.ts",
+   "names": [
+    "OPERATIONS",
+    "ROLE_NAMES",
+    "STREAM_LABELS",
+    "OFFLINE_NOTES"
+   ]
+  },
+  {
    "file": "src/console/organisms/Assistant.tsx",
    "names": [
     "AssistantPanel"
@@ -311,6 +326,7 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
   {
    "file": "src/console/organisms/OverviewPage.tsx",
    "names": [
+    "LiveAnnouncer",
     "OverviewPage"
    ]
   },
@@ -350,6 +366,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "file": "src/console/organisms/StatusBar.tsx",
    "names": [
     "StatusBar"
+   ]
+  },
+  {
+   "file": "src/console/organisms/StreamState.tsx",
+   "names": [
+    "StreamState"
    ]
   },
   {

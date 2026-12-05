@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { usePart, useStore } from '../../sdk/core';
 import type { ConfigApi } from '../../sdk/config';
 import type { StreamApi } from '../../sdk/stream';
@@ -6,18 +7,33 @@ import { Button } from '@agentflow/design-components/atoms';
 import { Brand, Count, LiveDot } from '../atoms';
 import type { ConsoleApi } from '../part';
 import type { DaemonApi } from '../daemon';
-import type { HostApi, HostState } from '../host';
+import { StreamState } from './StreamState';
+import type { HostApi } from '../host';
+import { LiveFact } from '../molecules';
+import { checkoutFacts, overviewState } from '../live/overview';
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const MOD = MAC ? '⌘' : 'Ctrl ';
+
+/** The branch of this worktree, live. Detached, it is the short revision. */
+function RealBranch() {
+  const hs = useStore(usePart<HostApi>('daemon').store);
+  const live = overviewState(hs.live.overview);
+  // as on the Overview, only a change between two live values is marked
+  const before = useRef(live);
+  const flash = !!before.current && !!live;
+  useEffect(() => { before.current = live; });
+  const facts = checkoutFacts(hs.loaded || { branch: hs.branch, head: hs.head }, live);
+  const text = facts.branch || facts.head.slice(0, 12) || 'no branch';
+  return <LiveFact id="context-branch" className="bt" data-tip={facts.branch ? 'The branch of this worktree' : 'Detached HEAD'} value={text} flash={flash}><Glyph name="branch" size={11} />{text}</LiveFact>;
+}
 
 const LOOKS: Record<Appearance, string> = { system: 'System', light: 'Light', dark: 'Dark' };
 
 /** Brand, repository and branch, search, live stream, undo, redo and save. */
 export function TopBar() {
   const cfg = usePart<ConfigApi>('config'), con = usePart<ConsoleApi>('console'), stream = usePart<StreamApi>('stream');
-  const daemon = usePart<DaemonApi>('daemon');
-  const host = useStore(daemon.store);
+  const host = useStore(usePart<DaemonApi>('daemon').store);
   const st = useStore(cfg.store);
   const ro = useStore(con.store, (s) => s.ro);
   const on = useStore(stream.store, (s) => s.on), last = useStore(stream.store, (s) => s.last?.id);
@@ -32,7 +48,7 @@ export function TopBar() {
       <Brand />
       <div className="crumb">
         <span className="repo">{host.repository || 'repository'}</span>
-        <span className="bt" data-tip={host.real ? 'The branch of this worktree' : 'Settings are read from this branch'}><Glyph name="branch" size={11} />{host.branch || (host.head ? 'detached at ' + host.head : 'no branch')}</span>
+        {host.real ? <RealBranch /> : <span className="bt" data-tip="Settings are read from this branch"><Glyph name="branch" size={11} />{host.branch || (host.head ? 'detached at ' + host.head : 'no branch')}</span>}
         {host.real ? <a className="bt pv" id="classic" href="../#overview" data-tip="The settings shown here are examples for now. Overview, Settings, Plugins, Harnesses, AI sessions, Configuration and Handoff are in the current console">Example settings. Open the current console</a> : null}
       </div>
       <button className="find" id="find" type="button" aria-label="Search settings and commands" onClick={() => con.palette({ open: true })}>
@@ -44,9 +60,7 @@ export function TopBar() {
         <button className="ib" id="live" type="button" aria-label="Event stream" data-tip={on ? 'Event stream: connected. Click to pause' : 'Event stream: paused. Click to resume'} onClick={() => stream.toggle()}>
           <LiveDot on={on} beat={last} />
         </button>
-        {host.real ? (
-          <Button id="refresh" size="sm" disabled={(host as HostState).loading} data-tip="Reload this checkout and restart live updates" onClick={() => void (daemon as unknown as HostApi).resync()}>Resync</Button>
-        ) : null}
+        {host.real ? <StreamState /> : null}
         <MenuButton small right items={looks} glyph="theme" tip="Appearance" label={'Appearance: ' + LOOKS[look]} className="look" id="appearance">{LOOKS[look]}</MenuButton>
         <IconButton id="undo" icon="undo" label="Undo" tip={u ? 'Undo: ' + u.label : 'Nothing to undo'} hotkey={MOD + 'Z'} disabled={!u || ro} onClick={() => cfg.undo()} />
         <IconButton id="redo" icon="redo" label="Redo" tip={r ? 'Redo: ' + r.label : 'Nothing to redo'} hotkey={'⇧' + MOD + 'Z'} disabled={!r || ro} onClick={() => cfg.redo()} />

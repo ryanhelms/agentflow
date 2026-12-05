@@ -112,3 +112,55 @@ func TestNextConsoleBrowser(t *testing.T) {
 		})
 	})
 }
+
+// Drive the React console's Overview from a scripted event stream: the
+// checkout facts follow the stream, a change is marked and announced, and
+// the stream's states (live, resyncing, reconnecting, offline) are shown.
+// testdata/next/overview-test.js holds the checks.
+func TestNextOverviewBrowser(t *testing.T) {
+	nextLiveFixture(t, "testdata/next/overview-test.js", nil)
+}
+
+// nextLiveFixture serves the React console at /w/first/next/ under the real
+// handler and its policy, with a scripted event stream, and runs the checks
+// file in it. extra adds fixture endpoints.
+func nextLiveFixture(t *testing.T, checksFile string, extra func(mux, worktree *http.ServeMux, s *server)) {
+	t.Helper()
+	runBrowserFixture(t, "/w/first/next/", func(mux *http.ServeMux, origin string) {
+		s := testServer(t)
+		s.origin = origin
+		s.worktreePath = "/w/first/"
+		handler := s.handler()
+		worktree := http.NewServeMux()
+		mux.Handle("/w/first/", http.StripPrefix("/w/first", worktree))
+		worktree.Handle("/", handler)
+		stream := newScriptedStream(s.authorized)
+		stream.install(mux)
+		worktree.HandleFunc("GET /api/events", stream.events)
+		worktree.HandleFunc("GET /next/{$}", func(w http.ResponseWriter, r *http.Request) {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, r)
+			for name, values := range rec.Header() {
+				if name != "Content-Length" {
+					w.Header()[name] = values
+				}
+			}
+			w.WriteHeader(rec.Code)
+			_, _ = io.WriteString(w, strings.Replace(rec.Body.String(), "<head>", `<head><script src="/fixture/checks.js" defer></script>`, 1))
+		})
+		checks, err := os.ReadFile(checksFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mux.HandleFunc("GET /fixture/checks.js", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/javascript")
+			_, _ = w.Write(checks)
+		})
+		mux.HandleFunc("POST /fixture/ticket", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, mintLaunch(s.instanceKey, time.Now()))
+		})
+		if extra != nil {
+			extra(mux, worktree, s)
+		}
+	})
+}

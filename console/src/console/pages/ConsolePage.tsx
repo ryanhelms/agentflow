@@ -12,7 +12,7 @@ import { ConnectionScreen } from '../organisms/ConnectionScreen';
 import { Dialogs } from '../organisms/Dialogs';
 import { FilesPage } from '../organisms/FilesPage';
 import { FlowCanvas } from '../organisms/FlowCanvas';
-import { OverviewPage } from '../organisms/OverviewPage';
+import { LiveAnnouncer, OverviewPage } from '../organisms/OverviewPage';
 import { PipelinePage } from '../organisms/PipelinePage';
 import { PluginsPage } from '../organisms/PluginsPage';
 import { Rail } from '../organisms/Rail';
@@ -125,6 +125,7 @@ export function ConsolePage() {
         overlays={<Dialogs />}
       />
       {EXAMPLES ? null : <ConnectionScreen />}
+      <LiveAnnouncer />
       <Toasts />
       <TipLayer />
     </>

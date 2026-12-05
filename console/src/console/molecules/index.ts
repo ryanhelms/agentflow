@@ -7,3 +7,4 @@ export { Note } from './Note';
 export { UsesList } from './UsesList';
 export type { UseItem } from './UsesList';
 export { YamlView } from './YamlView';
+export { LiveFact } from './LiveFact';
