@@ -500,13 +500,6 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
-   "file": "src/console/screens/overview/timeline-model.ts",
-   "names": [
-    "PAGE_SIZE",
-    "STATE_VIEWS"
-   ]
-  },
-  {
    "file": "src/plugins/ciCost.tsx",
    "names": [
     "CostPanel"
