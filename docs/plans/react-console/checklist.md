@@ -59,7 +59,7 @@ back when the row it belongs to is built on real data.
 | C6 | Retry button after a load failure | `app.js` `loadState`; `#connection-retry` | `ConnectionScreen.tsx` `ConnectionScreen`; `host.ts` `retry` | `TestNextConsoleBrowser` (next-test.js: failed load and retry) | see test `TestNextConsoleBrowser` | built |
 | C7 | Staged edits listed on opening screen **Gap:** not built. | `app.js` `restoreDrafts`; `#reconnect-drafts` |  |  |  | todo |
 | C8 | Workspace picker: list worktrees and open one | `workspace-picker.html`, `workspace-picker.js` | | | | todo |
-| C9 | Commander capability kept per tab and sent on activity and reply **Gap:** tab attach is another task. | `app.js` `setCommanderContext`, `request` | `host.ts` `setCommander`, `request` | `TestNextReplyBrowser` (reply-test.js: tab storage, headers, no stray requests) | no picture | built |
+| C9 | Commander capability kept per tab and sent on activity and reply | `app.js` `setCommanderContext`, `request` | `host.ts` `setCommander`, `request` | `TestNextReplyBrowser` (reply-test.js: tab storage, headers, no stray requests) | no picture | built |
 
 ## Shell
 
@@ -70,8 +70,8 @@ back when the row it belongs to is built on real data.
 | S3 | "Next" link to the item that needs attention | `#nav-next` | | | | todo |
 | S4 | Appearance menu with System, Light and Dark | `index.html` `#appearance`; `appearance.js` | `TopBar.tsx` `TopBar`; `sdk/ui/part.ts` `choose` | `TestNextConsoleBrowser` (next-test.js: choices and storage) | see test `TestNextConsoleBrowser` | built |
 | S5 | Resync reloads checkout and stream | `app.js` `loadState`; `#refresh` | `StreamState.tsx` `StreamState`; `host.ts` `resync` | `TestNextOverviewBrowser` (overview-test.js: fresh cursor and live recovery) | see test `TestNextOverviewBrowser` | built |
-| S6 | Tab control: the tab attaches, acknowledges and follows a navigation sent to it | `tab-navigation.js` | | | | todo |
-| S7 | A tab that leaves tells the console | `tab-navigation.js`, `POST api/tabs/leave` | | | no picture | todo |
+| S6 | Tab control: the tab attaches, acknowledges and follows a navigation sent to it **Gap:** the block on unsaved Settings drafts and on a save in progress is a hook that waits for the Settings screen; a provider role opens the Settings placeholder. | `tab-navigation.js`; `app.js` `navigateTab` | `live/tabs.ts` `consoleTabs`, `settingsNavigationBlock`; `host.ts` `navigate` | `TestNextTabsFlowBrowser` (tabs-test.js, after tab-flow-test.js), `TestNextTabsBrowser` | no picture | built |
+| S7 | A tab that leaves tells the console | `tab-navigation.js`, `POST api/tabs/leave` | `live/tabs.ts` `stop`; `host.ts` `onHide`, `showConnection` | `TestNextTabsFlowBrowser` (leave with keepalive, reattach) | no picture | built |
 | S8 | Configuration changed on disk **Gap:** no notice for pending edits; automatic reload is untested. | `app.js` `configChangedOnDisk` | `host.ts` `onDelta` | No matching React browser check found |  | built |
 
 ## Overview
