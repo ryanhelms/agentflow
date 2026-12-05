@@ -115,6 +115,9 @@ make actionlint   # all workflows
 make check        # everything CI runs (vet, test, lint, shellcheck, actionlint, agent docs) and doc links
 make install-hooks   # build ./agentflow and check your commit messages locally
 make soak         # soak tests (TestSoak*) at full scale with AGENTFLOW_SOAK=1; not run in CI
+make console      # rebuild the embedded React console (internal/webui/next) from console/; needs Node 22+
+make console-check   # types, atomic levels and build of the React console (part of make check when npm is installed)
+make console-test    # browser tests of the React console on example data
 make snapshot     # local multi-platform GoReleaser build, no publish
 make e2e          # drives the Claude Code plugin with `claude -p` (uses your Claude account)
 go test ./internal/app ./internal/cli -run Golden -update   # rewrite golden files after an intended output change
@@ -172,6 +175,8 @@ internal/goldentest/         golden-file helper for tests: normalises output, co
 internal/setup/              agentflow init/remove (templates/repo), install (adapters/), auto-init
 adapters/                    per-client files; adapters/claude-code is the plugin
 templates/repo/              files written into consuming repos (dotfiles included)
+console/                     source of the React console (Vite, React Flow, design system); see console/README.md
+internal/webui/next/         its embedded build, written by `make console`; never edit by hand
 .github/workflows/           agentflow CI + release, and reusable workflows for other repos
 actions/                     composite actions for other repos
 bin/                         shell helpers used by workflows and actions
@@ -245,6 +250,10 @@ These are used by other repos and clients. Changing them is a breaking change:
 
 ## Keep these in sync
 
+- React console: edit `console/`, then run `make console` and commit `internal/webui/next/`
+  and `console/src/levels.gen.ts` with the change. CI fails when they differ from what the
+  source builds. The page must work under the daemon's Content-Security-Policy
+  (`internal/webui/server.go`): same-origin files only, no inline script or style element.
 - Blueprint: edit `docs/artifact/agentflow-delivery-loop.html`, then run
   `scripts/build-blueprint.sh` to regenerate `docs/blueprint.html`.
 - Templates and adapters are embedded in the binary (`templates/embed.go`,

@@ -1,0 +1,157 @@
+/*
+ * Diagram part. Scoped under .agentflow-ui, design tokens only.
+ * React Flow brings its structure styles (base.css). These rules dress its nodes and edges.
+ */
+.agentflow-ui .af-diagram {
+  /* What is live or selected. One alias, so a host changes it in one place. */
+  --dg-live: var(--ok);
+  --dg-live-bg: var(--ok-bg);
+  position: absolute;
+  inset: 0;
+}
+.agentflow-ui .af-diagram .react-flow {
+  --xy-background-color: transparent;
+  --xy-background-pattern-color: var(--grid);
+  --xy-attribution-background-color: transparent;
+  color: var(--text);
+}
+.agentflow-ui .af-diagram .react-flow__attribution { font-size: var(--fs-2xs); padding: 0 var(--s-1); }
+.agentflow-ui .af-diagram .react-flow__attribution a { color: var(--text-subtle); }
+/* handles only anchor the edges: nothing can be connected by hand */
+.agentflow-ui .af-diagram .react-flow__handle { width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; background: none; opacity: 0; pointer-events: none; }
+
+/* --- steps and sockets ------------------------------------------------------------------------ */
+.agentflow-ui .af-diagram .node,
+.agentflow-ui .af-diagram .sock {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 132px;
+  margin: 0;
+  padding: 0 var(--s-2);
+  background: var(--surface);
+  border: var(--keyline) solid var(--border-strong);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--t-fast), border-color var(--t-fast);
+}
+.agentflow-ui .af-diagram .node { height: 56px; }
+.agentflow-ui .af-diagram .sock { height: 44px; }
+.agentflow-ui .af-diagram .node:hover,
+.agentflow-ui .af-diagram .sock:hover { border-color: var(--accent); background: var(--surface-2); }
+.agentflow-ui .af-diagram .node .ev { font: 400 var(--fs-2xs)/14px var(--mono); color: var(--text-subtle); white-space: nowrap; }
+.agentflow-ui .af-diagram .node .ti { font-weight: 600; font-size: var(--fs-sm); line-height: 17px; white-space: nowrap; }
+.agentflow-ui .af-diagram .node .sb { font-size: var(--fs-2xs); line-height: 14px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agentflow-ui .af-diagram .node .sb.fx { color: var(--dg-live); }
+.agentflow-ui .af-diagram .node .sb.wr { color: var(--warn); }
+.agentflow-ui .af-diagram .sock .rl { font-size: var(--fs-2xs); line-height: 14px; color: var(--text-subtle); white-space: nowrap; }
+.agentflow-ui .af-diagram .sock .pv { display: flex; align-items: center; gap: var(--s-1); min-width: 0; font-weight: 600; font-size: var(--fs-xs); line-height: 17px; white-space: nowrap; }
+.agentflow-ui .af-diagram .sock .pv i { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-style: normal; }
+.agentflow-ui .af-diagram .sock .pv::before { content: ""; flex: none; width: 6px; height: 6px; background: var(--accent); }
+.agentflow-ui .af-diagram .sock.off { border-style: dashed; }
+.agentflow-ui .af-diagram .sock.off .pv { color: var(--text-subtle); font-weight: 500; }
+.agentflow-ui .af-diagram .sock.off .pv::before { background: none; border: var(--keyline) solid var(--text-subtle); }
+
+/* selected: the live colour and four corner ticks. `sel` marks selection and nothing else. */
+.agentflow-ui .af-diagram .node.sel,
+.agentflow-ui .af-diagram .sock.sel { border-color: var(--dg-live); background: var(--surface-2); }
+.agentflow-ui .af-diagram .node.sel::after,
+.agentflow-ui .af-diagram .sock.sel::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--dg-live), var(--dg-live)) 0 0 / 9px 1px,
+    linear-gradient(var(--dg-live), var(--dg-live)) 0 0 / 1px 9px,
+    linear-gradient(var(--dg-live), var(--dg-live)) 100% 0 / 9px 1px,
+    linear-gradient(var(--dg-live), var(--dg-live)) 100% 0 / 1px 9px,
+    linear-gradient(var(--dg-live), var(--dg-live)) 0 100% / 9px 1px,
+    linear-gradient(var(--dg-live), var(--dg-live)) 0 100% / 1px 9px,
+    linear-gradient(var(--dg-live), var(--dg-live)) 100% 100% / 9px 1px,
+    linear-gradient(var(--dg-live), var(--dg-live)) 100% 100% / 1px 9px;
+  background-repeat: no-repeat;
+  animation: agentflow-fade var(--t-med) var(--ease-out);
+}
+/* a wire ends here */
+.agentflow-ui .af-diagram .node.used,
+.agentflow-ui .af-diagram .sock.used { border-color: var(--accent); }
+
+/* corner mark. Shape as well as colour: square is changed, triangle warns, cross blocks the save. */
+.agentflow-ui .af-diagram .mk { position: absolute; top: -4px; right: -4px; width: 8px; height: 8px; background: var(--accent); animation: agentflow-pop var(--t-med) var(--ease-out); }
+.agentflow-ui .af-diagram .mk.warn { top: -6px; right: -6px; width: 12px; height: 11px; background: var(--warn); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.agentflow-ui .af-diagram .mk.bad { top: -6px; right: -6px; width: 12px; height: 12px; background: var(--bad); clip-path: polygon(22% 0, 50% 28%, 78% 0, 100% 22%, 72% 50%, 100% 78%, 78% 100%, 50% 72%, 22% 100%, 0 78%, 28% 50%, 0 22%); }
+
+.agentflow-ui .af-diagram .node .grip { position: absolute; top: var(--s-1); right: var(--s-1); display: flex; color: var(--text-subtle); cursor: grab; }
+.agentflow-ui .af-diagram .node.drag { border-color: var(--dg-live); cursor: grabbing; transition: none; }
+.agentflow-ui .af-diagram .node.drag .grip { cursor: grabbing; color: var(--dg-live); }
+
+/* signals, not entrances: a pulse landed, or a lane refused the node */
+@keyframes af-dg-land {
+  0% { outline: 2px solid var(--dg-live); outline-offset: 1px; background: var(--dg-live-bg); }
+  100% { outline: 2px solid transparent; outline-offset: 7px; }
+}
+@keyframes af-dg-deny {
+  20% { translate: -5px 0; }
+  40% { translate: 5px 0; }
+  60% { translate: -3px 0; }
+  80% { translate: 3px 0; }
+}
+.agentflow-ui .af-diagram .node[data-land],
+.agentflow-ui .af-diagram .sock[data-land] { animation: af-dg-land 1s var(--ease-out); }
+.agentflow-ui .af-diagram .node[data-deny] { animation: af-dg-deny 320ms linear; }
+
+/* --- lanes and the bay ------------------------------------------------------------------------- */
+.agentflow-ui .af-diagram .lane { position: relative; width: 100%; height: 100%; transition: background var(--t-fast); }
+.agentflow-ui .af-diagram .lane.ok { background: color-mix(in srgb, var(--dg-live-bg) 55%, transparent); }
+.agentflow-ui .af-diagram .lane.over { background: var(--dg-live-bg); }
+.agentflow-ui .af-diagram .lane-l { position: absolute; display: block; height: var(--keyline); background: var(--border-strong); }
+.agentflow-ui .af-diagram .v > .lane-l { width: var(--keyline); height: auto; }
+.agentflow-ui .af-diagram .lane-l.work { background: repeating-linear-gradient(to right, var(--border-strong) 0 3px, transparent 3px 7px); }
+.agentflow-ui .af-diagram .v > .lane-l.work { background: repeating-linear-gradient(to bottom, var(--border-strong) 0 3px, transparent 3px 7px); }
+.agentflow-ui .af-diagram .lanelab {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  margin: 0 0 0 calc(var(--s-1) * -1);
+  padding: 0 var(--s-1);
+  border: 0;
+  background: var(--bg);
+  color: var(--text);
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.agentflow-ui .af-diagram .lanelab b { font: 500 var(--fs-xs)/16px var(--mono); transition: color var(--t-fast); }
+.agentflow-ui .af-diagram .lanelab span { display: inline-flex; align-items: center; gap: var(--s-1); font-size: var(--fs-2xs); color: var(--text-subtle); }
+.agentflow-ui .af-diagram .lanelab:hover b { color: var(--accent); }
+.agentflow-ui .af-diagram .lanelab.sel b { color: var(--dg-live); }
+.agentflow-ui .af-diagram .lanelab.v { flex-direction: column; align-items: flex-start; gap: 0; white-space: normal; }
+.agentflow-ui .af-diagram .bay { position: relative; width: 1px; height: 1px; }
+.agentflow-ui .af-diagram .baylab { position: absolute; left: 0; top: 0; white-space: nowrap; }
+
+/* --- the task's path and the wires ------------------------------------------------------------- */
+.agentflow-ui .af-diagram .pseg { fill: none; stroke: var(--dg-live); stroke-width: 2; stroke-linecap: square; stroke-linejoin: round; }
+.agentflow-ui .af-diagram .pseg.sim { stroke-dasharray: 4 8; stroke-linecap: butt; animation: agentflow-dash 1.1s linear infinite; }
+.agentflow-ui .af-diagram .forkdot,
+.agentflow-ui .af-diagram .way { fill: var(--bg); stroke: var(--dg-live); stroke-width: 2; }
+/* React Flow gives every edge group a stroke; text and the pulse must not inherit it */
+.agentflow-ui .af-diagram .wayt { font: 400 var(--fs-2xs) var(--mono); fill: var(--text-subtle); stroke: none; }
+.agentflow-ui .af-diagram .pulse { fill: var(--dg-live); stroke: none; }
+/* a wire starts hidden behind its own dash and the transition draws it in */
+.agentflow-ui .af-diagram .wire { fill: none; stroke: var(--accent); stroke-width: 1; stroke-linejoin: miter; opacity: 0.9; stroke-dasharray: var(--len, 0); stroke-dashoffset: var(--len, 0); transition: stroke-dashoffset var(--t-slow) var(--ease-out); }
+.agentflow-ui .af-diagram .wire.in { stroke-dashoffset: 0; }
+.agentflow-ui .af-diagram .wire.hotw { stroke: var(--dg-live); stroke-width: 1.5; }
+
+/* --- controls ------------------------------------------------------------------------------------ */
+.agentflow-ui .grp { display: flex; align-items: center; background: var(--surface); border: var(--keyline) solid var(--border); }
+.agentflow-ui .grp .ib { border: 0; }
+.agentflow-ui .grp .zv { min-width: 40px; text-align: center; font: 400 var(--fs-2xs) var(--mono); font-variant-numeric: tabular-nums; color: var(--text-subtle); }
+.agentflow-ui .af-diagram .react-flow__attribution { pointer-events: none; }
+.agentflow-ui .af-diagram .react-flow__attribution a { pointer-events: auto; }
+.agentflow-ui .af-diagram .react-flow__panel.react-flow__attribution { background: transparent; }

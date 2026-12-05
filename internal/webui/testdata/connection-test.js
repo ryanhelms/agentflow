@@ -13,7 +13,7 @@
   const openTab = async query => (await fetch("/fixture/navigate?" + query,{method:"POST"})).json();
   const ticket = async () => (await fetch("/fixture/ticket",{method:"POST"})).text();
   const reopen = (key, screen, role) => {
-    const params = new URLSearchParams({launch:key,screen});
+    const params = new URLSearchParams({launch:key,screen,console:"classic"});
     if (role) params.set("role",role);
     location.hash = params.toString();
   };

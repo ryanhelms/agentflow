@@ -493,6 +493,50 @@ link from the intended worktree. **Handoff** provides a copyable summary for
 the next developer or agent; its pull requests follow the live updates. The local configuration editor also works with
 Agent Commander disconnected.
 
+## The new console
+
+Agentflow is moving its console to React. The new console is the console's home:
+a plain `agentflow ui` opens it. The current console keeps every screen that has not
+moved yet, and is one click away.
+
+### What opens where
+
+| You do this | This opens |
+| --- | --- |
+| Run `agentflow ui` | The new console |
+| Run `agentflow ui --screen overview` | The new console |
+| Run `agentflow ui --screen providers`, or any other named screen | That screen in the current console |
+| Ask a chat to open a named screen other than Overview (`agentflow_ui_open`) | That screen in the current console |
+| Ask a chat to open Overview | The new console |
+| Open a saved address of the current console | The current console |
+
+To go from the new console to the current one, use **Example settings. Open the current
+console** in the top bar. To go back, choose **New console** in the current console's
+navigation. The new console's address is `next/` under the worktree's console address,
+for example `http://agentflow.localhost/w/agentflow/next/`.
+
+A tab that is already open in the current console stays there when you run
+`agentflow ui` again.
+
+### What is real in the new console
+
+| Part | In the new console today |
+| --- | --- |
+| Sign-in | The same session and remembered browser as the current console. |
+| Repository name and branch | Those of the worktree. |
+| Live events | Real. They arrive over the same event stream as in the current console. |
+| Settings, pipeline, files and plugins | Examples. They are not read from your repository yet. |
+| Save | Off. Change settings in the current console. |
+
+Use the current console for Overview, Settings, Providers, Autonomy, Plugins, Harnesses,
+AI sessions, Configuration and Handoff until each has moved.
+
+The new console loads every file, fonts included, from the local daemon. It sends nothing
+to another host.
+
+The source is in [`console/`](../console/README.md). `make console` rebuilds the files the
+binary embeds.
+
 ## Update the console design tokens
 
 The Go binary embeds `package/tokens.css` from

@@ -12,7 +12,7 @@ SHELL_SCRIPTS := install.sh $(wildcard bin/*.sh) $(wildcard scripts/*.sh) .githo
 	templates/repo/.githooks/commit-msg templates/repo/.githooks/pre-commit templates/repo/.githooks/pre-push \
 	adapters/claude-code/bin/launch adapters/claude-code/bin/agentflow
 
-.PHONY: agent-docs e2e build test vet lint shellcheck actionlint check soak snapshot install-hooks clean
+.PHONY: agent-docs e2e build test vet lint shellcheck actionlint check soak snapshot install-hooks clean console console-check console-test
 
 build: ## Build ./agentflow for this machine
 	CGO_ENABLED=0 go build -trimpath -ldflags '$(LDFLAGS)' -o agentflow ./cmd/agentflow
@@ -42,7 +42,17 @@ agent-docs: ## CLAUDE.md files must only contain @AGENTS.md; doc links resolve
 	scripts/check-agent-docs.sh
 	scripts/check-doc-links.sh
 
+console: ## Rebuild the embedded React console (internal/webui/next) from console/; needs Node 22 or later
+	cd console && npm ci && npm run levels && npm run build
+
+console-check: ## Types, atomic levels and build of the React console
+	cd console && npm ci && npm run typecheck && npm run levels && npm run build
+
+console-test: ## Browser tests of the React console on example data (set AGENTFLOW_TEST_CHROME to use your own Chrome)
+	cd console && npm ci && npm test
+
 check: vet test lint shellcheck actionlint agent-docs ## Everything CI runs locally
+	@if command -v npm >/dev/null; then $(MAKE) console-check; else echo "npm not found: skipping the React console checks (CI runs them)"; fi
 	bash scripts/test-install-sh.sh
 	bash scripts/test-changelog.sh
 	bash scripts/test-promote-guard.sh

@@ -1,0 +1,308 @@
+// Browser tests for the console on example data: run in Chromium with real clicks. Each test acts
+// on the page and reads the result back from the page and the SDK.
+//
+//   npm test
+//   npm run build:demo && node scripts/browser-tests.cjs [dist] [shots-folder]
+//
+// The demo build is served from a local address, as the daemon serves the embedded build.
+const { chromium } = require('playwright');
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+
+const DIR = path.resolve(process.argv[2] || path.join(__dirname, '..', 'dist'));
+const SHOTS = process.argv[3] || null;
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
+// the same policy the daemon sends, so a build that needs more than it allows fails here
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+function serve() {
+  const server = http.createServer((req, res) => {
+    const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/\/$/, '/index.html');
+    const file = path.join(DIR, rel);
+    // a browser asks for this on its own; the daemon has none either, and it is not the console's request
+    if (rel === '/favicon.ico') { res.writeHead(204); res.end(); return; }
+    if (!file.startsWith(DIR + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store', 'Content-Security-Policy': CSP });
+    fs.createReadStream(file).pipe(res);
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// read state from the SDK inside the page
+const S = (p, fn) => p.evaluate(fn);
+const cfgVal = (p, k) => p.evaluate((k) => window.__sdk.use('config').model().get(k), k);
+const changes = (p) => p.evaluate(() => window.__sdk.use('config').model().changes().length);
+const bad = (p) => p.evaluate(() => window.__sdk.use('config').diags().filter((d) => d.lvl === 'bad').length);
+const con = (p) => p.evaluate(() => { const s = window.__sdk.use('console').store.get(); return { view: s.view, sel: s.sel, ro: s.ro, focus: s.focus, right: s.right, bottom: s.bottom, mode: s.mode, dialog: s.dialog && s.dialog.id }; });
+const fits = (p) => p.evaluate(() => { const d = document.documentElement; return d.scrollWidth <= innerWidth && d.scrollHeight <= innerHeight; });
+const vis = (p, sel) => p.locator(sel).filter({ visible: true });
+
+const T = {
+  load: ['Page loads: 8 steps, 8 providers, nothing scrolls', async () => {}, async (p) => {
+    const n = await vis(p, '.node').count(), s = await vis(p, '.sock').count();
+    return (n === 8 && s === 8 && await fits(p)) || `steps ${n}, providers ${s}, fits ${await fits(p)}`;
+  }],
+  select: ['Select the Commit step: the inspector shows its settings', async (p) => { await p.click('.node[data-id="commit"]'); await wait(600); }, async (p) => {
+    const t = await p.textContent('#rbody .ih h2'), f = await p.locator('#rbody .af-field').count();
+    const box = await p.locator('.node[data-id="commit"]').boundingBox();
+    const ff = await p.evaluate(() => getComputedStyle(document.querySelector('.node[data-id="commit"] .ti')).fontFamily);
+    return (t === 'Commit' && f > 2 && /DM Sans/.test(ff)) || `inspector "${t}", fields ${f}, node ${box && Math.round(box.width)}x${box && Math.round(box.height)}, font ${ff}`;
+  }],
+  edit: ['Raise the subject length: node, change list and Save count follow', async (p) => { await p.click('#rbody button[aria-label="Increase Subject length"]'); await wait(600); }, async (p) => {
+    const v = await cfgVal(p, 'commit/subject_max'), sb = await p.textContent('.node[data-id="commit"] .sb'), n = await changes(p), sc = (await p.textContent('#save')).replace(/\D/g, '');
+    return (v === 73 && sb.includes('73') && n === 1 && sc === '1') || `value ${v}, node "${sb}", changes ${n}, save count ${sc}`;
+  }],
+  undo: ['Undo puts the saved value back', async (p) => { await p.click('#undo'); await wait(600); }, async (p) => {
+    const v = await cfgVal(p, 'commit/subject_max'), n = await changes(p);
+    return (v === 72 && n === 0) || `value ${v}, changes ${n}`;
+  }],
+  trunk: ['Switch the strategy to trunk: the lanes redraw', async (p) => {
+    await p.click('.pane, .react-flow__pane', { position: { x: 30, y: 30 } }).catch(() => {});
+    // nothing selected: the inspector shows the flow; on a tablet it is a sheet that has to be opened
+    await S(p, () => { const c = window.__sdk.use('console'); c.select({}); c.openDock({ side: 'right', tab: 'inspector' }); });
+    await wait(400);
+    await p.selectOption('#rbody select[aria-label="Branching strategy"]', 'trunk'); await wait(1400);
+  }, async (p) => {
+    const l = await p.$$eval('.lanelab b', (x) => x.map((e) => e.textContent));
+    return ((await cfgVal(p, '@releases/strategy')) === 'trunk' && l.includes('main') && !l.includes('develop')) || 'lanes: ' + l.join(', ');
+  }],
+  gitflow: ['Undo brings GitFlow back with its lanes', async (p) => { await p.click('#undo'); await wait(1400); }, async (p) => {
+    const l = await p.$$eval('.lanelab b', (x) => x.map((e) => e.textContent));
+    return ((await cfgVal(p, '@releases/strategy')) === 'gitflow' && l.includes('develop') && l.includes('release/*')) || 'lanes: ' + l.join(', ');
+  }],
+  drag: ['Drag Merge onto main: work now merges into main', async (p) => {
+    await wait(900);
+    const m = await p.locator('.node[data-id="merge"]').boundingBox();
+    const lab = await p.locator('.lanelab', { has: p.locator('b', { hasText: /^main$/ }) }).first().boundingBox();
+    const sx = m.x + m.width / 2, sy = m.y + m.height / 2, ty = lab.y + lab.height / 2 + 8;
+    await p.mouse.move(sx, sy); await p.mouse.down();
+    for (let i = 1; i <= 24; i++) { await p.mouse.move(sx, sy + (ty - sy) * i / 24); await wait(16); }
+    await wait(250); await p.mouse.up(); await wait(1300);
+  }, async (p) => {
+    const r = await S(p, () => { const m = window.__sdk.use('config').model(); return [m.baseBranch().name, m.defaultBranch().name]; });
+    return r[0] === r[1] || `work still merges into ${r[0]}`;
+  }, async (p) => { await p.click('#undo'); await wait(1200); }],
+  jira: ['Switch Tasks to Jira: a missing required field blocks the save', async (p) => {
+    await p.click('.sock[data-id="task_management"]'); await wait(600);
+    await p.click('#rbody .radio button:has-text("Jira")'); await wait(900);
+  }, async (p) => {
+    const pv = await S(p, () => window.__sdk.use('config').model().prov('task_management')), b = await bad(p), st = await p.textContent('#stchk');
+    return (pv === 'jira' && b === 1 && /blocking/.test(st)) || `provider ${pv}, blocking ${b}, status "${st}"`;
+  }],
+  site: ['Fill in the Jira site: the blocking check clears', async (p) => {
+    const f = p.locator('#rbody input[aria-label="Site"]'); await f.click(); await f.pressSequentially('https://acme.atlassian.net', { delay: 10 }); await wait(500);
+  }, async (p) => { const b = await bad(p); return b === 0 || `blocking ${b}`; }],
+  dry: ['Walk one task through the draft settings', async (p) => { await p.click('.hud.tl .walkbtn'); await wait(5200); }, async (p) => {
+    const n = await p.locator('.simcard li').count(), w = await S(p, () => !!window.__sdk.use('console').store.get().walk);
+    return (w && n > 0) || `walking ${w}, facts ${n}`;
+  }, async (p) => { await p.keyboard.press('Escape'); await wait(500); }],
+  search: ['Search finds a provider by name: "slack"', async (p) => {
+    await p.click('#find'); await wait(300); await p.keyboard.type('slack', { delay: 30 }); await wait(300); await p.keyboard.press('Enter'); await wait(800);
+  }, async (p) => { const c = await con(p); return (c.sel && c.sel.kind === 'role' && c.sel.id === 'notifications') || 'selection ' + JSON.stringify(c.sel); }],
+  propose: ['Assistant drafts "Require two approvals on main" as a proposal', async (p) => {
+    await p.click('#rtabs .tab[data-id="assistant"]'); await wait(400);
+    await p.click('#chat .sug:has-text("Require two approvals on main")');
+    await p.locator('#chat .prop .btn-primary').last().waitFor({ timeout: 9000 }); await wait(600);
+  }, async (p) => { const t = await p.locator('#chat .prop').last().textContent(); return /approvals/.test(t) || 'no proposal'; }],
+  apply: ['Apply the proposal: it lands in the draft, not in the repository', async (p) => { await p.locator('#chat .prop .btn-primary').last().click(); await wait(900); }, async (p) => {
+    const ok = await S(p, () => window.__sdk.use('config').model().changes().some((c) => /approvals/.test(c.label)));
+    return ok || 'no approvals change in the draft';
+  }],
+  save: ['Review and save: grouped by file, then a draft pull request', async (p) => {
+    await p.click('#save'); await wait(900);
+    const cb = p.locator('.modal input[type=checkbox]'); if (await cb.count() && !(await cb.isChecked())) await cb.click();
+    await p.locator('.modal .modal-foot .btn-primary').click();
+    await p.locator('.modal .modal-foot .btn-primary:has-text("Done")').waitFor({ timeout: 9000 }); await wait(500);
+  }, async (p) => {
+    const t = await p.textContent('.modal'), n = await changes(p);
+    return (/Draft pull request #\d+ is open/.test(t) && n === 0) || `changes left ${n}`;
+  }, async (p) => { await p.click('.modal .modal-foot .btn-primary:has-text("Done")'); await wait(500); }],
+  history: ['History lists the new version', async (p) => { await p.click('#btabs .tab[data-id="history"]'); await wait(600); }, async (p) => {
+    return /Just now, you/.test(await p.textContent('#bbody')) || 'no new history row';
+  }],
+  cidry: ['Pipeline: a static CI dry run checks every job', async (p) => {
+    await p.click('#rail button[data-view="pipeline"]'); await wait(700);
+    await p.click('#v-pipeline .ph .btn:has-text("Dry run")');
+    await wait(4200);
+  }, async (p) => { const d = await p.$$eval('#v-pipeline .job .du', (x) => x.map((e) => e.textContent)); return d.filter((x) => x === 'valid').length >= 4 || 'job results: ' + d.join(' | '); }],
+  job: ['Select a pipeline job: the card keeps its shape', async (p) => { await p.click('#v-pipeline .job[data-name="build"]'); await wait(800); }, async (p) => {
+    const c = await con(p), r = await p.locator('#v-pipeline .job[data-name="build"]').boundingBox();
+    const inside = await p.$eval('#v-pipeline .job[data-name="build"]', (e) => { const R = e.getBoundingClientRect(); return [...e.children].every((k) => { const q = k.getBoundingClientRect(); return q.bottom <= R.bottom + 1 && q.right <= R.right + 1; }); });
+    const sel = await p.$eval('#v-pipeline .job[data-name="build"]', (e) => e.classList.contains('sel'));
+    return (c.sel && c.sel.kind === 'job' && sel && r.width < 200 && r.height > 70 && inside) || `card ${Math.round(r.width)}x${Math.round(r.height)}, inside ${inside}, sel ${sel}`;
+  }],
+  conflicts: ['Resolve two CI conflicts in the modal, with the assistant beside it', async (p) => {
+    await p.click('#v-pipeline .ph .chip'); await wait(1200);
+    await p.locator('.cf3 button:has-text("GitHub")').nth(1).click(); await wait(900);
+    await p.locator('.cf3 button:has-text("Merged")').nth(1).click(); await wait(600);
+    await p.locator('.modal .modal-foot .btn-primary').click(); await wait(800);
+  }, async (p) => {
+    const n = await S(p, () => window.__sdk.use('config').store.get().conflicts.length), t = await p.textContent('#v-pipeline .ph');
+    const log = await S(p, () => document.querySelectorAll('.modal .log .msg').length);
+    return (n === 0 && /Save writes ci\.yml/.test(t)) || `conflicts left ${n}, header "${t}", assistant lines ${log}`;
+  }],
+  files: ['Files: releases.yml has the same form and a live YAML view', async (p) => {
+    await p.click('#rail button[data-view="files"]'); await wait(700);
+    await p.click('.flist button:has-text("releases.yml")'); await wait(800);
+  }, async (p) => {
+    const f = await p.locator('#v-files .fform .af-field').count(), y = await p.textContent('#v-files .fyaml pre');
+    return (f > 3 && /strategy/.test(y)) || `fields ${f}, YAML ${y.length} characters`;
+  }],
+  plugin: ['Plugins: turning on ci-cost asks first, then adds a Cost lens', async (p) => {
+    await p.click('#rail button[data-view="plugins"]'); await wait(700);
+    await p.click('button[role="switch"][aria-label="Turn ci-cost on or off"]'); await wait(700);
+    if (await p.locator('.modal .modal-foot .btn-primary').count()) await p.locator('.modal .modal-foot .btn-primary').click();
+    await wait(700);
+    await p.click('#rail button[data-view="flow"]'); await wait(800);
+    await p.click('.hud.tl .segc button:has-text("Cost")'); await wait(800);
+  }, async (p) => {
+    const on = await S(p, () => window.__sdk.has('plugin:ci-cost')), s = await p.$$eval('.node .sb', (x) => x.map((e) => e.textContent));
+    return (on && s.some((x) => /CI min/.test(x))) || `on ${on}, node lines: ${s.join(' | ')}`;
+  }],
+  install: ['Marketplace: install checks hash and attestation, plugin starts off', async (p) => {
+    await p.click('#rail button[data-view="plugins"]'); await wait(600);
+    await p.click('#v-plugins .segc button:has-text("Marketplace")'); await wait(500);
+    await p.locator('#v-plugins tbody tr button:has-text("Install")').first().click(); await wait(600);
+    await p.locator('.modal .modal-foot .btn-primary').click(); await wait(2600);
+  }, async (p) => {
+    const r = await S(p, () => { const l = window.__sdk.use('plugins').installedList(); const x = l[l.length - 1]; return [l.length, x.id, x.on, window.__sdk.has('plugin:' + x.id)]; });
+    return (r[0] === 4 && !r[2] && !r[3]) || `installed ${r[0]}, last ${r[1]} on ${r[2]} running ${r[3]}`;
+  }],
+  focus: ['Focus mode gives the whole screen to the editor', async (p) => {
+    await p.click('#rail button[data-view="flow"]'); await wait(600);
+    await p.click('.hud.tl .segc button:has-text("Rules")'); await wait(300);
+    await p.click('#status button[aria-label="Focus mode"]'); await wait(1200);
+  }, async (p) => {
+    const c = await p.locator('#v-flow').boundingBox(), vp = p.viewportSize(), f = (await con(p)).focus;
+    return (f && c.width >= vp.width - 2 && c.height >= vp.height - 2) || `canvas ${Math.round(c.width)}x${Math.round(c.height)} of ${vp.width}x${vp.height}`;
+  }, async (p) => { await p.keyboard.press('Escape'); await wait(900); }],
+  theme: ['Switch the theme: same layout, nothing scrolls', async (p) => {
+    p._bg = await p.evaluate(() => getComputedStyle(document.querySelector('.af-app')).backgroundColor);
+    await p.click('#rail button[aria-label="Switch light and dark"]'); await wait(1000);
+  }, async (p) => {
+    const bg = await p.evaluate(() => getComputedStyle(document.querySelector('.af-app')).backgroundColor);
+    return (bg !== p._bg && await fits(p)) || `background ${p._bg} then ${bg}`;
+  }, async (p) => { await p.click('#rail button[aria-label="Switch light and dark"]'); await wait(500); }],
+  sdkParts: ['SDK: turn the assistant part off and on; what it added leaves and comes back', async (p) => {
+    await p.click('#rail button[data-view="sdk"]'); await wait(600);
+    await p.click('button[role="switch"][aria-label="Turn assistant on or off"]'); await wait(600);
+    p._chat = await p.locator('#railchat').count();
+    await p.click('button[role="switch"][aria-label="Turn assistant on or off"]'); await wait(600);
+  }, async (p) => {
+    const back = await p.locator('#railchat').count();
+    return (p._chat === 0 && back === 1) || `assistant button while off ${p._chat}, after on ${back}`;
+  }],
+  creator: ['Plugin creator: try a plugin live, its panel and its event work', async (p) => {
+    await p.click('#v-sdk .ph .segc button:has-text("Plugin creator")'); await wait(500);
+    await p.click('#v-sdk .cout .btn:has-text("Try it here")'); await wait(800);
+    await p.click('#v-sdk .trybox .btn:has-text("Send")'); await wait(500);
+  }, async (p) => {
+    const r = await S(p, () => { const s = window.__sdk; const run = s.has('plugin:deploy-notes'); const tabs = [...document.querySelectorAll('#btabs .tab')].map((t) => t.dataset.id); const seen = s.catalog.lastSeen('plugin.deploy-notes.note.written'); return [run, tabs.includes('deploy-notes'), seen ? seen.count : 0]; });
+    return (r[0] && r[1] && r[2] >= 1) || `running ${r[0]}, panel ${r[1]}, events seen ${r[2]}`;
+  }],
+  reach: ['SDK connections: network access asks first, then a network token can be made', async (p) => {
+    await p.click('#rail button[data-view="sdk"]').catch(() => {}); await S(p, () => window.__sdk.use('console').go({ view: 'sdk' })); await wait(400);
+    await p.click('#v-sdk .ph button:has-text("Connections")'); await wait(400);
+    await p.click('#v-sdk button[aria-label="Turn network access on or off"]'); await wait(300);
+    const asked = await p.locator('#v-sdk [aria-label="Confirm network access"]').count();
+    await p.click('#v-sdk button:has-text("Turn on network access")'); await wait(400);
+    await p.fill('#v-sdk input[aria-label="App name"]', 'Grafana');
+    await p.click('#v-sdk .newtok button:has-text("Network")');
+    await p.click('#v-sdk .newtok button:has-text("Create token")'); await wait(400);
+    await p.evaluate((n) => { window.__asked = n; }, asked);
+  }, async (p) => {
+    const g = await S(p, () => window.__sdk.use('gateway').store.get()), asked = await S(p, () => window.__asked);
+    const tok = g.tokens.find((k) => k.name === 'Grafana'), dash = g.clients.find((c) => c.id === 'dash');
+    return (asked === 1 && g.network.on && tok && tok.where === 'network' && dash.connected && await fits(p)) || `asked ${asked}, network ${g.network.on}, token ${tok && tok.where}, dashboard ${dash.connected}`;
+  }],
+  screen: ['Screen events: a public one leaves only when subscribed; a private one never', async (p) => {
+    await p.click('#v-sdk .ph button:has-text("Screen events")'); await wait(400);
+    await p.click('#v-sdk tr[data-event="diagram.pane.clicked"] button:has-text("Subscribe ci-cost")'); await wait(300);
+  }, async (p) => {
+    const pane = await p.textContent('#v-sdk tr[data-event="diagram.pane.clicked"] td:nth-child(3)');
+    const theme = await p.textContent('#v-sdk tr[data-event="ui.theme.changed"] td:nth-child(3)');
+    const btn = await p.locator('#v-sdk tr[data-event="ui.theme.changed"] button').count();
+    return (/^yes/.test(pane) && /^no/.test(theme) && btn === 0) || `pane "${pane}", theme "${theme}", theme buttons ${btn}`;
+  }],
+  packages: ['Packages: npm, Go module and release files, one version', async (p) => {
+    await p.click('#v-sdk .ph button:has-text("Packages")'); await wait(300);
+  }, async (p) => {
+    const ids = await p.$$eval('#v-sdk .pkg', (x) => x.map((e) => e.dataset.pkg));
+    return (ids.join(',') === 'npm,go,release' && await fits(p)) || 'packages ' + ids.join(',');
+  }],
+  components: ['Components page lists all five levels', async (p) => { await p.click('#rail button[data-view="components"]'); await wait(600); }, async (p) => {
+    const t = await p.textContent('#v-components .ph');
+    return ['Atoms', 'Molecules', 'Organisms', 'Templates', 'Pages'].every((x) => t.includes(x)) || `header "${t}"`;
+  }],
+  tabOpen: ['Tablet: full editing, panels float over the graph', async (p) => { await wait(300); await p.click('.node[data-id="pr"]'); await wait(900); }, async (p) => {
+    const t = await p.textContent('#rbody .ih h2').catch(() => ''), r = await p.locator('#dockr').boundingBox(), c = await con(p);
+    return (await fits(p) && t === 'Pull request' && r.width > 200 && !c.ro && c.mode === 'tablet') || `inspector "${t}", mode ${c.mode}, ro ${c.ro}, fits ${await fits(p)}`;
+  }],
+  tabEdit: ['Tablet: edit a setting, then undo', async (p) => { await p.locator('#rbody button[role="switch"]').first().click(); await wait(800); }, async (p) => {
+    const n = await changes(p); return n === 1 || `changes ${n}`;
+  }, async (p) => { await p.click('#undo'); await wait(600); }],
+  phLoad: ['Phone: view and review only, nothing scrolls sideways', async () => { await wait(400); }, async (p) => {
+    const c = await con(p), n = await vis(p, '.node').count();
+    return (c.ro && n === 8 && await fits(p)) || `ro ${c.ro}, steps ${n}, fits ${await fits(p)}`;
+  }],
+  phSheet: ['Phone: tap a step, its settings open read-only in a sheet', async (p) => { await p.click('.node[data-id="merge"]'); await wait(1100); }, async (p) => {
+    const t = await p.textContent('#rbody .ih h2').catch(() => '');
+    const en = await p.$$eval('#rbody input, #rbody select, #rbody button[role="switch"]', (x) => x.filter((e) => !e.disabled && !e.readOnly).length);
+    return (t === 'Merge' && en === 0) || `sheet "${t}", enabled controls ${en}`;
+  }],
+  phNav: ['Phone: the bottom navigation switches to the pipeline', async (p) => { await p.click('#rail button[data-view="pipeline"]'); await wait(1000); }, async (p) => {
+    const c = await con(p), j = await p.locator('#v-pipeline .job').count();
+    return (c.view === 'pipeline' && j >= 5 && !c.right.open && await fits(p)) || `view ${c.view}, jobs ${j}, sheet open ${c.right.open}`;
+  }],
+};
+
+const SUITES = [
+  { name: 'desk', w: 1440, h: 900, list: ['load', 'select', 'edit', 'undo', 'trunk', 'gitflow', 'drag', 'jira', 'site', 'dry', 'search', 'propose', 'apply', 'save', 'history', 'cidry', 'job', 'conflicts', 'files', 'plugin', 'install', 'focus', 'theme', 'sdkParts', 'creator', 'reach', 'screen', 'packages', 'components'] },
+  { name: 'tablet', w: 900, h: 1180, list: ['load', 'tabOpen', 'tabEdit', 'trunk', 'gitflow', 'cidry', 'job', 'theme'] },
+  { name: 'phone', w: 390, h: 844, touch: true, list: ['phLoad', 'phSheet', 'phNav'] },
+];
+
+(async () => {
+  if (!fs.existsSync(path.join(DIR, 'index.html'))) { console.error('no build in ' + DIR + ': run npm run build:demo first'); process.exit(2); }
+  const server = await serve();
+  const PAGE = 'http://127.0.0.1:' + server.address().port + '/';
+  // AGENTFLOW_TEST_CHROME names an installed Chrome or Chromium, as for the Go browser tests. Without it Playwright uses its own.
+  const b = await chromium.launch(process.env.AGENTFLOW_TEST_CHROME ? { executablePath: process.env.AGENTFLOW_TEST_CHROME } : {});
+  const only = process.env.ONLY ? process.env.ONLY.split(',') : null;
+  let pass = 0, fail = 0;
+  for (const suite of SUITES) {
+    if (only && !only.includes(suite.name)) continue;
+    const ctx = await b.newContext({ viewport: { width: suite.w, height: suite.h }, deviceScaleFactor: 1, colorScheme: 'dark', hasTouch: !!suite.touch });
+    const p = await ctx.newPage();
+    const errs = [];
+    p.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
+    p.on('console', (m) => { if (m.type() === 'error') errs.push('CONSOLE ' + m.text()); });
+    p.on('response', (r) => { if (r.status() >= 400) errs.push('HTTP ' + r.status() + ' ' + r.url()); });
+    p.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|ERR_|Failed to load resource/.test(m.text())) errs.push('CONSOLE ' + m.text().slice(0, 300)); });
+    await p.goto(PAGE); await wait(1600);
+    if (suite.name === 'tablet' || suite.name === 'phone') {
+      // the inspector is a floating sheet here: tests open it by selecting
+      await p.evaluate(() => window.__sdk.use('console').select({}));
+    }
+    let n = 0;
+    for (const id of suite.list) {
+      const [name, run, check, after] = T[id];
+      n++;
+      let res;
+      try { await run(p); res = await check(p); } catch (e) { res = 'error: ' + e.message.split('\n')[0]; }
+      const ok = res === true;
+      if (ok) pass++; else fail++;
+      console.log(`${ok ? 'PASS' : 'FAIL'}  ${suite.name} ${String(n).padStart(2, '0')}  ${name}${ok ? '' : '\n        ' + res}`);
+      if (SHOTS && !ok) await p.screenshot({ path: path.join(SHOTS, `fail-${suite.name}-${id}.png`) });
+      if (after) { try { await after(p); } catch { /* best effort */ } }
+    }
+    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `end-${suite.name}.png`) });
+    if (errs.length) { fail++; console.log(`FAIL  ${suite.name}  page errors:\n        ` + errs.slice(0, 6).join('\n        ')); }
+    await ctx.close();
+  }
+  await b.close();
+  server.close();
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})();
