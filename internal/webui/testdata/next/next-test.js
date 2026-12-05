@@ -37,13 +37,16 @@
   const text = selector => document.querySelector(selector)?.textContent || "";
   const report = result => fetch("/result", {method: "POST", body: result});
   // A picture for a person's review; the fixture writes none unless asked.
-  // This test sets the appearance itself, so the picture is drawn in the dark theme and the page's own theme is put back.
+  // A picture is drawn in the dark theme. The theme is set on the root element only, the way a host page sets it:
+  // the console follows and draws its own element. Nothing here writes an attribute that React owns, and the test
+  // goes on only when the console shows the theme that was put back.
   const picture = async (name, clip) => {
-    const nodes = [document.documentElement, document.querySelector(".agentflow-ui.af-app")].filter(Boolean);
-    const kept = nodes.map(node => node.dataset.theme);
-    nodes.forEach(node => { node.dataset.theme = "dark"; });
+    const root = document.documentElement, app = () => document.querySelector(".agentflow-ui.af-app"), kept = root.dataset.theme;
+    const shows = async theme => { for (let n = 0; n < 200 && app() && app().dataset.theme !== theme; n++) await new Promise(done => setTimeout(done, 25)); };
+    root.dataset.theme = "dark";
+    await shows("dark");
     try { await fetch("/fixture/shot?" + new URLSearchParams({name, width: "1440", scheme: "dark", clip}), {method: "POST"}); }
-    finally { nodes.forEach((node, index) => { node.dataset.theme = kept[index]; }); }
+    finally { root.dataset.theme = kept; await shows(kept); }
   };
   const react = location.pathname === "/w/first/next/";
   const phase = sessionStorage.getItem("fixture.phase") || "";
