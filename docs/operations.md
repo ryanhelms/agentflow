@@ -73,6 +73,8 @@ its request. A worker stops waiting when the reported state is `cancelled`,
 to creating issues in its own GitHub Issues using normal remote autonomy.
 `agentflow task create` and `agentflow_ticket_create` continue to require
 confirmation for Jira, Asana and file-backed tasks.
+Without a terminal or `--yes`, the CLI checks the final policy at the operation
+gate: if confirmation is needed, it prints a preview without claiming a prompt.
 
 ```yaml
 task_management:

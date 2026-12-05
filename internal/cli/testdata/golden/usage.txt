@@ -56,7 +56,7 @@ Work
                                  an AI session over ACP in a new worktree there (always asks)
                                  finish merged worktrees; report dirty, unpushed, stale and orphaned ones
   promote [--from develop] [--to main] [--dry-run] [--yes]
-                                 preview the develop -> main release PR; only a developer may open it
+                                 preview or open a release PR; agent requests require repository opt-in and GitHub approval
   context [KEY]                  ticket bundle for the current branch
   ac [list] [KEY] [--json]       acceptance criteria checklist with local done state
   ac --ai [KEY]                  draft criteria checks against the branch; asks before each tick
@@ -79,13 +79,13 @@ Work
   policy status ID                inspect a shared approval
   policy approve ID --confirm-token TOKEN   record a reviewed approval for its worker
   plugin list [--json]           list installed plugins, their checks and their state
-  plugin add PATH [--json]       install a plugin from a local directory or YAML file, turned off
-                                 run it yourself at a terminal: it always asks; --yes is ignored
-  plugin remove ID [--json]      delete a plugin, its data and its settings
-                                 run it yourself at a terminal: it always asks; --yes is ignored
-  plugin approve OP_ID [--decline] [--json]
+  plugin add PATH [--yes] [--json]
+                                 install a plugin from a local directory or YAML file, turned off
+                                 shows its permissions and hash first
+  plugin remove ID [--yes] [--json]
+                                 delete a plugin, its data and its settings
+  plugin approve OP_ID [--decline] [--yes] [--json]
                                  approve a write a plugin asked for; the console then runs it once
-                                 run it yourself at a terminal: it always asks; --yes is ignored
   ai harnesses [--probe] [--all] [--id ID]... [--json]
                                  the ACP harnesses on your PATH, each with its state and fix
   ai harnesses add FILE [--dry-run] [--yes] [--json]

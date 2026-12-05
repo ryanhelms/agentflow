@@ -4,7 +4,7 @@
 // state from the event stream: PluginsState in
 // internal/webui/projection_plugins_state.go. The page sends no request:
 // every value arrives over the stream, enabling is a Settings change, and
-// installing and removing are terminal commands the page only shows.
+// installing and removing are commands the page only shows.
 //
 // Values are read defensively: unknown fields are ignored and missing ones
 // read as empty, so the shape can grow. A plugin's own text (name,
@@ -363,7 +363,7 @@
       asksTitle.id = "plugin-" + plugin.id + "-approvals";
       const askList = element("ul", "", "pg-approval-list");
       askList.setAttribute("aria-labelledby", asksTitle.id);
-      const asksLead = element("p", "This plugin asked for a write. It runs only after you approve it in your own terminal. No agent and no button here can approve it.");
+      const asksLead = element("p", "This plugin asked for a write. It runs only after it is approved with the command below. No button here can approve it.");
       asksLead.dataset.part = "approvals-lead";
       asks.append(asksTitle, asksLead, askList);
 

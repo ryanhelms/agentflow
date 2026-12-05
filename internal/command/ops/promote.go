@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"flag"
 
 	"github.com/ryanhelms/agentflow/internal/app"
@@ -14,9 +15,9 @@ type promoteIn struct {
 	To           string `json:"to,omitempty"`
 	DryRun       bool   `json:"dry_run,omitempty"`
 	ConfirmToken string `json:"confirm_token,omitempty"`
+	yes          bool
 }
 
-// promote stays CLI-only. Agents may preview a release PR with --dry-run.
 func init() {
 	command.Register(command.Spec[promoteIn, any]{
 		Name:    "promote",
@@ -26,12 +27,13 @@ func init() {
 				fs.StringVar(&in.From, "from", "", "integration branch (default: origin's default branch, or develop)")
 				fs.StringVar(&in.To, "to", "main", "release branch")
 				fs.BoolVar(&in.DryRun, "dry-run", false, "show the PR without opening it")
-				fs.Bool("yes", false, "skip the confirmation prompt")
+				fs.BoolVar(&in.yes, "yes", false, "skip the prompt for a developer's own promotion")
+				fs.StringVar(&in.ConfirmToken, "confirm-token", "", "confirmation for a developer promotion")
 			},
 			// The legacy command ignored positional arguments.
 			Args:    func(*promoteIn, []string) error { return nil },
-			Confirm: true,
-			Usage:   "  promote [--from develop] [--to main] [--dry-run] [--yes]\n                                 preview the develop -> main release PR; only a developer may open it",
+			Run:     runPromotion,
+			Usage:   "  promote [--from develop] [--to main] [--dry-run] [--yes]\n                                 preview or open a release PR; agent requests require repository opt-in and GitHub approval",
 			Section: command.SectionWork,
 			Order:   2800,
 		},
@@ -46,5 +48,18 @@ func init() {
 		Run: func(ctx context.Context, a *app.App, in promoteIn) (any, error) {
 			return a.Promote(ctx, in.From, in.To, in.DryRun, in.ConfirmToken, nil)
 		},
+	})
+}
+
+func runPromotion(ctx context.Context, call command.CLICall[promoteIn], in promoteIn) error {
+	if in.DryRun && in.ConfirmToken != "" {
+		return errors.New("--confirm-token cannot be used with --dry-run")
+	}
+	if in.DryRun || app.AgentEnvironment() != "" {
+		return call.Env.Print(call.Invoke(ctx, in))
+	}
+	return call.Env.Confirm(in.yes, func(token string) (any, error) {
+		in.ConfirmToken = token
+		return call.Invoke(ctx, in)
 	})
 }

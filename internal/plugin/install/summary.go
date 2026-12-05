@@ -95,6 +95,21 @@ func (p *AddPlan) Summary(enabled bool) Summary {
 	return s
 }
 
+// HarnessesTurnedOn are the IDs of the harnesses this add makes available at
+// once: those the new version adds or changes, when the personal settings
+// already turn the plugin on (enabled). Turning on a harness is a person's
+// act (ADR phase 11, Q2), so plugin add from an agent session refuses these.
+func (p *AddPlan) HarnessesTurnedOn(enabled bool) []string {
+	if !enabled || !p.Outcome.Changes() {
+		return nil
+	}
+	var ids []string
+	for _, h := range changedHarnesses(p.Previous, p.Manifest) {
+		ids = append(ids, h.ID)
+	}
+	return ids
+}
+
 // changedHarnesses are the harnesses m adds, or defines differently, than
 // the installed version prev (all of them when prev is nil).
 func changedHarnesses(prev *manifest.Installed, m manifest.Manifest) []manifest.HarnessEntry {

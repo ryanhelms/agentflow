@@ -86,6 +86,18 @@ func (a *App) PluginAdd(_ context.Context, source, token string) (any, error) {
 	return out, nil
 }
 
+// PluginAddHarnesses returns the IDs of the harnesses that adding the plugin
+// at source would make available at once, because the personal settings
+// already turn that plugin on. It reads only. A source that cannot be read
+// or does not validate gives none: PluginAdd reports that.
+func (a *App) PluginAddHarnesses(source string) []string {
+	plan, err := install.PlanAdd(a.Home, source)
+	if err != nil {
+		return nil
+	}
+	return plan.HarnessesTurnedOn(a.User != nil && a.User.Plugins[plan.Manifest.ID].Enabled)
+}
+
 // PluginRemoved is the result of plugin remove.
 type PluginRemoved struct {
 	ID      string `json:"id"`

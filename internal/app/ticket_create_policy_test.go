@@ -201,6 +201,20 @@ func TestTicketCreateNeedsBothOptIns(t *testing.T) {
 	})
 }
 
+func TestTicketCreateUnattendedAfterRemoteRevocation(t *testing.T) {
+	a, issues, api := reviewedApp(t, reviewedOptIn, reviewedOptIn)
+	if !a.TicketCreationIsAutomatic(t.Context()) {
+		t.Fatal("expected automatic creation before revocation")
+	}
+	a.Gate.PreviewUnlessAuto = true
+	api.set(".agentflow/config.yml", reviewedNoOptIn)
+	out, err := a.CreateTicket(t.Context(), "example/widgets", "", "Add quota", "", "", "")
+	p, ok := out.(*Pending)
+	if err != nil || !ok || p.Status != "prepared" || p.ConfirmToken != "" || len(issues.writes) != 0 {
+		t.Fatalf("expected an unattended preview after revocation, got %+v, %v; writes %v", out, err, issues.writes)
+	}
+}
+
 func TestTicketCreateTrustedRoute(t *testing.T) {
 	t.Run("fork", func(t *testing.T) {
 		a, issues, api := reviewedApp(t, reviewedOptIn, reviewedOptIn)

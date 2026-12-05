@@ -112,6 +112,24 @@ func (c *Client) File(ctx context.Context, repo, ref, path, etag string) ([]byte
 	return b, h.Get("ETag"), err
 }
 
+// BranchSHA resolves an exact branch ref to a commit.
+func (c *Client) BranchSHA(ctx context.Context, repo, branch string) (string, error) {
+	var out struct {
+		Ref    string `json:"ref"`
+		Object struct {
+			Type string `json:"type"`
+			SHA  string `json:"sha"`
+		} `json:"object"`
+	}
+	if err := c.Do(ctx, "GET", "/repos/"+repo+"/git/ref/heads/"+url.PathEscape(branch), nil, &out); err != nil {
+		return "", err
+	}
+	if !validGitHubSHA(out.Object.SHA) || out.Ref != "refs/heads/"+branch || out.Object.Type != "commit" {
+		return "", fmt.Errorf("github did not identify the exact commit for branch %q", branch)
+	}
+	return out.Object.SHA, nil
+}
+
 // PR is a pull request summary.
 type PR struct {
 	NodeID  string `json:"node_id"`
@@ -130,6 +148,7 @@ type PR struct {
 	} `json:"head"`
 	Base struct {
 		Ref string `json:"ref"`
+		SHA string `json:"sha"`
 	} `json:"base"`
 	MergedAt string `json:"merged_at"`
 }
@@ -141,6 +160,25 @@ func (c *Client) PRForBranch(ctx context.Context, repo, branch string) (*PR, err
 		return nil, err
 	}
 	return &prs[0], nil
+}
+
+// PRForBranches returns the open PR for the exact source and target branches.
+func (c *Client) PRForBranches(ctx context.Context, repo, head, base string) (*PR, error) {
+	owner, _, _ := strings.Cut(repo, "/")
+	query := url.Values{"state": {"open"}, "head": {owner + ":" + head}, "base": {base}}
+	var prs []PR
+	if err := c.Do(ctx, "GET", "/repos/"+repo+"/pulls?"+query.Encode(), nil, &prs); err != nil {
+		return nil, err
+	}
+	switch len(prs) {
+	case 0:
+		return nil, nil
+	case 1:
+		if prs[0].Head.Ref == head && prs[0].Base.Ref == base && prs[0].HTMLURL != "" {
+			return &prs[0], nil
+		}
+	}
+	return nil, fmt.Errorf("github did not identify a unique open pull request from %q to %q", head, base)
 }
 
 // UniquePRForBranch refuses to select one of multiple possible mutation targets.

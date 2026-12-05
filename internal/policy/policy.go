@@ -49,14 +49,16 @@ type Gate struct {
 	// PreviewOnly is set by a CLI that displays an informational preview and exits.
 	// Such a preview neither dispatches the operation nor acquires the prompt.
 	PreviewOnly bool
-	secret      []byte
-	owner       string
-	auditDir    string
-	scope       string
-	user        *config.User
-	repo        *config.Repo
-	initial     config.Autonomy
-	now         func() time.Time
+	// PreviewUnlessAuto prevents unattended clients from claiming a prompt.
+	PreviewUnlessAuto bool
+	secret            []byte
+	owner             string
+	auditDir          string
+	scope             string
+	user              *config.User
+	repo              *config.Repo
+	initial           config.Autonomy
+	now               func() time.Time
 	// ceiling caps every level Explain resolves (WithCeiling); "" for none.
 	ceiling config.Level
 	// aiWindow caps the window of ai.* operations (CapAIWindow); 0 for none.
@@ -140,7 +142,7 @@ func (g *Gate) CheckActionsUntil(class Class, action string, related []string, p
 		d.Outcome, d.Reason = SuggestOnly, fmt.Sprintf("%s sets %s to suggest. Run it yourself", rule.Source, rule.Action)
 		return d, nil
 	}
-	if g.PreviewOnly {
+	if g.PreviewOnly || (g.PreviewUnlessAuto && token == "" && rule.Level != config.Auto) {
 		d.Outcome, d.Reason = Prepared, "informational preview only"
 		return d, nil
 	}
@@ -246,10 +248,11 @@ func ForbiddenWith(cmd string, protected []string, currentBranch string, opt Nev
 }
 
 // ForbiddenAlways returns a reason for the never-list entries that hold in
-// every mode and repository, including pre-bash --convention-only. Plugins
-// belong to the user, not to a repository, so no repository's mode lets an
-// agent add, remove or approve one. Allowing what an AI session asks for is
-// a person's decision for the same reason.
+// every mode and repository, including pre-bash --convention-only. Allowing
+// what an AI session asks for is a person's decision, whatever a repository's
+// mode says, and so are the other entries here. Adding, removing and
+// approving plugins is not on the list: an agent session may run those
+// (owner decision, 2026-12-03), and each still confirms with its summary.
 //
 // The line is read once (boundary.Read). A line agentflow cannot read in
 // full, such as one longer than boundary.MaxLine, is refused.
@@ -262,9 +265,6 @@ func forbiddenAlways(read boundary.Commands) string {
 		return fmt.Sprintf("agentflow cannot check this command line (%s), so it is refused; run a shorter, flatter command, or a script file", read.Unparsed)
 	}
 	inv := invocations(read.List)
-	if changesPlugins(inv) {
-		return "adding, removing and approving plugins is a human decision; ask the user to run agentflow plugin add, remove or approve in their own terminal"
-	}
 	if allowsSessionAsk(inv) {
 		return "allowing what an AI session asks for is a human decision; ask the user to answer in the console's AI panel, or to run agentflow ai respond --allow in their own terminal"
 	}
@@ -282,8 +282,8 @@ func forbiddenAlways(read boundary.Commands) string {
 
 // signInCommand reports whether cmd runs agentflow ui --no-open (which
 // prints the one-time sign-in link) or the console's startup plumbing
-// ui --serve-child. Found the way changesPlugins finds plugin decisions,
-// with the same limits: a cheap layer that indirection gets around.
+// ui --serve-child. Found by program name (invocations): a cheap layer that
+// indirection gets around.
 func signInCommand(inv [][]string) bool {
 	for _, args := range inv {
 		if len(args) < 1 || args[0] != "ui" {
@@ -329,37 +329,14 @@ func personOnlyAI(inv [][]string) bool {
 	return false
 }
 
-// namesSomething reports whether args hold more than options: a plugin source
-// or an ID. Without one, as in "plugin add --help", nothing can be decided.
-func namesSomething(args []string) bool {
-	return slices.ContainsFunc(args, func(a string) bool { return a == "-" || !strings.HasPrefix(a, "-") })
-}
-
-// pluginDecisions are the plugin subcommands that only a person may run:
-// installing, removing, and approving what a plugin asks to write.
-var pluginDecisions = []string{"add", "remove", "approve"}
-
-// changesPlugins reports whether cmd runs one of agentflow's plugin
-// decisions. It finds the program by name, by the path of a launcher or of a
-// cached build, or through go run, also inside a shell, script or another
-// wrapper (boundary.SimpleCommands). It does not see every form: not a command
-// built while it runs, piped into a shell or written to a file first, nor one
-// behind a prefix option that boundary does not know takes a value. This stops
-// ordinary agent use, not a deliberate way around. Unlike the patterns above, a command
-// that only mentions the words in an argument of another program does not
-// match.
-func changesPlugins(inv [][]string) bool {
-	for _, args := range inv {
-		if len(args) > 1 && args[0] == "plugin" && slices.Contains(pluginDecisions, args[1]) && namesSomething(args[2:]) {
-			return true
-		}
-	}
-	return false
-}
-
 // allowsSessionAsk reports whether cmd runs agentflow ai respond with
-// --allow (also --allow=true), found the way changesPlugins finds plugin
-// decisions and with the same limits. --reject stays open to agents.
+// --allow (also --allow=true). --reject stays open to agents. It finds the
+// program by name, by the path of a launcher or of a cached build, or through
+// go run, also inside a shell, script or another wrapper
+// (boundary.SimpleCommands). It does not see every form: not a command built
+// while it runs, piped into a shell or written to a file first, nor one
+// behind a prefix option that boundary does not know takes a value. This
+// stops ordinary agent use, not a deliberate way around.
 func allowsSessionAsk(inv [][]string) bool {
 	for _, args := range inv {
 		if len(args) < 2 || args[0] != "ai" || args[1] != "respond" {

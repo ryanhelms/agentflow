@@ -61,8 +61,8 @@ code. agentflow makes git the source of truth and turns the rest into automation
 | **Versioning and releases** | SemVer for apps, services, CLIs, images, Helm charts and libraries · one version per deployable unit · fully automatic GitHub Releases · branch-aware prerelease versions · production release guard with an approved hotfix path · Jira fix versions |
 | **Confluence** | Release notes, docs-as-code sync, epic design pages, sprint reports from shared templates |
 | **Signals** | Slack and webhook notifications with per-destination replay, hygiene checks (stale PRs, idle tickets), incident flow, Jira issues from security alerts and failing builds |
-| **Plugins** | Add behaviour without changing agentflow: YAML rules or a small program, installed from a local path after a confirmation that lists every permission, turned on in your personal settings, with its own settings on the Settings page · see [docs/plugins.md](docs/plugins.md) |
-| **AI assist** | 71 MCP tools, detection of the AI coding agents (ACP harnesses) on your machine, a live event stream of git and configuration changes, ticket context at session start, acceptance-criteria tracking, scope-drift checks, standups, Claude PR drafts (opt-in) |
+| **Plugins** | Add behaviour without changing agentflow: YAML rules or a small program, installed from a local path, by you or by an agent session, after a summary that lists every permission, turned on in your personal settings, with its own settings on the Settings page · see [docs/plugins.md](docs/plugins.md) |
+| **AI assist** | 74 MCP tools, detection of the AI coding agents (ACP harnesses) on your machine, a live event stream of git and configuration changes, ticket context at session start, acceptance-criteria tracking, scope-drift checks, standups, Claude PR drafts (opt-in) |
 
 ## Architecture
 
@@ -244,7 +244,8 @@ each role accepts, its default, which one this repo selects, and how to verify
 readiness. Jira, Confluence, Slack, and Asana support client verification. Headless
 setup can also probe Asana directly with an explicit `ASANA_ACCESS_TOKEN`.
 Add `--explain` to see the selected providers' effective settings and which layer
-set them. Personal defaults can narrow the repository’s configured write targets.
+set them. Release locks distinguish unset settings from explicitly empty maps
+and lists. Personal defaults can narrow the repository’s configured write targets.
 Both native and fallback writes enforce the repository scope. Restart the MCP
 server to pick up configuration edits. [Provider definitions](docs/providers.md#provider-definitions).
 Run `agentflow setup plan --client NAME` to see which providers and companions
@@ -490,6 +491,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Start an AI session in a new worktree of a listed repository (always confirmed first) | `agentflow delegate --repo NAME --harness ID TASK` | `agentflow_delegate` with `harness` |
 | Preview the develop → main release PR | `agentflow promote --dry-run` | – |
 | Open the develop → main release PR from a standalone terminal | `agentflow promote` | – |
+| Request a release PR from an agent session with repository opt-in | `agentflow promote`, then approve the exact request in GitHub Actions | [Approval and first-promotion bootstrap](docs/worktrees.md#agent-requested-promotion-prs) |
 | See the ticket context | `agentflow context` | loaded automatically at session start |
 | Track acceptance criteria | `agentflow ac`, `agentflow ac done ITEM --evidence SHA`, `agentflow ac undo ITEM`, [`agentflow ac --ai`](#draft-a-commit-pr-or-criteria-check-with---ai) | `/agentflow:ac` |
 | Check for scope drift | `agentflow scope` | `/agentflow:scope` |
@@ -503,9 +505,9 @@ Deployments and release lookup also support local JSON fixtures.
 | Mark an existing draft ready for review | `agentflow pr mark-ready` | `agentflow_pr_mark_ready` |
 | Explain an approval | `agentflow policy explain ACTION` | `agentflow_policy_explain` |
 | List installed plugins | `agentflow plugin list [--json]` | `agentflow_plugin_list` or `/agentflow:plugin` |
-| Add a plugin from a local path (you, at a terminal) | `agentflow plugin add PATH` | – |
-| Remove a plugin, its data and its settings (you, at a terminal) | `agentflow plugin remove ID` | – |
-| Approve or decline a write a plugin asked for (you, at a terminal) | `agentflow plugin approve OP_ID [--decline]` | – |
+| Add a plugin from a local path | `agentflow plugin add PATH [--yes]` | `agentflow_plugin_add` or `/agentflow:plugin` |
+| Remove a plugin, its data and its settings | `agentflow plugin remove ID [--yes]` | `agentflow_plugin_remove` or `/agentflow:plugin` |
+| Approve or decline a write a plugin asked for | `agentflow plugin approve OP_ID [--decline] [--yes]` | `agentflow_plugin_approve` or `/agentflow:plugin` |
 | List the AI harnesses on this machine, with each one's state and fix | `agentflow ai harnesses [--probe] [--all] [--id ID]` | `agentflow_ai_harnesses` or `/agentflow:ai` |
 | Check why a harness is missing or not ready | `agentflow ai doctor [--probe]` | `agentflow_ai_doctor` or `/agentflow:ai` |
 | Print a harness as a file to share, with no sign-in field | `agentflow ai harnesses export ID` | – |
@@ -653,7 +655,7 @@ other setting. The page does not install or remove anything: it shows
 terminal. Notes that plugins attach to an operation show under it on the
 **Timeline**, labelled with the plugin's ID. When a plugin's write waits for
 your approval, its card and the Approvals panel show
-`agentflow plugin approve <operation ID>` to copy into your own terminal; the
+`agentflow plugin approve <operation ID>` to copy and run; the
 console has no Approve button for it. `agentflow ui --screen plugins` opens the
 page.
 [Plugins page design](docs/design/ui/plugins.md)
@@ -932,6 +934,10 @@ identity creating the issue needs repository write access, and the effective
 remote policy must allow automatic writes. Jira, Asana and file-backed
 tasks still require confirmation. Release publication and other writes with
 mandatory review still require confirmation when set to `auto`.
+This repository's `develop` policy opts in; the default branch must also opt in
+before automatic creation is available here.
+When a noninteractive creation needs confirmation, the CLI prints a preview
+and asks for `--yes`; it does not acquire an approval prompt.
 [Issue creation policy](docs/operations.md#automatic-issue-creation)
 
 The default review window is five minutes. Configured windows accept one minute
@@ -995,13 +1001,14 @@ code of their own, or a program that you build first. Plugins belong to you, not
 repository, and run in the repository console.
 
 ```text
-agentflow plugin add examples/plugins/ci-notify    # shows every permission, then asks
+agentflow plugin add examples/plugins/ci-notify    # shows every permission, then asks (--yes: does not ask)
 agentflow config set plugins.ci-notify.enabled=true
 ```
 
-`plugin add` reads a local directory or YAML file and never downloads anything. It
-asks under every approval setting, installs the plugin turned off, and checks the
-installed files against their hash before each start.
+`plugin add` reads a local directory or YAML file and never downloads or builds
+anything. It shows the plugin's permissions and hash under every approval setting,
+installs the plugin turned off, and checks the installed files against their hash
+before each start.
 
 **Turn on a plugin that adds an AI harness yourself.** Agentflow refuses it
 (`needs_person`) from agent sessions and AI sessions, in every agentflow home. The
@@ -1009,15 +1016,23 @@ same holds for a plugin that is neither installed nor built in, and for any plug
 while the plugin registry cannot be read.
 [Harnesses](docs/harnesses.md#only-a-person-turns-on-a-plugin-that-adds-a-harness)
 
-**Run `plugin add`, `plugin remove` and `plugin approve` yourself.** Agentflow
-refuses them from agent sessions and non-interactive shells, its Claude Code hook
-blocks agents from running them, and `--yes` does not skip their question. A process that runs as you
-could still get around these checks on purpose. Turning a plugin on is a loosening
+**An agent session can add, remove and approve plugins.** Agentflow no longer
+refuses `plugin add`, `plugin remove` and `plugin approve` from agent sessions and
+non-interactive shells, and its Claude Code hook no longer blocks them, so a Claude
+Code or Codex session can build a plugin and install it. Each command, and each of
+the tools `agentflow_plugin_add`, `agentflow_plugin_remove` and
+`agentflow_plugin_approve`, still takes two steps: a summary first, then the change,
+tied to the files in the summary. `--yes` skips the question, never the summary. A
+plugin that an agent installs and turns on runs as you, so ask for this only when
+you accept that.
+[Agent sessions and plugins](docs/plugins.md#agent-sessions-can-add-remove-and-approve-plugins)
+
+Turning a plugin on is a loosening
 change in the Save review, and so is turning off a plugin that has a permission
 rule. A repository can turn a plugin off for itself with
 `plugins.disabled`, and can never install or turn one on.
 
-A plugin's write, such as a `notify`, always waits for you, even under `auto`.
+A plugin's write, such as a `notify`, always waits for an approval, even under `auto`.
 `agentflow plugin approve OP_ID` shows the plugin, the command, when the request
 expires and, in full, what the command will do (for `notify` the message and where
 it goes, for `comment` the ticket and the whole body), then asks. It refuses a
@@ -1029,8 +1044,7 @@ is refused (`daemon_restarted`) and the request is cancelled. While your persona
 `config.yml` cannot be read, no plugin starts and no plugin write runs, approved or not,
 until it reads again. A console you stop waits up to 10 seconds for a write that is already running.
 Upgrading a plugin that is turned on names each harness the new version adds or changes,
-which is available at once. No AI tool adds, removes or
-turns on a plugin. **A program plugin runs as you and is not sandboxed: add only
+which is available at once. **A program plugin runs as you and is not sandboxed: add only
 plugins you trust.** [Plugins](docs/plugins.md) explains the commands, the
 permissions and how to write your own, and `examples/plugins/` has two samples.
 
@@ -1408,7 +1422,7 @@ The Claude Code plugin has a skill for every CLI command: `/agentflow:init`, `re
 `install`, `setup`, `config`, `login`, `logout`, `doctor`, `work`, `start`, `context`, `ac`, `scope`,
 `comment`, `collisions`, `commit`, `preview`, `transition`, `pr`, `review`, `status`, `standup`, `events`,
 `eod`, `docs`, `adr`, `release`, `update`, `version`, `finish`, `sweep`, `delegate`, `worktree`, `ai` and `promote`
-(which only explains that you run `agentflow promote` yourself). The plugin's `bin/agentflow` is on Claude's PATH and installs the latest verified
+(which describes the developer command and the opt-in approval workflow). The plugin's `bin/agentflow` is on Claude's PATH and installs the latest verified
 release on first use, so the skills work in repos agentflow has not set up yet. Skills that
 change the repo or your credentials (`init`, `remove`, `install`, `login`, `logout`,
 `update`) run only when you invoke them. Install directly from the Agentflow repository:

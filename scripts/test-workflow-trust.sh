@@ -138,3 +138,100 @@ fi
 "$guard" record "$artifacts"
 "$guard" verify "$artifacts"
 printf '%s\n' 'PASS: reviewed revisions and release artifact source and hash validation'
+
+# Execute the workflow's shell steps with a local GitHub API fixture.
+workflow="$root/.github/workflows/agentflow-promotion.yml"
+ruby -ryaml -e '
+  jobs = YAML.safe_load(File.read(ARGV[0])).fetch("jobs")
+  File.write(ARGV[1] + "/preview", jobs.fetch("preview").fetch("steps")[0].fetch("run"))
+  File.write(ARGV[1] + "/approval", jobs.fetch("open").fetch("steps")[0].fetch("run"))
+  File.write(ARGV[1] + "/open", jobs.fetch("open").fetch("steps")[1].fetch("run"))
+' "$workflow" "$fixture"
+
+export HEAD_BRANCH=develop BASE_BRANCH=main BOOTSTRAP=false TTL=300
+export GITHUB_REF=refs/heads/main GITHUB_SHA="$BASE_SHA" GITHUB_ACTOR_ID=42 REQUESTER_ID=42
+export GITHUB_OUTPUT="$fixture/output" GITHUB_STEP_SUMMARY="$fixture/summary"
+export ENVIRONMENT_ID=100 FIXTURE_PR_LOG="$fixture/pull-requests"
+# A dummy value so the workflow enforces the presence of its credential.
+export GH_TOKEN=fixture
+
+cat > "$fixture/gh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1" == api ]]
+shift
+case "$1" in
+  repos/fixture/consumer/environments/agentflow-promotion)
+    printf '{"id":100,"deployment_branch_policy":{"custom_branch_policies":true},"protection_rules":[{"type":"required_reviewers","prevent_self_review":%s,"reviewers":[{"type":"User"}]}]}\n' "${FIXTURE_SELF_REVIEW_BLOCKED:-true}"
+    ;;
+  repos/fixture/consumer/environments/agentflow-promotion/deployment-branch-policies)
+    printf '{"total_count":1,"branch_policies":[{"type":"%s","name":"main"}]}\n' "${FIXTURE_POLICY_TYPE:-branch}"
+    ;;
+  repos/fixture/consumer/branches/develop) printf '%s\n' "${FIXTURE_MOVED_HEAD:-$HEAD_SHA}" ;;
+  repos/fixture/consumer/branches/main)
+    if [[ "${2:-}" == --jq ]]; then
+      printf '%s\n' "${FIXTURE_MOVED_BASE:-$BASE_SHA}"
+    else
+      printf '{"protected":%s,"commit":{"sha":"%s"}}\n' "${FIXTURE_BASE_PROTECTED:-true}" "${FIXTURE_MOVED_BASE:-$BASE_SHA}"
+    fi
+    ;;
+  "repos/fixture/consumer/git/trees/$BASE_SHA")
+    printf '%s\n' '{"truncated":false,"tree":[{"path":".agentflow","sha":"root"}]}'
+    ;;
+  repos/fixture/consumer/git/trees/root)
+    printf '%s\n' '{"truncated":false,"tree":[{"path":"config.yml","type":"blob","sha":"policy"}]}'
+    ;;
+  "repos/fixture/consumer/contents/.agentflow/config.yml?ref=$BASE_SHA")
+    printf 'policy: {allow_agent_promotion: %s}\n' "${FIXTURE_OPT_IN:-true}" | base64
+    ;;
+  "repos/fixture/consumer/actions/runs/$GITHUB_RUN_ID/approvals")
+    printf '[{"state":"approved","user":{"id":%s,"type":"User"},"environments":[{"id":%s,"name":"agentflow-promotion"}]}]\n' "${FIXTURE_REVIEWER:-88}" "${FIXTURE_ENVIRONMENT:-100}"
+    ;;
+  --method)
+    case "$2 $3" in
+      'POST repos/fixture/consumer/pulls')
+        printf '%s\n' open >> "$FIXTURE_PR_LOG"
+        printf '{"number":1,"head":{"sha":"%s","ref":"develop","repo":{"full_name":"fixture/consumer"}},"base":{"sha":"%s","ref":"main","repo":{"full_name":"fixture/consumer"}},"html_url":"https://github.example.invalid/fixture/consumer/pull/1"}\n' "${FIXTURE_RETURNED_HEAD:-$HEAD_SHA}" "$BASE_SHA"
+        ;;
+      'PATCH repos/fixture/consumer/pulls/1')
+        [[ "$4 $5" == "-f state=closed" ]]
+        printf '%s\n' closed >> "$FIXTURE_PR_LOG"
+        ;;
+      *) exit 1 ;;
+    esac
+    ;;
+  *) echo "unexpected fixture request: $1" >&2; exit 1 ;;
+esac
+SH
+
+reject() {
+  if "$@" > "$fixture/rejected" 2>&1; then
+    printf 'unexpectedly accepted: %s\n' "$*" >&2
+    exit 1
+  fi
+}
+
+reject env REQUESTER_ID=43 bash "$fixture/preview"
+reject env FIXTURE_SELF_REVIEW_BLOCKED=false bash "$fixture/preview"
+reject env FIXTURE_POLICY_TYPE=tag bash "$fixture/preview"
+reject env FIXTURE_BASE_PROTECTED=false bash "$fixture/preview"
+reject env FIXTURE_OPT_IN=false bash "$fixture/preview"
+bash "$fixture/preview"
+grep -Fx 'environment_id=100' "$GITHUB_OUTPUT" > /dev/null
+grep -F "$BASE_SHA...$HEAD_SHA" "$GITHUB_STEP_SUMMARY" > /dev/null
+export DEADLINE
+DEADLINE=$(sed -n 's/^deadline=//p' "$GITHUB_OUTPUT")
+
+reject env FIXTURE_REVIEWER="$GITHUB_ACTOR_ID" bash "$fixture/approval"
+reject env FIXTURE_ENVIRONMENT=101 bash "$fixture/approval"
+reject env GH_TOKEN= bash "$fixture/open"
+reject env DEADLINE=1 bash "$fixture/open"
+reject env FIXTURE_MOVED_HEAD="$BASE_SHA" bash "$fixture/open"
+reject env FIXTURE_MOVED_BASE="$HEAD_SHA" bash "$fixture/open"
+[[ ! -e "$FIXTURE_PR_LOG" ]]
+bash "$fixture/approval"
+bash "$fixture/open"
+[[ $(cat "$FIXTURE_PR_LOG") == open ]]
+reject env FIXTURE_RETURNED_HEAD="$BASE_SHA" bash "$fixture/open"
+[[ $(tail -n 1 "$FIXTURE_PR_LOG") == closed ]]
+printf '%s\n' 'PASS: promotion requires isolated GitHub approval of the exact revisions'

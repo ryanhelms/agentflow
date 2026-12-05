@@ -4,12 +4,10 @@ Each task gets one GitHub issue, one linked Git worktree and one pull request in
 integration branch (`develop`). A coordinator merges the PR. The worktree and its branches
 are removed after the merge. `main` only receives release promotions.
 
-The agentflow repository itself uses a `develop` integration branch while the ACP platform
-program runs ([plans/acp-platform/](plans/acp-platform/)). Program PRs target `develop`,
-only the coordinator merges them. At a passing phase gate the coordinator tags the
-`develop` commit `develop-pN`, and the `auto-promote` workflow merges it into `main` and
-releases it if CI passed and nothing is breaking. Breaking changes still wait for the owner
-to run `agentflow promote`.
+The agentflow repository uses `develop` as its integration branch. Program PRs
+target `develop`, where the coordinator merges them. Phase tags such as
+`develop-p11` are checkpoints. The owner merges a release PR into `main` after
+reviewing its exact contents.
 
 ## The lifecycle
 
@@ -186,8 +184,56 @@ Run the command without `--dry-run` from a standalone terminal to open the PR. E
 command typed by hand can be refused in an integrated terminal if it inherits an agent
 marker. Agentflow checks `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`,
 `AGENTFLOW_CODEX_HOST_ACTIVE`, `AGENTFLOW_ACP_SESSION`, and any `CODEX_*` variable other
-than `CODEX_HOME`. `AGENTFLOW_ALLOW_PROMOTE=1` is the existing override for a developer
-running the command themselves.
+than `CODEX_HOME`.
+
+### Agent-requested promotion PRs
+
+The repository policy `allow_agent_promotion` is off by default. An owner can enable
+it in `.agentflow/config.yml` in both the checkout and the release branch:
+
+```yaml
+policy:
+  allow_agent_promotion: true
+```
+
+This supports same-repository promotions into `main` or `master` on GitHub.com.
+Both branches must be protected in the checkout and remote policy. A `suggest`
+ceiling prevents the request. The owner installs the
+[Agentflow promotion workflow](../.github/workflows/agentflow-promotion.yml) on the
+release branch and the repository's default branch before enabling the feature.
+
+- Create the `agentflow-promotion` GitHub Actions environment. Require designated
+  human reviewers, enable **Prevent self-review**, disable administrator bypass,
+  and allow only the exact release branch names as branch deployment policies.
+- Keep the owner sign-in outside the agent's execution environment. An agent with
+  access to the owner's GitHub credentials can open a release PR directly, change
+  repository protections, or merge as the owner. Use a separate,
+  repository-scoped GitHub App identity for agent requests with Actions write and
+  Contents read. Keep its permissions limited to the repositories and workflows
+  whose agent dispatch has been reviewed. Set the repository variable
+  `AGENTFLOW_PROMOTION_REQUESTER_ID` to the GitHub actor ID of that identity.
+- Store the PR creation credential only as the environment secret
+  `AGENTFLOW_PROMOTION_TOKEN`. It needs Pull requests write and Contents read.
+  Protect the release branch and release tags on GitHub with no agent bypass. Only
+  the developer merges the PR. If a release workflow needs to write version tags
+  or a release metadata commit, give that specific trusted publisher the necessary
+  access after a human merge.
+- Ensure every other workflow the agent can dispatch is safe for that identity.
+  Preserve the approved release branch and workflow definitions through GitHub
+  rules, including during the first promotion.
+
+The agent runs `agentflow promote --from develop --to main` and gives the developer
+the returned GitHub Actions URL. The developer reviews the repository, both commits
+and their comparison in the run before approving the protected environment. The job
+opens the PR using the environment credential after approval and rechecks both
+branches. If either branch moves before creation, request a new approval. If the
+creation response returns a different revision, the job attempts to close the PR and
+fails. The developer reviews the resulting PR and merges it with a merge commit.
+
+If the exact release commit has no repository configuration, the workflow treats
+the request as a first promotion and also checks the remote integration commit opts
+in. The developer sees that status in the run summary. The workflow and protected
+environment still have to exist before any agent request.
 
 ## Enforcement with local hooks
 
@@ -231,8 +277,10 @@ It refuses the merge as a human decision when the command:
 It does not see a merge through a `gh` alias, a script, a GraphQL query read from a file
 (`-F query=@file`), or another HTTP client such as `curl`.
 
-The never-list also holds
-`agentflow plugin add`, `remove` and `approve` with a plugin source or ID. It does not find
-every form of such a command: see [What the hook catches](plugins.md#what-the-hook-catches).
-`--convention-only` skips the rest of the never-list and checks messages and titles. The
-plugin rule and the [repository boundary](repo-boundary.md) still apply in that mode.
+The never-list does not hold `agentflow plugin add`, `remove` or `approve`: an agent
+session may run them. See [Agent sessions can add, remove and approve
+plugins](plugins.md#agent-sessions-can-add-remove-and-approve-plugins).
+`--convention-only` skips most of the never-list and checks messages and titles. The
+person-only commands (`agentflow ai respond --allow`, `ai discard`, `ai compare test` and
+the console's sign-in commands) and the [repository boundary](repo-boundary.md) still
+apply in that mode.

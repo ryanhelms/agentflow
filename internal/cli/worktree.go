@@ -156,24 +156,6 @@ func runDelegate(ctx context.Context, args []string) error {
 	return nil
 }
 
-func runPromote(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("promote", flag.ContinueOnError)
-	from := fs.String("from", "", "integration branch (default: origin's default branch, or develop)")
-	to := fs.String("to", "main", "release branch")
-	dryRun := fs.Bool("dry-run", false, "show the PR without opening it")
-	yes := fs.Bool("yes", false, "skip the confirmation prompt")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	a, err := open(ctx)
-	if err != nil {
-		return err
-	}
-	return confirmLoop(*yes, func(token string) (any, error) {
-		return a.Promote(ctx, *from, *to, *dryRun, token, nil)
-	})
-}
-
 func runWorktree(ctx context.Context, args []string) error {
 	if len(args) != 1 || args[0] != "go-work" {
 		return errors.New("usage: agentflow worktree go-work")

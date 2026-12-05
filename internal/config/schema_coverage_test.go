@@ -39,6 +39,7 @@ var loosening = map[string]Loosening{
 	"repo:policy.max_autonomy.remote":       LoosensLevel,
 	"repo:policy.max_autonomy.actions":      LoosensLevel,
 	"repo:policy.max_approval_window":       LoosensLonger,
+	"repo:policy.allow_agent_promotion":     LoosensEnable,
 	"repo:policy.allow_auto_pr_publication": LoosensEnable,
 	"repo:policy.allow_auto_ticket_create":  LoosensEnable,
 	"repo:policy.coordinator_merge":         LoosensEnable,
