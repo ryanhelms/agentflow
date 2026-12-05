@@ -185,6 +185,15 @@
     await post("emit",delta(13,"gh.pr.updated",[entry("activity",{pulls:[{number:51,title:'<img src=x onerror="window.__marked=1"><b>bold</b>',url:"javascript:window.__marked=1",author:"<i>a</i>"}],issues:[],recent:[],github:{state:"ok"}})]));
     await until(() => Boolean(row("pull-list",51)),"the pull request with markup in its title did not arrive");
     check(fact("pull-list",51,"title").textContent === '<img src=x onerror="window.__marked=1"><b>bold</b>' && !row("pull-list",51).querySelector("img, b, i") && !row("pull-list",51).querySelector("a").hasAttribute("href") && window.__marked === undefined,"repository text was read as markup, or an unsafe link was kept");
+
+    // A character that hides or reorders text is drawn as a mark that names it: the ones the
+    // host wrote out, and the ones still in the text. The rule is the same on every screen.
+    await post("emit",delta(14,"gh.pr.updated",[entry("activity",{pulls:[{number:52,title:"Fix gnp<U+202E>txt.exe and a\u200bb",author:"o\u202ectocat",head_ref:"fix",base_ref:"main"}],issues:[],recent:[],github:{state:"ok"}})]));
+    await until(() => Boolean(row("pull-list",52)),"the pull request with hidden characters did not arrive");
+    const marks = [...fact("pull-list",52,"title").querySelectorAll(".ai-mark")];
+    check(marks.map(node => node.textContent).join() === "<U+202E>,<U+200B>" && fact("pull-list",52,"title").textContent === "Fix gnp<U+202E>txt.exe and a<U+200B>b","hidden characters in a title are not marked: " + fact("pull-list",52,"title").textContent);
+    check(marks[0].title.startsWith("Hidden character U+202E") && fact("pull-list",52,"author").querySelector(".ai-mark").textContent === "<U+202E>" && !/[\u200b\u202e]/.test(row("pull-list",52).textContent),"a hidden character is not named, or one stayed in the row");
+    await picture("overview-hidden-characters",'#pull-list [data-key="52"]');
     check(refused.length === 0,"the console's policy refused: " + refused.join("; "));
   } catch (error) {
     result = error.stack || error.message;

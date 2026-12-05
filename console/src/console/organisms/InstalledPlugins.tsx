@@ -107,7 +107,7 @@ function PluginCard({ plugin, state, waiting, now }: { plugin: Plugin; state: Pl
     <LiveRow id={plugin.id} className="pg-card panel" state={plugin.state || 'none'} labelledBy={id + '-name'}>
       <div className="pg-head">
         {/* The name is data: its text is isolated with its own direction. The heading itself keeps the page's. */}
-        <h2 className="pg-name" id={id + '-name'} tabIndex={-1}><Fact name="name" value={plugin.name} state={plugin.state || 'none'} shape quiet textDir="auto" /></h2>
+        <h2 className="pg-name" id={id + '-name'} tabIndex={-1}><Fact name="name" untrusted value={plugin.name} state={plugin.state || 'none'} shape quiet textDir="auto" /></h2>
         <Fact name="status" className="tag" value={view.label} state={view.tone} />
       </div>
       <p className="pg-facts">
@@ -116,7 +116,7 @@ function PluginCard({ plugin, state, waiting, now }: { plugin: Plugin; state: Pl
         <Fact name="tier" className="" quiet value={tier} title={tierHint} />
         <Fact name="since" as="time" className="" quiet value={plugin.state && plugin.since ? view.label + ' since ' + clock(plugin.since, now) : ''} dateTime={plugin.since ? new Date(plugin.since).toISOString() : undefined} />
       </p>
-      <Fact name="description" as="p" className="pg-description" quiet value={plugin.description} />
+      <Fact name="description" as="p" className="pg-description" quiet untrusted value={plugin.description} />
       {/* The countdown ticks once a second: only a new sentence is highlighted. */}
       <Fact name="detail" as="p" className="pg-detail" value={detail(plugin, state.host, now)} basis={detailBasis(plugin)} tone={view.tone} />
       <div className="pg-enable">

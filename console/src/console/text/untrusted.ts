@@ -74,6 +74,29 @@ export function parts(value: string): TextPart[] {
   if (last < value.length || !out.length) out.push({text: value.slice(last)});
   return out;
 }
+const unsafeEach = new RegExp(unsafe.source, "gu");
+/**
+ * A value's text with every hidden character as a marker: the ones the host wrote out as
+ * "<U+XXXX>", and the ones still in the text, which the page writes out the same way. With
+ * block, a line break and a tab stay text. This is the rule for untrusted text that no reader
+ * of a state has cleaned: a character that hides, reorders or disguises text is always seen.
+ */
+export function visible(value: string, block = false): TextPart[] {
+  const out: TextPart[] = [];
+  for (const part of parts(value)) {
+    if (part.code !== undefined) { out.push(part); continue; }
+    let last = 0;
+    for (const match of part.text.matchAll(block ? unsafeInBlock : unsafeEach)) {
+      const at = match.index ?? 0, code = match[0].codePointAt(0) ?? 0;
+      if (at > last) out.push({text: part.text.slice(last, at)});
+      out.push({text: "<" + codeName(code) + ">", code});
+      last = at + match[0].length;
+    }
+    if (last < part.text.length) out.push({text: part.text.slice(last)});
+  }
+  if (!out.length) out.push({text: ""});
+  return out;
+}
 const markNames: Record<number, string> = {
   0x0: "null character", 0x9: "tab", 0xa: "line break", 0xd: "carriage return", 0x1b: "escape character", 0x7f: "delete character",
   0xa0: "no-break space", 0xad: "soft hyphen", 0x200b: "zero-width space", 0x200c: "zero-width non-joiner", 0x200d: "zero-width joiner",

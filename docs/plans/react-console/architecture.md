@@ -49,6 +49,10 @@ part calls `host.request`, which sends it to `api/` with the session in a header
 8. **Strict TypeScript.** `strict` is on. New code has no `any` and no unchecked cast:
    `unknown` goes through a decoder at every boundary (stream, `api/` answers, storage,
    the address).
+9. **Text that others wrote goes through one rule.** A title, a commit subject, a note or a
+   name is drawn by `Untrusted` (`atoms/Marked.tsx`) or a `Fact` with `untrusted`. Both use
+   `visible` in `text/untrusted.ts`: the text stays text, and a character that hides,
+   reorders or disguises it is drawn as a mark that names it.
 
 ## Patterns, where the code uses them
 

@@ -3,9 +3,12 @@
  * character that Agentflow wrote out as "<U+XXXX>" is drawn as a mark, and nothing is a link.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { block, codeName, markName, parts } from '../../text/untrusted';
+import { block } from '../../text/untrusted';
+import { Marked } from '../../atoms/Marked';
 import type { Tone } from '../../screens/ai/model';
 import { announce } from '../../live/announce';
+
+export { Marked };
 
 /** A tag with a state mark. The label carries the meaning; the tone and the mark's shape repeat it. */
 export function StateTag({ id, label, tone, className = '' }: { id?: string; label: string; tone: Tone; className?: string }) {
@@ -13,16 +16,6 @@ export function StateTag({ id, label, tone, className = '' }: { id?: string; lab
     <span id={id} className={('tag ai-state ' + className).trim()} data-tone={tone}>
       <span className="state-mark" aria-hidden="true" /><span className="ai-state-text">{label}</span>
     </span>
-  );
-}
-
-/** Untrusted text, as text. Each marker of a hidden character is drawn as a mark; its text stays, so a copy keeps it. */
-export function Marked({ text }: { text: string }) {
-  return (
-    <>
-      {parts(text).map((part, index) => part.code === undefined ? part.text
-        : <span key={index} className="ai-mark" title={'Hidden character ' + codeName(part.code) + ': ' + markName(part.code)}>{part.text}</span>)}
-    </>
   );
 }
 

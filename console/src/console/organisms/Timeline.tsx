@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type RefObject } from 'react';
+import { Untrusted } from '../atoms/Marked';
 import { flushSync } from 'react-dom';
 import { usePart, useStore } from '../../sdk/core';
 import { useWireState } from '../contracts/react';
@@ -33,7 +34,7 @@ function AnnotationRow({ note, now }: { note: Annotation; now: number }) {
       <span className="fact timeline-annotation-from" data-state={note.level}>
         <span className="state-mark" aria-hidden="true" /><span className="fact-text">{(note.level === 'warning' ? 'Warning from plugin ' : 'Note from plugin ') + from}</span>
       </span>{' '}
-      <span className="timeline-annotation-text">{note.text}</span>
+      <span className="timeline-annotation-text"><Untrusted text={note.text} /></span>
       {note.url ? <>{' '}<a href={note.url} target="_blank" rel="noopener noreferrer">{new URL(note.url).host + ' (link from plugin ' + from + ')'}</a></> : null}
       {' '}<When at={note.at} now={now} />
     </LiveRow>
@@ -53,7 +54,7 @@ function OperationRow({ op, own, now, onJump, onCopy }: { op: Operation; own: st
         <Fact name="what" shape className="fact row-title" value={title} state={state} />
         <Fact name="status" className="tag" value={view.label} state={view.tone} />
       </div>
-      <Fact name="subject" as="p" className="timeline-subject" value={op.subject} />
+      <Fact name="subject" as="p" className="timeline-subject" untrusted value={op.subject} />
       <p className="row-facts">
         <Fact name="origin" quiet value={from.from || from.label} />
         <Fact name="worktree" quiet value={placeOf(op.worktree, own)} />

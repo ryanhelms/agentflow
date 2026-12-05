@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Untrusted } from '../atoms/Marked';
 import { createPortal, flushSync } from 'react-dom';
 import { usePart, useStore } from '../../sdk/core';
 import type { HostApi } from '../host';
@@ -50,8 +51,8 @@ function MethodRow({ method, harness, above }: { method: SignInMethod; harness: 
   const start = 'Start ' + harness.name + ' in your terminal, sign in there, then probe again.';
   return (
     <li>
-      <p className="hn-method-head"><strong>{method.name}</strong>{' '}<span className="hn-kind">{method.type === 'terminal' ? 'A terminal command' : 'Inside the harness'}</span></p>
-      {method.description ? <p className="hn-method-description">{method.description}</p> : null}
+      <p className="hn-method-head"><strong><Untrusted text={method.name} /></strong>{' '}<span className="hn-kind">{method.type === 'terminal' ? 'A terminal command' : 'Inside the harness'}</span></p>
+      {method.description ? <p className="hn-method-description"><Untrusted text={method.description} /></p> : null}
       {/* One command for one task: when the card's fix already gives the sign-in command that Agentflow checked, a terminal method points to it and shows no second command. */}
       {method.type === 'terminal' && above ? <p className="muted">{(method.unsafe ? HIDDEN_COMMAND : '') + 'Use the sign-in command above. It is the one Agentflow checked for this harness.'}</p>
         : method.command ? <><p className="muted">Run this in your own terminal, then probe again.</p><CommandBox prefix="hn" scrolls command={method.command} what="Sign-in command" onSaid={announce} /></>
@@ -136,7 +137,7 @@ function HarnessCardBody({ harness, state, host, now, waits, blocked, onProbe }:
       <div className="hn-head">
         <span className="hn-icon" aria-hidden="true" />
         {/* The name is data: its text is isolated with its own direction. The heading itself keeps the page's. */}
-        <h3 className="hn-name" id={titleID} tabIndex={-1}><Fact name="name" value={harness.name} state={shows.mark} shape quiet textDir="auto" /></h3>
+        <h3 className="hn-name" id={titleID} tabIndex={-1}><Fact name="name" untrusted value={harness.name} state={shows.mark} shape quiet textDir="auto" /></h3>
         <span className="hn-tags">
           <Fact name="probing" className="tag hn-probing" shape quiet value={probing ? 'Probing' : ''} state="probing" />
           <Fact name="status" className="tag" value={shows.label} state={shows.tone} />
@@ -148,7 +149,7 @@ function HarnessCardBody({ harness, state, host, now, waits, blocked, onProbe }:
         <Fact name="version" className="" value={harness.version ? 'Version ' + harness.version : isFound ? 'Version not reported' : ''} />
         <Fact name="registry" className="" quiet value={harness.registryVersion && harness.registryVersion !== harness.version ? 'Registry lists ' + harness.registryVersion : ''} />
       </p>
-      <Fact name="description" as="p" className="hn-description" quiet value={harness.description} />
+      <Fact name="description" as="p" className="hn-description" quiet untrusted value={harness.description} />
       <dl className="hn-where">
         <div hidden={!harness.command}><dt>{isFound ? 'Runs' : 'Would run'}</dt><dd data-fact="runs"><Codes values={[harness.command, ...harness.args].filter(Boolean)} /></dd></div>
         <div hidden={!harness.path && isFound}><dt>Found at</dt><Fact name="path" as="dd" className={harness.path ? 'hn-path' : ''} value={harness.path || (isFound ? '' : 'Not on your PATH')} /></div>
@@ -164,7 +165,7 @@ function HarnessCardBody({ harness, state, host, now, waits, blocked, onProbe }:
         <h4 id={'harness-' + number + '-sign-in'}>Sign-in</h4>
         <p className="hn-verdict">
           <Fact name="auth" shape value={auth.label} state={auth.mark} />
-          <Fact name="auth-detail" className="" quiet value={repeats ? '' : auth.detail} />
+          <Fact name="auth-detail" className="" quiet untrusted value={repeats ? '' : auth.detail} />
           <Fact name="auth-at" as="time" className="" quiet value={harness.auth.at ? 'Checked ' + clock(harness.auth.at, now) : ''} dateTime={harness.auth.at ? new Date(harness.auth.at).toISOString() : undefined} />
         </p>
         <details className="hn-methods" data-part="methods" hidden={!harness.signIn.length} ref={methods}>

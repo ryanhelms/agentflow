@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { Untrusted } from '../atoms/Marked';
 import { usePart, useStore } from '../../sdk/core';
 import { useWireState } from '../contracts/react';
 import type { HostApi } from '../host';
@@ -19,19 +20,19 @@ function PullRow({ pull, activity, own }: { pull: Pull; activity: Activity; own:
     <LiveRow id={String(pull.number)}>
       <div className="row-head">
         <a className="row-title" target="_blank" rel="noopener noreferrer" href={outbound(pull.url) || undefined}>
-          <span className="row-number">{'#' + pull.number}</span>{' '}<Fact name="title" className="" value={pull.title || 'Untitled pull request'} />
+          <span className="row-number">{'#' + pull.number}</span>{' '}<Fact name="title" className="" untrusted value={pull.title || 'Untitled pull request'} />
         </a>
         <Fact name="status" className="tag" value={ready.label} state={ready.tone} />
       </div>
       <p className="row-facts">
         <Fact name="ci" shape value={CI_LABELS[pull.ci]} state={pull.ci || 'none'} />
         <Fact name="review" value={reviewLabel(pull.review)} />
-        <Fact name="branch" value={pull.head && pull.base ? pull.head + ' into ' + pull.base : pull.head} />
+        <Fact name="branch" untrusted value={pull.head && pull.base ? pull.head + ' into ' + pull.base : pull.head} />
         <Fact name="depends" value={dependsText(pull, activity)} />
         <Fact name="worktree" value={place(pull.worktree, own)} />
-        <Fact name="author" quiet value={pull.author ? 'by ' + pull.author : ''} />
+        <Fact name="author" quiet untrusted value={pull.author ? 'by ' + pull.author : ''} />
       </p>
-      <Fact name="failed" as="p" className="row-note" value={pull.failed.length ? 'Failed: ' + pull.failed.join(', ') : ''} />
+      <Fact name="failed" as="p" className="row-note" untrusted value={pull.failed.length ? 'Failed: ' + pull.failed.join(', ') : ''} />
     </LiveRow>
   );
 }
@@ -42,14 +43,14 @@ function IssueRow({ issue, own }: { issue: Issue; own: string }) {
     <LiveRow id={String(issue.number)}>
       <div className="row-head">
         <a className="row-title" target="_blank" rel="noopener noreferrer" href={outbound(issue.url) || undefined}>
-          <span className="row-number">{'#' + issue.number}</span>{' '}<Fact name="title" className="" value={issue.title || 'Untitled issue'} />
+          <span className="row-number">{'#' + issue.number}</span>{' '}<Fact name="title" className="" untrusted value={issue.title || 'Untitled issue'} />
         </a>
         <Fact name="status" className="tag" value={status.label} state={status.tone} />
       </div>
       <p className="row-facts">
         <Fact name="worktree" value={place(issue.worktree, own)} />
-        <Fact name="labels" value={issue.labels.join(', ')} />
-        <Fact name="assignees" value={issue.assignees.length ? 'Assigned to ' + issue.assignees.join(', ') : ''} />
+        <Fact name="labels" untrusted value={issue.labels.join(', ')} />
+        <Fact name="assignees" untrusted value={issue.assignees.length ? 'Assigned to ' + issue.assignees.join(', ') : ''} />
       </p>
     </LiveRow>
   );
@@ -60,12 +61,12 @@ function RecentRow({ entry, own, now }: { entry: Recent; own: string; now: numbe
   return (
     <LiveRow id={entry.id}>
       <div className="row-head">
-        <Fact name="what" shape quiet className="fact row-title" value={recentText(entry)} state={commit ? 'commit' : hook?.outcome} />
+        <Fact name="what" shape quiet className="fact row-title" untrusted value={recentText(entry)} state={commit ? 'commit' : hook?.outcome} />
         <Fact name="when" as="time" quiet className="row-time" value={clock(entry.at, now)} dateTime={entry.at ? new Date(entry.at).toISOString() : undefined} />
       </div>
       <p className="row-facts">
         <Fact name="oid" as="code" quiet value={commit ? commit.oid.slice(0, 7) : ''} />
-        <Fact name="branch" quiet value={commit?.branch ? 'on ' + commit.branch : ''} />
+        <Fact name="branch" quiet untrusted value={commit?.branch ? 'on ' + commit.branch : ''} />
         <Fact name="kind" quiet value={recentKind(entry)} />
         <Fact name="client" quiet value={hook?.client ? 'from ' + hook.client : ''} />
         <Fact name="worktree" quiet value={place(entry.worktree, own)} />
@@ -108,7 +109,7 @@ export function ActivityPanel() {
         <span id="github-health" className="health" data-state={github?.state ?? 'unknown'} hidden={!github}><span className="state-mark" aria-hidden="true" /><span id="github-label">{github?.label}</span></span>
       </div>
       <p id="activity-live-note" className="live-note" hidden={!note}>{note}</p>
-      <p id="github-note" className="ov-empty" hidden={!github?.note}>{github?.note}</p>
+      <p id="github-note" className="ov-empty" hidden={!github?.note}>{github?.note ? <Untrusted text={github.note} /> : null}</p>
       <p id="activity-wait" className="ov-empty" role="status" hidden={!!shown || !!note}>Waiting for live updates…</p>
       <div id="activity-body" className="activity-columns" hidden={!shown}>
         <LiveUpdateProvider value={update}>

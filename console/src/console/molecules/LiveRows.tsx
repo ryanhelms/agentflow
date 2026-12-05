@@ -1,4 +1,5 @@
 import { createContext, createElement, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Untrusted } from '../atoms/Marked';
 
 /**
  * Rows that change live (docs/design/ui/live-stream.md, "Live panels"). A list keeps the rows
@@ -82,7 +83,7 @@ type FactTag = 'span' | 'p' | 'code' | 'strong' | 'time' | 'dd';
  * One named value of a row. An empty value hides it. `state` selects the mark shape or the tag
  * tone. `shape` adds the state mark before the text. `quiet` values are never highlighted.
  */
-export function Fact({ name, value, state, tone, as = 'span', className = 'fact', shape = false, quiet = false, dateTime, title, textDir, basis }: {
+export function Fact({ name, value, state, tone, as = 'span', className = 'fact', shape = false, quiet = false, dateTime, title, textDir, basis, untrusted = false }: {
   name: string; value: string; state?: string;
   /** A second tone, for a note whose colour does not follow its state. */
   tone?: string; as?: FactTag; className?: string; shape?: boolean; quiet?: boolean; dateTime?: string; title?: string;
@@ -90,6 +91,8 @@ export function Fact({ name, value, state, tone, as = 'span', className = 'fact'
   textDir?: 'auto';
   /** What the text rests on, when its words also change with the clock: only a change of this is highlighted. */
   basis?: string;
+  /** The value is text that others wrote: a hidden character in it is drawn as a mark. */
+  untrusted?: boolean;
 }) {
   const update = useContext(Update);
   const node = useRef<HTMLElement>(null);
@@ -100,7 +103,7 @@ export function Fact({ name, value, state, tone, as = 'span', className = 'fact'
     if (was && was.version !== update.version && update.flash && !quiet && was.value !== value && (basis === undefined || was.basis !== basis) && value && node.current) mark(node.current);
   });
   return createElement(as, { ref: node, 'data-fact': name, className: className || undefined, hidden: !value, 'data-state': state, 'data-tone': tone, dateTime, title },
-    shape ? <><span className="state-mark" aria-hidden="true" /><span className="fact-text" dir={textDir}>{value}</span></> : value);
+    shape ? <><span className="state-mark" aria-hidden="true" /><span className="fact-text" dir={textDir}>{untrusted ? <Untrusted text={value} /> : value}</span></> : untrusted ? <Untrusted text={value} /> : value);
 }
 
 /**
