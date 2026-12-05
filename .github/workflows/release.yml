@@ -10,9 +10,10 @@
 # protection, allow github-actions to push or this step fails.
 #
 # v* tags are protected by the "Protect release tags" ruleset: only repo admins and the
-# release deploy key (secret RELEASE_DEPLOY_KEY) may create, move or delete them, and
-# GitHub Actions can't be a ruleset bypass actor. So every tag push below goes to the
-# `release` remote over SSH with that key.
+# release deploy key may create, move or delete them, and GitHub Actions can't be a
+# ruleset bypass actor. So every tag push below goes to the `release` remote over SSH
+# with that key. The key is the RELEASE_DEPLOY_KEY secret of the release-tags
+# environment, which admits main only (docs/operations.md#releases).
 #
 # Releases are published as normal, stable releases. The floating major tag (v0 while
 # agentflow is 0.x, v1 from 1.0.0) then moves to the release so consuming repos that use
@@ -41,6 +42,8 @@ jobs:
       contents: write
       id-token: write
       attestations: write
+    # Holds RELEASE_DEPLOY_KEY. Its deployment rule admits main only.
+    environment: release-tags
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -71,11 +74,23 @@ jobs:
       - if: steps.version.outputs.release == 'true'
         run: go test -race -count=1 ./...
 
-      - name: Push release tags through origin
-        # No deploy key or tag ruleset on this repository (GitHub Free). The
-        # checkout's GITHUB_TOKEN credentials apply to the same URL.
+      - name: Tag remote with the release deploy key
         if: steps.version.outputs.release == 'true'
-        run: git remote add release "$(git remote get-url origin)"
+        env:
+          RELEASE_DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [ -n "$RELEASE_DEPLOY_KEY" ] || { echo "::error::RELEASE_DEPLOY_KEY is not set"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$RELEASE_DEPLOY_KEY" > ~/.ssh/release_key
+          chmod 600 ~/.ssh/release_key
+          # GitHub's published host keys, not trust-on-first-use.
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > ~/.ssh/known_hosts
+          git remote add release "git@github.com:${GITHUB_REPOSITORY}.git"
+          git config core.sshCommand "ssh -i ~/.ssh/release_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+          # Stop here, before the release commit reaches main, if the key can't push.
+          git push --dry-run release "HEAD:refs/tags/release-key-check"
 
       - name: Commit the changelog and tag the release
         if: steps.version.outputs.release == 'true'

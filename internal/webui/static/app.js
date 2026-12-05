@@ -222,7 +222,8 @@ function destination() {
     screen: views.includes(screen) ? screen : "overview",
     role: screen === "providers" && Object.hasOwn(roleNames,role) ? role : "",
     group: screen === "settings" && /^[a-z0-9_.-]{1,80}$/.test(group) ? group : "",
-    launch: launching ? params.get("launch") : null
+    launch: launching ? params.get("launch") : null,
+    classic: launching && params.get("console") === "classic"
   };
 }
 
@@ -301,9 +302,16 @@ $("copy-prompt").addEventListener("click",() => copyText($("chat-prompt"),$("con
 $("copy-command").addEventListener("click",() => copyText($("reconnect-command"),$("connection-feedback"),"Command copied."));
 $("connection-retry").addEventListener("click",loadState);
 
+// The React console (next/) is the console's home: a plain `agentflow ui`
+// makes a launch link for the overview, and this page hands that tab over
+// once the launch has given it a session. A launch for any other screen, a
+// launch that asks for this console (console=classic), a saved address and
+// the link back from the React console (#overview) stay here until that
+// screen has moved.
 async function connect() {
   const attempt = ++authAttempt;
-  const {screen,role,launch} = destination();
+  const {screen,role,launch,classic} = destination();
+  const home = launch !== null && screen === "overview" && !classic;
   if (!session) {
     try { session = sessionStorage.getItem(sessionKey) || ""; } catch { /* A launch also works without storage. */ }
   }
@@ -323,6 +331,7 @@ async function connect() {
   }
   if (!session) await resumeSession("");
   if (attempt !== authAttempt) return;
+  if (session && home) { location.replace("next/"); return; }
   if (session) await loadState();
   else showConnection(reason);
 }

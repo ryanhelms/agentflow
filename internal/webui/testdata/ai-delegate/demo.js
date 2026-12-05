@@ -142,7 +142,7 @@
   while (byID("connection-options").hidden && byID("console-shell").hidden) await wait(20);
   if (byID("console-shell").hidden) {
     const ticket = await (await fetch("/fixture/ticket", {method: "POST"})).text();
-    location.hash = new URLSearchParams({launch: ticket, screen: "overview"}).toString();
+    location.hash = new URLSearchParams({launch: ticket, screen: "overview", console: "classic"}).toString();
     while (byID("console-shell").hidden) await wait(20);
   }
   location.hash = "#ai";

@@ -1,0 +1,35 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full · the full stamp, critique and waivers are in console/src/console/console.css · v2.0.0 */
+/* The page itself, before React draws. The fonts are files in the build: the console never asks
+   another host for anything. The two colours are the design system's --bg in dark and light. */
+@font-face {
+  font-family: "DM Sans";
+  font-style: normal;
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url("@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "DM Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/dm-mono/files/dm-mono-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "DM Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("@fontsource/dm-mono/files/dm-mono-latin-500-normal.woff2") format("woff2");
+}
+
+:root { color-scheme: dark; --boot-bg: #040e27; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) { color-scheme: light; --boot-bg: #fdfff8; }
+}
+:root[data-theme="light"] { color-scheme: light; --boot-bg: #fdfff8; }
+html { padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); }
+html, body { overflow-x: clip; }
+body { margin: 0; background: var(--boot-bg); overflow-y: clip; font: 14px system-ui; }
+[hidden] { display: none !important; }
+img { max-width: 100%; }

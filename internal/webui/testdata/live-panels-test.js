@@ -41,7 +41,7 @@
   try {
     await until(() => !byID("connection-options").hidden,"the console did not ask for a session");
     const ticket = await (await fetch("/fixture/ticket",{method:"POST"})).text();
-    location.hash = new URLSearchParams({launch:ticket,screen:"overview"}).toString();
+    location.hash = new URLSearchParams({launch:ticket,screen:"overview",console:"classic"}).toString();
     await until(() => !byID("console-shell").hidden && !byID("page-overview").hidden,"the overview did not open");
 
     // Before the first snapshot: no pull button, and the panels say they are waiting.

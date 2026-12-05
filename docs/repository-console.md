@@ -493,6 +493,59 @@ link from the intended worktree. **Handoff** provides a copyable summary for
 the next developer or agent; its pull requests follow the live updates. The local configuration editor also works with
 Agent Commander disconnected.
 
+## The new console
+
+Agentflow is moving its console to React. The new console is the console's home:
+a plain `agentflow ui` opens it. The current console keeps every screen that has not
+moved yet, and is one click away. The new console includes the live Settings page,
+with Providers and Autonomy as groups of Settings, and the live Plugins and Harnesses pages.
+
+### What opens where
+
+| You do this | This opens |
+| --- | --- |
+| Run `agentflow ui` | The new console |
+| Run `agentflow ui --screen overview` | The new console |
+| Run `agentflow ui --screen providers`, or any other named screen | That screen in the current console |
+| Ask a chat to open a named screen other than Overview (`agentflow_ui_open`) | That screen in the current console |
+| Ask a chat to open Overview | The new console |
+| Open a saved address of the current console | The current console |
+
+To go from the new console to the current one, use **Open the current console** in the top bar. To go back, choose **New console** in the current console's
+navigation. The new console's address is `next/` under the worktree's console address,
+for example `http://agentflow.localhost/w/agentflow/next/`.
+
+The new console is desktop only (decided by Ryan on 2026-12-05). Use a window at least
+1280 pixels wide. It has no phone or tablet layout.
+
+A clone's address without a worktree, when it has several worktrees, shows a list to
+choose from. The new console has that list too, at `/_agentflow/next/` on the clone's
+address; each worktree in it opens in the new console. The plain address still shows
+the current console's list.
+
+A tab that is already open in the current console stays there when you run
+`agentflow ui` again.
+
+### What is real in the new console
+
+| Part | In the new console today |
+| --- | --- |
+| Sign-in | The same session and remembered browser as the current console. |
+| Repository name and branch | Those of the worktree. |
+| Live events | Real. They arrive over the same event stream as in the current console. |
+| AI sessions | Real. The page follows sessions, drafts, reports, delegations, compares, history and usage, and sends the reader's answers and cancellations. |
+| Flow and Files | Real. The diagram and file fields read repository configuration; changes use the current console's document, preview and publication endpoints. |
+| Pipeline | Examples. It is not read from your repository yet. |
+| Save | Repository-file changes are reviewed before publication. |
+
+Use the current console for Handoff until it has moved.
+
+The new console loads every file, fonts included, from the local daemon. It sends nothing
+to another host.
+
+The source is in [`console/`](../console/README.md). `make console` rebuilds the files the
+binary embeds.
+
 ## Update the console design tokens
 
 The Go binary embeds `package/tokens.css` from

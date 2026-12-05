@@ -89,6 +89,7 @@ func (s *server) handler() http.Handler {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(files))
+	mux.Handle("GET "+NextConsolePath, nextConsole())
 	mux.HandleFunc("POST /api/session", s.exchange)
 	mux.HandleFunc("POST /api/resume", s.resume)
 	mux.HandleFunc("GET /api/state", s.state)

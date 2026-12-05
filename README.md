@@ -603,7 +603,8 @@ a change to `~/.agentflow/config.yml`. Add `--all-repos` to read every repositor
 daemon serves in one list. A running MCP server follows the same configuration events and
 reloads its configuration when `.agentflow/` or `~/.agentflow/` changes.
 
-Run `agentflow ui` from the worktree you want to manage. The **Settings** page
+Run `agentflow ui` from the worktree you want to manage. The new console includes
+the live **Settings** page; the current console also remains available. The page
 has a control for every option of your personal settings and the repository's
 `.agentflow/config.yml`: switches, selects, steppers, duration pickers, lists,
 key and value tables, and pickers for providers, branches, files and credential
@@ -643,7 +644,9 @@ no longer restore them. Editing `.agentflow/config.yml` by hand removes nothing.
 agentflow config set --dry-run task_management.provider=jira task_management.settings.site=https://example.atlassian.net
 ```
 
-The **Plugins** page lists the plugins installed for your user, live: each one's
+The React console also includes the live **Harnesses** screen for detection, sign-in status, and probes.
+
+The **Plugins** page in both consoles lists the plugins installed for your user, live: each one's
 name, version, tier and state (running, degraded, restarting with a countdown,
 failed and why), whether it is enabled and whether this repository turned it
 off, the handlers and permission rules it adds, the permissions it was granted,
@@ -806,6 +809,16 @@ also brings together local changes, open PRs and pending Agent Commander
 questions for this worktree. The console uses the agentflow design system. The
 **Appearance** control follows your system theme or selects light or dark mode.
 [Repository console guide](docs/repository-console.md)
+
+The console is moving to React, and the new console is now its home: a plain
+`agentflow ui` opens it. It shows the worktree's repository, branch, live events, AI sessions,
+Settings, Plugins and Harnesses. Agent Commander can navigate an attached tab to a requested screen.
+The flow editor reads repository files and sends changes through the same
+preview and publication flow as the current console. The current console keeps every
+screen that has not moved yet: `agentflow ui --screen providers` (or any other named
+screen) and `agentflow_ui_open` still open it, and a link in the new console's top bar
+takes you there.
+[The new console](docs/repository-console.md#the-new-console)
 
 From a connected chat, ask “Show which rule governs
 local commits here” or “Set my local commits to automatic and show me the change
