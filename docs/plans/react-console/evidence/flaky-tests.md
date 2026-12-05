@@ -30,3 +30,18 @@ of 25, so the branch caused it. The check counts requests that start after a tim
 In the React version the probe request was sent in the same clock instant as the mark
 (for example both at 504 ms), so it did not count as "after". The check now waits 5 ms
 after the mark before it sends the probe. After the fix: 0 failures in 30 runs.
+
+`TestNextHarnessesBrowser` failed 5 of 20 runs at `a24ec8a6` (before the Harnesses
+conversion) and 7 of 20 after it, with `"Harness detection stopped" is folded away:
+Harness Claude Agent found: ready. ...`. It is the race `TestHarnessesBrowser` has on
+develop (table above). The console writes an announcement one frame after it draws the
+cards. The test saw the cards, emptied the announcer and sent the next update, and the
+earlier announcement then landed in the emptied announcer. The React test now waits for
+that announcement before it empties the announcer. The original test is not changed.
+
+## Seen once, cause not found
+
+`TestNextHarnessesBrowser` failed 1 of 180 runs after the Harnesses conversion with
+`Copy did not copy the fix command`. 160 further runs with a print of what the step saw
+all passed, so the cause is not known. It is open: the next failure should record the
+copied text, the announcement and the button label.

@@ -23,7 +23,7 @@ kept current.
 | Tab navigation | Port (`live/tabs.ts`), called by the host part |
 | Settings | Port (`live/settings.ts`, `live/settings-widgets.ts`), mounted in React |
 | Plugins | Typed React components (`organisms/InstalledPlugins.tsx`) over a pure model (`screens/plugins/model.ts`); converted 2026-12-05, the ported controller is deleted |
-| Harnesses | Port (`live/harnesses.ts`), mounted in React |
+| Harnesses | Typed React components (`organisms/HarnessesScreen.tsx`) over a pure model (`screens/harnesses/model.ts`); its two requests are commands of the `harnesses` part; converted 2026-12-05, the ported controller is deleted |
 | AI sessions: panel, draft, report, delegate, compare, history | Port (`live/ai-*.ts`), mounted in React |
 | Stream states | Typed contracts and decoders generated from the Go structs (`contracts/wire.gen.ts`); converted screens read only these |
 
@@ -152,14 +152,14 @@ Approvals, activity and timeline are typed React panels (`organisms/ApprovalsPan
 
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| H1 | Detection header with last check time | `harnesses.js` | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture yet | built |
-| H2 | Ready and Needs attention groups with counts | `harnesses.js` | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture yet | built |
-| H3 | One card per harness, all states | `harnesses.md` "States" | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture yet | built |
-| H4 | Sign-in state: signed out is different from not known | `harnesses.md` | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture yet | built |
-| H5 | Harnesses that were not probed | `#harnesses-skipped` | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture yet | built |
-| H6 | Probe now | `#harnesses-probe`, `POST api/harnesses/probe` | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture yet | built |
-| H7 | Check again when the window comes back into view | `POST api/harnesses/check` | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture | built |
-| H8 | Empty state: no harness on PATH | `#harnesses-empty` | `live/harnesses.ts` `createHarnesses`, `organisms/LiveHarnessesPage.tsx` | `TestNextHarnessesBrowser` | no picture yet | built |
+| H1 | Detection header with last check time | `harnesses.js` | `organisms/HarnessesScreen.tsx` `HarnessesScreen`; `screens/harnesses/model.ts` `harnessesModel`, `registryText` | `TestNextHarnessesBrowser` | [picture](evidence/harnesses-header.webp) | done |
+| H2 | Ready and Needs attention groups with counts | `harnesses.js` | `organisms/HarnessesScreen.tsx` `place`; `screens/harnesses/model.ts` `ready` | `TestNextHarnessesBrowser` | [picture](evidence/harnesses-ready.webp) | done |
+| H3 | One card per harness, all states | `harnesses.md` "States" | `organisms/HarnessesScreen.tsx` `HarnessCard`; `screens/harnesses/model.ts` `view`, `KIND_VIEWS`, `fixSentence` | `TestNextHarnessesBrowser` | [picture](evidence/harnesses-attention.webp) | done |
+| H4 | Sign-in state: signed out is different from not known | `harnesses.md` | `organisms/HarnessesScreen.tsx` `MethodRow`; `screens/harnesses/model.ts` `authView`, `signsIn` | `TestNextHarnessesBrowser` | [picture](evidence/harnesses-signed-out.webp) | done |
+| H5 | Harnesses that were not probed | `#harnesses-skipped` | `organisms/HarnessesScreen.tsx`; `screens/harnesses/model.ts` `skipReason` | `TestNextHarnessesBrowser` | [picture](evidence/harnesses-header.webp) | done |
+| H6 | Probe now | `#harnesses-probe`, `POST api/harnesses/probe` | `screens/harnesses/part.ts` command `probe`; `screens/harnesses/model.ts` `busy`, `probeStatus` | `TestNextHarnessesBrowser` | [picture](evidence/harnesses-probe.webp) | done |
+| H7 | Check again when the window comes back into view | `POST api/harnesses/check` | `screens/harnesses/part.ts` command `check`; `organisms/HarnessesScreen.tsx` | `TestNextHarnessesBrowser` | no picture | built |
+| H8 | Empty state: no harness on PATH | `#harnesses-empty` | `organisms/HarnessesScreen.tsx` | `TestNextHarnessesBrowser` | [picture](evidence/harnesses-empty.webp) | done |
 
 ## AI sessions
 
