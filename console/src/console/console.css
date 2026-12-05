@@ -531,6 +531,12 @@
 .agentflow-ui .conn-card section { width: 100%; padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
 .agentflow-ui .conn-example { display: block; width: 100%; padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--ctl-edge); background: var(--ctl-well); color: var(--sh-ink); font-family: var(--mono); font-size: var(--fs-sm); overflow-wrap: anywhere; user-select: all; }
 .agentflow-ui .conn-card .btn { white-space: nowrap; }
+/* the worktree picker: each worktree is one row that is a link */
+.agentflow-ui .picker-list { display: flex; flex-direction: column; width: 100%; margin: 0; padding: 0; list-style: none; }
+.agentflow-ui .picker-list li + li { border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .picker-list a { display: block; padding: var(--s-3) var(--s-2); color: var(--sh-ink); font-family: var(--mono); font-size: var(--fs-sm); text-decoration: none; overflow-wrap: anywhere; }
+.agentflow-ui .picker-list a:hover { background: var(--ctl-hover); }
+.agentflow-ui .picker-list a:focus-visible { outline-offset: -2px; }
 .agentflow-ui .conn-drafts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .agentflow-ui .conn-card .conn-drafts .btn { height: auto; min-height: var(--ctl-h); padding-block: var(--s-1); white-space: normal; overflow-wrap: anywhere; text-align: left; }
 

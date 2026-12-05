@@ -6,8 +6,8 @@
   "description": "The agentflow console: React, React Flow and the agentflow design system, in five atomic levels. Built into internal/webui/next and embedded in the agentflow binary.",
   "scripts": {
     "dev": "vite --mode demo",
-    "build": "vite build",
-    "build:demo": "vite build --mode demo",
+    "build": "vite build && vite build --config vite.picker.config.ts",
+    "build:demo": "vite build --mode demo && vite build --mode demo --config vite.picker.config.ts",
     "typecheck": "tsc --noEmit",
     "levels": "node scripts/check-levels.mjs",
     "test": "npm run build:demo && node scripts/browser-tests.cjs",

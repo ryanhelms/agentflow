@@ -55,6 +55,10 @@ an installed Chrome or Chromium to use that one, as for the Go browser tests.
 | Embedded | `npm run build` | The real daemon (`src/console/host.ts`) | `internal/webui/next/` |
 | Demo | `npm run build:demo` | A simulated daemon (`src/console/daemon.ts`) | `console/dist/` |
 
+Each build also writes the worktree picker: its page `public/picker.html` and its script
+`assets/picker.js` (`vite.picker.config.ts`, from `src/picker.tsx`). The picker draws with the
+console's style sheet. The daemon serves it at `/_agentflow/next/` on a clone's address.
+
 `src/main.tsx` chooses the daemon part from the build mode. Both parts have the id
 `daemon` and offer the same `DaemonApi`, so the rest of the console does not know which
 one runs.

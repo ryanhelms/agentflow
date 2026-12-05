@@ -294,3 +294,29 @@ func TestNextReplyBrowser(t *testing.T) {
 		})
 	})
 }
+
+// TestNextPickerBrowser: the React worktree picker lists each worktree as a row that is a link
+// to its React console, and shows a path left to right whatever its folders are named. The
+// page and its files are served as the daemon serves them on a clone's address.
+func TestNextPickerBrowser(t *testing.T) {
+	runBrowserFixture(t, "/_agentflow/next/", func(mux *http.ServeMux, origin string) {
+		pickerFixture(t, mux, origin, "testdata/next/picker-test.js")
+		mux.HandleFunc("GET /_agentflow/next/", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/_agentflow/next/" {
+				if !nextPicker(w, r.URL.Path) {
+					http.NotFound(w, r)
+				}
+				return
+			}
+			rec := httptest.NewRecorder()
+			if !nextPicker(rec, r.URL.Path) {
+				http.NotFound(w, r)
+				return
+			}
+			for name, values := range rec.Header() {
+				w.Header()[name] = values
+			}
+			_, _ = io.WriteString(w, strings.Replace(rec.Body.String(), "</head>", `<script src="/fixture/checks.js" defer></script></head>`, 1))
+		})
+	})
+}

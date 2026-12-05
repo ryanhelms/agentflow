@@ -31,7 +31,7 @@ const files = [];
 function levelOf(f) {
   if (BASE.includes(f)) return 0;
   if (f.startsWith('sdk/core/')) return 'core';
-  if (f === 'main.tsx') return 5;
+  if (f === 'main.tsx' || f === 'picker.tsx') return 5;
   const parts = f.split('/');
   for (let i = parts.length - 2; i >= 0; i--) {
     const k = NAMES.indexOf(parts[i]);

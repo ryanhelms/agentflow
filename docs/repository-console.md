@@ -515,6 +515,11 @@ To go from the new console to the current one, use **Open the current console** 
 navigation. The new console's address is `next/` under the worktree's console address,
 for example `http://agentflow.localhost/w/agentflow/next/`.
 
+A clone's address without a worktree, when it has several worktrees, shows a list to
+choose from. The new console has that list too, at `/_agentflow/next/` on the clone's
+address; each worktree in it opens in the new console. The plain address still shows
+the current console's list.
+
 A tab that is already open in the current console stays there when you run
 `agentflow ui` again.
 

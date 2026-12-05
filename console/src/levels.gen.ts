@@ -635,6 +635,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/picker/worktrees.ts",
+   "names": [
+    "LOADING"
+   ]
+  },
+  {
    "file": "src/console/screens/harnesses/model.ts",
    "names": [
     "ID_FORM",
@@ -760,6 +766,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "file": "src/console/pages/ConsolePage.tsx",
    "names": [
     "ConsolePage"
+   ]
+  },
+  {
+   "file": "src/console/pages/PickerPage.tsx",
+   "names": [
+    "PickerPage"
    ]
   }
  ]
