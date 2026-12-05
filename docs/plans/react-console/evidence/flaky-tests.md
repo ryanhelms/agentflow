@@ -73,6 +73,13 @@ once. The shell's phone and tablet rules are now media queries too
 (`console/src/console/console.css`). `[data-mode]` stays on `.app` for the components.
 After the fix: 0 of 120 runs failed with that message. The test is not changed.
 
+The same message came back once during the conversion of the draft view to React (1 of
+about 10 runs, before the commit). Cause: the view read Send's place on every pass of
+React, also one that the page around it started while the window was 360 pixels wide.
+The view now reads the place only after a change of its own controller, as the original
+did (`organisms/ai/DraftView.tsx`). After the fix: 0 of 30 runs failed. The test is not
+changed.
+
 ## Seen once, cause not found
 
 `TestNextAIFullDraft` failed 1 of 150 runs after that fix with

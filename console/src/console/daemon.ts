@@ -7,6 +7,7 @@ import { createStore, definePart, event, t, type PartContext, type Store } from 
 import type { ConfigApi } from '../sdk/config';
 import type { HostState } from './host';
 import { EXAMPLE_LOADED, EXAMPLE_REQUESTS, exampleStates } from './live/example';
+import { createDraftDemo } from './screens/ai/demo';
 import { createSettingsDemo } from './screens/settings/demo';
 
 /** How the console is connected to the daemon. `example` is the simulated daemon of the demo build. */
@@ -66,6 +67,8 @@ function setup(ctx: PartContext) {
   });
   const settingsDemo = createSettingsDemo((settings: unknown) => store.patch({ live: { ...store.get().live, settings } }));
   store.patch({ live: { ...store.get().live, settings: settingsDemo.state() } });
+  // Draft with AI answers on example data: the example drafts stand first in the ai state.
+  const draftDemo = createDraftDemo(() => store.patch({ live: { ...store.get().live, ai: draftDemo.merge(exampleStates(frame).ai) } }));
   let demoHarnesses = store.get().live.harnesses as { harnesses: Array<{ id: string; [key: string]: unknown }>; [key: string]: unknown };
   let harnessTimer: ReturnType<typeof setTimeout> | undefined;
   // #connection shows the reconnect help; "Try again" goes back to the Overview
@@ -88,12 +91,12 @@ function setup(ctx: PartContext) {
     }
     port.publish({ type, payload: { text, step: stepOf(type) } });
     // every second event the example checkout changes too, as a delta of the stream would
-    if (i % 2 === 0) { const frameStates = exampleStates(++frame); demoHarnesses = { ...demoHarnesses, checked_at: new Date().toISOString() }; store.patch({ live: { ...frameStates, settings: settingsDemo.state(), harnesses: demoHarnesses } }); }
+    if (i % 2 === 0) { const frameStates = exampleStates(++frame); demoHarnesses = { ...demoHarnesses, checked_at: new Date().toISOString() }; store.patch({ live: { ...frameStates, ai: draftDemo.merge(frameStates.ai), settings: settingsDemo.state(), harnesses: demoHarnesses } }); }
   };
   let timer: ReturnType<typeof setInterval> | null = null;
   const run = () => { if (!timer) timer = setInterval(() => { if (!document.hidden) next(); }, FEED_MS); };
   const halt = () => { if (timer) clearInterval(timer); timer = null; };
-  ctx.onStop(() => { halt(); clearTimeout(harnessTimer); });
+  ctx.onStop(() => { halt(); clearTimeout(harnessTimer); draftDemo.stop(); });
   return {
     store,
     /** Publish the next example event now. */
@@ -131,6 +134,8 @@ function setup(ctx: PartContext) {
       }
       const settings = settingsDemo.request(path, body);
       if (settings !== undefined) return Promise.resolve(settings as T);
+      const drafted = draftDemo.request(path, body);
+      if (drafted !== undefined) return Promise.resolve(drafted as T);
       if (path !== 'api/reply') return Promise.reject(new Error('The demo has no daemon to ask.'));
       return Promise.resolve((body?.approval
         ? { state: 'answered' }

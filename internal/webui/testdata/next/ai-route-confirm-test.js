@@ -29,6 +29,8 @@
     return;
   }
   const post = (path, body) => fetch("/fixture/stream/" + path,{method:"POST",body});
+  // A picture for the checklist, taken only when AGENTFLOW_TEST_SCREENSHOTS names a folder: dark, 1440 wide, one region.
+  const picture = (name, clip) => fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
   const drafted = async route => (await (await fetch("/fixture/draft/requests")).json()).filter(item => !route || item.route === route);
   const answer = (route, status, body) => fetch("/fixture/draft/answer?route=" + route + "&status=" + status,{method:"POST",body:JSON.stringify(body)});
   const repo = "3f2a9c1b7d4e5f60";
@@ -141,6 +143,7 @@
     check(lead().startsWith("Nothing has been sent yet. Send starts a new session in this worktree, not only a draft: that session can change files and run commands.") && lead().includes("Discard sends nothing and starts nothing.")
       && send.querySelector(".ai-draft-send-label").textContent === "Start a session and send to Claude Agent" && plan.querySelector(".ai-draft-start-title").textContent === "The session that Send starts","the lead does not say that Send starts a session: " + lead());
     // The changed control files and their warning come first, each as text, with a hidden character Agentflow marked drawn as a mark.
+    await picture("ai-draft-start","#ai-draft-confirm-route");
     const warn = plan.querySelector(".ai-draft-start-files");
     check(warn.classList.contains("ai-warn") && warn.querySelector("p").textContent === "Warning: these control files changed. The harness loads them when it starts, before it asks you anything. Read them first."
       && JSON.stringify([...warn.querySelectorAll("li")].map(node => node.textContent)) === JSON.stringify(["CLAUDE.md",".claude/settings.json",hostile,"docs/<U+202E>gpj.md"]) && warn.querySelector(".ai-mark").textContent === "<U+202E>" && [...plan.querySelectorAll(".ai-draft-start-list")].every(node => node.tabIndex === 0 && node.getAttribute("aria-label"))

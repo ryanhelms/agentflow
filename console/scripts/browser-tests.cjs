@@ -235,6 +235,21 @@ const T = {
     const t = await p.textContent('#v-components .ph');
     return ['Atoms', 'Molecules', 'Organisms', 'Templates', 'Pages'].every((x) => t.includes(x)) || `header "${t}"`;
   }],
+  draft: ['Draft with AI: read what would be sent, send, the example draft is ready', async (p) => {
+    await p.click('#rail button[data-view="ai"]'); await wait(600);
+    await p.click('.ai-draft-open[data-feature="commit"]');
+    await p.fill('#ai-draft-hint', 'keep it short');
+    await p.click('#ai-draft-prepare');
+    // Send answers only after it has stood still: bring it into view first, and let the page see where it is now
+    await p.locator('#ai-draft-send').scrollIntoViewIfNeeded(); await wait(1300);
+    await p.waitForFunction(() => { const send = document.getElementById('ai-draft-send'); return send && !send.hidden && !send.hasAttribute('aria-disabled'); }, null, { timeout: 5000 });
+    await p.click('#ai-draft-send');
+    await p.waitForFunction(() => document.querySelector('#ai-draft-item-body .ai-draft-own') && document.querySelector('#ai-draft-item-body .ai-draft-candidate'), null, { timeout: 6000 });
+  }, async (p) => {
+    const r = await p.evaluate(() => ({ rows: document.querySelectorAll('#ai-draft-list .ai-row').length, own: document.querySelector('#ai-draft-item-body .ai-draft-own')?.textContent, closed: document.getElementById('ai-draft-confirm').hidden,
+      current: document.querySelector('#ai-draft-list .ai-row')?.getAttribute('aria-current'), focus: document.activeElement?.id }));
+    return (r.rows === 3 && r.own === 'keep it short' && r.closed && r.current === 'true') || JSON.stringify(r);
+  }],
   tabOpen: ['Tablet: full editing, panels float over the graph', async (p) => { await wait(300); await p.click('.node[data-id="pr"]'); await wait(900); }, async (p) => {
     const t = await p.textContent('#rbody .ih h2').catch(() => ''), r = await p.locator('#dockr').boundingBox(), c = await con(p);
     return (await fits(p) && t === 'Pull request' && r.width > 200 && !c.ro && c.mode === 'tablet') || `inspector "${t}", mode ${c.mode}, ro ${c.ro}, fits ${await fits(p)}`;
@@ -258,7 +273,7 @@ const T = {
 };
 
 const SUITES = [
-  { name: 'desk', w: 1440, h: 900, list: ['load', 'select', 'edit', 'undo', 'trunk', 'gitflow', 'drag', 'jira', 'site', 'dry', 'search', 'propose', 'apply', 'save', 'history', 'cidry', 'job', 'conflicts', 'files', 'plugin', 'install', 'focus', 'theme', 'sdkParts', 'creator', 'reach', 'screen', 'packages', 'components'] },
+  { name: 'desk', w: 1440, h: 900, list: ['load', 'select', 'edit', 'undo', 'trunk', 'gitflow', 'drag', 'jira', 'site', 'dry', 'search', 'propose', 'apply', 'save', 'history', 'cidry', 'job', 'conflicts', 'files', 'plugin', 'install', 'focus', 'theme', 'sdkParts', 'creator', 'reach', 'screen', 'packages', 'components', 'draft'] },
   { name: 'tablet', w: 900, h: 1180, list: ['load', 'tabOpen', 'tabEdit', 'trunk', 'gitflow', 'cidry', 'job', 'theme'] },
   { name: 'phone', w: 390, h: 844, touch: true, list: ['phLoad', 'phSheet', 'phNav'] },
 ];

@@ -6,9 +6,12 @@ import { OFFLINE_NOTES } from '../live/overview';
 import { createAI } from '../live/ai-panel';
 import { scope as aiReaders } from '../live/ai-scope';
 import { EXAMPLES, type ConsoleApi } from '../part';
-import type { AiApi } from '../screens/ai/part';
+import { sessionsOrder, type AiApi } from '../screens/ai/part';
 import { diffRows, read as compareReaders, runView, stateView as compareView } from '../screens/ai/compare-model';
 import { cdLine, discardEffect, failureText, gitFailure, named, onWindows, quoteWord, read as delegateReaders, stateView as delegationView } from '../screens/ai/delegate-model';
+import { commandLine, read as draftReaders, shellWord, stateView as draftView } from '../screens/ai/draft-model';
+import { readWritten, said, severities, type Written } from '../screens/ai/written';
+import { wrote } from '../molecules/ai/Written';
 import { money, read as historyReaders, span, unresumable } from '../screens/ai/history-model';
 
 /** AI sessions follow the repository projection; all actions use the host. */
@@ -38,22 +41,21 @@ function LiveAiPage() {
     // The views that are React components open a session and a draft through the page's own views.
     ai.connect({
       showSession: (id) => page.showSession(id),
-      showDraft: (key) => { page.drafts.select(key, true); root.current?.querySelector('#ai-draft-item')?.scrollIntoView({ block: 'nearest' }); },
-      windows: () => page.drafts.windows === true,
       settingsRoute,
     });
     // The local browser fixture installs this script; expose the classic readers only to that fixture.
     if (document.querySelector('script[src="/fixture/checks.js"]')) {
-      Object.assign(page, { history: ai.history, usage: ai.usage, reports: ai.reports, compares: ai.compares, delegations: ai.delegations });
+      Object.assign(page, { drafts: ai.drafts, history: ai.history, usage: ai.usage, reports: ai.reports, compares: ai.compares, delegations: ai.delegations });
       Object.assign(window, { aiPage: page, ...aiReaders, AgentflowAIHistory: { span, money, unresumable, reader: () => historyReaders },
         AgentflowAIDelegate: { reader: () => delegateReaders, stateView: delegationView, failureText, gitFailure, quoteWord, cdLine, onWindows, named, discardEffect },
+        AgentflowAIDraft: { reader: () => draftReaders, stateView: draftView, commandLine, shellWord, onWindows },
+        AgentflowAIReport: { read: (_kit: unknown, raw: unknown) => readWritten(raw), parts: (result: Written | null) => (wrote(result) ? [result] : []), said, severities },
         AgentflowAICompare: { diffRows, stateView: compareView, runView, reader: () => compareReaders } });
     }
     return () => { page.stop(); ai.connect(null); controller.current = null; };
   }, [host, ai]);
   useEffect(() => {
     controller.current?.show(hs.live.ai, !!seen.current && !!hs.live.ai);
-    controller.current?.drafts.show(hs.live.ai, !!seen.current && !!hs.live.ai);
     ai.show(hs.live.ai, !!seen.current && !!hs.live.ai);
     seen.current = hs.live.ai;
   }, [hs.live.ai, ai]);
@@ -63,12 +65,10 @@ function LiveAiPage() {
   useEffect(() => {
     const state = { state: streamState, offline, ready: hs.ready, present };
     controller.current?.status(state);
-    controller.current?.drafts.status(state);
     ai.status(state);
   }, [streamState, offline, hs.ready, present]);
   useEffect(() => {
     controller.current?.tick();
-    controller.current?.drafts.tick();
     ai.tick();
   }, [cs.view]);
   return <div id="page-ai" className="ai-page" ref={root}>
@@ -79,51 +79,7 @@ function LiveAiPage() {
             <p id="ai-wait" className="muted">Waiting for live updates…</p>
           </div>
           <p className="ai-delegate-jumps"><span className="ai-delegate-jumps-label">Further down this page:</span>{views.map(({ id, Jump }) => (Jump ? <Fragment key={id}>{' '}<Jump /></Fragment> : null))}</p>
-          <section id="ai-draft" className="panel ai-draft" aria-labelledby="ai-draft-title" hidden>
-            <div className="section-heading"><h2 id="ai-draft-title" tabIndex={-1}>Draft with AI</h2></div>
-            <p className="ai-draft-lead">A draft is text that a harness writes for one command: a commit message, a pull request, a ticket, a check of the acceptance criteria, review replies, a standup summary, end-of-day notes or a CI failure triage. Before anything is sent, you see the list of what would be sent and where it goes. This page applies nothing: a finished draft comes with the command to copy into a terminal.</p>
-            <p id="ai-draft-none" className="muted" hidden></p>
-            <ul id="ai-draft-features" className="ai-draft-features" aria-label="What you can draft"></ul>
-            <section id="ai-draft-compose" className="ai-draft-compose" aria-labelledby="ai-draft-compose-title" hidden>
-              <h3 id="ai-draft-compose-title" tabIndex={-1}>Request a draft: <span id="ai-draft-compose-name" dir="auto"></span></h3>
-              <div id="ai-draft-inputs" className="ai-draft-inputs"></div>
-              <p className="muted ai-hint">Agentflow first gathers the context on this computer and shows you the list. Nothing is sent until you choose Send on that list. If your autonomy settings run <code>ai.draft</code> without asking, the draft starts at once instead.</p>
-              <div className="ai-draft-actions">
-                <button id="ai-draft-prepare" className="button secondary" type="button">Show what would be sent</button>
-                <button id="ai-draft-close" className="button secondary" type="button">Close</button>
-              </div>
-            </section>
-            <section id="ai-draft-confirm" className="ai-draft-confirm" aria-labelledby="ai-draft-confirm-title" hidden>
-              <h3 id="ai-draft-confirm-title" tabIndex={-1}>Read what would be sent</h3>
-              <p id="ai-draft-confirm-lead" className="ai-draft-confirm-lead"></p>
-              <div className="ai-draft-manifest"><div id="ai-draft-confirm-body"></div>
-                <p id="ai-draft-confirm-blocked" className="ai-ask-fixed" hidden></p>
-                <p id="ai-draft-confirm-offline" className="ai-ask-offline" hidden>Live updates are offline. You can still send, but the draft shows here only when they return.</p>
-                <p id="ai-draft-confirm-time" className="ai-ask-time"></p>
-                <div className="ai-ask-actions">
-                  <button id="ai-draft-discard" className="button secondary" type="button" aria-describedby="ai-draft-confirm-title">Discard</button>
-                  <button id="ai-draft-send" className="button secondary" type="button" aria-describedby="ai-draft-confirm-title ai-draft-confirm-status"><span className="ai-draft-send-label">Send</span></button>
-                </div>
-                <p id="ai-draft-confirm-status" className="ai-ask-status" role="status" aria-live="polite"></p>
-              </div>
-            </section>
-            <p id="ai-draft-status" className="ai-draft-status" role="status" aria-live="polite"></p>
-            <p id="ai-draft-empty" className="muted" hidden>No draft has been requested in this repository yet.</p>
-            <div id="ai-draft-results" className="ai-layout ai-draft-results" hidden>
-              <section className="ai-sessions" aria-labelledby="ai-draft-list-title">
-                <h3 id="ai-draft-list-title">Drafts</h3>
-                <ul id="ai-draft-list" className="ai-session-list" aria-labelledby="ai-draft-list-title"></ul>
-              </section>
-              <article id="ai-draft-item" className="ai-draft-item" aria-labelledby="ai-draft-item-title" hidden>
-                <header className="ai-session-head">
-                  <h3 id="ai-draft-item-title" tabIndex={-1}><span id="ai-draft-item-name" dir="auto"></span></h3>
-                  <span id="ai-draft-item-state" className="tag ai-state" data-tone="neutral"><span className="state-mark" aria-hidden="true"></span><span className="ai-state-text"></span></span>
-                </header>
-                <p id="ai-draft-item-detail" className="ai-session-detail"></p>
-                <div id="ai-draft-item-body" className="ai-draft-item-body"></div>
-              </article>
-            </div>
-          </section>
+          {views.filter((each) => each.order < sessionsOrder).map(({ id, View }) => <View key={id} />)}
           <div id="ai-body" hidden>
             <p id="ai-summary" className="muted ai-summary" hidden></p>
             <div id="ai-layout" className="ai-layout" hidden>
@@ -197,6 +153,6 @@ function LiveAiPage() {
               <p className="muted ai-hint">The <a href="#harnesses">Harnesses page</a> lists the harnesses that are ready. This page starts no session, except a draft.</p>
             </section>
           </div>
-          {views.map(({ id, View }) => <View key={id} />)}
+          {views.filter((each) => each.order >= sessionsOrder).map(({ id, View }) => <View key={id} />)}
   </div>;
 }

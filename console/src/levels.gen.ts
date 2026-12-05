@@ -148,6 +148,14 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/molecules/ai/Manifest.tsx",
+   "names": [
+    "Label",
+    "ManifestView",
+    "ConfirmRoute"
+   ]
+  },
+  {
    "file": "src/console/molecules/ai/Written.tsx",
    "names": [
     "CopyText",
@@ -534,6 +542,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "file": "src/console/organisms/ai/DelegateView.tsx",
    "names": [
     "DelegateView"
+   ]
+  },
+  {
+   "file": "src/console/organisms/ai/DraftView.tsx",
+   "names": [
+    "DraftView"
    ]
   },
   {

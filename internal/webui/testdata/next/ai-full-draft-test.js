@@ -23,6 +23,8 @@
     return;
   }
   const post = (path, body) => fetch("/fixture/stream/" + path,{method:"POST",body});
+  // A picture for the checklist, taken only when AGENTFLOW_TEST_SCREENSHOTS names a folder: dark, 1440 wide, one region.
+  const picture = (name, clip) => fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
   const drafted = async route => (await (await fetch("/fixture/draft/requests")).json()).filter(item => !route || item.route === route);
   const answer = (route, status, body) => fetch("/fixture/draft/answer?route=" + route + "&status=" + status,{method:"POST",body:JSON.stringify(body)});
   const others = async () => (await fetch("/fixture/ai/requests")).json();
@@ -228,6 +230,7 @@
     await answer("confirm",202,{});
     byID("ai-draft-prepare").click();
     await until(armed,"Send did not become ready again");
+    await picture("ai-draft-confirm","#ai-draft-confirm");
     // The button moves: it waits again, and once it has stood still a click answers at the first try.
     byID("ai-draft-confirm-lead").style.paddingBottom = "40px";
     await until(() => send.getAttribute("aria-disabled") === "true","a button that moved does not wait again");
@@ -280,6 +283,7 @@
     const cards = [...body().querySelectorAll(".ai-draft-candidate")];
     check(cards.length === 3 && body().querySelector(".ai-draft-part-title").textContent === "3 candidates" && inert(),"the candidates are wrong");
     await until(() => said().includes("Commit message draft: ready to read, 3 candidates"),"the finished draft was not announced: " + said());
+    await picture("ai-draft-item","#ai-draft-results");
     const value = cards[0].querySelector(".ai-draft-value"), command = cards[0].querySelector(".ai-draft-command code");
     check(cards[0].querySelector("h5").textContent === "1. Commit message" && value.textContent === message && value.tabIndex === 0 && value.closest(".ai-said") && value.children.length === 0
       && cards[0].querySelector(".ai-said-label").textContent.startsWith("Written by the model.") && cards[0].querySelector(".ai-draft-warnings").textContent.includes("has a link"),"the model's words are not shown as its own text: " + cards[0].textContent.slice(0,300));

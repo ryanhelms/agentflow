@@ -12,12 +12,15 @@ import { useObserved } from '../../molecules/useObserved';
 import { plural } from '../../text/untrusted';
 import { CompareView, type CompareLinks } from '../../organisms/ai/CompareView';
 import { DelegateView } from '../../organisms/ai/DelegateView';
+import { DraftView, type DraftLinks } from '../../organisms/ai/DraftView';
 import { HistoryView } from '../../organisms/ai/HistoryView';
 import { ReportView, type ReportLinks } from '../../organisms/ai/ReportView';
 import { UsageView } from '../../organisms/ai/UsageView';
 import { CompareController } from './compare';
 import { DelegateController } from './delegate';
 import { cancelForm } from './delegate-model';
+import { DraftController } from './draft';
+import { onWindows } from './draft-model';
 import { HistoryController, UsageController } from './history';
 import { ReportController } from './report';
 
@@ -43,8 +46,18 @@ const jumpTo = (title: string, section: string) => () => {
   document.getElementById(section)?.scrollIntoView({ block: 'start' });
 };
 
-/** What the views ask of the page and of its views that are not components yet. */
-export interface PageLinks extends ReportLinks, CompareLinks {}
+/** What the views ask of the page and of its view that is not a component yet. */
+export interface PageLinks extends CompareLinks, DraftLinks {}
+/** What the views ask of each other. */
+export interface ViewLinks extends PageLinks, ReportLinks {}
+
+/** The page's own view of the sessions stands here among the views: a view with a lower order is drawn above it. */
+export const sessionsOrder = 200;
+
+function DraftPanel() {
+  const ai = usePart<AiApi>('ai');
+  return <DraftView controller={ai.drafts} links={ai.links} />;
+}
 
 function DelegatePanel() {
   return <DelegateView controller={usePart<AiApi>('ai').delegations} />;
@@ -115,12 +128,28 @@ function setup(ctx: PartContext) {
   const usage = new UsageController();
   // The views that are still drawn by the page itself answer these; the page sets them when it opens.
   const target: { current: PageLinks | null } = { current: null };
-  const links: PageLinks = {
+  const field = (id: string): string => {
+    const input = document.getElementById(id);
+    return input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement ? input.value : '';
+  };
+  // Where a control is on the page. Send answers only where it has stood still.
+  const place = (id: string): string => {
+    const node = document.getElementById(id);
+    if (!node || node.hidden) return '';
+    const box = node.getBoundingClientRect();
+    return [Math.round(box.top + scrollY), Math.round(box.left + scrollX), Math.round(box.width)].join(':');
+  };
+  const drafts = new DraftController({
+    focus, holds, reveal, announce, visible, idle: () => document.activeElement === document.body,
+    request: (path, body) => host.request(path, body), cancel: send, value: field, place, windows: onWindows(navigator),
+  });
+  const links: ViewLinks = {
     showSession: (id) => target.current?.showSession(id),
-    showDraft: (key) => target.current?.showDraft(key),
-    windows: () => target.current?.windows() ?? false,
+    showDraft: (key) => { drafts.select(key, true); reveal('ai-draft-item'); },
+    windows: () => drafts.windows,
     settingsRoute: (group) => target.current?.settingsRoute(group) ?? '#settings?group=' + encodeURIComponent(group),
   };
+  port.contribute(aiViewSeam, 'drafts', { id: 'drafts', order: 100, View: DraftPanel });
   port.contribute(aiViewSeam, 'delegations', { id: 'delegations', order: 500, View: DelegatePanel, Jump: DelegateJump });
   port.contribute(aiViewSeam, 'compares', { id: 'compares', order: 600, View: ComparePanel, Jump: CompareJump });
   port.contribute(aiViewSeam, 'reports', { id: 'reports', order: 700, View: ReportPanel, Jump: ReportJump });
@@ -129,18 +158,23 @@ function setup(ctx: PartContext) {
   return {
     /** The stream's state: a view that follows running work says when it may have moved on. */
     status(next: { state: string }): void {
+      drafts.quiet(() => { drafts.status(next); });
       delegations.quiet(() => { delegations.status(next); });
       compares.quiet(() => { compares.status(next); });
     },
     /** The page came into view or left it. */
-    tick(): void { delegations.quiet(() => { delegations.tick(); }); },
-    ...commands, history, usage, reports, compares, delegations, links,
+    tick(): void {
+      drafts.quiet(() => { drafts.tick(); });
+      delegations.quiet(() => { delegations.tick(); });
+    },
+    ...commands, history, usage, reports, compares, delegations, drafts, links,
     /** The views of the page, in order. */
     views: (): AiView[] => port.contributions(aiViewSeam).map((c) => c.item).sort((a, b) => a.order - b.order),
-    /** The page says how its own views open a session and a draft. */
+    /** The page says how its own view opens a session, and where the settings are. */
     connect(next: PageLinks | null): void { target.current = next; },
     /** Show the ai state of the stream. React starts this, so the views draw with its next pass. */
     show(raw: unknown, flash = false): void {
+      drafts.quiet(() => { drafts.show(raw, flash); });
       delegations.quiet(() => { delegations.show(raw, flash); });
       compares.quiet(() => { compares.show(raw, flash); });
       reports.quiet(() => { reports.show(raw); });

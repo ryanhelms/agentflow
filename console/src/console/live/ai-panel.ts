@@ -1,7 +1,5 @@
 // @ts-nocheck
 import { scope } from "./ai-scope";
-import "./ai-draft";
-import "./ai-report";
 import { text, list, record, count, time, pick, words, plural, number, unsafe, unsafeAll, unsafeInBlock, unsafeBlock, shown, block, whole, wholeBlock, exact, bytes, parts, markName, codeName, marksIn, foreign, quoted, program } from "../text/untrusted";
 import { sessionForm, askForm, fingerprintForm, plainCode, currencyForm, sessionStates, itemKinds, askKinds, toolKinds, toolStates, planStates, optionKinds, armAfter, retryCancelAfter, maxDiffRows, confirmWithin, maxSessions, maxItems, maxTools, maxTerminals, maxAsks, maxPaths, maxFiles, maxPreview, usageState, countersState, askState, sessionState, aiState, endings, stateView, cancellable, ownTool, toolSays, askHeading, askEffect, reasonText, optionNames, blockedText, toolNames, toolStatus, planStatus, raisedNote, itemLabels, sameDay, clock, remaining, lineDiff } from "../screens/ai/model";
 // Line-for-line port of the classic AI sessions controller; see docs/design/ui/ai-panel.md.
@@ -1222,10 +1220,9 @@ import { sessionForm, askForm, fingerprintForm, plainCode, currencyForm, session
         find("ai-session-title").focus({preventScroll: true});
         find("ai-session").scrollIntoView({block: "nearest"});
       }};
-    const drafts = scope.AgentflowAIDraft.createDraft({...options, kit});
     return {
-      show, status, tick, select, drafts, showSession: kit.showSession,
-      stop() { drafts.stop(); clearInterval(ticker); clearTimeout(armTimer); if (watching) cancelAnimationFrame(watching); window.removeEventListener("resize", onResize); },
+      show, status, tick, select, showSession: kit.showSession,
+      stop() { clearInterval(ticker); clearTimeout(armTimer); if (watching) cancelAnimationFrame(watching); window.removeEventListener("resize", onResize); },
       get state() { return current; },
       get selected() { return selected; }
     };
