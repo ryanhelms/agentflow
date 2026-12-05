@@ -5,9 +5,10 @@
  * by registering it.
  */
 import type { ComponentType } from 'react';
-import { command, definePart, seam, t, usePart, type PartContext } from '../../../sdk/core';
+import { command, definePart, seam, t, usePart, useSdkVersion, type PartContext } from '../../../sdk/core';
 import type { HostApi } from '../../host';
 import { announce } from '../../live/announce';
+import { OwnToolBody, ResolvedBody, type AskBodyProps } from '../../molecules/ai/AskBody';
 import { useObserved } from '../../molecules/useObserved';
 import { plural } from '../../text/untrusted';
 import { CompareView, type CompareLinks } from '../../organisms/ai/CompareView';
@@ -15,6 +16,7 @@ import { DelegateView } from '../../organisms/ai/DelegateView';
 import { DraftView, type DraftLinks } from '../../organisms/ai/DraftView';
 import { HistoryView } from '../../organisms/ai/HistoryView';
 import { ReportView, type ReportLinks } from '../../organisms/ai/ReportView';
+import { SessionsView } from '../../organisms/ai/SessionsView';
 import { UsageView } from '../../organisms/ai/UsageView';
 import { CompareController } from './compare';
 import { DelegateController } from './delegate';
@@ -23,6 +25,7 @@ import { DraftController } from './draft';
 import { onWindows } from './draft-model';
 import { HistoryController, UsageController } from './history';
 import { ReportController } from './report';
+import { SessionsController, type Decision, type StreamFacts } from './sessions';
 
 /** One view of the AI sessions page. */
 export interface AiView {
@@ -39,6 +42,18 @@ export const aiViewSeam = seam<AiView>('console.ai.view', {
   fields: { id: t.string, order: t.number }, example: { id: 'reviews', order: 900 },
 });
 
+/** What a permission card says about a request of one kind. */
+export interface AskKindBody {
+  /** The kind of request, as the ai state names it: "permission", "fs_read", "fs_write", "terminal". */
+  kind: string;
+  Body: ComponentType<AskBodyProps>;
+}
+
+export const aiAskSeam = seam<AskKindBody>('console.ai.ask', {
+  title: 'Permission card kind', seam: 'contribution', desc: 'Say what a permission card shows for one kind of request. The card keeps its heading, its clock and its two buttons. The last body registered for a kind is the one drawn.',
+  fields: { kind: t.string }, example: { kind: 'terminal' },
+});
+
 const focus = (id: string): void => document.getElementById(id)?.focus({ preventScroll: true });
 const holds = (id: string): boolean => Boolean(document.getElementById(id)?.contains(document.activeElement));
 const jumpTo = (title: string, section: string) => () => {
@@ -46,13 +61,17 @@ const jumpTo = (title: string, section: string) => () => {
   document.getElementById(section)?.scrollIntoView({ block: 'start' });
 };
 
-/** What the views ask of the page and of its view that is not a component yet. */
-export interface PageLinks extends CompareLinks, DraftLinks {}
+/** What the views ask of the page. */
+export interface PageLinks { settingsRoute(group: string): string }
 /** What the views ask of each other. */
-export interface ViewLinks extends PageLinks, ReportLinks {}
+export interface ViewLinks extends CompareLinks, DraftLinks, ReportLinks {}
 
-/** The page's own view of the sessions stands here among the views: a view with a lower order is drawn above it. */
-export const sessionsOrder = 200;
+function SessionsPanel() {
+  const ai = usePart<AiApi>('ai');
+  // The card bodies come from the console.ai.ask seam: the view draws again when one is added or taken away.
+  useSdkVersion();
+  return <SessionsView controller={ai.sessions} bodyOf={ai.askBody} />;
+}
 
 function DraftPanel() {
   const ai = usePart<AiApi>('ai');
@@ -111,6 +130,12 @@ function setup(ctx: PartContext) {
   const { port } = ctx;
   const host = ctx.use<HostApi>('daemon');
   const commands = ctx.commands({
+    respond: command<{ session: string; ask: string; decision: Decision; fingerprint: string }, void>({
+      title: 'Answer a request',
+      desc: 'Allow once or reject what a session asks. It answers with no data: the answered request leaves the event stream.',
+      fields: { session: t.string, ask: t.string, decision: t.string, fingerprint: t.string },
+      async run(answer) { await host.request('api/ai/respond', answer); },
+    }),
     cancel: command<{ session: string }, void>({
       title: 'Cancel a session or a compare',
       desc: 'Ask a running session, or every run of a compare, to stop. It answers with no data: what stopped arrives over the event stream.',
@@ -126,7 +151,8 @@ function setup(ctx: PartContext) {
   const compares = new CompareController({ focus, holds, reveal, announce, visible, send });
   const delegations = new DelegateController({ focus, holds, reveal, announce, visible, send });
   const usage = new UsageController();
-  // The views that are still drawn by the page itself answer these; the page sets them when it opens.
+  const sessions = new SessionsController({ focus, holds, reveal, announce, visible, respond: async (answer) => { await commands.respond(answer); }, cancel: send });
+  // The page says where the settings are when it opens.
   const target: { current: PageLinks | null } = { current: null };
   const field = (id: string): string => {
     const input = document.getElementById(id);
@@ -144,12 +170,16 @@ function setup(ctx: PartContext) {
     request: (path, body) => host.request(path, body), cancel: send, value: field, place, windows: onWindows(navigator),
   });
   const links: ViewLinks = {
-    showSession: (id) => target.current?.showSession(id),
+    showSession: (id) => sessions.open(id),
     showDraft: (key) => { drafts.select(key, true); reveal('ai-draft-item'); },
     windows: () => drafts.windows,
     settingsRoute: (group) => target.current?.settingsRoute(group) ?? '#settings?group=' + encodeURIComponent(group),
   };
   port.contribute(aiViewSeam, 'drafts', { id: 'drafts', order: 100, View: DraftPanel });
+  port.contribute(aiViewSeam, 'sessions', { id: 'sessions', order: 200, View: SessionsPanel });
+  // A request Agentflow performs itself shows what Agentflow resolved; one about the harness's own tool shows only what the agent says.
+  for (const kind of ['fs_read', 'fs_write', 'terminal']) port.contribute(aiAskSeam, kind, { kind, Body: ResolvedBody });
+  port.contribute(aiAskSeam, 'permission', { kind: 'permission', Body: OwnToolBody });
   port.contribute(aiViewSeam, 'delegations', { id: 'delegations', order: 500, View: DelegatePanel, Jump: DelegateJump });
   port.contribute(aiViewSeam, 'compares', { id: 'compares', order: 600, View: ComparePanel, Jump: CompareJump });
   port.contribute(aiViewSeam, 'reports', { id: 'reports', order: 700, View: ReportPanel, Jump: ReportJump });
@@ -157,23 +187,28 @@ function setup(ctx: PartContext) {
   port.contribute(aiViewSeam, 'usage', { id: 'usage', order: 900, View: UsagePanel, Jump: UsageJump });
   return {
     /** The stream's state: a view that follows running work says when it may have moved on. */
-    status(next: { state: string }): void {
+    status(next: StreamFacts): void {
+      sessions.quiet(() => { sessions.status(next); });
       drafts.quiet(() => { drafts.status(next); });
       delegations.quiet(() => { delegations.status(next); });
       compares.quiet(() => { compares.status(next); });
     },
     /** The page came into view or left it. */
     tick(): void {
+      sessions.quiet(() => { sessions.tick(); });
       drafts.quiet(() => { drafts.tick(); });
       delegations.quiet(() => { delegations.tick(); });
     },
-    ...commands, history, usage, reports, compares, delegations, drafts, links,
+    ...commands, history, usage, reports, compares, delegations, drafts, sessions, links,
+    /** The body of a permission card for a kind of request. A kind nobody registered is shown as a request Agentflow resolved. */
+    askBody: (kind: string): ComponentType<AskBodyProps> => port.contributions(aiAskSeam).map((c) => c.item).filter((each) => each.kind === kind).pop()?.Body ?? ResolvedBody,
     /** The views of the page, in order. */
     views: (): AiView[] => port.contributions(aiViewSeam).map((c) => c.item).sort((a, b) => a.order - b.order),
-    /** The page says how its own view opens a session, and where the settings are. */
+    /** The page says where the settings are. */
     connect(next: PageLinks | null): void { target.current = next; },
     /** Show the ai state of the stream. React starts this, so the views draw with its next pass. */
     show(raw: unknown, flash = false): void {
+      sessions.quiet(() => { sessions.show(raw, flash); });
       drafts.quiet(() => { drafts.show(raw, flash); });
       delegations.quiet(() => { delegations.show(raw, flash); });
       compares.quiet(() => { compares.show(raw, flash); });
@@ -192,6 +227,6 @@ export const aiPart = definePart<AiApi>({
   version: '0.1.0',
   desc: 'The views of the AI sessions page, each registered through the console.ai.view seam.',
   requires: ['daemon'],
-  seams: [aiViewSeam],
+  seams: [aiViewSeam, aiAskSeam],
   setup,
 });

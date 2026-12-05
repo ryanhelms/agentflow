@@ -142,6 +142,13 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/molecules/ai/AskBody.tsx",
+   "names": [
+    "OwnToolBody",
+    "ResolvedBody"
+   ]
+  },
+  {
    "file": "src/console/molecules/ai/Canceller.tsx",
    "names": [
     "Canceller"
@@ -182,6 +189,7 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
     "PromptBox",
     "Lazy",
     "DiffBody",
+    "TerminalLines",
     "StreamBlockBody"
    ]
   },
@@ -560,6 +568,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "file": "src/console/organisms/ai/ReportView.tsx",
    "names": [
     "ReportView"
+   ]
+  },
+  {
+   "file": "src/console/organisms/ai/SessionsView.tsx",
+   "names": [
+    "SessionsView"
    ]
   },
   {

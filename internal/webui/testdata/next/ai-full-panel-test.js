@@ -77,6 +77,13 @@
   const said = () => byID("live-announcer").textContent;
   const label = () => byID("stream-label").textContent;
   const visible = node => getComputedStyle(node).display !== "none";
+  // A picture is taken only when the run asks for pictures. Taking one changes the window for a moment, which moves
+  // the buttons, so they wait again. settle: wait after a picture that was taken until the buttons work again.
+  const picture = async (name, clip, settle = false) => {
+    const began = performance.now();
+    await fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
+    if (settle && performance.now() - began > 350) await pause(1400);
+  };
 
 
   let result = "passed";
@@ -184,6 +191,8 @@
     await post("emit",snapshot(2,[entry(state([],{running:0,history:[keptEntry(7),keptEntry(8)]}))]));
     await until(() => !byID("ai-body").hidden,"the empty state did not show");
     check(byID("ai-layout").hidden && !byID("ai-start-lead").hidden && byID("ai-summary").hidden && page.querySelector(".ai-start .ai-command code").textContent === 'agentflow ai run --harness HARNESS "PROMPT"',"the empty state does not show the command to start a session");
+    await picture("ai-start",".ai-start");
+    await picture("ai-jumps",".ai-delegate-jumps");
     check(!said() && !page.querySelector(".live-changed"),"the first state was highlighted or announced");
     // Nothing on the page starts a session or sends a request. Its only form, inputs and selects are the History filters:
     // the form has nowhere to send to, no field has a name, no control submits, and no button says that it starts, runs,
@@ -218,7 +227,9 @@
     await until(() => said().startsWith("Claude Agent asks for your permission: write a file. ") && said().endsWith("and 3 more changes."),"new sessions and requests are not announced: " + said());
     check(byID("ai-note").hidden && !byID("ai-layout").hidden && byID("ai-start-lead").hidden,"the sessions do not replace the empty state");
     check(byID("ai-summary").textContent === "3 sessions · 1 running · 3 requests wait for your answer. You are running 1 of at most 2 sessions on this computer.","the summary is wrong: " + byID("ai-summary").textContent);
-    // The React rail does not yet display the classic waiting-request badge.
+    // The rail counts the waiting requests, and says the count in words.
+    const railEntry = byID("rail").querySelector("button[data-view=ai]");
+    check(byID("ai-nav-count").textContent === "3" && !byID("ai-nav-count").hidden && railEntry.getAttribute("aria-label") === "AI sessions, 3 requests wait for your answer","the rail does not count the waiting requests: " + railEntry.getAttribute("aria-label"));
 
     // The list: harness, state with its code, who started it, when, branch and worktree.
     const first = row(1);
@@ -290,6 +301,12 @@
     await pause(100);
     check((await sent()).length === 0 && said().includes("just appeared or moved"),"a click on a card that just appeared was sent");
     await until(() => armed(write) && armed(run),"the buttons never start to work");
+    await picture("ai-sessions-list","#ai-session-list");
+    await picture("ai-rail-count","#rail button[data-view=ai]");
+    await picture("ai-ask-write","#ai-ask-list > li:nth-child(1)");
+    await picture("ai-ask-own-tool","#ai-ask-list > li:nth-child(3)");
+    await picture("ai-session-plan","#ai-plan");
+    await picture("ai-session-totals","#ai-totals",true);
 
     // The stream: pieces of a message are one text, a thought is closed, one card per tool call.
     const blocks = streamItems();
@@ -320,6 +337,8 @@
     check(format.querySelector(".ai-output").textContent === "formatted\n<b>x</b>\n","terminal output is not plain text");
     // A command no tool call shows has its own list.
     check(!byID("ai-commands").hidden && byID("ai-command-list").children.length === 1 && byID("ai-command-list").textContent.includes("git status") && byID("ai-command-list").textContent.includes("Still running"),"a command without a tool call is not listed");
+    await picture("ai-session-stream","#ai-stream");
+    await picture("ai-session-commands","#ai-commands",true);
 
     // A live update changes the stream in place: old blocks stay, the tool card keeps what was opened.
     const more = [...running().items,item(11,"message","Next "),item(12,"message","text.")];
@@ -354,6 +373,7 @@
     await post("emit",delta(27,"ai.session.output",[entry(state([running({items:long.slice(-200),tool_calls:[]}),finished,failed]))]));
     await until(() => !byID("ai-latest").hidden,"new output below is not offered");
     check(box.scrollTop === 0 && byID("ai-latest").textContent === "Show the latest (1 new update)","the stream moved under the reader: " + byID("ai-latest").textContent);
+    await picture("ai-stream-latest","#ai-latest",true);
     byID("ai-latest").click();
     check(box.scrollHeight - box.scrollTop - box.clientHeight < 24 && byID("ai-latest").hidden && document.activeElement === box,"Show the latest did not go to the end");
 
@@ -368,6 +388,7 @@
     button(write,"reject").click();
     await pause(100);
     check((await sent()).length === 1,"a second answer was sent for the same request");
+    await picture("ai-ask-sent","#ai-ask-list > li:nth-child(1)");
 
     // Anything that moves a button makes it wait again: here, something new above the session.
     const offlineSlot = page.querySelector(".ai-note-slot");
@@ -447,6 +468,8 @@
     await post("emit",delta(301,"ai.session.asked",[entry(state([running({asks:[full,linkedRead,linkedTool,noValues,noProgram]}),finished,failed]))]));
     await until(() => cards().length === 5 && cards()[0].querySelector(".ai-env"),"the requests with variables and links did not show");
     const [fullCard, readLink, toolLink, blind1, blind2] = cards();
+    await picture("ai-ask-command","#ai-ask-list > li:nth-child(1)");
+    await picture("ai-ask-link","#ai-ask-list > li:nth-child(2)");
     const termNames = card => [...card.querySelectorAll(".ai-ask-resolved .ai-ask-facts > div > dt")].map(node => node.textContent);
     const fact = (card, name) => [...card.querySelectorAll(".ai-ask-facts > div")].find(node => node.firstElementChild.textContent === name)?.lastElementChild;
     check(buttons(fullCard).map(node => node.textContent).join() === "Reject,Allow once" && !fullCard.querySelector(".ai-ask-fixed") && termNames(fullCard).join() === "Command,Program it starts,Files,Runs in,Sets variables,Worktree,Why it asks"
@@ -505,6 +528,7 @@
     // Cancel asks once more; focus lands on the choice that changes nothing.
     byID("ai-cancel-open").click();
     check(!byID("ai-cancel-confirm").hidden && byID("ai-cancel-open").hidden && document.activeElement === byID("ai-cancel-no") && (await sent("cancel")).length === 0,"Cancel did not ask first, or sent at once");
+    await picture("ai-cancel-question","#ai-cancel");
     byID("ai-cancel-no").click();
     check(byID("ai-cancel-confirm").hidden && !byID("ai-cancel-open").hidden && document.activeElement === byID("ai-cancel-open") && (await sent("cancel")).length === 0,"Keep it running did not close the question");
     byID("ai-cancel-open").click();
@@ -523,6 +547,7 @@
     await until(() => said().includes("Session Claude Agent: cancelled"),"the end of the session was not announced: " + said());
     check(cards().length === 0 && byID("ai-asks").hidden && byID("ai-cancel").hidden && !byID("ai-changed").hidden && byID("ai-changed-list").textContent === "internal/greet.go" && byID("ai-changed-count").textContent === "1 file"
       && row(1).getAttribute("aria-current") === "true" && said().includes("Session Claude Agent: cancelled"),"the ended session is wrong: " + said());
+    await picture("ai-session-ended","#ai-changed");
     check((await sent()).every(item => item.route === "respond" || item.route === "cancel") && (await sent()).length === 4,"the page sent another request");
 
     // Choosing another session shows it, and a later update keeps the reader's choice.
@@ -557,7 +582,7 @@
     await post("emit",snapshot(40,[entry(state([again,finished]))]));
     await until(() => label() === "Live","the stream did not come back");
     await post("emit",delta(41,"ai.session.asked",[entry(state([running({asks:[runAsk,{...writeAsk,id:aid(9),fingerprint:print("f")}]}),finished]))]));
-    // The React rail does not yet display the classic waiting-request badge.
+    await until(() => byID("ai-nav-count").textContent === "2" && !byID("ai-nav-count").hidden && railEntry.getAttribute("aria-label") === "AI sessions, 2 requests wait for your answer","the rail does not count a request that arrived on another page: " + railEntry.getAttribute("aria-label"));
     await until(() => said().includes("Answer it on the AI sessions page"),"a request was not announced on another page: " + said());
     check(!byID("page-ai").querySelector("img, script, iframe, a[href^=\"javascript:\"]"), "untrusted AI text became markup");
     check(refused.length === 0, "the console policy refused: " + refused.join("; "));

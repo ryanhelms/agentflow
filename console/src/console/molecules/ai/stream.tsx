@@ -6,7 +6,7 @@
 import { createElement, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { block, quoted, shown } from '../../text/untrusted';
-import { itemLabels, lineDiff, toolNames, toolStatus, type ToolDiff } from '../../screens/ai/model';
+import { itemLabels, lineDiff, toolNames, toolStatus, type Terminal, type ToolDiff } from '../../screens/ai/model';
 import { promptBy, type PromptAuthor, type StreamBlock } from '../../screens/ai/stream';
 import { Marked, StateTag } from './parts';
 
@@ -53,11 +53,22 @@ export function DiffBody({ diff }: { diff: ToolDiff }) {
       <Scroller what={'Changes to ' + diff.path} className="ai-diff">
         {lineDiff(block(diff.before, 70000), block(diff.after, 70000)).map((row, index) => (
           <span key={index} className="ai-diff-row" data-op={row.op === '+' ? 'add' : row.op === '-' ? 'remove' : row.op === '…' ? 'skip' : 'same'}>
-            <span className="ai-diff-op">{row.op === ' ' ? ' ' : row.op}</span><span>{row.text === '' ? ' ' : row.text}</span>
+            <span className="ai-diff-op">{row.op === ' ' ? '\u00a0' : row.op}</span><span>{row.text === '' ? '\u00a0' : row.text}</span>
           </span>
         ))}
       </Scroller>
       {diff.cut ? <p className="muted">This change is longer than Agentflow keeps. The rest is not shown.</p> : null}
+    </>
+  );
+}
+
+/** A command Agentflow started for the agent: its line, how it ended, and its output when it is opened. */
+export function TerminalLines({ terminal, name }: { terminal: Terminal; name: string }) {
+  const result = terminal.signal ? 'Stopped by signal ' + terminal.signal : terminal.exit === null ? 'Still running' : terminal.exit === 0 ? 'Exit code 0' : 'Failed with exit code ' + terminal.exit;
+  return (
+    <>
+      <p className="ai-term-line"><Exactly value={terminal.line} />{' '}<span className="muted">{result + (terminal.cwd ? ' · in ' + terminal.cwd : '')}</span></p>
+      {terminal.output ? <Lazy name={name} summary="Output">{() => <Scroller what={'Output of ' + shown(terminal.line, 120)} className="ai-output">{block(terminal.output, 70000)}</Scroller>}</Lazy> : null}
     </>
   );
 }
@@ -69,7 +80,7 @@ export function blockTone(entry: StreamBlock): string | undefined {
 }
 
 /** One block of a stream. What the reader opened in it stays open across an update. */
-export function StreamBlockBody({ entry }: { entry: StreamBlock }) {
+export function StreamBlockBody({ entry, reader = false }: { entry: StreamBlock; /** The reader is the one the harness would have asked. */ reader?: boolean }) {
   if (entry.kind === 'message') return <AgentData label="The agent wrote"><p className="ai-message">{block(entry.text, 300000)}</p></AgentData>;
   if (entry.kind === 'thought') {
     return <details className="ai-more" data-key="thought"><summary>Thought</summary><AgentData label="The agent's thought"><p className="ai-message ai-thought">{block(entry.text, 300000)}</p></AgentData></details>;
@@ -84,14 +95,9 @@ export function StreamBlockBody({ entry }: { entry: StreamBlock }) {
         </div>
         {/* The agent's own line, with an emoji written out. */}
         {call.title ? <AgentData tag="p" label="The agent's description:" className="ai-agent-line">{quoted(call.title, 300)}</AgentData> : null}
-        {call.unasked ? <p className="ai-warn">The harness did this with its own tools, and Agentflow's checks would not have allowed it without asking. Agentflow could not stop it. Review the changes in the worktree.</p> : null}
+        {call.unasked ? <p className="ai-warn">The harness did this with its own tools, and Agentflow's checks {reader ? 'would not have allowed it without asking you.' : 'would not have allowed it without asking.'} Agentflow could not stop it. Review the changes in the worktree.</p> : null}
         {call.locations.length ? <ul className="ai-paths">{call.locations.map((path, index) => <li key={index}><code>{path}</code></li>)}</ul> : null}
-        {terminal ? (
-          <>
-            <p className="ai-term-line"><Exactly value={terminal.line} />{' '}<span className="muted">{(terminal.signal ? 'Stopped by signal ' + terminal.signal : terminal.exit === null ? 'Still running' : terminal.exit === 0 ? 'Exit code 0' : 'Failed with exit code ' + terminal.exit) + (terminal.cwd ? ' · in ' + terminal.cwd : '')}</span></p>
-            {terminal.output ? <Lazy name="output" summary="Output">{() => <Scroller what={'Output of ' + shown(terminal.line, 120)} className="ai-output">{block(terminal.output, 70000)}</Scroller>}</Lazy> : null}
-          </>
-        ) : null}
+        {terminal ? <TerminalLines terminal={terminal} name="output" /> : null}
         {call.diffs.map((diff, index) => <Lazy key={index} name={'diff' + index} summary={'Changes to ' + (diff.path || 'a file')}>{() => <DiffBody diff={diff} />}</Lazy>)}
       </>
     );

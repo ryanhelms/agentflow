@@ -50,6 +50,7 @@
 
   const page = byID("page-ai");
   const said = () => byID("live-announcer").textContent;
+  const picture = (name, clip) => fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
   const tag = () => byID("ai-session-state").textContent;
   const detail = () => byID("ai-session-detail").textContent;
   const facts = () => byID("ai-session-facts").textContent;
@@ -144,6 +145,8 @@
     const routedPrompt = turnBlocks()[2].querySelector("details");
     routedPrompt.querySelector("summary").click();
     await until(() => author(routedPrompt),"turn 3's prompt did not open");
+    await picture("ai-turns","#ai-items");
+    await picture("ai-turns-facts","#ai-session-facts");
     check(author(routedPrompt).dataset.author === "draft" && author(routedPrompt).querySelector(".ai-prompt-by").textContent.startsWith("Agentflow built this prompt for a draft.") && !author(routedPrompt).textContent.includes("You wrote"),"a routed draft's prompt reads as the person's own: " + author(routedPrompt).querySelector(".ai-prompt-by").textContent);
     check(author(turnBlocks()[1]).dataset.author !== "draft" && !author(turnBlocks()[1]).querySelector(".ai-prompt-by").textContent.includes("You wrote this prompt") && !author(turnBlocks()[1]).classList.contains("ai-agent-data"),"a follow-up turn's prompt claims an author the page does not know: " + author(turnBlocks()[1]).querySelector(".ai-prompt-by").textContent);
     check(byID("ai-prompt-body").querySelector(".ai-prompt-box").dataset.author === "person","the first prompt of a person's session is not the person's");

@@ -62,7 +62,7 @@ In use today:
 | Messaging Gateway, Facade | `host.ts` `request`, `resync`, `connect` | One door to the daemon: session, renewal, headers |
 | Message Translator, Canonical Data Model | `contracts/wire.gen.ts`, `contracts/states.ts`; `host.ts` wire event to bus event | Free JSON becomes one typed model that every screen shares |
 | Durable Subscriber | `events/stream.ts` cursor and `Last-Event-ID` | A reconnect resumes where the stream stopped |
-| Command, Command Message | `sdk/core/commands.ts` `command`, `bindCommands`; `screens/harnesses/part.ts` `probe`, `check`; `screens/ai/part.tsx` `cancel`; `screens/settings/part.tsx` `review`, `save`, `undo`, `discard`; `screens/settings/controller.ts` `DraftEdit` | One definition gives the handler, the catalog entry and a typed caller. A Settings edit is a command object too: the draft holds them, and the daemon applies them together on save |
+| Command, Command Message | `sdk/core/commands.ts` `command`, `bindCommands`; `screens/harnesses/part.ts` `probe`, `check`; `screens/ai/part.tsx` `cancel`, `respond`; `screens/settings/part.tsx` `review`, `save`, `undo`, `discard`; `screens/settings/controller.ts` `DraftEdit` | One definition gives the handler, the catalog entry and a typed caller. A Settings edit is a command object too: the draft holds them, and the daemon applies them together on save |
 | Request-Reply | `sdk/core/bus.ts` `request`, `handle` | A command returns its outcome to the caller |
 | Request-Reply with a Correlation Identifier | `screens/settings/controller.ts` `runPreview`, `loadCatalog`; `screens/ai/draft.ts` `prepare`, `send` | Each check of the draft carries a sequence number; an answer to an older draft is dropped. A request for an AI draft does the same: an answer that arrives after the reader closed the request is dropped |
 | State | `screens/ai/cancel.ts` `CancelFlow` (steps: none, confirm, sending, sent, late, failed) | One cancel request moves through fixed steps; the compare view and the delegated-sessions view use it |
@@ -72,24 +72,20 @@ In use today:
 | Adapter | `sdk/config/real.ts` | The flow editor reads repository files through the same interface as examples |
 | Composite | atomic levels in `console/src/**/{atoms,molecules,organisms,templates,pages}` | Larger components are made of smaller ones, with checked imports |
 | Mediator | `console/part.ts` diagram events to configuration | The diagram reports; the console part decides what it means |
-| Extension seam (contribution registry) | `sdk/core/catalog.ts` `contribute`; `console.screen`, `console.panel`, `console.overview.panel`, `console.settings.widget`, `console.ai.view`, diagram lens seams | Items are added by registering them; the rail and the page area draw the pages `console.screen` holds, the Overview draws the panels its seam holds, in their order, and Settings draws a field with the control its seam holds for the field's kind |
+| Extension seam (contribution registry) | `sdk/core/catalog.ts` `contribute`; `console.screen`, `console.panel`, `console.overview.panel`, `console.settings.widget`, `console.ai.view`, `console.ai.ask`, diagram lens seams | Items are added by registering them; the rail and the page area draw the pages `console.screen` holds, the Overview draws the panels its seam holds, in their order, Settings draws a field with the control its seam holds for the field's kind, and a permission card of an AI session draws the body its seam holds for the kind of request |
 | Idempotent Receiver | `navigation/tabs.ts` `once`, `receive` | A snapshot may repeat a navigation; the tab acts on each navigation ID once |
 | Chain of Responsibility | `navigation/guard.ts` `addNavigationGuard`, `navigationBlock` | Each registered guard may refuse a navigation; the first reason is reported. Settings registers its own |
+| Strategy | `screens/ai/part.tsx` `aiAskSeam`, `askBody`; `molecules/ai/AskBody.tsx` `ResolvedBody`, `OwnToolBody` | One body per kind of request, all with the same properties (`AskBodyProps`). The card asks for the body of its request's kind and keeps the heading, the clock and the two buttons itself |
+| Observer | `screens/observed.ts` `Observed`; `molecules/useObserved.ts`; `screens/ai/sessions.ts` `SessionsController` and the other controllers in `screens/ai/` | A controller without DOM holds what a view shows and counts its changes; the component draws again on each one |
 | Strategy and Factory Method | `screens/settings/part.tsx` `widgetFor`, `BUILT_IN`; `molecules/settings/controls.tsx`, `TableControl.tsx` | One control per widget kind, all with the same properties (`WidgetProps`). The page asks for the control of a field and never names a kind; a table cell is made the same way |
 | Observer with a Presentation Model | `screens/settings/controller.ts` `subscribe`, `render`; `screens/settings/view.ts`; `organisms/settings/use.tsx` `useController` | The controller holds the draft and tells the page when it changed; pure functions turn it into what each part of the page says |
 | Mediator | `screens/settings/controller.ts` `attach`, `jump` | A row says how to focus its control; the switch panel asks for a setting by key and does not know its row |
 | Strategy by table | `screens/overview/timeline-model.ts` `STATE_VIEWS`, `LINK_NAMES`; `panels-model.ts` `CI_LABELS`; `screens/plugins/model.ts` `STATE_VIEWS`, `DETAILS`, `TIER_VIEWS`; `screens/harnesses/model.ts` `KIND_VIEWS`, `STATE_NAMES` | One entry per operation state, link kind and check result says how it is drawn; no `switch` in a component |
 | Command Message between parts | `screens/overview/part.tsx` `showApproval` | The timeline asks for an approval to be shown; the Approvals panel answers, and neither imports the other |
 
-Added by the conversion, each named in this table only when its code lands:
-
-| Step | Pattern it brings |
-| --- | --- |
-| AI sessions | State for the session and turn lifecycle; Strategy for permission-card kinds |
-
 ## Order of work
 
 Contracts and decoders, then Overview panels, Plugins, Harnesses, tab navigation, Settings
-and AI sessions. Each ported controller in `console/src/console/live/` is deleted when its
-React replacement passes the same browser tests. The checklist's "How the screens are
+and AI sessions. Each ported controller in `console/src/console/live/` was deleted when its
+React replacement passed the same browser tests; none is left. The checklist's "How the screens are
 built" note says which screens are converted.

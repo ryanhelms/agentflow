@@ -59,6 +59,7 @@
   const state = sessions => ({sessions,running:1,max_running:2,drafts:[],features:[],delegations:[],compares:[]});
 
   const said = () => byID("live-announcer").textContent;
+  const picture = (name, clip) => fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
   const row = () => byID("ai-session-list").querySelector('.ai-row[data-session="' + ais(1) + '"]');
   const turns = () => [...byID("ai-items").querySelectorAll('.ai-item[data-kind="turn"]')];
   const own = node => node.closest('.ai-agent-data[data-author="agent"]');
@@ -125,6 +126,8 @@
     // A.1 and B.12: each turn names who asked for it, from the stored turn data. A transcript without it says nothing.
     const heads = turns().map(node => node.querySelector("h4").textContent + " | " + (node.querySelector(".ai-turn-by")?.textContent || "-"));
     check(heads.join("; ") === "Turn 1 started | Asked by you.; Turn 2 started | Asked by an agent.; Turn 3 started | Asked from this console.; Turn 4 started | -","the turns do not name who asked: " + heads.join("; "));
+    await picture("ai-whose-text","#ai-items");
+    await picture("ai-prompt","#ai-prompt");
     // The stored number wins over counting, which stops when older output is cut.
     await post("emit",delta(2,"ai.session.output",[entry(state([session({truncated:true,items:items.slice(4,7)})]))]));
     await until(() => turns().length === 2,"the cut stream did not show");

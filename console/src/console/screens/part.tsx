@@ -19,6 +19,8 @@ import { PipelinePage } from '../organisms/PipelinePage';
 import { PluginsPage } from '../organisms/PluginsPage';
 import { SdkPage } from '../organisms/SdkPage';
 import { SettingsPage } from '../organisms/SettingsPage';
+import { useObserved } from '../molecules/useObserved';
+import type { AiApi } from './ai/part';
 import { EXAMPLES, screenSeam, VIEWS, type BuiltInView, type RailAttention } from '../part';
 
 const DemoPlugins = () => <><PluginsPage /><InstalledPlugins /></>;
@@ -39,7 +41,14 @@ function usePipelineAttention(): RailAttention | null {
   const n = useStore(usePart<ConfigApi>('config').store, (s) => s.conflicts.length);
   return n ? { n } : null;
 }
-const ATTENTION: Readonly<Partial<Record<BuiltInView, () => RailAttention | null>>> = { plugins: usePluginsAttention, pipeline: usePipelineAttention };
+/** Requests of AI sessions that wait for the reader's answer. The count is also said in words. */
+function useAiAttention(): RailAttention {
+  const { sessions } = usePart<AiApi>('ai');
+  useObserved(sessions);
+  const n = sessions.waiting;
+  return { n, label: n ? `, ${n} ${n === 1 ? 'request waits' : 'requests wait'} for your answer` : '' };
+}
+const ATTENTION: Readonly<Partial<Record<BuiltInView, () => RailAttention | null>>> = { plugins: usePluginsAttention, pipeline: usePipelineAttention, ai: useAiAttention };
 
 function setup({ port }: PartContext) {
   VIEWS.forEach((view, index) => {
@@ -55,6 +64,6 @@ export const screensPart = definePart<ScreensApi>({
   title: 'Pages',
   version: '0.1.0',
   desc: 'The built-in pages of the console, each registered through the console.screen seam.',
-  requires: ['console'],
+  requires: ['console', 'ai'],
   setup,
 });

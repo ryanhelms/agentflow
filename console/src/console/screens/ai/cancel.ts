@@ -12,7 +12,7 @@ export interface CancelTarget { id: string; can: boolean }
 export type CancelStep = '' | 'confirm' | 'sending' | 'sent' | 'late' | 'failed';
 /** again: a first cancel was sent and stopped nothing. */
 export interface CancelState { id: string; step: CancelStep; message: string; again: boolean }
-export interface CancelWords { sending: string; sent: string }
+export interface CancelWords { sending: string; sent: string; /** Said when a sent cancel stopped nothing. */ late?: string }
 export interface CancelOptions {
   /** Send the cancel of this session or compare. It answers with no data. */
   send(id: string): Promise<void>;
@@ -49,8 +49,17 @@ export class CancelFlow extends Observed {
   }
   /** Keep the work running. */
   keep(): void {
-    this.mine = this.mine.again ? { id: this.mine.id, step: 'late', message: LATE, again: false } : NONE;
+    this.mine = this.mine.again ? { id: this.mine.id, step: 'late', message: this.words.late ?? LATE, again: false } : NONE;
     this.changed();
+  }
+  /** The reader looked away: the question closes, and a cancel that stopped nothing is still remembered. */
+  close(): void {
+    if (this.mine.step === 'confirm') this.mine = { id: this.mine.id, step: '', message: '', again: this.mine.again };
+  }
+  /** What was aimed at is gone: nothing is left to send again. */
+  forget(): void {
+    window.clearTimeout(this.timer);
+    this.mine = NONE;
   }
   /** Send the cancel. Only an ID of a known form is sent. */
   async confirm(): Promise<void> {
@@ -67,9 +76,11 @@ export class CancelFlow extends Observed {
       this.timer = window.setTimeout(() => {
         // aim() forgets a sent cancel when the reader opens another item; Cancel is then offered afresh there.
         if (this.mine !== sent) return;
-        this.mine = { id, step: 'late', message: LATE, again: false };
+        // What was aimed at stopped by itself, or cannot be cancelled any longer: nothing is offered again.
+        if (this.target.id !== id || !this.target.can) { this.mine = NONE; return; }
+        this.mine = { id, step: 'late', message: this.words.late ?? LATE, again: false };
         // The status line is a live region: it says this once. The announcer would say it again.
-        if (this.target.id === id && this.target.can) this.changed();
+        this.changed();
       }, this.options.retryAfter ?? 10000);
     } catch (error) {
       const why = error instanceof Error ? shown(error.message, 200) : '';

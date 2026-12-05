@@ -81,6 +81,25 @@
     check(place > nodes.indexOf(byID("ai-history")) && place < nodes.indexOf(byID("ai-history-usage")),"the registered view is not at the place its order names");
     removeView();
     await until(() => !page.textContent.includes("Reviews view from a plugin") && !jumps.textContent.includes("Reviews jump from a plugin") && byID("ai-history") && byID("ai-history-usage"),"a view taken out of the seam stays, or took another with it");
+
+    // A permission-card kind: registered in the console.ai.ask seam, a request of that kind is drawn with it, in the card that
+    // keeps its heading, its clock and its two buttons; gone when taken away.
+    const repo = "3f2a9c1b7d4e5f60";
+    const overview = {projection:"overview",repo,worktree:"first",state:{branch:"main",head:"1111111",oid:"1111111aaaaaaa1111111aaaaaaa1111111aaaa",detached:false,changed:0,staged:0,unstaged:0,untracked:0,operation:"",config:{valid:true,problems:[]}}};
+    const ask = {id:"ask_1111111111111111",kind:"terminal",title:"Run the tests",line:"go test ./...",cwd:"",program:"/usr/local/go/bin/go",env_names:[],env:[],reason:"terminal",can_allow:true,
+      expires_at:new Date(Date.now() + 280000).toISOString(),fingerprint:"a".repeat(64)};
+    const session = {id:"ais_" + "1".repeat(32),harness:"claude-acp",harness_name:"Claude Agent",worktree:"~/wt/one",state:"waiting",started_by:"person",created_at:new Date().toISOString(),prompt:"x",items:[],tool_calls:[],asks:[ask],counters:{}};
+    await fetch("/fixture/stream/emit",{method:"POST",body:"event: snapshot\nid: v1:" + repo + "=9\ndata: " + JSON.stringify({cursor:"v1:" + repo + "=9",states:[overview,{projection:"ai",repo,state:{sessions:[session],running:1,max_running:2}}]}) + "\n\n"});
+    await until(() => byID("ai-ask-list")?.children.length === 1,"the request did not show");
+    const card = byID("ai-ask-list").children[0], names = () => [...card.querySelectorAll(".ai-ask-actions button")].map(node => node.textContent).join();
+    check(card.querySelector(".ai-ask-resolved") && !card.textContent.includes("from a plugin"),"a command request is not drawn with the built-in body");
+    const removeAsk = sdk.port("ai").contribute("console.ai.ask","plugin-terminal",{kind:"terminal",Body:props => "Command card from a plugin: " + props.ask.line + " in " + props.worktree});
+    await until(() => card.textContent.includes("Command card from a plugin: go test ./... in ~/wt/one"),"a registered card body is not drawn for its kind");
+    check(byID("ai-ask-list").children[0] === card && !card.querySelector(".ai-ask-resolved") && card.querySelector(".ai-ask-title").textContent === "Run a command" && names() === "Reject,Allow once"
+      && card.querySelector('[data-part="time"]').textContent.startsWith("Answer within "),"the registered body replaced the card's heading, clock or buttons: " + card.textContent.slice(0,300));
+    removeAsk();
+    await until(() => card.querySelector(".ai-ask-resolved") && !card.textContent.includes("from a plugin"),"a card body taken out of the seam is still drawn");
+    check(card.isConnected && names() === "Reject,Allow once","taking the card body away changed the card");
   } catch (error) {
     result = error.stack || error.message;
   }
