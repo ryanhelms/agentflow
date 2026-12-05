@@ -12,6 +12,8 @@ import { BASE, BRANCH_ROLES, CONFLICTS, HISTORY, JOB_TEMPLATES, STRATS, TRANS, p
 import { cap, clone, dot, eq, fileFlag, fileOf, modelOf, setDeep, shq, type Model } from './model';
 import { presetOf, presetPatch } from './save';
 import type { Branch, Diag, DraftState, Extensions, FieldDef, Job, Outcome, ProviderDef, RevertSpec, Values } from './types';
+import { effectiveValues, realConfig, realValues, type RealConfig } from './real';
+import type { HostApi } from '../../console/host';
 
 /* ── contract: events ── */
 const TEXT = t.opt(t.doc(t.string, 'One line for people.'));
@@ -66,6 +68,43 @@ function setup(ctx: PartContext) {
   const model = (): Model => modelOf(store.get());
   let checks: Array<{ plug: string; item: SaveCheckItem }> = [];
   let lastSave: { saved: Values; history: DraftState['history'] } | null = null;
+  // The real host starts after this part. Attach when it becomes available.
+  let real: RealConfig | null = null;
+  let stopRealSync: (() => void) | null = null;
+  let stopHostSync: (() => void) | null = null;
+  const attachReal = () => {
+    if (real || !ctx.sdk.has('daemon')) return;
+    const host = ctx.sdk.use<HostApi>('daemon');
+    if (host.store.get().real) {
+      real = realConfig(host);
+      let lastDocuments: unknown, lastSettings: unknown, lastBranch = '';
+      const sync = () => {
+        const actual = real?.store.get();
+        if (!actual) return;
+        const branch = host.store.get().branch;
+        const settings = host.store.get().live.settings;
+        if (actual.documents === lastDocuments && branch === lastBranch && settings === lastSettings) return;
+        lastDocuments = actual.documents; lastBranch = branch; lastSettings = settings;
+        const V = realValues(actual.documents, branch), saved = realValues(actual.originals, branch);
+        const schemas = Object.fromEntries(Object.entries(actual.documents).map(([path, doc]) => [path, doc.schema]));
+        const effective = effectiveValues(host.store.get().loaded?.config?.core);
+        for (const role of host.store.get().loaded?.config?.providers?.roles || []) {
+          if (role.selected) effective[role.role.replace('.', '/') + '/provider'] = role.selected;
+        }
+        const rows = (settings as { values?: Array<{ id?: string; effective?: { set?: boolean; redacted?: boolean; json?: unknown } }> } | null)?.values;
+        if (Array.isArray(rows)) for (const row of rows) {
+          if (typeof row.id === 'string' && row.id.startsWith('personal:') && row.effective?.set && !row.effective.redacted) effective['@personal/' + row.id.slice(9).replace(/\./g, '/')] = row.effective.json;
+        }
+        store.set((current) => ({ ...current, V, saved, effective, schemas, real: true, conflicts: [], history: [] }));
+      };
+      stopRealSync = real.store.subscribe(sync);
+      stopHostSync = host.store.subscribe(sync);
+      sync();
+    }
+  };
+  ctx.onStop(ctx.sdk.subscribe(attachReal));
+  ctx.onStop(() => { stopRealSync?.(); stopHostSync?.(); real?.stop(); });
+  attachReal();
 
   /** Tell the person, when an interface is present. The config part also runs without one. */
   const notify = (n: Notice | string) => { if (ctx.has('ui')) port.request('ui.toast', typeof n === 'string' ? { text: n } : n); };
@@ -74,6 +113,21 @@ function setup(ctx: PartContext) {
   /* Memento: whole-draft snapshots, typing coalesced by key */
   function commit(next: Partial<DraftState>, o: { label: string; key?: string | null; path?: string | null; quiet?: boolean }): void {
     const cur = store.get();
+    if (real && next.V) {
+      const bridge = real;
+      const changed = [...new Set([...Object.keys(cur.V), ...Object.keys(next.V)])].filter((path) => !eq(cur.V[path], next.V?.[path]));
+      if (changed.length !== 1 || changed[0] === '@releases/branches' || changed[0] === '@pipeline/jobs') {
+        notify('This diagram action cannot be mapped to one repository field. Edit the file directly.'); return;
+      }
+      const path = changed[0], file = fileOf(path), keys = path.slice(file.pre.length).split('/');
+      const current = bridge.store.get();
+      if (current.busy || current.status !== 'ready' || !current.files.some((f) => f.path === file.path && f.editable)) {
+        notify('The repository file is not ready for editing.'); return;
+      }
+      const value = next.V[path];
+      void bridge.edit(file.path, keys, value).catch((error: unknown) => notify(error instanceof Error ? error.message : String(error)));
+      return;
+    }
     const now = Date.now(), top = cur.undo[cur.undo.length - 1];
     let undo = cur.undo, redo = cur.redo;
     if (o.key && top && top.key === o.key && now - (top.t || 0) < 1500) undo = [...cur.undo.slice(0, -1), { ...top, t: now }];
@@ -97,6 +151,7 @@ function setup(ctx: PartContext) {
   };
   /** After a branch edit: the strategy becomes Custom when the branches no longer match its preset. */
   const markCustom = () => {
+    if (real) return;
     const m = model();
     if (m.get('@releases/strategy') === 'custom') return;
     const sig = (l: Branch[]) => l.map((b) => b.name + ':' + b.role + ':' + b.pre).sort().join('|');
@@ -157,6 +212,11 @@ function setup(ctx: PartContext) {
       write: true, cli: 'agentflow setup providers --role ROLE --provider NAME', mcp: 'agentflow_setup_providers', fields: { role: t.string, to: t.string },
       line: (i) => `agentflow setup providers --role ${i.role.replace('/', '.')} --provider ${i.to}`,
       run({ role, to }) {
+        if (real) {
+          const bridge = real;
+          void bridge.switchProvider(role.replace('/', '.'), to).catch((error: unknown) => notify(error instanceof Error ? error.message : String(error)));
+          return true;
+        }
         const m = model(), V = store.get().V, from = m.prov(role);
         if (from === to) return false;
         const r = m.roleOf(role), nf = new Set((r.prov[to] || { f: [] }).f.map((f) => f.p));
@@ -301,6 +361,7 @@ function setup(ctx: PartContext) {
     undo: command<void, string | null>({
       title: 'Undo the last change', write: true, cli: 'agentflow config undo', mcp: 'agentflow_config_undo', line: () => 'agentflow config undo --draft',
       run() {
+        if (real) { void real.undo(); return null; }
         const cur = store.get(), u = cur.undo[cur.undo.length - 1];
         if (!u) return null;
         store.set({ ...cur, V: JSON.parse(u.v), conflicts: u.c, undo: cur.undo.slice(0, -1), redo: [...cur.redo, { v: JSON.stringify(cur.V), c: cur.conflicts, label: u.label }] });
@@ -312,6 +373,7 @@ function setup(ctx: PartContext) {
     redo: command<void, string | null>({
       title: 'Redo the change that was undone', write: true, cli: 'agentflow config redo', mcp: 'agentflow_config_undo', line: () => 'agentflow config redo --draft',
       run() {
+        if (real) { void real.redo(); return null; }
         const cur = store.get(), u = cur.redo[cur.redo.length - 1];
         if (!u) return null;
         store.set({ ...cur, V: JSON.parse(u.v), conflicts: u.c, redo: cur.redo.slice(0, -1), undo: [...cur.undo, { v: JSON.stringify(cur.V), c: cur.conflicts, label: u.label, t: 0 }] });
@@ -324,6 +386,7 @@ function setup(ctx: PartContext) {
       title: 'Load a shared preset into the draft', desc: 'Presets come from the configuration repository. A preset changes the draft only.', write: true,
       cli: 'agentflow config preset ID --draft', mcp: 'agentflow_config_preset', fields: { id: t.string }, line: (i) => `agentflow config preset ${i.id} --draft`,
       run({ id }) {
+        if (real) return refuse('Example presets are not available for repository files.');
         const p = presetOf(id);
         if (!p) return { ok: false, reason: 'No such preset.' };
         patchValues(presetPatch(id, model()), 'Preset: ' + p.name);
@@ -363,6 +426,7 @@ function setup(ctx: PartContext) {
       title: 'Dry run the pipeline', desc: 'Static checks the files. Local runs the jobs on this machine. Branch pushes a throwaway branch and watches its checks.',
       cli: 'agentflow ci check --level LEVEL', mcp: 'agentflow_ci_check', line: () => `agentflow ci check --level ${store.get().dryLevel}`,
       async run(_i: void, call: CommandCall) {
+        if (real) { notify('The example pipeline dry run is not available for repository files.'); return 0; }
         const cur = store.get();
         if (cur.dry && !cur.dry.done) return 0;
         const level = cur.dryLevel, js = modelOf(cur).jobs(), dur = DRY_MS[level];
@@ -419,6 +483,7 @@ function setup(ctx: PartContext) {
       title: 'Save the draft', desc: 'Same checks and same path as the command line: preview, validation, review, draft pull request.', write: true,
       cli: 'agentflow config apply --yes', mcp: 'agentflow_config_apply', line: () => 'agentflow config apply --yes',
       run() {
+        if (real) { notify('Review repository changes in the save dialog.'); return null; }
         const cur = store.get(), m = modelOf(cur), ch = m.changes();
         if (!ch.length || m.diags().some((d) => d.lvl === 'bad')) return null;
         const repo = ch.filter((c) => c.file.dest === 'pr'), number = 242 + cur.saves, branch = `agentflow/config-${number}`;
@@ -432,6 +497,7 @@ function setup(ctx: PartContext) {
     undoSave: command<void, boolean>({
       title: 'Undo the last save', desc: 'The draft is as it was before the save.', write: true, cli: 'agentflow config undo', mcp: 'agentflow_config_undo', line: () => 'agentflow config undo',
       run() {
+        if (real) return false;
         if (!lastSave) return false;
         const prev = lastSave;
         lastSave = null;
@@ -443,7 +509,7 @@ function setup(ctx: PartContext) {
     }),
     reset: command<void, void>({
       title: 'Start the demo again', desc: 'Puts the example configuration back.',
-      run() { lastSave = null; store.set({ ...initial(), ext: store.get().ext }); },
+      run() { if (real) { notify('The repository draft cannot be reset as a demo.'); return; } lastSave = null; store.set({ ...initial(), ext: store.get().ext }); },
     }),
   });
 
@@ -468,6 +534,10 @@ function setup(ctx: PartContext) {
   /** Findings of the draft: the built-in checks plus every check plugged into `config.save-check`. */
   const diagCache = new WeakMap<DraftState, { n: number; list: Diag[] }>();
   const diags = (): Diag[] => {
+    if (real) {
+      const error = real.store.get().error;
+      return error ? [{ lvl: 'bad', msg: error }] : [];
+    }
     const s = store.get(), hit = diagCache.get(s);
     if (hit && hit.n === checks.length) return hit.list;
     const m = modelOf(s), list = [...m.diags()];
@@ -480,12 +550,13 @@ function setup(ctx: PartContext) {
 
   /** Route a field edit to the command that owns it: strategy and integration branch have their own. */
   const applyField = (f: FieldDef, v: unknown) => {
+    if (real && f.w === 'strategy') return commands.set({ path: f.p, value: v });
     if (f.w === 'strategy') return commands.setStrategy({ key: String(v) });
     if (f.p === 'worktree/base') return commands.setBase({ name: String(v) });
     return commands.set({ path: f.p, value: v });
   };
 
-  return { ...commands, store, model, diags, applyField };
+  return { ...commands, store, model, diags, applyField, real: () => real };
 }
 
 export type ConfigApi = ReturnType<typeof setup>;

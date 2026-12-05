@@ -98,6 +98,9 @@ export type Phase = 'opening' | 'connected' | 'reconnect';
 /** One entry of "Needs attention", as `api/state` and `api/activity` report it. */
 export interface AttentionItem { title: string; detail?: string; url?: string; run_id?: string; request_id?: string }
 
+/** Repository files returned by the classic console's initial state request. */
+export interface ConfigurationFile { path: string; kind: string; editable: boolean; content?: string; digest?: string; reason?: string }
+
 /** The checkout as `api/state` reports it. The stream keeps the facts it follows current after that. */
 export interface LoadedState {
   root?: string;
@@ -109,12 +112,13 @@ export interface LoadedState {
   dirty?: boolean;
   dirty_count?: number;
   attention?: AttentionItem[];
-  config?: { problems?: string[]; providers?: { roles?: Array<{ role: string; selected?: string }> } };
+  completions?: { branches?: string[]; remotes?: string[]; repositories?: string[] };
+  config?: { problems?: string[]; files?: ConfigurationFile[]; core?: Record<string, unknown>; providers?: { roles?: Array<{ role: string; selected?: string; settings?: Array<{ path: string; value?: unknown }> }> } };
 }
 
 /** The states the stream delivers, as received. `null` until the stream has one. */
-export interface LiveStates { overview: unknown; activity: unknown; approvals: unknown; timeline: unknown; tabs: unknown }
-const NO_STATES: LiveStates = { overview: null, activity: null, approvals: null, timeline: null, tabs: null };
+export interface LiveStates { overview: unknown; activity: unknown; approvals: unknown; timeline: unknown; tabs: unknown; settings: unknown }
+const NO_STATES: LiveStates = { overview: null, activity: null, approvals: null, timeline: null, tabs: null, settings: null };
 
 export interface HostState extends DaemonState {
   phase: Phase;
@@ -317,6 +321,8 @@ function setup(ctx: PartContext) {
   const repo = (name: string) => (e: StateEntry) => e.projection === name && !e.worktree;
   const FINDERS: Array<[keyof LiveStates, (e: StateEntry) => boolean]> = [
     ['overview', own('overview')], ['activity', repo('activity')], ['approvals', repo('approvals')], ['timeline', repo('timeline')], ['tabs', ownTabs],
+    // The flow's effective autonomy follows the worktree's settings projection.
+    ['settings', own('settings')],
   ];
   function crumb(o: unknown) {
     const v = o as Overview | null;
@@ -368,7 +374,12 @@ function setup(ctx: PartContext) {
         // The configuration changed on disk: load the checkout again.
         if (wire?.type === 'config.layer.changed' && (!wire.worktree || wire.worktree === worktree)) {
           clearTimeout(configTimer);
-          configTimer = setTimeout(() => { if (session && store.get().phase === 'connected') void load(); }, 300);
+          configTimer = setTimeout(() => {
+            if (!session || store.get().phase !== 'connected') return;
+            // The classic editor keeps a draft on its original checkout until the reader resyncs.
+            if (!window.dispatchEvent(new Event('agentflow-before-config-reload', { cancelable: true }))) return;
+            void load();
+          }, 300);
         }
       },
     });
@@ -388,6 +399,12 @@ function setup(ctx: PartContext) {
     try {
       const next = await request<LoadedState>('api/state');
       if (!session || revision !== loads || stopped) return;
+      // Never carry a draft from one checkout into another at the same address.
+      const priorRoot = store.get().loaded?.root;
+      if (priorRoot && next.root && priorRoot !== next.root && !window.dispatchEvent(new Event('agentflow-before-config-reload', { cancelable: true }))) {
+        showConnection('This address now serves a different worktree. Reopen the console from the worktree where you started editing.');
+        return;
+      }
       store.patch({
         loaded: next, loadedAt: Date.now(), phase: 'connected', reason: '', signed: true,
         repository: next.repository || '', branch: next.branch || store.get().branch, head: next.head || store.get().head,

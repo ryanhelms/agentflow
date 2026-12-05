@@ -21,10 +21,11 @@ session, it opens `next/`. A launch for any other screen stays in the current co
 | Sign-in | Real. It uses the session and the remembered browser grant of the current console. |
 | Repository name and branch | Real. They come from `api/state` and then from the event stream. |
 | Live events | Real. They come from one event stream per browser, read by `src/console/events/` in a SharedWorker. Nothing polls. |
-| Settings, pipeline, files | Examples. The flow editor does not read the repository yet. |
+| Flow and files | The diagram and Files view read repository configuration from the current console's state and document endpoints. Field edits use its document composition endpoint. |
+| Settings and pipeline | Examples. |
 | Plugins page | Empty. The example plugins are in the demo build only. |
 | SDK page, Components page, plugin creator | Hidden until they show real data. They are in the demo build only. |
-| Save | Off. It tells you to use the current console. |
+| Flow editor save | The save dialog previews and publishes one staged repository file at a time through the daemon's existing review and approval flow. The example settings elsewhere cannot be saved. |
 
 ## Commands
 

@@ -12,6 +12,7 @@ import { cx } from '../../sdk/ui/cx';
 import { Button, Input } from '@agentflow/design-components/atoms';
 import { ChangeRow, KeyHint, Note } from '../molecules';
 import { VIEWS, type ConsoleApi } from '../part';
+import { RealSaveDialog } from './RealSaveDialog';
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
@@ -22,6 +23,11 @@ function Foot({ note, children }: { note?: ReactNode; children: ReactNode }) {
 
 /* ── review and save ── */
 function SaveDialog({ close }: { close: () => void }) {
+  const real = usePart<ConfigApi>('config').real();
+  return real ? <RealSaveDialog real={real} close={close} /> : <ExampleSaveDialog close={close} />;
+}
+
+function ExampleSaveDialog({ close }: { close: () => void }) {
   const cfg = usePart<ConfigApi>('config'), con = usePart<ConsoleApi>('console');
   useStore(cfg.store);
   const [plan] = useState(() => savePlan(cfg.store.get()));

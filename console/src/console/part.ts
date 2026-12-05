@@ -185,6 +185,7 @@ function setup(ctx: PartContext) {
   /* Mediator: the diagram reports, the console decides what it means for the configuration */
   port.subscribe(selectionChanged, (e) => {
     const sel = toSel(e.payload);
+    if (sel) cfg.real()?.activate();
     const cur = s().sel;
     if (JSON.stringify(sel) === JSON.stringify(cur)) return;
     // jobs and files are not on the diagram: its selection reports never replace them
@@ -195,6 +196,7 @@ function setup(ctx: PartContext) {
   port.subscribe(nodeMoved, (e) => {
     const { lane } = e.payload;
     if (s().ro) return;
+    if (cfg.real()) { cfg.setBase({ name: lane, label: 'Merge work into ' + lane }); return; }
     if (cfg.setBase({ name: lane, label: 'Merge work into ' + lane })) notify(`Work now merges into ${lane}.`, { action: { label: 'Undo', command: 'config.undo' } });
   });
   port.subscribe(nodeRefused, (e) => {
@@ -373,8 +375,12 @@ function setup(ctx: PartContext) {
     open: command<{ dialog: string; arg?: unknown }, void>({
       title: 'Open a dialog', fields: { dialog: t.string, arg: t.opt(t.any) },
       run({ dialog, arg }) {
+        if (cfg.real() && (dialog === 'presets' || dialog === 'conflicts')) {
+          notify('Example presets and conflicts are not available for repository files.');
+          return;
+        }
         // With a real daemon the settings are still examples: a save would report a pull request that does not exist.
-        if (dialog === 'save' && ctx.has('daemon') && ctx.use<DaemonApi>('daemon').store.get().real) {
+        if (dialog === 'save' && ctx.has('daemon') && ctx.use<DaemonApi>('daemon').store.get().real && !Object.keys(cfg.real()?.store.get().drafts || {}).length) {
           notify('Saving is not connected here yet. Use the current console to change settings.', { ms: 7000 });
           return;
         }

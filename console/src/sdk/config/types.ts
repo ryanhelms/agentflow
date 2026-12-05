@@ -1,7 +1,22 @@
 /** Types of the configuration model: fields, providers, steps, branches, jobs and the draft. */
+export interface Schema { type?: string; nullable?: boolean; enum?: unknown[]; default?: unknown; suggestions?: string[]; properties?: Record<string, Schema>; additional_properties?: Schema | boolean; items?: Schema; required?: boolean }
+
+/** Look up a diagram path in the schema supplied for its actual source file. */
+export function schemaAt(schemas: Record<string, Schema>, path: string): Schema | undefined {
+  let file = '.agentflow/config.yml', relative = path;
+  if (path.startsWith('@releases/')) { file = '.agentflow/releases.yml'; relative = path.slice(10); }
+  else if (path.startsWith('@flow-map/')) { file = 'flow-map.yml'; relative = path.slice(10); }
+  else if (path.startsWith('@')) return undefined;
+  let schema: Schema | undefined = schemas[file];
+  for (const key of relative.split('/')) {
+    if (!schema) return undefined;
+    schema = schema.properties?.[key] || (typeof schema.additional_properties === 'object' ? schema.additional_properties : undefined);
+  }
+  return schema;
+}
 
 export type Level = 'suggest' | 'confirm' | 'auto';
-export type Widget = 'text' | 'chips' | 'toggle' | 'stepper' | 'select' | 'cred' | 'branch' | 'strategy';
+export type Widget = 'text' | 'chips' | 'toggle' | 'stepper' | 'select' | 'cred' | 'branch' | 'strategy' | 'json';
 export type SelKind = 'step' | 'role' | 'branch' | 'job' | 'file';
 
 /** What the inspector shows: a step, a provider role, a branch, a CI job or a file. */
@@ -189,6 +204,10 @@ export interface Extensions {
 export interface DraftState {
   V: Values;
   saved: Values;
+  /** Effective daemon values used for defaults when the real file omits a field. */
+  effective?: Values;
+  real?: boolean;
+  schemas?: Record<string, Schema>;
   undo: Snap[];
   redo: Snap[];
   /** Ids of CI settings that changed both on GitHub and here. */

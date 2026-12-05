@@ -612,3 +612,11 @@
 .agentflow-ui .reply-status:empty { display: none; }
 @media (max-width: 1040px) { .agentflow-ui .activity-columns { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .agentflow-ui .state-mark { animation: none !important; } }
+
+/* Repository-backed flow files and review. */
+.agentflow-ui .real-file-field { display: grid; gap: var(--s-2); margin: var(--s-2) 0; padding-left: var(--s-3); border-left: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .real-file-field textarea { width: 100%; min-height: 6rem; padding: var(--s-2); color: var(--sh-ink); background: var(--ctl-well); border: var(--keyline) solid var(--ctl-edge); font-family: var(--mono); }
+.agentflow-ui .real-save { display: grid; gap: var(--s-3); }
+.agentflow-ui .real-save label { display: grid; gap: var(--s-1); }
+.agentflow-ui .real-save input, .agentflow-ui .real-save select { padding: var(--s-2); color: var(--sh-ink); background: var(--ctl-well); border: var(--keyline) solid var(--ctl-edge); font: inherit; }
+.agentflow-ui .real-save pre, .agentflow-ui .fyaml pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); }

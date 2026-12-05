@@ -9,6 +9,7 @@ import { Button } from '@agentflow/design-components/atoms';
 import { Note, YamlView } from '../molecules';
 import type { ConsoleApi } from '../part';
 import { ConfigField } from './ConfigField';
+import { RealFilesPage } from './RealFilesPage';
 import { JOB_ON, TransField, useBranchAccess, useJobAccess } from './Inspector';
 
 function Head({ f }: { f: FileDef }) {
@@ -134,6 +135,12 @@ const FORMS: Record<string, () => ReactNode> = {
 
 /** Every configuration file, each with the same form, checks and save path as the flow and the pipeline. */
 export function FilesPage() {
+  const cfg = usePart<ConfigApi>('config');
+  const real = cfg.real();
+  return real ? <RealFilesPage real={real} /> : <ExampleFilesPage />;
+}
+
+function ExampleFilesPage() {
   const cfg = usePart<ConfigApi>('config'), con = usePart<ConsoleApi>('console');
   const st = useStore(cfg.store);
   const file = useStore(con.store, (s) => s.file);

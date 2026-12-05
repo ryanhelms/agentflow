@@ -12,7 +12,7 @@ export const EXAMPLE_LOADED: LoadedState = {
     { title: 'Pull request #241 is waiting for review', detail: 'feat(482): add lane layout · ryanhelms/agentflow', url: 'https://github.com/ryanhelms/agentflow/pull/241' },
     { title: 'Checks failed on #240', detail: 'convention · 1 commit message refused' },
   ],
-  config: { problems: [], providers: { roles: [
+  config: { problems: [], files: [{ path: '.agentflow/config.yml', kind: 'Repository', editable: true, content: 'worktree:\n  base: develop\n', digest: 'example-revision' }], providers: { roles: [
     { role: 'code_hosting', selected: 'github' }, { role: 'task_management', selected: 'linear' }, { role: 'knowledge_base', selected: '' },
     { role: 'devops.checks', selected: 'github' }, { role: 'devops.releases', selected: 'github' }, { role: 'notifications', selected: 'slack' },
   ] } },
@@ -63,5 +63,5 @@ export const EXAMPLE_REQUESTS = [{ title: 'Worker asks: which base branch?', det
 
 /** The stream states at step `n` of the example. */
 export function exampleStates(n: number): LiveStates {
-  return { overview: OVERVIEW[n % OVERVIEW.length], activity: activity(n), approvals: approvals(n), timeline: null, tabs: null };
+  return { overview: OVERVIEW[n % OVERVIEW.length], activity: activity(n), approvals: approvals(n), timeline: null, tabs: null, settings: null };
 }
