@@ -3,7 +3,7 @@
 This list names every feature of the original console (`internal/webui/static`). The
 original is removed only when every row is checked with evidence.
 
-**Status: evidence review.** Scoped rows marked `built` have code references but their browser tests could not be verified in the sandbox; additional gaps are named in the rows and STATUS.md. Rows come from the page markup, the scripts, the design notes
+**Status: evidence review.** Scoped rows marked `built` have code and a browser test that passes on the integration branch; they stay `built` until they have a picture and the gap named in the row is closed. Rows come from the page markup, the scripts, the design notes
 in `docs/design/ui/` and the browser tests. Each row is read against the script again
 before its React work starts, and split when it hides more than one behaviour.
 
@@ -76,7 +76,7 @@ back when the row it belongs to is built on real data.
 
 ## Overview
 
-Approvals, activity and timeline rows use line-for-line ports of the original controllers in `live/panels.ts` and `live/timeline.ts`, mounted by React. Timeline reader functions are exercised through the page, not directly. The flow editor’s bottom dock and inspector remain visible on every page. Browser-test references below are checks inspected in source, not claims of a passing run.
+Approvals, activity and timeline rows use line-for-line ports of the original controllers in `live/panels.ts` and `live/timeline.ts`, mounted by React. Timeline reader functions are exercised through the page, not directly. The flow editor’s bottom dock and inspector remain visible on every page.
 
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
