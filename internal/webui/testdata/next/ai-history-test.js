@@ -74,6 +74,8 @@
   // Timeline is not mounted in this React branch; still check all AI history markup.
   const inert = () => document.title !== "owned" && !page.querySelector("img, script, iframe, a[href^='javascript'], a[href^='http']");
 
+  // A picture for the checklist, taken only when AGENTFLOW_TEST_SCREENSHOTS names a folder: dark, 1440 wide, one region.
+  const picture = (name, clip) => fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
   let result = "passed";
   try {
     const H = AgentflowAIHistory;
@@ -301,6 +303,7 @@
     document.querySelector('#rail button[data-view="overview"]').click();
     await until(() => byID("v-overview").classList.contains("on") && byID("timeline-list").children.length === 3,"the timeline did not show");
     const lines = [...byID("timeline-list").children].map(item => item.querySelector(".timeline-usage"));
+    await picture("overview-timeline-usage","#timeline-list");
     check(visible(lines[0]) && lines[0].textContent === "AI session " + ais(1) + " on harness claude-acp ran for 3 min 12 s (end code end_turn). Context use: 41,200 of 200,000 (21%), as the harness last reported it, not tokens spent. Cost: 0.42 USD, as the harness reported it."
       && lines[1].textContent === "AI session " + ais(2) + " ended (end code exited). Cost: none reported." && !visible(lines[2]) && !byID("timeline-list").querySelector(".timeline-usage a"),"the timeline's usage is wrong: " + lines[0].textContent + " | " + lines[1].textContent);
 

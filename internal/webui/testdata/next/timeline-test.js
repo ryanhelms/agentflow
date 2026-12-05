@@ -58,6 +58,8 @@
   const choose = (id, value) => { byID(id).value = value; byID(id).dispatchEvent(new Event("change",{bubbles:true})); };
   const options = id => [...byID(id).options].map(option => option.value).join();
 
+  // A picture for the checklist, taken only when AGENTFLOW_TEST_SCREENSHOTS names a folder: dark, 1440 wide, one region.
+  const picture = (name, clip) => fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
   let result = "passed";
   try {
     const refused = [];
@@ -76,6 +78,7 @@
     // The first snapshot fills the panel without highlights or announcements.
     await post("emit",snapshot(1,[entry("timeline",timeline(base())),entry("approvals",{open:[approval(pushID,"pending")],recent:[]})]));
     await until(() => label() === "Live" && !byID("timeline-body").hidden,"the snapshot did not fill the timeline");
+    await picture("overview-timeline","#timeline-panel");
     check(byID("timeline-wait").hidden && byID("timeline-note").hidden && !document.querySelector("#timeline-panel .live-changed") && !said(),"the first timeline was highlighted, announced or marked stale");
     const topics = new URLSearchParams((await requests())[0].query).getAll("topic");
     check(topics.includes("*/*/op.**") && topics.includes("*/*/approval.**"),"the timeline topics are missing from the stream");
@@ -101,6 +104,7 @@
     const request = [...byID("approval-open").children].find(node => node.dataset.key === pushID);
     check(document.activeElement === byID("approvals-title") && request.classList.contains("live-changed") && !location.hash.includes("approval"),"the jump did not reach the open approval");
     await until(() => said().includes("Approvals. The request is highlighted."),"the jump was not announced");
+    await picture("overview-timeline-approval","#approvals-panel");
 
     // An applied operation: links to what it touched, and its audit ID.
     check(fact("op-applied","what").textContent === "Create a local commit" && fact("op-applied","status").textContent === "Applied" && fact("op-applied","status").dataset.state === "good" && fact("op-applied","origin").textContent === "From the command line","the applied operation is wrong");

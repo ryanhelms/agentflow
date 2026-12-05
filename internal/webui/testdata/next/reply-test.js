@@ -22,6 +22,8 @@
     node.dispatchEvent(new Event("input",{bubbles:true}));
   };
 
+  // A picture for the checklist, taken only when AGENTFLOW_TEST_SCREENSHOTS names a folder: dark, 1440 wide, one region.
+  const picture = (name, clip) => fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
   let result = "passed";
   try {
     await until(() => byID("connection-options"),"the console did not ask for a session");
@@ -31,6 +33,7 @@
 
     // The capability is kept for this tab only, and the worker's request is listed as text.
     await until(() => form(),"the worker request is not listed");
+    await picture("overview-reply","#attention-list .reply-form");
     const capability = sessionStorage.getItem(capKey);
     check(capability && !Object.values(localStorage).some(value => value.includes(capability)) && !location.href.includes(capability),"the capability is not kept for this tab only");
     const item = form().closest("li");

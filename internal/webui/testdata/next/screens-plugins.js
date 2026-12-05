@@ -52,6 +52,8 @@
 
   const refused = [];
   document.addEventListener("securitypolicyviolation", event => refused.push(event.violatedDirective));
+  // A picture for the checklist, taken only when AGENTFLOW_TEST_SCREENSHOTS names a folder: dark, 1440 wide, one region.
+  const picture = (name, clip) => fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
   let result = "passed";
   try {
     // The reader is defensive, and codes become fixed sentences.
@@ -360,6 +362,7 @@
     const same = opRow("op-noted");
     await post("emit",delta(12,"plugin.annotation.added",[entry("timeline",{operations:[operation([...notes,note("a4",{text:"CI passed."})]),plain]})]));
     await until(() => noteList.children.length === 4,"the live annotation did not arrive");
+    await picture("overview-timeline-notes","#timeline-list [data-key=op-noted]");
     check(opRow("op-noted") === same && noteList.children[3].classList.contains("live-changed") && !noteList.children[0].classList.contains("live-changed") && noteList.children[3].textContent.includes("CI passed."),"the new annotation is not added in place and highlighted");
     check(document.documentElement.scrollWidth <= document.documentElement.clientWidth,"the annotations make the page scroll sideways");
 

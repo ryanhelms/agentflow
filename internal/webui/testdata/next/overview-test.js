@@ -30,6 +30,8 @@
   const field = key => byID("repo-metadata").querySelector('[data-field="' + key + '"]');
   const label = () => byID("stream-label").textContent;
 
+  // A picture for the checklist, taken only when AGENTFLOW_TEST_SCREENSHOTS names a folder: dark, 1440 wide, one region.
+  const picture = (name, clip) => fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
   let result = "passed";
   try {
     const refused = [];
@@ -48,6 +50,7 @@
     const routes = [...byID("routing-list").querySelectorAll("tr.route")];
     check(byID("routing-list").tagName === "TABLE" && routes.length > 0 && routes.every(row => row.querySelector("a").getAttribute("href").startsWith("../#providers?role=") && row.querySelector("code").textContent),"the provider roles are not listed");
     check(document.querySelector("#v-overview h1").textContent === "Overview","the Overview has no heading");
+    await picture("overview-roles","#routing-list");
 
     await post("emit",snapshot(1,facts({changed:1,untracked:1})));
     await until(() => label() === "Live","the snapshot did not make the overview live");
@@ -68,6 +71,7 @@
     await until(() => byID("live-announcer").textContent.includes("Branch changed to feature/live"),"the change was not announced");
     check(byID("live-announcer").getAttribute("aria-live") === "polite","changes are not announced politely");
     check(byID("attention-list").textContent.includes("1 staged, 2 unstaged in this worktree"),"uncommitted work did not follow the stream");
+    await picture("overview-checkout","#repo-metadata");
 
     // Configuration problems, a git operation and a clean worktree.
     await post("emit",delta(3,"git.operation.changed",facts({branch:"feature/live",head:"2222222",upstream:null,operation:"rebase",config:{valid:false,problems:["commit.types must be a list"]}})));
@@ -75,6 +79,7 @@
     check(byID("working-state").textContent === "Clean worktree" && field("changes").textContent === "None","a clean worktree is not shown");
     check(field("branch").textContent === "feature/live","a branch without an upstream still shows ahead or behind");
     check(byID("attention-list").textContent.includes("commit.types must be a list") && !byID("attention-list").textContent.includes("Uncommitted work"),"configuration problems did not follow the stream");
+    await picture("overview-attention","#attention-list");
     await until(() => byID("live-announcer").textContent.includes("The configuration has 1 problem"),"the configuration problem was not announced");
 
     // Resync from the server keeps the values and shows the state.

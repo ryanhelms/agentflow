@@ -42,6 +42,8 @@
   const said = () => byID("live-announcer").textContent;
   const label = () => byID("stream-label").textContent;
 
+  // A picture for the checklist, taken only when AGENTFLOW_TEST_SCREENSHOTS names a folder: dark, 1440 wide, one region.
+  const picture = (name, clip) => fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
   let result = "passed";
   try {
     const refused = [];
@@ -94,6 +96,7 @@
     link.focus();
     await post("emit",delta(2,"gh.ci.updated",[entry("activity",activity({pulls:[pull(40,{review_decision:"approved",merge_state:"clean",ci:"success",worktree:"first"}),pull(41,{ci:"failure",failed:["lint","test"],base_ref:"issue-40",depends_on:40,worktree:"second"})]}))]));
     await until(() => fact("pull-list",41,"status").textContent === "Checks failing","the CI failure did not arrive live");
+    await picture("overview-activity","#activity-panel");
     check(fact("pull-list",41,"status").dataset.state === "bad" && fact("pull-list",41,"ci").dataset.state === "failure" && fact("pull-list",41,"failed").textContent === "Failed: lint, test","the failed checks are not shown");
     check(fact("pull-list",41,"status").classList.contains("live-changed") && fact("pull-list",41,"ci").classList.contains("live-changed"),"the changed values are not highlighted");
     check(row("pull-list",40) === kept && !kept.querySelector(".live-changed") && document.activeElement === link,"an unchanged row was rebuilt, highlighted or lost focus");
@@ -117,6 +120,7 @@
     // A new approval close to expiry: announced, marked, then expired by the clock.
     await post("emit",delta(5,"approval.requested",[entry("approvals",approvals([approval("op-1","pending"),approval("op-2","pending",{action:"pr_open_draft",expires_at:at(2500)})],[approval("op-0","consumed",{action:"commit",class:"local"})]))]));
     await until(() => Boolean(row("approval-open","op-2")),"the new approval did not arrive live");
+    await picture("overview-approvals","#approvals-panel");
     check(row("approval-open","op-2").classList.contains("live-changed") && fact("approval-open","op-2","expiry").dataset.state === "soon" && byID("approval-count").textContent === "2 waiting","the new approval is not highlighted, or its short time is not marked");
     await until(() => said().includes("Approval requested: Open a draft pull request. Expires in"),"the approval request was not announced");
     await until(() => fact("approval-open","op-2","status").textContent === "Expired","the approval did not expire on screen");
