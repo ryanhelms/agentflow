@@ -114,6 +114,16 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/molecules/LiveRows.tsx",
+   "names": [
+    "LiveUpdateProvider",
+    "Fact",
+    "LiveRow",
+    "LiveList",
+    "CommandBox"
+   ]
+  },
+  {
    "file": "src/console/molecules/Note.tsx",
    "names": [
     "Note"
@@ -286,9 +296,21 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/organisms/ActivityPanel.tsx",
+   "names": [
+    "ActivityPanel"
+   ]
+  },
+  {
    "file": "src/console/organisms/AiPage.tsx",
    "names": [
     "AiPage"
+   ]
+  },
+  {
+   "file": "src/console/organisms/ApprovalsPanel.tsx",
+   "names": [
+    "ApprovalsPanel"
    ]
   },
   {
@@ -359,12 +381,6 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "file": "src/console/organisms/LiveHarnessesPage.tsx",
    "names": [
     "LiveHarnessesPage"
-   ]
-  },
-  {
-   "file": "src/console/organisms/LivePanels.tsx",
-   "names": [
-    "LivePanels"
    ]
   },
   {
@@ -474,6 +490,20 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
     "VIEWS",
     "HOME",
     "BUILT_IN"
+   ]
+  },
+  {
+   "file": "src/console/screens/overview/panels-model.ts",
+   "names": [
+    "CI_LABELS",
+    "HEALTH_LABELS"
+   ]
+  },
+  {
+   "file": "src/console/screens/overview/timeline-model.ts",
+   "names": [
+    "PAGE_SIZE",
+    "STATE_VIEWS"
    ]
   },
   {

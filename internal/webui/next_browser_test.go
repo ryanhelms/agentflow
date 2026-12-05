@@ -139,6 +139,14 @@ func TestNextTimelineBrowser(t *testing.T) {
 	nextLiveFixture(t, "testdata/next/timeline-test.js", nil)
 }
 
+// The React console is extended by registering: a panel, a screen, a row
+// kind or a widget goes into a seam and the page draws it, with no list in
+// the core to edit. testdata/next/extension-test.js has one check per
+// extension point.
+func TestNextExtensionPointsBrowser(t *testing.T) {
+	nextLiveFixture(t, "testdata/next/extension-test.js", nil)
+}
+
 // nextLiveFixture serves the React console at /w/first/next/ under the real
 // handler and its policy, with a scripted event stream, and runs the checks
 // file in it. extra adds fixture endpoints.

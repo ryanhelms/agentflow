@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { usePart, useStore } from '../../sdk/core';
+import { useCatalog, usePart, useStore } from '../../sdk/core';
 import { LiveFact } from '../molecules';
 import type { AttentionItem, HostApi } from '../host';
 import { EXAMPLES, type ConsoleApi } from '../part';
-import { LivePanels } from './LivePanels';
-import { Timeline } from './Timeline';
+import type { OverviewApi } from '../screens/overview/part';
 import { announce } from '../live/announce';
 import { approvalExplanation, checkoutAttention, commanderItem, checkoutFacts, clock, OFFLINE_NOTES, OPERATIONS, outbound, overviewState, plural, ROLE_NAMES, STREAM_LABELS } from '../live/overview';
 
@@ -180,12 +179,15 @@ export function OverviewPage() {
   // The demo draws this page only while it is open: its example reply form would otherwise be the
   // first form of every demo page. The real build keeps it mounted, so changes are announced from any page.
   const open = useStore(usePart<ConsoleApi>('console').store, (s) => s.view === 'overview');
+  // the catalog tells the page when a panel is added or taken away
+  useCatalog();
+  const panels = usePart<OverviewApi>('overview').panels();
   if (EXAMPLES && !open) return null;
   return (
     <div className="pg">
       <div className="ph"><h1 id="overview-title" tabIndex={-1}>Overview</h1></div>
       <div className="pb ov" id="page-overview">
-        {loaded ? <><Checkout /><Attention /><LivePanels /><Timeline root={() => document.getElementById('page-overview')} /><Roles /></> : <p className="ov-empty" role="status">Opening the checkout…</p>}
+        {loaded ? <><Checkout /><Attention />{panels.map(({ id, Panel }) => <Panel key={id} />)}<Roles /></> : <p className="ov-empty" role="status">Opening the checkout…</p>}
       </div>
     </div>
   );
