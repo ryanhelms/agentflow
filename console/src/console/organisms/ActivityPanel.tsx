@@ -114,19 +114,19 @@ export function ActivityPanel() {
         <LiveUpdateProvider value={update}>
           <div>
             <h3 id="pulls-title">Pull requests <span className="tag" id="pull-count">{shown?.pulls.length ? String(shown.pulls.length) : ''}</span></h3>
-            <LiveList id="pull-list" labelledBy="pulls-title" empty={quiet || 'No open pull requests.'}>
+            <LiveList id="pull-list" labelledBy="pulls-title" empty={shown ? quiet || 'No open pull requests.' : undefined}>
               {shown ? shown.pulls.map((pull) => <PullRow key={pull.number} pull={pull} activity={shown} own={own} />) : []}
             </LiveList>
           </div>
           <div>
             <h3 id="issues-title">Issues <span className="tag" id="issue-count">{shown?.issues.length ? String(shown.issues.length) : ''}</span></h3>
-            <LiveList id="issue-list" labelledBy="issues-title" empty={quiet || 'No issues are bound to this repository’s worktrees.'}>
+            <LiveList id="issue-list" labelledBy="issues-title" empty={shown ? quiet || 'No issues are bound to this repository’s worktrees.' : undefined}>
               {(shown?.issues ?? []).map((issue) => <IssueRow key={issue.number} issue={issue} own={own} />)}
             </LiveList>
           </div>
           <div>
             <h3 id="recent-title">Recent commits and hooks</h3>
-            <LiveList id="recent-list" labelledBy="recent-title" empty="No commits or stopped hooks recorded yet.">
+            <LiveList id="recent-list" labelledBy="recent-title" empty={shown ? 'No commits or stopped hooks recorded yet.' : undefined}>
               {(shown?.recent ?? []).map((entry) => <RecentRow key={entry.id} entry={entry} own={own} now={now} />)}
             </LiveList>
           </div>
