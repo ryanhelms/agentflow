@@ -9,6 +9,13 @@
   const failed = [];
   addEventListener("error", event => failed.push(event.message || "a file failed to load"));
 
+  // When the theme was first set: the appearance file must set it while the page is still
+  // being read, before there is a body to paint.
+  const themed = [];
+  new MutationObserver(() => {
+    if (!themed.length) themed.push({theme: document.documentElement.dataset.theme, state: document.readyState, body: Boolean(document.body)});
+  }).observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme"]});
+
   function check(test, message) { if (!test) throw new Error(message); }
   const trouble = () => (refused.length ? " (policy refused: " + refused.join("; ") + ")" : "") + (failed.length ? " (errors: " + failed.join("; ") + ")" : "");
   async function until(test, message) {
@@ -47,6 +54,30 @@
         // A browser that never signed in: the page says so and still draws.
         await until(() => text("#stlive").includes("not signed in"), () => "a browser without a session was not told to sign in");
         check(document.querySelectorAll(".node").length === 8, "the flow did not draw without a session");
+        // Appearance follows the system until the reader chooses, and is set before the first paint.
+        const system = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        check(themed[0]?.theme === system && themed[0].state === "loading" && !themed[0].body, "the theme was not set before the first paint: " + JSON.stringify(themed[0]));
+        check(text("#appearance").trim() === "System", "the appearance menu does not show System: " + text("#appearance"));
+        const choose = async label => {
+          document.getElementById("appearance").click();
+          await until(() => document.querySelector('.pop[role="listbox"]'), () => "the appearance menu did not open");
+          const names = [...document.querySelectorAll('.pop [role="option"]')].map(option => option.textContent);
+          check(names.join(",") === "System,Light,Dark", "the appearance menu does not offer System, Light and Dark: " + names.join(","));
+          [...document.querySelectorAll('.pop [role="option"]')].find(option => option.textContent === label).click();
+        };
+        const other = system === "dark" ? "light" : "dark";
+        await choose(other === "light" ? "Light" : "Dark");
+        await until(() => document.documentElement.dataset.theme === other && document.querySelector(".agentflow-ui.af-app").dataset.theme === other, () => "choosing an appearance did not change the theme");
+        check(localStorage.getItem("agentflow.appearance") === other, "the choice was not stored under the classic console's key");
+        await choose("System");
+        await until(() => document.documentElement.dataset.theme === system, () => "System did not return to the system's theme");
+        check(localStorage.getItem("agentflow.appearance") === "system", "System was not stored");
+        // Another tab's choice arrives as a storage event.
+        dispatchEvent(new StorageEvent("storage", {key: "agentflow.appearance", newValue: other}));
+        await until(() => document.documentElement.dataset.theme === other && text("#appearance").trim() !== "System", () => "another tab's choice was not followed");
+        // The choice is remembered: the next page load is checked for it below.
+        localStorage.setItem("agentflow.appearance", other);
+        sessionStorage.setItem("fixture.theme", other);
         // A plain `agentflow ui` opens a launch link for the overview.
         const ticket = await (await fetch("/fixture/ticket", {method: "POST"})).text();
         sessionStorage.setItem("fixture.phase", "launched");
@@ -54,6 +85,10 @@
         return;
       }
       check(phase === "launched", "unexpected phase " + phase);
+      // The remembered appearance was applied before the first paint of this load.
+      const remembered = sessionStorage.getItem("fixture.theme");
+      check(themed[0]?.theme === remembered && themed[0].state === "loading" && !themed[0].body && document.documentElement.dataset.theme === remembered, "the remembered appearance was not applied before the first paint: " + JSON.stringify(themed[0]));
+      await until(() => text("#appearance").trim() === (remembered === "light" ? "Light" : "Dark"), () => "the appearance menu does not show the remembered choice: " + text("#appearance"));
       // The current console exchanged the ticket and handed this tab over with its session.
       check(sessionStorage.getItem("agentflow.session:/w/first/"), "the launch did not leave a tab session for this worktree");
       check(localStorage.getItem("agentflow.browser"), "the launch did not leave the browser grant");
