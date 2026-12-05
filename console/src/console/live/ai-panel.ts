@@ -3,7 +3,6 @@ import { scope } from "./ai-scope";
 import "./ai-delegate";
 import "./ai-draft";
 import "./ai-report";
-import "./ai-compare";
 import { text, list, record, count, time, pick, words, plural, number, unsafe, unsafeAll, unsafeInBlock, unsafeBlock, shown, block, whole, wholeBlock, exact, bytes, parts, markName, codeName, marksIn, foreign, quoted, program } from "../text/untrusted";
 import { sessionForm, askForm, fingerprintForm, plainCode, currencyForm, sessionStates, itemKinds, askKinds, toolKinds, toolStates, planStates, optionKinds, armAfter, retryCancelAfter, maxDiffRows, confirmWithin, maxSessions, maxItems, maxTools, maxTerminals, maxAsks, maxPaths, maxFiles, maxPreview, usageState, countersState, askState, sessionState, aiState, endings, stateView, cancellable, ownTool, toolSays, askHeading, askEffect, reasonText, optionNames, blockedText, toolNames, toolStatus, planStatus, raisedNote, itemLabels, sameDay, clock, remaining, lineDiff } from "../screens/ai/model";
 // Line-for-line port of the classic AI sessions controller; see docs/design/ui/ai-panel.md.
@@ -1226,9 +1225,8 @@ import { sessionForm, askForm, fingerprintForm, plainCode, currencyForm, session
       }};
     const drafts = scope.AgentflowAIDraft.createDraft({...options, kit});
     const delegations = scope.AgentflowAIDelegate.createDelegate({...options, kit});
-    const compares = scope.AgentflowAICompare.createCompare({...options, kit});
     return {
-      show, status, tick, select, drafts, delegations, compares, showSession: kit.showSession,
+      show, status, tick, select, drafts, delegations, showSession: kit.showSession,
       stop() { drafts.stop(); delegations.stop(); clearInterval(ticker); clearTimeout(armTimer); if (watching) cancelAnimationFrame(watching); window.removeEventListener("resize", onResize); },
       get state() { return current; },
       get selected() { return selected; }

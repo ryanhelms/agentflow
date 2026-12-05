@@ -7,6 +7,7 @@ import { createAI } from '../live/ai-panel';
 import { scope as aiReaders } from '../live/ai-scope';
 import { EXAMPLES, type ConsoleApi } from '../part';
 import type { AiApi } from '../screens/ai/part';
+import { diffRows, read as compareReaders, runView, stateView as compareView } from '../screens/ai/compare-model';
 import { money, read as historyReaders, span, unresumable } from '../screens/ai/history-model';
 
 /** AI sessions follow the repository projection; all actions use the host. */
@@ -30,19 +31,21 @@ function LiveAiPage() {
   const controller = useRef<ReturnType<typeof createAI> | null>(null);
   const seen = useRef<unknown>(null);
   useEffect(() => {
-    const page = createAI({ root: root.current, request: host.request, announce, visible: () => location.hash === '#ai',
-      settingsRoute: (group: string) => '../#settings?group=' + encodeURIComponent(group) });
+    const settingsRoute = (group: string): string => '../#settings?group=' + encodeURIComponent(group);
+    const page = createAI({ root: root.current, request: host.request, announce, visible: () => location.hash === '#ai', settingsRoute });
     controller.current = page;
     // The views that are React components open a session and a draft through the page's own views.
     ai.connect({
       showSession: (id) => page.showSession(id),
       showDraft: (key) => { page.drafts.select(key, true); root.current?.querySelector('#ai-draft-item')?.scrollIntoView({ block: 'nearest' }); },
       windows: () => page.drafts.windows === true,
+      settingsRoute,
     });
     // The local browser fixture installs this script; expose the classic readers only to that fixture.
     if (document.querySelector('script[src="/fixture/checks.js"]')) {
-      Object.assign(page, { history: ai.history, usage: ai.usage, reports: ai.reports });
-      Object.assign(window, { aiPage: page, ...aiReaders, AgentflowAIHistory: { span, money, unresumable, reader: () => historyReaders } });
+      Object.assign(page, { history: ai.history, usage: ai.usage, reports: ai.reports, compares: ai.compares });
+      Object.assign(window, { aiPage: page, ...aiReaders, AgentflowAIHistory: { span, money, unresumable, reader: () => historyReaders },
+        AgentflowAICompare: { diffRows, stateView: compareView, runView, reader: () => compareReaders } });
     }
     return () => { page.stop(); ai.connect(null); controller.current = null; };
   }, [host, ai]);
@@ -50,8 +53,7 @@ function LiveAiPage() {
     controller.current?.show(hs.live.ai, !!seen.current && !!hs.live.ai);
     controller.current?.drafts.show(hs.live.ai, !!seen.current && !!hs.live.ai);
     controller.current?.delegations.show(hs.live.ai, !!seen.current && !!hs.live.ai);
-    controller.current?.compares.show(hs.live.ai, !!seen.current && !!hs.live.ai);
-    ai.show(hs.live.ai);
+    ai.show(hs.live.ai, !!seen.current && !!hs.live.ai);
     seen.current = hs.live.ai;
   }, [hs.live.ai, ai]);
   // Told only when one of the four facts changes: a redraw for the same facts
@@ -62,7 +64,7 @@ function LiveAiPage() {
     controller.current?.status(state);
     controller.current?.drafts.status(state);
     controller.current?.delegations.status(state);
-    controller.current?.compares.status(state);
+    ai.status(state);
   }, [streamState, offline, hs.ready, present]);
   useEffect(() => {
     controller.current?.tick();
@@ -76,7 +78,7 @@ function LiveAiPage() {
             <p id="ai-note" className="live-note" hidden></p>
             <p id="ai-wait" className="muted">Waiting for live updates…</p>
           </div>
-          <p className="ai-delegate-jumps"><span className="ai-delegate-jumps-label">Further down this page:</span> <button id="ai-delegate-jump" className="ai-delegate-jump-link" type="button" hidden>Delegated sessions</button> <button id="ai-compare-jump" className="ai-delegate-jump-link" type="button" hidden>Compares</button>{views.map(({ id, Jump }) => (Jump ? <Fragment key={id}>{' '}<Jump /></Fragment> : null))}</p>
+          <p className="ai-delegate-jumps"><span className="ai-delegate-jumps-label">Further down this page:</span> <button id="ai-delegate-jump" className="ai-delegate-jump-link" type="button" hidden>Delegated sessions</button>{views.map(({ id, Jump }) => (Jump ? <Fragment key={id}>{' '}<Jump /></Fragment> : null))}</p>
           <section id="ai-draft" className="panel ai-draft" aria-labelledby="ai-draft-title" hidden>
             <div className="section-heading"><h2 id="ai-draft-title" tabIndex={-1}>Draft with AI</h2></div>
             <p className="ai-draft-lead">A draft is text that a harness writes for one command: a commit message, a pull request, a ticket, a check of the acceptance criteria, review replies, a standup summary, end-of-day notes or a CI failure triage. Before anything is sent, you see the list of what would be sent and where it goes. This page applies nothing: a finished draft comes with the command to copy into a terminal.</p>
@@ -220,33 +222,6 @@ function LiveAiPage() {
               <p>Put a repository from your <code>worktree.checkouts</code> setting in place of NAME, the ID of a ready harness in place of HARNESS and the task in place of TASK. Agentflow shows the worktree it would create in that repository, the exact git command and the harness, and asks you before it starts.</p>
               <pre data-command>agentflow delegate --repo NAME --harness HARNESS "TASK"</pre>
               <p className="muted ai-hint">The <a href="#harnesses">Harnesses page</a> lists the harnesses that are ready. This page starts no delegation.</p>
-            </section>
-          </section>
-          <section id="ai-compare" className="panel ai-compare" aria-labelledby="ai-compare-title" hidden>
-            <div className="section-heading"><h2 id="ai-compare-title" tabIndex={-1}>Compares</h2></div>
-            <p className="ai-compare-lead">A compare runs one prompt on two to four harnesses, each in its own new worktree of this repository. Here you follow the runs, cancel them and read their diffs and test results side by side. This page starts no compare, runs no test, merges nothing and removes nothing.</p>
-            <p id="ai-compare-none" className="live-note" hidden></p>
-            <p id="ai-compare-summary" className="muted ai-summary" hidden></p>
-            <div id="ai-compare-results" className="ai-compare-results" hidden>
-              <section className="ai-compare-list" aria-labelledby="ai-compare-list-title">
-                <h3 id="ai-compare-list-title">Compares of this repository</h3>
-                <ul id="ai-compare-list" className="ai-session-list" aria-labelledby="ai-compare-list-title"></ul>
-              </section>
-              <article id="ai-compare-item" className="ai-compare-item" aria-labelledby="ai-compare-item-title" hidden>
-                <header className="ai-session-head">
-                  <h3 id="ai-compare-item-title" tabIndex={-1}><span id="ai-compare-item-name" dir="auto"></span></h3>
-                  <span id="ai-compare-item-state" className="tag ai-state" data-tone="neutral"><span className="state-mark" aria-hidden="true"></span><span className="ai-state-text"></span></span>
-                </header>
-                <p id="ai-compare-item-detail" className="ai-session-detail"></p>
-                <div id="ai-compare-item-body" className="ai-compare-item-body"></div>
-              </article>
-            </div>
-            <section className="ai-compare-start" aria-labelledby="ai-compare-start-title">
-              <h3 id="ai-compare-start-title">Start a compare in a terminal</h3>
-              <p id="ai-compare-empty" hidden>No compare has run in this repository yet.</p>
-              <p>Put the IDs of two to four ready harnesses in place of HARNESS, one <code>--harness</code> each, and your task in place of PROMPT. Agentflow shows the worktrees it would create and the sessions it would start, and asks you before it does. Every run starts from the last commit: changes you have not committed are not carried over.</p>
-              <pre data-command>agentflow ai compare --harness HARNESS --harness HARNESS "PROMPT"</pre>
-              <p className="muted ai-hint">The <a href="#harnesses">Harnesses page</a> lists the harnesses that are ready. This page starts no compare.</p>
             </section>
           </section>
           {views.map(({ id, View }) => <View key={id} />)}

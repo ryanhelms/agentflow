@@ -44,6 +44,8 @@
   const state = (compares, extra = {}) => ({sessions:[],running:0,max_running:2,drafts:[],features:[],delegations:[],compares,...extra});
   const finished = () => [run("one",1,{files:["a.go","b<U+202E>.go",hostile],diffstat:" a.go | 4 ++--\n 2 files changed",diff}),run("two",2,{harness_name:hostile,files:["a.go"],diffstat:" a.go | 2 +-",diff:"diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-old\n+other\n"})];
 
+  // A picture for the checklist, taken only when AGENTFLOW_TEST_SCREENSHOTS names a folder: dark, 1440 wide, one region.
+  const picture = (name, clip) => fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
   const page = byID("page-ai"), box = byID("ai-compare"), body = byID("ai-compare-item-body");
   const rows = () => [...byID("ai-compare-list").querySelectorAll(".ai-row")];
   const row = n => byID("ai-compare-list").querySelector('.ai-row[data-compare="' + aic(n) + '"]');
@@ -170,6 +172,7 @@
     // The two runs sit side by side at this width, each part at the same height.
     const top = node => Math.round(node.getBoundingClientRect().top);
     check(innerWidth < 1100 || (top(left) === top(right) && left.getBoundingClientRect().left < right.getBoundingClientRect().left && top(left.querySelector(".ai-compare-run-test")) === top(right.querySelector(".ai-compare-run-test"))),"the runs are not side by side");
+    await picture("ai-compare","#ai-compare-item");
     check(body.textContent.includes("Agentflow removes nothing by itself and merges nothing.") && body.textContent.includes("then asks y/N. When it cannot read a worktree safely, it removes nothing and says what to do by hand. Only you can run it. This page removes nothing.")
       && body.querySelector("#ai-compare-keep-title").textContent === "The worktrees are kept" && !visible(body.querySelector(".ai-compare-waits")),"the discard command does not say what it does");
 

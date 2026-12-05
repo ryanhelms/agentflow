@@ -142,6 +142,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/molecules/ai/Canceller.tsx",
+   "names": [
+    "Canceller"
+   ]
+  },
+  {
    "file": "src/console/molecules/ai/Written.tsx",
    "names": [
     "CopyText",
@@ -504,6 +510,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "names": [
     "MOD",
     "TopBar"
+   ]
+  },
+  {
+   "file": "src/console/organisms/ai/CompareView.tsx",
+   "names": [
+    "CompareView"
    ]
   },
   {

@@ -5,12 +5,17 @@
  * by registering it.
  */
 import type { ComponentType } from 'react';
-import { definePart, seam, t, usePart, type PartContext } from '../../../sdk/core';
+import { command, definePart, seam, t, usePart, type PartContext } from '../../../sdk/core';
+import type { HostApi } from '../../host';
 import { announce } from '../../live/announce';
 import { useObserved } from '../../molecules/useObserved';
+import { plural } from '../../text/untrusted';
+import { CompareView, type CompareLinks } from '../../organisms/ai/CompareView';
 import { HistoryView } from '../../organisms/ai/HistoryView';
 import { ReportView, type ReportLinks } from '../../organisms/ai/ReportView';
 import { UsageView } from '../../organisms/ai/UsageView';
+import { CompareController } from './compare';
+import { cancelForm } from './delegate-model';
 import { HistoryController, UsageController } from './history';
 import { ReportController } from './report';
 
@@ -36,6 +41,19 @@ const jumpTo = (title: string, section: string) => () => {
   document.getElementById(section)?.scrollIntoView({ block: 'start' });
 };
 
+/** What the views ask of the page and of its views that are not components yet. */
+export interface PageLinks extends ReportLinks, CompareLinks {}
+
+function ComparePanel() {
+  const ai = usePart<AiApi>('ai');
+  return <CompareView controller={ai.compares} links={ai.links} />;
+}
+function CompareJump() {
+  const { compares } = usePart<AiApi>('ai');
+  useObserved(compares);
+  const count = compares.state?.items.length ?? 0, waiting = compares.waiting;
+  return <button id="ai-compare-jump" className="ai-delegate-jump-link" type="button" hidden={!compares.state} onClick={jumpTo('ai-compare-title', 'ai-compare')}>{'Compares' + (count ? ' (' + count + (waiting ? ', ' + plural(waiting, 'run waits', 'runs wait') : '') + ')' : '')}</button>;
+}
 function ReportPanel() {
   const ai = usePart<AiApi>('ai');
   return <ReportView controller={ai.reports} links={ai.links} />;
@@ -67,28 +85,43 @@ function UsageJump() {
 
 function setup(ctx: PartContext) {
   const { port } = ctx;
+  const host = ctx.use<HostApi>('daemon');
+  const commands = ctx.commands({
+    cancel: command<{ session: string }, void>({
+      title: 'Cancel a session or a compare',
+      desc: 'Ask a running session, or every run of a compare, to stop. It answers with no data: what stopped arrives over the event stream.',
+      fields: { session: t.string },
+      async run({ session }) { if (cancelForm.test(session)) await host.request('api/ai/cancel', { session }); },
+    }),
+  });
   const reveal = (id: string): void => document.getElementById(id)?.scrollIntoView({ block: 'nearest' });
   const history = new HistoryController({ announce, focus, holds, reveal });
   const reports = new ReportController({ focus, holds, reveal });
+  const compares = new CompareController({ focus, holds, reveal, announce, visible: () => location.hash === '#ai', send: async (session) => { await commands.cancel({ session }); } });
   const usage = new UsageController();
   // The views that are still drawn by the page itself answer these; the page sets them when it opens.
-  const target: { current: ReportLinks | null } = { current: null };
-  const links: ReportLinks = {
+  const target: { current: PageLinks | null } = { current: null };
+  const links: PageLinks = {
     showSession: (id) => target.current?.showSession(id),
     showDraft: (key) => target.current?.showDraft(key),
     windows: () => target.current?.windows() ?? false,
+    settingsRoute: (group) => target.current?.settingsRoute(group) ?? '#settings?group=' + encodeURIComponent(group),
   };
+  port.contribute(aiViewSeam, 'compares', { id: 'compares', order: 600, View: ComparePanel, Jump: CompareJump });
   port.contribute(aiViewSeam, 'reports', { id: 'reports', order: 700, View: ReportPanel, Jump: ReportJump });
   port.contribute(aiViewSeam, 'history', { id: 'history', order: 800, View: HistoryPanel, Jump: HistoryJump });
   port.contribute(aiViewSeam, 'usage', { id: 'usage', order: 900, View: UsagePanel, Jump: UsageJump });
   return {
-    history, usage, reports, links,
+    /** The stream's state: a view that follows running work says when it may have moved on. */
+    status(next: { state: string }): void { compares.quiet(() => { compares.status(next); }); },
+    ...commands, history, usage, reports, compares, links,
     /** The views of the page, in order. */
     views: (): AiView[] => port.contributions(aiViewSeam).map((c) => c.item).sort((a, b) => a.order - b.order),
     /** The page says how its own views open a session and a draft. */
-    connect(next: ReportLinks | null): void { target.current = next; },
+    connect(next: PageLinks | null): void { target.current = next; },
     /** Show the ai state of the stream. React starts this, so the views draw with its next pass. */
-    show(raw: unknown): void {
+    show(raw: unknown, flash = false): void {
+      compares.quiet(() => { compares.show(raw, flash); });
       reports.quiet(() => { reports.show(raw); });
       history.quiet(() => { history.show(raw); });
       usage.quiet(() => { usage.show(raw); });

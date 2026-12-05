@@ -23,7 +23,7 @@ import { delegationForm, cancelForm, delegationStates, cancellableStates, maxDel
 //
 // The helpers that clean text and read a session come from the AI sessions
 // page (options.kit), so the views treat hidden characters the same way.
-// tools() is shared with the compare view (ai-compare.js).
+// tools() holds what this view draws with.
 
   // The readers and the words are typed in screens/ai/delegate-model.ts. The kit argument is kept for the callers that pass it.
   const named = (_kit, value, max) => namedText(value, max);
