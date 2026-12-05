@@ -216,6 +216,26 @@
     await post("emit",delta(11,"op.applied",[entry("timeline",{operations:[{id:"odd",state:"brand_new",operation:"docs.publish",client:"",subject:"<img src=x onerror=alert(1)>",code:"x",steps:[{event_id:"o1",type:"op.future",state:"later",time:"never"}],links:"none",future:true},{state:"applied"},null],extra:1})]));
     await until(() => Boolean(row("odd")),"an unknown shape was not read defensively");
     check(fact("odd","what").textContent === "Docs publish" && fact("odd","status").textContent === "Unknown state" && fact("odd","origin").textContent === "Unknown origin" && steps("odd").join() === "Unknown step" && !row("odd").querySelector("img") && fact("odd","subject").textContent.startsWith("<img") && rows().length === 1,"a sparse operation is not shown safely");
+    // A document and a release are linked like the other things an operation touched.
+    await post("emit",delta(12,"op.applied",[entry("timeline",timeline([op("op-doc","applied",{operation:"docs.publish",started:at(0),updated:at(0),links:[
+      {kind:"doc",id:"docs/runbook.md",url:"https://github.com/example/agentflow-console/blob/main/docs/runbook.md"},{kind:"release",id:"v1.2.0",url:"https://github.com/example/agentflow-console/releases/tag/v1.2.0"},{kind:"doc",id:"local-notes.md"}]})]))]));
+    await until(() => Boolean(row("op-doc")),"the operation with a document did not arrive");
+    const touched = [...row("op-doc").querySelectorAll(".timeline-links > li")];
+    check(touched.map(node => node.textContent).join("|") === "Document docs/runbook.md|Release v1.2.0|Document local-notes.md","the document links are wrong: " + touched.map(node => node.textContent).join("|"));
+    check(touched[0].querySelector("a").href.endsWith("/blob/main/docs/runbook.md") && touched[0].querySelector("a").rel === "noopener noreferrer" && touched[1].querySelector("a").href.endsWith("/releases/tag/v1.2.0") && !touched[2].querySelector("a"),"a document or release link is wrong");
+    // Copy ID copies the operation's ID and says so; a browser that refuses is reported too.
+    const copied = [];
+    let allow = true;
+    Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText: async text => { if (!allow) throw new Error("refused"); copied.push(text); }}});
+    const copy = row("op-doc").querySelector("button.timeline-jump[aria-label^='Copy ID']");
+    check(Boolean(copy),"an operation has no Copy ID button");
+    copy.click();
+    await until(() => said() === "Operation ID copied.","a copied operation ID was not announced: " + said());
+    check(copied.join() === "op-doc","Copy ID copied " + JSON.stringify(copied));
+    allow = false;
+    copy.click();
+    await until(() => said() === "The browser did not allow copying. Select the operation ID to copy it.","a refused copy was not announced: " + said());
+    check(copied.length === 1,"a refused copy was counted as copied");
     check(refused.length === 0,"the console's policy refused: " + refused.join("; "));
   } catch (error) {
     result = error.stack || error.message;
