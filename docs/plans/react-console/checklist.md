@@ -22,7 +22,7 @@ kept current.
 | Overview: approvals, activity and timeline panels | Typed React components, each registered through the `console.overview.panel` seam (converted 2026-12-05; the ported controllers are deleted) |
 | Tab navigation | Typed receiver (`navigation/tabs.ts`) over the generated `TabsState` contract, called by the host part; converted 2026-12-05, the port is deleted |
 | Pages and rail entries | Each page is registered through the `console.screen` seam (`screens/part.tsx`) with its rail count; the rail, the page area, the number keys and the palette draw what the seam holds |
-| Settings | In conversion. Done: every answer of the daemon is read by the typed model (`screens/settings/model.ts`). Still ports: the controller (`live/settings.ts`) and the widget registry (`live/settings-widgets.ts`), mounted in React |
+| Settings | Typed React components (`organisms/SettingsPage.tsx`, `organisms/settings/`) over a controller without DOM (`screens/settings/controller.ts`), view models (`screens/settings/view.ts`) and a pure model (`screens/settings/model.ts`). Each control is registered through the `console.settings.widget` seam. Converted 2026-12-05; the ported controller and widget registry are deleted. Three small differences from the original: the search field keeps a trailing space while you type (the search itself ignores it); the up and down buttons of a list row stay disabled at the ends (the original enabled them again by accident); a row that a live update adds is highlighted only when it has a value |
 | Plugins | Typed React components (`organisms/InstalledPlugins.tsx`) over a pure model (`screens/plugins/model.ts`); converted 2026-12-05, the ported controller is deleted |
 | Harnesses | Typed React components (`organisms/HarnessesScreen.tsx`) over a pure model (`screens/harnesses/model.ts`); its two requests are commands of the `harnesses` part; converted 2026-12-05, the ported controller is deleted |
 | AI sessions: panel, draft, report, delegate, compare, history | Port (`live/ai-*.ts`), mounted in React |
@@ -124,18 +124,18 @@ Approvals, activity and timeline are typed React panels (`organisms/ApprovalsPan
 
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | One control per catalog field, by widget kind | `settings-widgets.js` | `live/settings-widgets.ts` `settingsWidgets`; `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
-| T2 | Field row: label, help, source layer, modified mark, reset | `settings.js` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
-| T3 | Search, "modified only", "advanced", clear, show all, groups | `#settings-tools` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
-| T4 | Edits are checked as you type (preview) and problems show on the field | `POST api/settings/preview` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
-| T5 | Switching a provider | `settings.md` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
-| T6 | Save bar: count, discard, open review | `#settings-discard`, `#settings-review-open` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
-| T7 | Review dialog: diff, commit title, task, save | `#settings-review` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
-| T8 | Undo the last save, or skip undo | `#settings-undo`, `POST api/settings/undo` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
-| T9 | Outside edits: current values change live under an open draft | `settings.md` | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
-| T10 | The draft survives a reload | `settings.js` storage | `live/settings.ts` `createSettings` | `TestNextSettingsFullBrowser` | no picture yet | built |
-| T11 | Checkout connections: check and show results | `#check-connections` | `organisms/SettingsPage.tsx` `SettingsPage` | `TestNextSettingsConnectionsAndRetryBrowser` | no picture yet | built |
-| T12 | Catalog load failure and retry | `#settings-retry` | `live/settings.ts` `createSettings` | `TestNextSettingsConnectionsAndRetryBrowser` | no picture yet | built |
+| T1 | One control per catalog field, by widget kind | `settings-widgets.js` | `screens/settings/part.tsx` seam `console.settings.widget`, `BUILT_IN`; `molecules/settings/controls.tsx`, `TableControl.tsx` | `TestNextSettingsFullBrowser` | [picture](evidence/settings-controls.webp) | done |
+| T2 | Field row: label, help, source layer, modified mark, reset | `settings.js` | `organisms/settings/SettingsFields.tsx` `SettingsRow`; `screens/settings/view.ts` `rowView` | `TestNextSettingsFullBrowser` | [picture](evidence/settings-row.webp) | done |
+| T3 | Search, "modified only", "advanced", clear, show all, groups | `#settings-tools` | `organisms/settings/SettingsFields.tsx` `Tools`; `screens/settings/controller.ts` `filter`, `passes`; `view.ts` `groupsView` | `TestNextSettingsFullBrowser` | [picture](evidence/settings-filters.webp) | done |
+| T4 | Edits are checked as you type (preview) and problems show on the field | `POST api/settings/preview` | `screens/settings/controller.ts` `edit`, `schedulePreview`, `runPreview`; `organisms/settings/use.tsx` `Diagnostics` | `TestNextSettingsFullBrowser` | [picture](evidence/settings-edit-warning.webp) | done |
+| T5 | Switching a provider | `settings.md` | `organisms/settings/SettingsFields.tsx` `SwitchPanel`; `screens/settings/controller.ts` `reconcile` | `TestNextSettingsFullBrowser` | [picture](evidence/settings-provider-switch.webp) | done |
+| T6 | Save bar: count, discard, open review | `#settings-discard`, `#settings-review-open` | `organisms/settings/SettingsBar.tsx`; `screens/settings/view.ts` `barView`; part commands `review`, `discard` | `TestNextSettingsFullBrowser` | [picture](evidence/settings-bar.webp) | done |
+| T7 | Review dialog: diff, commit title, task, save | `#settings-review` | `organisms/settings/SettingsReview.tsx`; `screens/settings/view.ts` `reviewView`; `controller.ts` `submit` | `TestNextSettingsFullBrowser` | [picture](evidence/settings-review.webp) | done |
+| T8 | Undo the last save, or skip undo | `#settings-undo`, `POST api/settings/undo` | `screens/settings/controller.ts` `undo`; part command `undo`; `organisms/settings/SettingsBar.tsx` | `TestNextSettingsFullBrowser` | [picture](evidence/settings-last-save.webp) | done |
+| T9 | Outside edits: current values change live under an open draft | `settings.md` | `screens/settings/controller.ts` `show`, `keep`, `take`; `organisms/settings/SettingsFields.tsx` `SettingsRow` | `TestNextSettingsFullBrowser` | [picture](evidence/settings-conflict.webp) | done |
+| T10 | The draft survives a reload | `settings.js` storage | `screens/settings/controller.ts` `persist`, `restore` | `TestNextSettingsFullBrowser` | [picture](evidence/settings-reloaded-draft.webp) | done |
+| T11 | Checkout connections: check and show results | `#check-connections` | `organisms/SettingsPage.tsx` `Connections`; `screens/settings/model.ts` `readReadiness` | `TestNextSettingsConnectionsAndRetryBrowser` | [picture](evidence/settings-connections.webp) | done |
+| T12 | Catalog load failure and retry | `#settings-retry` | `screens/settings/controller.ts` `loadCatalog`; `screens/settings/view.ts` `statusView` | `TestNextSettingsConnectionsAndRetryBrowser` | [picture](evidence/settings-catalog-error.webp) | done |
 
 ## Plugins
 
