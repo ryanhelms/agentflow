@@ -348,7 +348,7 @@ func reactDemo(demo []byte) []byte {
 
 // TestNextUIReviewBrowser runs the UI review audit (testdata/review/audit.js) on every screen
 // of the React console: the pages of TestUIReviewBrowser, filled by the same demo scripts, at
-// 360, 768 and 1440 pixels, in light, dark and forced colours.
+// 1280 and 1440 pixels (the console is desktop only), in light, dark and forced colours.
 // reactScenes names the React pages that stand for the original console's scenes. Configuration is
 // the Files and Flow pages; the Handoff screen is dropped (checklist, Handoff).
 func reactScenes(scenes string) string {

@@ -68,6 +68,7 @@
     check(field("branch").textContent === "feature/live · 2 ahead, 1 behind origin/feature/live" && field("revision").textContent !== loadedHead,"branch or revision did not follow the stream");
     check(field("changes").textContent === "1 staged · 2 unstaged","the change counts did not follow the stream");
     check(field("branch").classList.contains("live-changed") && byID("context-branch").classList.contains("live-changed") && !field("cli").classList.contains("live-changed"),"the changed values are not highlighted");
+    await picture("header-branch-live",".top");
     await until(() => byID("live-announcer").textContent.includes("Branch changed to feature/live"),"the change was not announced");
     check(byID("live-announcer").getAttribute("aria-live") === "polite","changes are not announced politely");
     check(byID("attention-list").textContent.includes("1 staged, 2 unstaged in this worktree"),"uncommitted work did not follow the stream");
@@ -95,6 +96,8 @@
     await until(() => label() === "Reconnecting" || label() === "Offline","a dropped stream is not shown");
     await until(() => label() === "Offline" && !byID("live-note").hidden,"the offline state is not shown");
     check(byID("live-note").textContent.includes("not available for this worktree yet") && byID("context-branch").textContent === "feature/live","a missing store is not explained, or the last values are missing");
+    await picture("stream-offline",".top");
+    await picture("overview-offline-note","#live-note");
     await until(() => byID("live-announcer").textContent.includes("offline"),"going offline was not announced");
     calls = await requests();
     check(calls.at(-1).last_event_id === "v1:" + repo + "=4","the reconnect did not resume from the last cursor");

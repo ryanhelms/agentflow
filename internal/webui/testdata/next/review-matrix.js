@@ -3,7 +3,8 @@
 // The review matrix for the React console (TestNextUIReviewBrowser): the matrix of the
 // original console (testdata/review/matrix.js) with the React console's own marks for the
 // theme and the page shown. It runs after a demo script has filled the page, and audits each
-// scene named in ?scenes= at 360, 768 and 1440 pixels, in light, dark and forced colours.
+// scene named in ?scenes= at 1280 and 1440 pixels, in light, dark and forced colours. The console is
+// desktop only (Ryan, 2026-12-05): 1280 pixels is the smallest window it supports.
 // Each cell first proves that the browser applied it. The findings go to
 // /fixture/review/report.
 (async () => {
@@ -21,7 +22,7 @@
       await wait(20);
     }
     for (const scheme of ["light","dark","forced"]) {
-      for (const width of [360,768,1440]) {
+      for (const width of [1280,1440]) {
         const forced = scheme === "forced";
         const cell = scheme + " " + width;
         const answer = await fetch("/fixture/emulate?width=" + width + "&scheme=" + (forced ? "light" : scheme) + "&forced=" + (forced ? 1 : 0),{method:"POST"});
@@ -43,7 +44,7 @@
           }
           scrollTo(0,0);
           // A panel that slides in is measured where it comes to rest.
-          await Promise.all(document.getAnimations().filter(item => item.effect?.getComputedTiming().endTime !== Infinity).map(item => item.finished.catch(() => undefined)));
+          await Promise.all(document.getAnimations().filter(item => item instanceof CSSTransition).map(item => item.finished.catch(() => undefined)));
           for (const finding of AgentflowAudit.audit()) findings.push({...finding,scene,cell});
           // A picture for a person's review; the fixture writes none unless asked.
           await fetch("/fixture/shot?name=" + encodeURIComponent([name,scene,scheme,width].filter(Boolean).join("-")),{method:"POST"});

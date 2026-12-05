@@ -36,6 +36,15 @@
   }
   const text = selector => document.querySelector(selector)?.textContent || "";
   const report = result => fetch("/result", {method: "POST", body: result});
+  // A picture for a person's review; the fixture writes none unless asked.
+  // This test sets the appearance itself, so the picture is drawn in the dark theme and the page's own theme is put back.
+  const picture = async (name, clip) => {
+    const nodes = [document.documentElement, document.querySelector(".agentflow-ui.af-app")].filter(Boolean);
+    const kept = nodes.map(node => node.dataset.theme);
+    nodes.forEach(node => { node.dataset.theme = "dark"; });
+    try { await fetch("/fixture/shot?" + new URLSearchParams({name, width: "1440", scheme: "dark", clip}), {method: "POST"}); }
+    finally { nodes.forEach((node, index) => { node.dataset.theme = kept[index]; }); }
+  };
   const react = location.pathname === "/w/first/next/";
   const phase = sessionStorage.getItem("fixture.phase") || "";
 
@@ -72,6 +81,7 @@
           await until(() => document.querySelector('.pop[role="listbox"]'), () => "the appearance menu did not open");
           const names = [...document.querySelectorAll('.pop [role="option"]')].map(option => option.textContent);
           check(names.join(",") === "System,Light,Dark", "the appearance menu does not offer System, Light and Dark: " + names.join(","));
+          if (label !== "System") await picture("appearance-menu", ".pop");
           [...document.querySelectorAll('.pop [role="option"]')].find(option => option.textContent === label).click();
         };
         const other = system === "dark" ? "light" : "dark";
@@ -95,6 +105,7 @@
         check(text("#chat-prompt") === "Open the agentflow repository overview for this repository." && text("#reconnect-command") === "agentflow ui --screen overview", "the reconnect help names the wrong screen: " + text("#reconnect-command"));
         check(!byID("connection-retry"), "Try again is offered without a session");
         check(document.title === "Reconnect · agentflow", "the page title does not say Reconnect: " + document.title);
+        await picture("connection-reconnect", ".conn-card");
         byID("copy-command").click();
         await until(() => ["Command copied.", "Text selected. Use your browser’s Copy command."].includes(text("#connection-feedback")), () => "the copy button did not report: " + text("#connection-feedback"));
         byID("copy-prompt").click();
@@ -122,6 +133,7 @@
         check(!sessionStorage.getItem("agentflow.session:/w/first/") && !localStorage.getItem("agentflow.browser"), "an expired session or grant was kept");
         check(text("#reconnect-command") === "agentflow ui --screen plugins" && text("#chat-prompt") === "Open the agentflow plugins page for this repository.", "the reconnect help does not name the page that was open: " + text("#reconnect-command"));
         check(!byID("connection-retry"), "Try again is offered after the session ended");
+        await picture("connection-expired", ".conn-card");
         location.hash = "#overview";
         // A plain `agentflow ui` opens a launch link for the overview.
         const ticket = await (await fetch("/fixture/ticket", {method: "POST"})).text();
@@ -134,6 +146,7 @@
         // and "Try again" reads it again.
         await until(() => document.getElementById("connection-retry"), () => "a failed load did not offer Try again: " + text("#connection-message"));
         check(text("#connection-message") === "the fixture checkout is not ready", "the reconnect help does not say why the load failed: " + text("#connection-message"));
+        await picture("connection-retry", ".conn-card");
         document.getElementById("connection-retry").click();
         await until(() => !document.getElementById("connection") && text("#stlive").trim() === "live", () => "Try again did not open the console");
         check(refused.length === 0 && failed.length === 0, "trouble after Try again" + trouble());

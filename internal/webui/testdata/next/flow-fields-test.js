@@ -3,6 +3,7 @@
   const id = name => document.getElementById(name);
   const check = (ok, message) => { if (!ok) throw new Error(message); };
   const until = async (fn, message) => { const end = Date.now() + 8000; while (!fn()) { check(Date.now() < end, message); await new Promise(r => setTimeout(r, 20)); } };
+  const picture = (name, clip) => fetch('/fixture/shot?' + new URLSearchParams({name,width:'1440',scheme:'dark',clip}),{method:'POST'});
   const source = () => document.querySelector('#v-files .fyaml pre')?.textContent || '';
   const nameInput = () => document.querySelector('#v-files input[aria-label="name"]');
   const enter = (input, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value); input.dispatchEvent(new Event('input',{bubbles:true})); };
@@ -36,6 +37,7 @@
       await fetch('/fixture/shot?' + new URLSearchParams({name:'connection-staged-edits',width:'1440',scheme:'dark',clip:'.conn-card'}),{method:'POST'});
     } else if (phase === 'recover') {
       await until(() => source().includes('added'), 'staged draft did not survive reload');
+      await picture('files-staged-after-reload','#v-files');
       await fetch('/fixture/revise-file',{method:'POST'}); sessionStorage.setItem('flow-fields-reloading','stale'); location.reload(); return;
     } else {
       await until(() => nameInput() && nameInput().value === 'original', 'schema field missing');
@@ -51,6 +53,7 @@
       await until(() => nameInput() && nameInput().value === '', 'removed field cannot be added');
       enter(nameInput(),'added');
       await until(() => source().includes('added'), 'field add did not stage');
+      await picture('files-source-staged','#v-files');
       await new Promise(r => setTimeout(r, 250));
       sessionStorage.setItem('flow-fields-reloading','recover'); location.reload(); return;
     }

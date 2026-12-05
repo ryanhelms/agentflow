@@ -3,6 +3,7 @@
   const id = name => document.getElementById(name);
   const check = (ok, message) => { if (!ok) throw new Error(message); };
   const until = async (fn, message) => { const end = Date.now() + 8000; while (!(await fn())) { check(Date.now() < end, message); await new Promise(r => setTimeout(r, 20)); } };
+  const picture = (name, clip) => fetch('/fixture/shot?' + new URLSearchParams({name,width:'1440',scheme:'dark',clip}),{method:'POST'});
   const send = body => fetch('/fixture/stream/emit', {method:'POST', body});
   const count = async () => (await (await fetch('/fixture/state-count')).json()).count;
   const repo = '3f2a9c1b7d4e5f60', cursor = n => 'v1:' + repo + '=' + n;
@@ -22,6 +23,7 @@
     await until(() => id('undo') && !id('undo').disabled, 'draft did not stage');
     await send(delta(2));
     await until(() => id('v-files').textContent.includes('changed on disk'), 'pending edit warning missing');
+    await picture('files-changed-on-disk','#v-files');
     check(await count() === original, 'configuration reloaded over a pending edit');
     id('undo').click();
     await until(() => id('undo').disabled, 'draft undo did not finish');
