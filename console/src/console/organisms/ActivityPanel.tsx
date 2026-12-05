@@ -110,7 +110,7 @@ export function ActivityPanel() {
       </div>
       <p id="activity-live-note" className="live-note" hidden={!note}>{note}</p>
       <p id="github-note" className="ov-empty" hidden={!github?.note}>{github?.note ? <Untrusted text={github.note} /> : null}</p>
-      <p id="activity-wait" className="ov-empty" role="status" hidden={!!shown || !!note}>Waiting for live updates…</p>
+      <p id="activity-wait" className="ov-empty" role="status" aria-live="polite" hidden={!!shown || !!note}>Waiting for live updates…</p>
       <div id="activity-body" className="activity-columns" hidden={!shown}>
         <LiveUpdateProvider value={update}>
           <div>

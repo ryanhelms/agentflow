@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { Background, BackgroundVariant, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type Node, type NodeChange } from '@xyflow/react';
+import { Background, BackgroundVariant, ReactFlow, ReactFlowProvider, useOnViewportChange, useReactFlow, type Edge, type Node, type NodeChange } from '@xyflow/react';
 import { usePart, useStore } from '../../core';
 import { reducedMotion } from '../atoms/retrigger';
 import { NH, NW, SH, computeLayout, forkPath, geo, laneAt, mixLayout, pickVert, segPath, stretchFor, viewFor, wirePath, type Layout, type Pt } from '../layout';
@@ -276,6 +276,9 @@ function Flow({ model, readOnly, phone, walking, id, label }: DiagramProps) {
     else if (e.key === (v ? 'ArrowLeft' : 'ArrowUp') && !isNode) n = el('node', model.sockets.find((s) => s.id === t.dataset.id)?.nodes[0]);
     if (n && n !== t) { e.preventDefault(); n.focus(); n.click(); }
   };
+
+  // The zoom as a custom property, so a style can keep a label on the canvas large enough to tap.
+  useOnViewportChange({ onChange: (vp) => { wrap.current?.style.setProperty('--dg-zoom', String(vp.zoom)); } });
 
   return (
     <div ref={wrap} className="af-diagram" onKeyDown={onKeyDown} onDoubleClick={(e) => { if ((e.target as Element).classList.contains('react-flow__pane')) fit(true); }}>

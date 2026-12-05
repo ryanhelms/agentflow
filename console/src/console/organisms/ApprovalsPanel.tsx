@@ -90,7 +90,7 @@ export function ApprovalsPanel() {
     <section className="ov-sec" id="approvals-panel" aria-labelledby="approvals-title">
       <div className="ov-head"><h2 id="approvals-title" tabIndex={-1} ref={heading}>Approvals</h2><span className="tag" data-state="warn" id="approval-count">{pending ? pending + ' waiting' : ''}</span></div>
       <p id="approvals-note" className="live-note" hidden={!note}>{note}</p>
-      <p id="approvals-wait" className="ov-empty" role="status" hidden={!!shown || !!note}>Waiting for live updates…</p>
+      <p id="approvals-wait" className="ov-empty" role="status" aria-live="polite" hidden={!!shown || !!note}>Waiting for live updates…</p>
       <div id="approvals-body" hidden={!shown}>
         <LiveUpdateProvider value={update}>
           <h3 id="approval-open-title">Open</h3>

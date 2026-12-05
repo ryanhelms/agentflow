@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useCatalog, useHasPart, usePart, useStore } from '../../sdk/core';
 import { Glyph, type UiApi } from '../../sdk/ui';
 import type { ConsoleApi, RailAttention, ScreenItem } from '../part';
@@ -33,8 +34,18 @@ export function Rail() {
   const right = useStore(con.store, (s) => s.right), focus = useStore(con.store, (s) => s.focus);
   const assistant = useHasPart('assistant');
   const chat = right.open && right.tab === 'assistant' && !focus;
+  // On a phone the bar wraps to as many rows as its pages need. The console root carries its height
+  // (--rail-h), so a notice above the bar clears every row.
+  const bar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const node = bar.current, root = node?.closest<HTMLElement>('.agentflow-ui');
+    if (!node || !root || typeof ResizeObserver === 'undefined') return undefined;
+    const watch = new ResizeObserver(() => root.style.setProperty('--rail-h', node.offsetHeight + 'px'));
+    watch.observe(node);
+    return () => { watch.disconnect(); root.style.removeProperty('--rail-h'); };
+  }, []);
   return (
-    <nav className="rail" id="rail" aria-label="Pages">
+    <nav ref={bar} className="rail" id="rail" aria-label="Pages">
       {con.screens().map((v, i) => <RailEntry key={v.id} screen={v} index={i} current={view === v.id} />)}
       <span className="sp" />
       {assistant ? (

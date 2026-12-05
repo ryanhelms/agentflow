@@ -188,7 +188,7 @@ export function OverviewPage() {
     <div className="pg">
       <div className="ph"><h1 id="overview-title" tabIndex={-1}>Overview</h1></div>
       <div className="pb ov" id="page-overview">
-        {loaded ? <><Checkout /><Attention />{panels.map(({ id, Panel }) => <Panel key={id} />)}<Roles /></> : <p className="ov-empty" role="status">Opening the checkout…</p>}
+        {loaded ? <><Checkout /><Attention />{panels.map(({ id, Panel }) => <Panel key={id} />)}<Roles /></> : <p className="ov-empty" role="status" aria-live="polite">Opening the checkout…</p>}
       </div>
     </div>
   );

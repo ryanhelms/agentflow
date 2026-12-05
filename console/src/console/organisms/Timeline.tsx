@@ -175,7 +175,7 @@ export function Timeline() {
     <section className="ov-sec timeline-panel" id="timeline-panel" aria-labelledby="timeline-title">
       <div className="ov-head"><h2 id="timeline-title" tabIndex={-1} ref={title}>Timeline</h2><span className="tag" id="timeline-count">{total ? String(total) : ''}</span></div>
       <p id="timeline-note" className="live-note" hidden={!note}>{note}</p>
-      <p id="timeline-wait" className="ov-empty" role="status" hidden={!!shown || !!note}>Waiting for live updates…</p>
+      <p id="timeline-wait" className="ov-empty" role="status" aria-live="polite" hidden={!!shown || !!note}>Waiting for live updates…</p>
       <div id="timeline-body" hidden={!shown}>
         <form id="timeline-filters" className="timeline-filters" aria-label="Filter the timeline" onSubmit={(event) => event.preventDefault()}>
           <FilterSelect id="timeline-worktree" label="Worktree" choices={choices?.worktrees ?? []} value={filters.worktree} onChange={(value) => refilter({ ...filters, worktree: value })} selectRef={worktree} />

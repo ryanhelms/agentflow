@@ -50,6 +50,8 @@
 }
 /* ── shell tokens: light ── */
 [data-theme='light'] {
+  /* The design system's faintest ink is 3.6 to 1 on the light panels; small labels need 4.5 to 1. */
+  --text-subtle: #5f6677;
   --sh-rail: var(--surface-2);
   --sh-top: var(--surface);
   --sh-status: var(--surface-2);
@@ -73,7 +75,7 @@
 .agentflow-ui .sub-eyebrow { padding: var(--s-2) var(--s-4) var(--s-1); }
 .agentflow-ui .fh { color: var(--text-muted); font-size: var(--fs-xs); line-height: 1.4; }
 .agentflow-ui .ferr { color: var(--bad); font-size: var(--fs-xs); }
-.agentflow-ui .kbd { font: 400 var(--fs-2xs)/1.3 var(--mono); border: var(--keyline) solid currentColor; padding: 0 4px; opacity: 0.7; white-space: nowrap; }
+.agentflow-ui .kbd { font: 400 var(--fs-2xs)/1.3 var(--mono); border: var(--keyline) solid currentColor; padding: 0 4px; opacity: 0.85; white-space: nowrap; }
 .agentflow-ui .empty-line { padding: var(--s-4); color: var(--text-muted); font-size: var(--fs-sm); max-width: 60ch; }
 .agentflow-ui .del { color: var(--bad); }
 .agentflow-ui .add { color: var(--ok); }
@@ -173,6 +175,8 @@
 /* ── stage: pages and docks ── */
 .agentflow-ui .center { position: absolute; inset: 0 var(--ir) var(--ib) 0; min-width: 0; }
 .agentflow-ui .view { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; visibility: hidden; opacity: 0; }
+/* React Flow makes each node visible in its own style: in a page that is not shown, that would leave the nodes in the focus order */
+.agentflow-ui .view:not(.on) .react-flow__node { visibility: hidden !important; }
 .agentflow-ui .view.on { visibility: visible; opacity: 1; animation: agentflow-page-in var(--t-med) var(--ease-out); }
 .agentflow-ui .dock { position: absolute; z-index: 5; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--sh-panel); visibility: hidden;
   transition: transform var(--t-med) var(--ease-out), visibility 0s var(--t-med); }
@@ -217,7 +221,7 @@
 .agentflow-ui .ih { display: flex; flex-direction: column; gap: 2px; padding: var(--s-3) var(--s-4) var(--s-3); border-bottom: var(--keyline) solid var(--sh-line); animation: agentflow-rise var(--t-med) var(--ease-out); }
 /* the short accent rule that opens every inspector */
 .agentflow-ui .ih::before { content: ''; width: 24px; height: 2px; margin-bottom: var(--s-2); background: var(--accent); }
-.agentflow-ui .ih .k { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); font: 400 var(--fs-2xs)/1.4 var(--mono); color: var(--text-subtle); }
+.agentflow-ui .ih .k { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); font: 400 var(--fs-2xs)/1.4 var(--mono); color: var(--sh-ink-2); }
 .agentflow-ui .ih h2 { font-size: var(--fs-md); font-weight: 600; }
 .agentflow-ui .ih h2.mono { font-size: var(--fs-sm); }
 .agentflow-ui .ih p { margin-top: 2px; color: var(--text-muted); font-size: var(--fs-xs); }
@@ -231,7 +235,7 @@
 .agentflow-ui .cmp [role='cell'], .agentflow-ui .cmp .hd { padding: 4px var(--s-2); border-bottom: var(--keyline) solid var(--border); min-width: 0; overflow-wrap: anywhere; }
 .agentflow-ui .cmp .hd { color: var(--text-subtle); }
 .agentflow-ui .cmp .df { color: var(--ok); }
-.agentflow-ui .fp button { padding: 0; border: 0; background: none; color: var(--text-subtle); font: 400 var(--fs-2xs)/1.4 var(--mono); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.agentflow-ui .fp button { min-height: 24px; padding: 0; border: 0; background: none; color: var(--sh-ink-2); font: 400 var(--fs-2xs)/1.4 var(--mono); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .agentflow-ui .fp button:hover { color: var(--accent); }
 .agentflow-ui .af-field.flash, .agentflow-ui [data-flash] { animation: agentflow-flash 1.1s var(--ease-out); }
 .agentflow-ui .addprop { position: relative; }
@@ -449,14 +453,14 @@
 
 /* ── phone: view, review and approve. The rail becomes a tab bar at the bottom. ── */
 @media (max-width: 720px) {
-  .agentflow-ui .app[data-mode] { grid-template: var(--topbar-h) minmax(0, 1fr) calc(50px + env(safe-area-inset-bottom, 0px)) / minmax(0, 1fr); }
+  .agentflow-ui .app[data-mode] { grid-template: var(--topbar-h) minmax(0, 1fr) auto / minmax(0, 1fr); }
   .agentflow-ui .app[data-mode].focus { grid-template: 0 minmax(0, 1fr) 0 / minmax(0, 1fr); }
   .agentflow-ui .app[data-mode] .status { display: none; }
-  .agentflow-ui .app[data-mode] .rail { grid-row: 3; grid-column: 1; flex-direction: row; justify-content: space-around; border-right: 0; border-top: var(--keyline) solid var(--sh-line);
+  .agentflow-ui .app[data-mode] .rail { position: sticky; bottom: 0; grid-row: 3; grid-column: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); border-right: 0; border-top: var(--keyline) solid var(--sh-line);
     padding: 0 max(16px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(16px, env(safe-area-inset-left, 0px)); }
   .agentflow-ui .app[data-mode] .rail .sp, .agentflow-ui .app[data-mode] .rail .rule, .agentflow-ui .app[data-mode] .rail .desk { display: none; }
-  .agentflow-ui .app[data-mode] .rail button { flex: 1; width: auto; height: 50px; grid-auto-flow: row; align-content: center; gap: 1px; }
-  .agentflow-ui .app[data-mode] .rail .lbl { display: block; font-size: var(--fs-2xs); }
+  .agentflow-ui .app[data-mode] .rail button { min-width: 0; width: auto; height: 46px; grid-auto-flow: row; align-content: center; gap: 1px; }
+  .agentflow-ui .app[data-mode] .rail .lbl { display: block; max-width: 100%; overflow: hidden; font-size: var(--fs-2xs); text-overflow: ellipsis; white-space: nowrap; }
   .agentflow-ui .app[data-mode] .rail button[aria-current='page']::before { left: 25%; right: 25%; top: 0; bottom: auto; width: auto; height: 2px; }
   .agentflow-ui .app[data-mode] .stage { grid-column: 1; }
   .agentflow-ui .app[data-mode] .find .grow { display: none; }
@@ -1698,3 +1702,19 @@
 .agentflow-ui .real-save label { display: grid; gap: var(--s-1); }
 .agentflow-ui .real-save input, .agentflow-ui .real-save select { padding: var(--s-2); color: var(--sh-ink); background: var(--ctl-well); border: var(--keyline) solid var(--ctl-edge); font: inherit; }
 .agentflow-ui .real-save pre, .agentflow-ui .fyaml pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); }
+
+/* Tap targets: every control is at least 24 CSS pixels high and wide. Buttons that read as links,
+   disclosure summaries and links that stand on a line of their own were 15 to 21 pixels high. */
+.agentflow-ui details summary { min-height: 24px; padding-block: .2rem; }
+.agentflow-ui .settings-page .st-link, .agentflow-ui .live-harnesses-page .hn-jump, .agentflow-ui .ai-delegate-jump-link { min-height: 24px; }
+.agentflow-ui .ov-head > a, .agentflow-ui .ai-draft-settings, .agentflow-ui tr.route td a, .agentflow-ui .timeline-annotations a { display: inline-block; padding-block: .25rem; }
+.agentflow-ui a.row-title { display: inline-block; padding-block: .15rem; }
+.agentflow-ui .af-field .sw, .agentflow-ui .real-file-field input { min-height: 24px; }
+/* A lane label is drawn at the canvas zoom (--dg-zoom, set by the diagram): it stays a 24px target down to 50%. */
+.agentflow-ui .af-diagram .lanelab { min-height: min(calc(24px / var(--dg-zoom, 1)), 48px); }
+.agentflow-ui .af-field .fp button { min-width: 24px; }
+.agentflow-ui .af-diagram .lanelab { align-items: center; }
+.agentflow-ui .react-flow__attribution a { display: inline-block; padding: 8px 4px; color: var(--sh-ink-2); }
+.agentflow-ui .live-harnesses-page .hn-fix-link a { display: inline-block; padding-block: .3rem; }
+/* Small labels in the inspector: the faintest ink is under 4.5 to 1 on the light panel. */
+.agentflow-ui .insp .sec h3 .eyebrow, .agentflow-ui .af-field .fp { color: var(--sh-ink-2); }

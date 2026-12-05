@@ -43,14 +43,15 @@ export function FlowCanvas() {
   return (
     <div className="canvas flowcv">
       <h1 className="sr-only" tabIndex={-1}>Flow</h1>
-      <div className="canvas-stage">
-        <Diagram id="cv" label="Delivery flow" model={model} readOnly={ro} phone={phone} walking={walking} />
-      </div>
+      {/* Before the canvas, so focus reaches these top-left controls before the diagram below them. */}
       <div className="hud tl">
         <LensSwitch narrow={mode !== 'desk'} />
         <Button size="sm" className={cx('walkbtn', walking && 'on')} data-tip="Walk one task through the draft. Nothing runs" data-key="R" onClick={() => con.walk()}>
           <Glyph name={walking ? 'stop' : 'play'} size={12} />{walking ? 'Stop' : 'Walk through'}
         </Button>
+      </div>
+      <div className="canvas-stage">
+        <Diagram id="cv" label="Delivery flow" model={model} readOnly={ro} phone={phone} walking={walking} />
       </div>
       <div className="hud br"><DiagramControls phone={phone} /></div>
       <WalkCard />
