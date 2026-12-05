@@ -4,14 +4,17 @@
  *
  *   - the session: the same tab session and remembered browser grant as the current console;
  *   - `request`: one client for every `api/` address (GoF Facade), which renews an ended session once;
- *   - the event stream: the console's shared stream (`event-worker.js`, one per browser and
- *     repository), whose events are translated to this bus (EIP Message Translator), so every
+ *   - the event stream: one shared stream per browser and repository (`events/stream.ts`, in a
+ *     SharedWorker with a single-tab fallback), whose events are translated to this bus (EIP Message Translator), so every
  *     part hears the daemon the same way it hears the simulated one.
  *
  * Nothing polls: after the first read of `api/state`, the overview arrives over the stream.
  */
 import { createStore, definePart, event, t, type PartContext } from '../sdk/core';
 import type { DaemonApi, DaemonState } from './daemon';
+import { connect as connectEvents, type EventsClient } from './events/stream';
+// The stream's worker, built as its own same-origin file (assets/event-worker.js).
+import workerUrl from './events/worker?worker&url';
 
 /** The daemon's `bus.Event`, as the stream delivers it. */
 interface WireEvent {
@@ -24,22 +27,8 @@ interface WireEvent {
   payload?: Record<string, unknown>;
 }
 
-interface StateEntry { projection: string; worktree?: string; state?: Record<string, unknown> | null }
-interface StreamStatus { state: string; reason?: string }
-
-interface EventsClient { start(): void; stop(): void; resync(): void }
-interface EventsModule {
-  connect(options: {
-    endpoint: string;
-    worker: string;
-    credential(): string;
-    topics(): string[];
-    unauthorized(credential: string): Promise<boolean>;
-    onStatus(status: StreamStatus): void;
-    onSnapshot(frame: { states: StateEntry[] }): void;
-    onDelta(frame: { states: StateEntry[]; event: WireEvent | null }): void;
-  }): EventsClient;
-}
+interface StateEntry { projection: string; worktree?: string; state?: unknown }
+interface Overview { branch?: string; head?: string }
 
 const P = {
   text: t.doc(t.string, 'One line for people.'),
@@ -160,7 +149,7 @@ function setup(ctx: PartContext): DaemonApi & { request<T>(path: string, body?: 
 
   const own = (e: StateEntry) => e.projection === 'overview' && (worktree === '*' || e.worktree === worktree);
   function overview(states: StateEntry[]) {
-    const o = states.find(own)?.state;
+    const o = states.find(own)?.state as Overview | null | undefined;
     if (!o) return;
     store.patch({ branch: typeof o.branch === 'string' ? o.branch : '', head: typeof o.head === 'string' ? o.head : '' });
   }
@@ -178,19 +167,6 @@ function setup(ctx: PartContext): DaemonApi & { request<T>(path: string, body?: 
     });
   }
 
-  /** The stream reader is the current console's own file, so both consoles share one stream. */
-  function loadEvents(): Promise<EventsModule> {
-    const have = (globalThis as { AgentflowEvents?: EventsModule }).AgentflowEvents;
-    if (have) return Promise.resolve(have);
-    return new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = new URL('event-worker.js', base).href;
-      s.onload = () => { const m = (globalThis as { AgentflowEvents?: EventsModule }).AgentflowEvents; if (m) resolve(m); else reject(new Error('no stream reader')); };
-      s.onerror = () => reject(new Error('no stream reader'));
-      document.head.appendChild(s);
-    });
-  }
-
   async function connect() {
     if (!session && !await resume('')) { store.patch({ link: 'signed-out', note: SIGN_IN }); return; }
     try {
@@ -202,12 +178,10 @@ function setup(ctx: PartContext): DaemonApi & { request<T>(path: string, body?: 
       store.patch({ link: note === SIGN_IN ? 'signed-out' : 'offline', note });
       if (note === SIGN_IN) return;
     }
-    let events: EventsModule;
-    try { events = await loadEvents(); } catch { store.patch({ link: 'offline', note: NOTES.unsupported }); return; }
     if (stopped) return;
-    client = events.connect({
+    client = connectEvents({
       endpoint: new URL('api/events', base).href,
-      worker: new URL('event-worker.js', base).href,
+      worker: workerUrl,
       credential: () => session,
       topics: () => [`*/${worktree}/git.**`, `*/${worktree}/config.**`, '*/*/gh.**', '*/*/commit.created', '*/*/hook.ran', '*/*/git.head.changed', '*/*/git.worktrees.changed', '*/*/approval.**', '*/*/op.**'],
       unauthorized: (credential) => resume(credential),
@@ -216,7 +190,7 @@ function setup(ctx: PartContext): DaemonApi & { request<T>(path: string, body?: 
         store.patch({ link, note: link === 'offline' ? NOTES[status.reason || 'network'] || NOTES.network : '' });
       },
       onSnapshot({ states }) { overview(states); },
-      onDelta({ states, event: e }) { overview(states); translate(e); },
+      onDelta({ states, event: e }) { overview(states); translate(e as WireEvent | null); },
     });
     client.start();
   }

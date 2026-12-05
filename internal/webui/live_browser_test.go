@@ -22,17 +22,42 @@ func TestTabFlowBrowser(t *testing.T) {
 	streamClientFixture(t, "testdata/tab-flow-test.js", "tab-navigation.js")
 }
 
+// The React console's stream reader (console/src/console/events, built as
+// next/assets/event-worker.js) is a port of event-worker.js. It passes the
+// same checks against the same scripted stream: live, reconnecting after a
+// dropped stream, resync after lost events, a session that ends and is
+// renewed, and tabs that share one stream.
+func TestNextEventStreamBrowser(t *testing.T) {
+	reader, err := nextAssets.ReadFile("next/assets/event-worker.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	streamReaderFixture(t, "testdata/event-worker-test.js", reader)
+}
+
 // streamClientFixture serves a bare page at /w/first/ with event-worker.js,
 // the extra static scripts and the checks file, against a scripted stream.
 func streamClientFixture(t *testing.T, checksFile string, scripts ...string) {
+	t.Helper()
+	reader, err := assets.ReadFile("static/event-worker.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	streamReaderFixture(t, checksFile, reader, scripts...)
+}
+
+// streamReaderFixture is streamClientFixture for a given build of the
+// stream reader, served as /w/first/event-worker.js.
+func streamReaderFixture(t *testing.T, checksFile string, reader []byte, scripts ...string) {
+	t.Helper()
 	runBrowserFixture(t, "/w/first/", func(mux *http.ServeMux, _ string) {
 		checks, err := os.ReadFile(checksFile)
 		if err != nil {
 			t.Fatal(err)
 		}
-		routes := map[string][]byte{"/checks.js": checks}
-		tags := ""
-		for _, name := range append([]string{"event-worker.js"}, scripts...) {
+		routes := map[string][]byte{"/checks.js": checks, "/w/first/event-worker.js": reader}
+		tags := `<script src="event-worker.js"></script>`
+		for _, name := range scripts {
 			script, err := assets.ReadFile("static/" + name)
 			if err != nil {
 				t.Fatal(err)
