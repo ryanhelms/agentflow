@@ -22,7 +22,7 @@ kept current.
 | Overview: approvals, activity and timeline panels | Typed React components, each registered through the `console.overview.panel` seam (converted 2026-12-05; the ported controllers are deleted) |
 | Tab navigation | Port (`live/tabs.ts`), called by the host part |
 | Settings | Port (`live/settings.ts`, `live/settings-widgets.ts`), mounted in React |
-| Plugins | Port (`live/plugins.ts`), mounted in React |
+| Plugins | Typed React components (`organisms/InstalledPlugins.tsx`) over a pure model (`screens/plugins/model.ts`); converted 2026-12-05, the ported controller is deleted |
 | Harnesses | Port (`live/harnesses.ts`), mounted in React |
 | AI sessions: panel, draft, report, delegate, compare, history | Port (`live/ai-*.ts`), mounted in React |
 | Stream states | Typed contracts and decoders generated from the Go structs (`contracts/wire.gen.ts`); converted screens read only these |
@@ -140,13 +140,13 @@ Approvals, activity and timeline are typed React panels (`organisms/ApprovalsPan
 
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| P1 | One card per plugin with its state | `plugins.js` | `live/plugins.ts` `createPlugins`, `organisms/LivePluginsPage.tsx` | `TestNextPluginsBrowser` | no picture yet | built |
-| P2 | All plugin states, including held and failed | `plugins.md` "States" | `live/plugins.ts` `createPlugins`, `organisms/LivePluginsPage.tsx` | `TestNextPluginsBrowser` | no picture yet | built |
-| P3 | A plugin's write waits for approval | `plugins.md` | `live/plugins.ts` `createPlugins`, `organisms/LivePluginsPage.tsx` | `TestNextPluginsBrowser` | no picture yet | built |
-| P4 | Failed deliveries of plugins no longer installed | `#plugins-orphans` | `live/plugins.ts` `createPlugins`, `organisms/LivePluginsPage.tsx` | `TestNextPluginsBrowser` | no picture yet | built |
-| P5 | Add a plugin: terminal commands with copy | `#plugins-add-title` | `live/plugins.ts` `createPlugins`, `organisms/LivePluginsPage.tsx` | `TestNextPluginsBrowser` | no picture yet | built |
-| P6 | Rail entry count | `plugins.md` | `live/plugins.ts` `createPlugins`, `organisms/LivePluginsPage.tsx` | `TestNextPluginsBrowser` | no picture yet | built |
-| P7 | Link from a plugin to its Settings field | `destination.go` | `live/plugins.ts` `createPlugins`, `organisms/LivePluginsPage.tsx` | `TestNextPluginsBrowser` | no picture yet | built |
+| P1 | One card per plugin with its state | `plugins.js` | `organisms/InstalledPlugins.tsx` `PluginCard`; `screens/plugins/model.ts` `pluginsModel`, `STATE_VIEWS` | `TestNextPluginsBrowser` | [picture](evidence/plugins-card.webp) | done |
+| P2 | All plugin states, including held and failed | `plugins.md` "States" | `screens/plugins/model.ts` `STATE_VIEWS`, `DETAILS`, `detail`; `InstalledPlugins.tsx` (held notice: [picture](evidence/plugins-held.webp)) | `TestNextPluginsBrowser` | [picture](evidence/plugins-failed.webp) | done |
+| P3 | A plugin's write waits for approval | `plugins.md` | `model.ts` `pluginApprovals`; `InstalledPlugins.tsx` `WaitingRow` | `TestNextPluginsBrowser` | [picture](evidence/plugins-approval.webp) | done |
+| P4 | Failed deliveries of plugins no longer installed | `#plugins-orphans` | `InstalledPlugins.tsx` `LetterRow`; `model.ts` `orphanName` | `TestNextPluginsBrowser` | [picture](evidence/plugins-orphans.webp) | done |
+| P5 | Add a plugin: terminal commands with copy | `#plugins-add-title` | `InstalledPlugins.tsx`; `molecules/LiveRows.tsx` `CommandBox` | `TestNextPluginsBrowser` | [picture](evidence/plugins-add.webp) | done |
+| P6 | Rail entry count | `plugins.md` | `model.ts` `attention`; `InstalledPlugins.tsx` `usePluginAttention`; `organisms/Rail.tsx` | `TestNextPluginsBrowser` | [picture](evidence/plugins-rail.webp) | done |
+| P7 | Link from a plugin to its Settings field | `destination.go` | `model.ts` `settingsRoute`; `InstalledPlugins.tsx` `PluginCard` | `TestNextPluginsBrowser` | [picture](evidence/plugins-settings-link.webp) | done |
 
 ## Harnesses
 

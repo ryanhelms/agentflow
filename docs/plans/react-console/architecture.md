@@ -66,7 +66,7 @@ In use today:
 | Composite | atomic levels in `console/src/**/{atoms,molecules,organisms,templates,pages}` | Larger components are made of smaller ones, with checked imports |
 | Mediator | `console/part.ts` diagram events to configuration | The diagram reports; the console part decides what it means |
 | Extension seam (contribution registry) | `sdk/core/catalog.ts` `contribute`; `console.panel`, `console.overview.panel`, diagram lens seams | Items are added by registering them; the Overview draws the panels its seam holds, in their order |
-| Strategy by table | `screens/overview/timeline-model.ts` `STATE_VIEWS`, `LINK_NAMES`; `panels-model.ts` `CI_LABELS` | One entry per operation state, link kind and check result says how it is drawn; no `switch` in a component |
+| Strategy by table | `screens/overview/timeline-model.ts` `STATE_VIEWS`, `LINK_NAMES`; `panels-model.ts` `CI_LABELS`; `screens/plugins/model.ts` `STATE_VIEWS`, `DETAILS`, `TIER_VIEWS` | One entry per operation state, link kind and check result says how it is drawn; no `switch` in a component |
 | Command Message between parts | `screens/overview/part.tsx` `showApproval` | The timeline asks for an approval to be shown; the Approvals panel answers, and neither imports the other |
 
 Added by the conversion, each named in this table only when its code lands:
