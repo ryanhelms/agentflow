@@ -21,22 +21,44 @@ import { configResponder } from './brain';
 import { responderSeam } from '../sdk/assistant';
 import { BUILT_IN_PANELS } from './organisms/panels';
 
-export type View = 'flow' | 'pipeline' | 'files' | 'plugins' | 'sdk' | 'components';
-type ViewItem = { id: View; name: string; icon: 'flow' | 'pipeline' | 'files' | 'plugin' | 'seam' | 'layers'; example?: boolean };
+export type View = 'overview' | 'settings' | 'plugins' | 'harnesses' | 'ai' | 'flow' | 'pipeline' | 'files' | 'sdk' | 'components';
+export interface ViewItem {
+  id: View;
+  name: string;
+  icon: 'flow' | 'pipeline' | 'files' | 'plugin' | 'seam' | 'layers' | 'layout' | 'sliders' | 'term' | 'bolt';
+  /** The first page of the flow editor: the rail draws a rule before it. */
+  group?: boolean;
+  /** Not rebuilt here yet: the page links to this screen of the classic console (`../#<screen>`). */
+  classic?: string;
+}
 /**
- * Example pages are hidden until they show real data: the SDK page and the Components page are
- * in the demo build only (`vite build --mode demo`), not in the console `agentflow ui` serves.
+ * Two builds, two lists. The demo build (`vite build --mode demo`) is the flow editor on example
+ * data, with the example pages (SDK, Components, example plugins) that are hidden until they are
+ * real. The console `agentflow ui` serves has the screens that carry over from the classic
+ * console, the Overview first, and then the flow editor.
  */
 export const EXAMPLES = import.meta.env.MODE === 'demo';
-const ALL_VIEWS: ViewItem[] = [
+const DEMO_VIEWS: ViewItem[] = [
   { id: 'flow', name: 'Flow', icon: 'flow' },
   { id: 'pipeline', name: 'Pipeline', icon: 'pipeline' },
   { id: 'files', name: 'Files', icon: 'files' },
   { id: 'plugins', name: 'Plugins', icon: 'plugin' },
-  { id: 'sdk', name: 'SDK', icon: 'seam', example: true },
-  { id: 'components', name: 'Components', icon: 'layers', example: true },
+  { id: 'sdk', name: 'SDK', icon: 'seam' },
+  { id: 'components', name: 'Components', icon: 'layers' },
 ];
-export const VIEWS: ViewItem[] = ALL_VIEWS.filter((v) => EXAMPLES || !v.example);
+const REAL_VIEWS: ViewItem[] = [
+  { id: 'overview', name: 'Overview', icon: 'layout' },
+  { id: 'settings', name: 'Settings', icon: 'sliders', classic: 'settings' },
+  { id: 'plugins', name: 'Plugins', icon: 'plugin', classic: 'plugins' },
+  { id: 'harnesses', name: 'Harnesses', icon: 'term', classic: 'harnesses' },
+  { id: 'ai', name: 'AI sessions', icon: 'bolt', classic: 'ai' },
+  { id: 'flow', name: 'Flow', icon: 'flow', group: true },
+  { id: 'pipeline', name: 'Pipeline', icon: 'pipeline' },
+  { id: 'files', name: 'Files', icon: 'files' },
+];
+export const VIEWS: ViewItem[] = EXAMPLES ? DEMO_VIEWS : REAL_VIEWS;
+/** The page a console opens on when the address names none. */
+export const HOME: View = VIEWS[0].id;
 export type Mode = 'desk' | 'tablet' | 'phone';
 export type Side = 'right' | 'bottom';
 
@@ -121,9 +143,9 @@ const toSel = (r: { kind?: string; id?: string }): Sel | null =>
 function setup(ctx: PartContext) {
   const { port, sdk } = ctx;
   const cfg = ctx.use<ConfigApi>('config'), dg = ctx.use<DiagramApi>('diagram'), stream = ctx.use<StreamApi>('stream');
-  const start = (location.hash.slice(1) || 'flow');
+  const start = (location.hash.slice(1) || HOME);
   const store = createStore<ConsoleState>({
-    view: isView(start) ? start : 'flow', sel: null, mode: 'desk', ro: false, focus: false, layout: 'Edit',
+    view: isView(start) ? start : HOME, sel: null, mode: 'desk', ro: false, focus: false, layout: 'Edit',
     right: RIGHT, bottom: BOTTOM, last: 'right', dialog: null, palette: false, flash: null,
     shared: SHARED, mine: readMine(), cli: [], walk: null,
     file: 'config', yfile: 'config', ydiff: false, evf: 'all', plugTab: 'installed', sdkTab: 'parts',
@@ -248,7 +270,8 @@ function setup(ctx: PartContext) {
         if (s().view === view) return true;
         if (view !== 'flow') stopWalk();
         put({ view });
-        try { if (location.hash.slice(1) !== view) history.replaceState(null, '', '#' + view); } catch { /* the frame may refuse */ }
+        // a new history entry, so back and forward move between pages
+        try { if (location.hash.slice(1) !== view) history.pushState(null, '', '#' + view); } catch { /* the frame may refuse */ }
         port.publish(viewChanged, { view });
         return true;
       },

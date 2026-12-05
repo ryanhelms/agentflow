@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useHasPart, usePart, useStore } from '../../sdk/core';
 import type { ConfigApi } from '../../sdk/config';
 import { Glyph, type UiApi } from '../../sdk/ui';
@@ -14,12 +15,15 @@ export function Rail() {
   return (
     <nav className="rail" id="rail" aria-label="Pages">
       {VIEWS.map((v, i) => (
-        <button key={v.id} type="button" data-view={v.id} aria-label={v.name} data-tip={v.name} data-key={String(i + 1)} aria-current={view === v.id ? 'page' : undefined}
-          className={v.id === 'components' || v.id === 'sdk' ? 'desk' : undefined} onClick={() => con.go({ view: v.id })}>
-          <Glyph name={v.icon} size={18} />
-          <span className="lbl">{v.name}</span>
-          {v.id === 'pipeline' && conflicts ? <span className="cnt" key={conflicts}>{conflicts}</span> : null}
-        </button>
+        <Fragment key={v.id}>
+          {v.group && i ? <span className="rule" aria-hidden="true" /> : null}
+          <button type="button" data-view={v.id} aria-label={v.name} data-tip={v.name} data-key={String(i + 1)} aria-current={view === v.id ? 'page' : undefined}
+            className={v.id === 'components' || v.id === 'sdk' ? 'desk' : undefined} onClick={() => con.go({ view: v.id })}>
+            <Glyph name={v.icon} size={18} />
+            <span className="lbl">{v.name}</span>
+            {v.id === 'pipeline' && conflicts ? <span className="cnt" key={conflicts}>{conflicts}</span> : null}
+          </button>
+        </Fragment>
       ))}
       <span className="sp" />
       {assistant ? (

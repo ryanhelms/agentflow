@@ -142,6 +142,7 @@
 .agentflow-ui .rail button[aria-current='page']::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--sh-mark); animation: agentflow-pop var(--t-med) var(--ease-out); }
 .agentflow-ui .rail .lbl { display: none; }
 .agentflow-ui .rail .sp { flex: 1; }
+.agentflow-ui .rail .rule { flex: none; height: var(--keyline); margin: var(--s-2) var(--s-2); background: var(--sh-line); }
 .agentflow-ui .rail .cnt { position: absolute; top: 4px; right: 8px; font: 500 var(--fs-2xs)/1 var(--mono); color: var(--warn); animation: agentflow-pop var(--t-med) var(--ease-out); }
 
 .agentflow-ui .stage { grid-row: 2; grid-column: 2; position: relative; overflow: hidden; min-width: 0; min-height: 0; background: var(--sh-canvas); }
@@ -305,6 +306,12 @@
 .agentflow-ui .ph .r { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .agentflow-ui .ph .chip { display: inline-flex; align-items: center; gap: var(--s-2); height: 22px; padding: 0 var(--s-2); border: var(--keyline) solid var(--warn); background: color-mix(in srgb, var(--warn) 11%, transparent); color: var(--text); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .agentflow-ui .pb { position: relative; flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+/* a screen that is still in the classic console: say so, and link there */
+.agentflow-ui .classic-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); max-width: 68ch; padding: var(--s-6) var(--s-4); }
+.agentflow-ui .classic-empty h2 { font-size: var(--fs-lg); font-weight: 600; }
+.agentflow-ui .classic-empty p { color: var(--sh-ink-2); }
+.agentflow-ui .classic-empty .btn { display: inline-flex; align-items: center; gap: var(--s-2); text-decoration: none; white-space: nowrap; }
+.agentflow-ui .view:focus, .agentflow-ui .ph h1:focus { outline: none; }
 
 .agentflow-ui .pipe { display: flex; align-items: flex-start; padding: 28px var(--s-5); min-width: max-content; }
 .agentflow-ui .stagewrap { display: flex; align-items: flex-start; }
@@ -445,7 +452,7 @@
 .agentflow-ui .app[data-mode='phone'] .status { display: none; }
 .agentflow-ui .app[data-mode='phone'] .rail { grid-row: 3; grid-column: 1; flex-direction: row; justify-content: space-around; border-right: 0; border-top: var(--keyline) solid var(--sh-line);
   padding: 0 max(16px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(16px, env(safe-area-inset-left, 0px)); }
-.agentflow-ui .app[data-mode='phone'] .rail .sp, .agentflow-ui .app[data-mode='phone'] .rail .desk { display: none; }
+.agentflow-ui .app[data-mode='phone'] .rail .sp, .agentflow-ui .app[data-mode='phone'] .rail .rule, .agentflow-ui .app[data-mode='phone'] .rail .desk { display: none; }
 .agentflow-ui .app[data-mode='phone'] .rail button { flex: 1; width: auto; height: 50px; grid-auto-flow: row; align-content: center; gap: 1px; }
 .agentflow-ui .app[data-mode='phone'] .rail .lbl { display: block; font-size: var(--fs-2xs); }
 .agentflow-ui .app[data-mode='phone'] .rail button[aria-current='page']::before { left: 25%; right: 25%; top: 0; bottom: auto; width: auto; height: 2px; }

@@ -251,6 +251,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/organisms/ClassicPage.tsx",
+   "names": [
+    "ClassicPage"
+   ]
+  },
+  {
    "file": "src/console/organisms/ComponentsPage.tsx",
    "names": [
     "ComponentsPage"
@@ -294,6 +300,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
     "TransField",
     "JOB_ON",
     "Inspector"
+   ]
+  },
+  {
+   "file": "src/console/organisms/OverviewPage.tsx",
+   "names": [
+    "OverviewPage"
    ]
   },
   {
@@ -358,6 +370,7 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "names": [
     "EXAMPLES",
     "VIEWS",
+    "HOME",
     "BUILT_IN"
    ]
   },

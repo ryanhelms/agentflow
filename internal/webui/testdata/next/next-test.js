@@ -69,7 +69,25 @@
       // address, by command or in the palette, and no example plugin panel in the bottom dock.
       const con = window.__sdk.use("console");
       const rail = [...document.querySelectorAll("#rail button[data-view]")].map(button => button.dataset.view).join(",");
-      check(rail === "flow,pipeline,files,plugins", "the rail lists pages that are examples: " + rail);
+      check(rail === "overview,settings,plugins,harnesses,ai,flow,pipeline,files", "the rail does not list the screens that carry over, or lists an example page: " + rail);
+      // The console opens on the Overview. Each page has an address, a new page takes the focus
+      // to its heading, and back and forward move between pages.
+      const current = () => document.querySelector("#rail button[aria-current=page]")?.dataset.view;
+      check(location.hash === "#overview" && current() === "overview" && text("#v-overview h1") === "Overview", "the console did not open on the Overview: " + location.hash);
+      // A screen that has not moved yet says so and links to the same screen of the classic console.
+      for (const [view, name] of [["settings", "Settings"], ["plugins", "Plugins"], ["harnesses", "Harnesses"], ["ai", "AI sessions"]]) {
+        document.querySelector('#rail button[data-view="' + view + '"]').click();
+        await until(() => current() === view && location.hash === "#" + view, () => "the rail did not open " + view);
+        const page = document.getElementById("v-" + view);
+        check(page.querySelector("h1").textContent === name && page.querySelector("a[data-classic]")?.getAttribute("href") === "../#" + view, "the " + view + " page does not link to the classic console");
+        await until(() => document.activeElement === page.querySelector("h1"), () => "the focus did not move to the heading of " + view);
+      }
+      history.back();
+      await until(() => current() === "harnesses", () => "back did not return to the page before: " + location.hash);
+      history.forward();
+      await until(() => current() === "ai", () => "forward did not return to the page after: " + location.hash);
+      location.hash = "#overview";
+      await until(() => current() === "overview", () => "the address did not select the page");
       for (const view of ["sdk", "components"]) {
         let opened = false;
         try { opened = con.go({view}) !== false; } catch { /* refused */ }

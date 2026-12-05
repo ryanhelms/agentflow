@@ -42,7 +42,7 @@ export function ConsoleTemplate({ top, rail, status, pages, current, right, bott
       <main className="stage" id="stage" style={vars}>
         <div className="center" id="center">
           {pages.map((p) => (
-            <section key={p.id} className={cx('view', p.id === current && 'on')} id={'v-' + p.id} aria-label={p.label} aria-hidden={p.id !== current} {...inertIf(p.id !== current)}>
+            <section key={p.id} className={cx('view', p.id === current && 'on')} id={'v-' + p.id} tabIndex={-1} aria-label={p.label} aria-hidden={p.id !== current} {...inertIf(p.id !== current)}>
               {p.node}
             </section>
           ))}
