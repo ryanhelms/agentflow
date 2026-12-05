@@ -266,85 +266,61 @@ func TestPluginAddTextOutputAsksOnStandardInput(t *testing.T) {
 	}
 }
 
-// --yes is accepted and ignored: the question still appears, and its answer
-// decides, in the text and the JSON flow.
-func TestPluginYesDoesNotSkipTheQuestion(t *testing.T) {
-	r := newPluginRepo(t, "agentflow: 1\n", autoEverything)
+// --yes skips the question, never the summary: the permissions and the hash
+// are printed before the plugin is installed or removed.
+func TestPluginYesSkipsTheQuestionAndStillShowsTheSummary(t *testing.T) {
+	r := newPluginRepo(t, "agentflow: 1\n", confirmEverything)
 	cleanPluginHome(t, r.home)
 	src := pluginSource(t, nil)
-	quietStdout(t)
+	out := quietStdout(t)
 	errOut := stderrText(t)
 
+	// Without --yes the answer decides.
 	stdinText(t, "n\n")
-	if _, _, err := r.cli(t, false, "plugin", "add", src, "--yes"); err == nil || err.Error() != "cancelled" {
-		t.Fatalf("--yes with the answer no: %v", err)
-	}
-	if shown := errOut(); !strings.Contains(shown, "--yes is ignored: plugin add always asks you.") || !strings.Contains(shown, "Proceed? [y/N]: ") {
-		t.Fatalf("question:\n%s", shown)
-	}
-	if _, _, err := r.cli(t, false, "plugin", "add", src, "--yes", "--json"); err == nil || err.Error() != "cancelled" {
-		t.Fatalf("--yes --json without an answer: %v", err)
+	if _, _, err := r.cli(t, false, "plugin", "add", src); err == nil || err.Error() != "cancelled" {
+		t.Fatalf("the answer no: %v", err)
 	}
 	if got := installedPlugins(t, r.home); len(got) != 0 {
-		t.Fatalf("--yes installed %+v", got)
+		t.Fatalf("a declined add installed %+v", got)
 	}
 
-	if _, _, err := r.cli(t, true, "plugin", "add", src, "--json"); err != nil {
-		t.Fatal(err)
+	stdinText(t, "")
+	before := len(errOut())
+	if _, _, err := r.cli(t, false, "plugin", "add", src, "--yes"); err != nil {
+		t.Fatalf("--yes: %v", err)
 	}
-	r.reopen(t, "agentflow: 1\n")
-	stdinText(t, "\n") // the default answer is no
-	if _, _, err := r.cli(t, false, "plugin", "remove", "ci-notify", "--yes"); err == nil || err.Error() != "cancelled" {
-		t.Fatalf("remove --yes with the default answer: %v", err)
+	shown := errOut()[before:]
+	for _, want := range []string{"Add plugin ci-notify 0.1.0", "hash      sha256:", "receives  gh.ci.updated", "runs      notify"} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("the summary lacks %q:\n%s", want, shown)
+		}
 	}
-	if _, _, err := r.cli(t, false, "plugin", "remove", "ci-notify", "--yes", "--json"); err == nil || err.Error() != "cancelled" {
-		t.Fatalf("remove --yes --json without an answer: %v", err)
+	if strings.Contains(shown, "Proceed?") {
+		t.Errorf("--yes still asked:\n%s", shown)
 	}
 	if got := installedPlugins(t, r.home); len(got) != 1 {
-		t.Fatalf("--yes removed the plugin: %+v", got)
+		t.Fatalf("--yes installed %+v", got)
+	}
+	if text := out(); !strings.Contains(text, "Added ci-notify 0.1.0 (sha256:") {
+		t.Fatalf("output:\n%s", text)
+	}
+
+	r.reopen(t, "agentflow: 1\n")
+	before = len(errOut())
+	if _, _, err := r.cli(t, false, "plugin", "remove", "ci-notify", "--yes"); err != nil {
+		t.Fatalf("remove --yes: %v", err)
+	}
+	if shown := errOut()[before:]; !strings.Contains(shown, "Remove plugin ci-notify 0.1.0") || strings.Contains(shown, "Proceed?") {
+		t.Errorf("remove summary:\n%s", shown)
+	}
+	if got := installedPlugins(t, r.home); len(got) != 0 {
+		t.Fatalf("--yes left %+v", got)
 	}
 }
 
-// wantRefused runs plugin add and plugin remove, with and without --yes and
-// --json, and fails unless every one refuses with want and changes nothing.
-func wantRefused(t *testing.T, r *opsRepo, src, want string) {
-	t.Helper()
-	before := installedPlugins(t, r.home)
-	personal, _ := os.ReadFile(filepath.Join(r.home, "config.yml"))
-	for _, args := range [][]string{
-		{"plugin", "add", src},
-		{"plugin", "add", src, "--yes"},
-		{"plugin", "add", src, "--yes", "--json"},
-		{"plugin", "remove", "ci-notify"},
-		{"plugin", "remove", "ci-notify", "--yes"},
-		{"plugin", "remove", "ci-notify", "--yes", "--json"},
-	} {
-		stdinText(t, "y\n")
-		audit := len(r.auditLines(t))
-		em, _, err := r.cli(t, true, args...)
-		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "run this in your own terminal") {
-			t.Errorf("%v: %v, want %q and to run it in your own terminal", args, err, want)
-		}
-		wantOpTypes(t, em)
-		if !errors.Is(err, policy.ErrNeedsPerson) || command.ErrorCode(err) != "needs_person" {
-			t.Errorf("%v: code %q, want needs_person", args, command.ErrorCode(err))
-		}
-		if lines := r.auditLines(t)[audit:]; len(lines) != 1 || lines[0]["result"] != "failed" || lines[0]["action"] != "plugin.install" || lines[0]["code"] != "needs_person" {
-			t.Errorf("%v: audit lines %v", args, lines)
-		}
-	}
-	if got := installedPlugins(t, r.home); len(got) != len(before) || len(got) == 1 && got[0].Hash != before[0].Hash {
-		t.Errorf("a refused command changed the registry from %+v to %+v", before, got)
-	}
-	if got, _ := os.ReadFile(filepath.Join(r.home, "config.yml")); string(got) != string(personal) {
-		t.Errorf("a refused command changed the personal settings:\n%s", got)
-	}
-}
-
-// installedForRefusal installs ci-notify as a person and returns a source of
-// a newer version, so both a refused add and a refused remove would change
-// something.
-func installedForRefusal(t *testing.T) (*opsRepo, string) {
+// installedForAgent installs ci-notify as a person and returns a source of a
+// newer version, so an add and a remove both change something.
+func installedForAgent(t *testing.T) (*opsRepo, string) {
 	t.Helper()
 	r := newPluginRepo(t, "agentflow: 1\n", autoEverything+"plugins:\n  ci-notify: {enabled: true}\n")
 	cleanPluginHome(t, r.home)
@@ -359,25 +335,157 @@ func installedForRefusal(t *testing.T) (*opsRepo, string) {
 	return r, src
 }
 
-func TestPluginAddAndRemoveRefuseAnAIAgent(t *testing.T) {
+// An agent session without a terminal adds and removes plugins (owner
+// decision, 2026-12-03). The confirmation stays: nothing changes without
+// --yes or an answer, and each applied command is audited once.
+func TestPluginAddAndRemoveRunInAnAgentSessionWithoutATerminal(t *testing.T) {
 	for _, name := range []string{"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "AGENTFLOW_CODEX_HOST_ACTIVE"} {
 		t.Run(name, func(t *testing.T) {
-			r, src := installedForRefusal(t)
-			// A terminal on standard input does not help an agent, and the
-			// override that promote accepts does not apply here.
+			r, src := installedForAgent(t)
 			t.Setenv(name, "1")
-			t.Setenv("AGENTFLOW_ALLOW_PROMOTE", "1")
-			wantRefused(t, r, src, "an AI agent may not run it ("+name+" is set)")
+			setTerminal(t, false)
+			stdinText(t, "")
+
+			// No --yes and no answer: cancelled, nothing changes.
+			for _, args := range [][]string{{"plugin", "add", src, "--json"}, {"plugin", "remove", "ci-notify", "--json"}, {"plugin", "add", src}, {"plugin", "remove", "ci-notify"}} {
+				if _, _, err := r.cli(t, false, args...); err == nil || err.Error() != "cancelled" {
+					t.Errorf("%v without --yes: %v, want cancelled", args, err)
+				}
+			}
+			if got := installedPlugins(t, r.home); len(got) != 1 || got[0].Version != "0.1.0" {
+				t.Fatalf("an unconfirmed command changed the registry: %+v", got)
+			}
+
+			audit := len(r.auditLines(t))
+			em, _, err := r.cli(t, false, "plugin", "add", src, "--yes", "--json")
+			if err != nil {
+				t.Fatalf("add --yes: %v", err)
+			}
+			wantOpTypes(t, em)
+			if got := installedPlugins(t, r.home); len(got) != 1 || got[0].Version != "0.2.0" {
+				t.Fatalf("registry after add --yes: %+v", got)
+			}
+			if lines := r.auditLines(t)[audit:]; len(lines) != 2 || lines[1]["result"] != "applied" || lines[1]["action"] != "plugin.install" {
+				t.Errorf("audit lines of add --yes: %v", lines)
+			}
+
+			r.reopen(t, "agentflow: 1\n")
+			if _, _, err := r.cli(t, false, "plugin", "remove", "ci-notify", "--yes", "--json"); err != nil {
+				t.Fatalf("remove --yes: %v", err)
+			}
+			if got := installedPlugins(t, r.home); len(got) != 0 {
+				t.Fatalf("registry after remove --yes: %+v", got)
+			}
 		})
 	}
 }
 
-func TestPluginAddAndRemoveNeedATerminalAndYesDoesNotReplaceIt(t *testing.T) {
-	r, src := installedForRefusal(t)
-	// With no agent variable set, a script, pipe or CI job still has no
-	// terminal.
+const harnessPluginYAML = `schema: 1
+id: acme-harness
+name: Acme harness
+version: 1.0.0
+tier: declarative
+extensions:
+  harness:
+    - id: acme-agent
+      name: Acme agent
+      command: acme
+      args: [acp]
+`
+
+// Turning on a harness stays a person's act: an agent session may add a
+// plugin that adds a harness while it is turned off, but not a new version
+// of one that is already turned on, whose harness would be available at once.
+func TestAgentCannotAddAHarnessToAPluginThatIsTurnedOn(t *testing.T) {
+	r := newPluginRepo(t, "agentflow: 1\n", autoEverything+"plugins:\n  acme-harness: {enabled: true}\n")
+	cleanPluginHome(t, r.home)
+	src := t.TempDir()
+	writeOpsFile(t, filepath.Join(src, manifest.FileName), harnessPluginYAML)
+	quietStdout(t)
+	quietStderr(t)
+	t.Setenv("CLAUDECODE", "1")
+	_, _, err := r.cli(t, false, "plugin", "add", src, "--yes", "--json")
+	if !errors.Is(err, policy.ErrNeedsPerson) || !strings.Contains(err.Error(), "turns on the harness acme-agent") {
+		t.Fatalf("agent add of an enabled harness plugin: %v", err)
+	}
+	if _, text, isErr := r.tool(t, "plugin.add", map[string]any{"path": src}); !isErr || !strings.Contains(text, "turns on the harness acme-agent") {
+		t.Fatalf("tool add of an enabled harness plugin: %s", text)
+	}
+	if got := installedPlugins(t, r.home); len(got) != 0 {
+		t.Fatalf("a refused add installed %+v", got)
+	}
+
+	// Turned off, the same plugin installs: nothing of it runs until a
+	// person turns it on.
+	r.reopen(t, "agentflow: 1\n")
+	off := newPluginRepo(t, "agentflow: 1\n", autoEverything)
+	cleanPluginHome(t, off.home)
+	t.Setenv("CLAUDECODE", "1")
 	setTerminal(t, false)
-	wantRefused(t, r, src, "asks you at a terminal, and --yes does not skip that")
+	if _, _, err := off.cli(t, false, "plugin", "add", src, "--yes", "--json"); err != nil {
+		t.Fatalf("agent add of a turned-off harness plugin: %v", err)
+	}
+	if got := installedPlugins(t, off.home); len(got) != 1 {
+		t.Fatalf("registry = %+v", got)
+	}
+}
+
+// The tools take the same two steps: the first call returns the summary and
+// a token and writes nothing, and only the call with that token applies it,
+// even when every autonomy level is auto.
+func TestPluginAddAndRemoveToolsConfirmWithATokenBoundToTheSummary(t *testing.T) {
+	r := newPluginRepo(t, "agentflow: 1\n", autoEverything)
+	cleanPluginHome(t, r.home)
+	t.Setenv("CLAUDECODE", "1")
+	setTerminal(t, false)
+	src := pluginSource(t, nil)
+
+	pending := func(name string, in map[string]any) map[string]any {
+		t.Helper()
+		_, text, isErr := r.tool(t, name, in)
+		var p map[string]any
+		if isErr || json.Unmarshal([]byte(text), &p) != nil || p["status"] != "needs_confirmation" || p["confirm_token"] == "" {
+			t.Fatalf("%s first call: %s", name, text)
+		}
+		return p
+	}
+	p := pending("plugin.add", map[string]any{"path": src})
+	summary, _ := json.Marshal(p["summary"])
+	for _, want := range []string{`"id":"ci-notify"`, `"hash":"sha256:`, `"subscribe":["gh.ci.updated"]`, `"invoke":["notify"]`} {
+		if !strings.Contains(string(summary), want) {
+			t.Errorf("the summary lacks %s: %s", want, summary)
+		}
+	}
+	if got := installedPlugins(t, r.home); len(got) != 0 {
+		t.Fatalf("the first call installed %+v", got)
+	}
+	// A file that changes after the preview spends the token for nothing.
+	writeOpsFile(t, filepath.Join(src, "README.md"), "changed after review\n")
+	if _, text, isErr := r.tool(t, "plugin.add", map[string]any{"path": src, "confirm_token": p["confirm_token"]}); !isErr || !strings.Contains(text, "request changed") {
+		t.Fatalf("a changed file: %s", text)
+	}
+	if got := installedPlugins(t, r.home); len(got) != 0 {
+		t.Fatalf("installed after a failed token: %+v", got)
+	}
+	p = pending("plugin.add", map[string]any{"path": src})
+	if _, text, isErr := r.tool(t, "plugin.add", map[string]any{"path": src, "confirm_token": p["confirm_token"]}); isErr || !strings.Contains(text, `"result":"installed"`) {
+		t.Fatalf("add with its token: %s", text)
+	}
+	if got := installedPlugins(t, r.home); len(got) != 1 {
+		t.Fatalf("registry = %+v", got)
+	}
+
+	r.reopen(t, "agentflow: 1\n")
+	p = pending("plugin.remove", map[string]any{"id": "ci-notify"})
+	if got := installedPlugins(t, r.home); len(got) != 1 {
+		t.Fatalf("the first call removed the plugin: %+v", got)
+	}
+	if _, text, isErr := r.tool(t, "plugin.remove", map[string]any{"id": "ci-notify", "confirm_token": p["confirm_token"]}); isErr || !strings.Contains(text, `"removed":true`) {
+		t.Fatalf("remove with its token: %s", text)
+	}
+	if got := installedPlugins(t, r.home); len(got) != 0 {
+		t.Fatalf("registry after remove = %+v", got)
+	}
 }
 
 func TestPluginAddTokenIsBoundToTheFilesThatWereReviewed(t *testing.T) {
@@ -627,12 +735,23 @@ func TestPluginListTextJSONAndToolAgree(t *testing.T) {
 	}
 }
 
-func TestPluginHasOnlyAListTool(t *testing.T) {
+// Every plugin command has its tool, so an agent session can do through MCP
+// what the command line does.
+func TestPluginCommandsHaveTheirTools(t *testing.T) {
+	want := map[string]string{"plugin.list": "agentflow_plugin_list", "plugin.add": "agentflow_plugin_add",
+		"plugin.remove": "agentflow_plugin_remove", "plugin.approve": "agentflow_plugin_approve"}
 	for _, c := range command.Default.Commands() {
 		m := c.Meta()
-		if strings.HasPrefix(m.Name, "plugin.") && m.Tool != "" && m.Tool != "agentflow_plugin_list" {
-			t.Errorf("%s has the tool %s: installing and removing plugins is for the person at the terminal", m.Name, m.Tool)
+		if !strings.HasPrefix(m.Name, "plugin.") {
+			continue
 		}
+		if tool, ok := want[m.Name]; !ok || m.Tool != tool {
+			t.Errorf("%s has the tool %q, want %q", m.Name, m.Tool, tool)
+		}
+		delete(want, m.Name)
+	}
+	if len(want) != 0 {
+		t.Errorf("not registered: %v", want)
 	}
 }
 
@@ -736,10 +855,25 @@ func TestPluginApproveApprovesOnlyAPluginRequestAndAuditsOnce(t *testing.T) {
 	if ap, err := pg.Status(id); err != nil || ap.State != "approved" {
 		t.Fatalf("record after approve: %+v %v", ap, err)
 	}
-	// An agent session is refused before anything is read.
+	// An agent session may approve too: a second request from the plugin.
+	d, err = pg.Check(policy.Remote, "notify", map[string]string{"signal": "ci.fixed"}, "", false)
+	if err != nil || d.Approval == nil {
+		t.Fatalf("second plugin request: %+v %v", d, err)
+	}
+	second := d.Approval.OperationID
+	if err := pg.DescribePluginRequest(second, policy.PluginRequest{Command: "notify", Subject: "notify ci.fixed", Summary: json.RawMessage(`{"signal":"ci.fixed"}`), Host: host}); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("CLAUDECODE", "1")
-	if _, _, err := r.cli(t, true, "plugin", "approve", id, "--json"); err == nil || !strings.Contains(err.Error(), "AI agent") {
-		t.Fatalf("agent session: %v", err)
+	setTerminal(t, false)
+	if _, _, err := r.cli(t, false, "plugin", "approve", second, "--json"); err == nil || err.Error() != "cancelled" {
+		t.Fatalf("agent session without --yes: %v", err)
+	}
+	if _, _, err := r.cli(t, false, "plugin", "approve", second, "--yes", "--json"); err != nil {
+		t.Fatalf("agent session with --yes: %v", err)
+	}
+	if ap, err := pg.Status(second); err != nil || ap.State != "approved" {
+		t.Fatalf("record after the agent's approve: %+v %v", ap, err)
 	}
 }
 

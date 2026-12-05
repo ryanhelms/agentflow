@@ -66,8 +66,8 @@ func goldenPerson(t *testing.T) (setTerminal func(bool)) {
 
 // TestGoldenPlugin pins what the plugin commands print: list (empty and with
 // a plugin), add (the confirmation summary, the result, a second add that
-// changes nothing, an upgrade, a refusal) and remove, and the refusals that
-// keep add and remove for a person at a terminal.
+// changes nothing, an upgrade, a refusal) and remove, for a person at a
+// terminal and for an agent session that passes --yes.
 func TestGoldenPlugin(t *testing.T) {
 	g := goldenConfigRepo(t)
 	setTerminal := goldenPerson(t)
@@ -90,16 +90,7 @@ func TestGoldenPlugin(t *testing.T) {
 	g.check("plugin/add_refused_address.txt", g.run("", "plugin", "add", "https://example.com/plugin"))
 	g.check("plugin/add_refused_missing.txt", g.run("", "plugin", "add", filepath.Join(src, "missing")))
 
-	// Only a person at a terminal: --yes replaces neither.
-	setTerminal(false)
-	g.check("plugin/add_refused_no_terminal.txt", g.run("y\n", "plugin", "add", src, "--yes"))
-	setTerminal(true)
-	t.Setenv("CLAUDECODE", "1")
-	g.check("plugin/add_refused_agent.txt", g.run("y\n", "plugin", "add", src, "--yes"))
-	t.Setenv("CLAUDECODE", "")
-
 	g.check("plugin/add_declined.txt", g.run("n\n", "plugin", "add", src))
-	g.check("plugin/add_yes_ignored.txt", g.run("n\n", "plugin", "add", src, "--yes"))
 	g.check("plugin/add.txt", g.run("y\n", "plugin", "add", src))
 	g.check("plugin/add_unchanged_json.txt", g.run("", "plugin", "add", src, "--json"))
 	g.check("plugin/list.txt", g.run("", "plugin", "list"))
@@ -117,13 +108,17 @@ func TestGoldenPlugin(t *testing.T) {
 
 	g.check("plugin/remove_unknown.txt", g.run("", "plugin", "remove", "never-added"))
 	g.check("plugin/remove_declined.txt", g.run("n\n", "plugin", "remove", "ci-notify"))
-	setTerminal(false)
-	g.check("plugin/remove_refused_no_terminal.txt", g.run("y\n", "plugin", "remove", "ci-notify", "--yes"))
-	setTerminal(true)
-	t.Setenv("CLAUDECODE", "1")
-	g.check("plugin/remove_refused_agent.txt", g.run("y\n", "plugin", "remove", "ci-notify", "--yes"))
-	t.Setenv("CLAUDECODE", "")
 	g.check("plugin/remove.txt", g.run("y\n", "plugin", "remove", "ci-notify"))
+
+	// An agent session without a terminal: --yes prints the summary and
+	// applies, and without it nothing happens.
+	setTerminal(false)
+	t.Setenv("CLAUDECODE", "1")
+	g.check("plugin/add_agent_no_answer.txt", g.run("", "plugin", "add", src))
+	g.check("plugin/add_agent_yes.txt", g.run("", "plugin", "add", src, "--yes"))
+	g.check("plugin/remove_agent_yes.txt", g.run("", "plugin", "remove", "ci-notify", "--yes"))
+	t.Setenv("CLAUDECODE", "")
+	setTerminal(true)
 	if b, err := os.ReadFile(filepath.Join(os.Getenv("AGENTFLOW_HOME"), "config.yml")); err != nil || strings.Contains(string(b), "ci-notify") {
 		t.Errorf("plugin remove left plugins.ci-notify in the personal settings: %v\n%s", err, b)
 	}

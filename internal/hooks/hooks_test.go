@@ -226,8 +226,7 @@ func TestSessionStartReportsConfiguredProviders(t *testing.T) {
 	}
 }
 
-// preBashModes are the two modes of the pre-bash hook. The plugin rule holds in
-// both.
+// preBashModes are the two modes of the pre-bash hook.
 var preBashModes = map[string]bool{"never list": false, "convention only": true}
 
 // preBashExit runs the pre-bash hook on command and returns its exit code and
@@ -246,63 +245,25 @@ func preBashExit(t *testing.T, command string, conventionOnly bool) (int, string
 	return 0, errBuf.String()
 }
 
-// Installing, removing and approving plugin writes are the person's
-// decisions: the hook blocks each of these ways of invoking the binary, in both
-// modes, because plugins belong to the user and not to a repository.
-func TestPreBashBlocksPluginDecisions(t *testing.T) {
+// An agent session may add, remove and approve plugins (owner decision,
+// 2026-12-03): the hook lets these through in both modes. The commands
+// themselves still confirm with the plugin's summary.
+func TestPreBashAllowsPluginCommands(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for _, command := range []string{
 		"agentflow plugin add ./x",
 		"agentflow plugin add ./x --yes --json",
 		"agentflow plugin remove ci-notify",
 		"agentflow plugin approve op_00112233445566778899aabbccddeeff",
-		".agentflow/bin/agentflow plugin approve op_1",
-		"./agentflow plugin add x",
-		`"$HOME/.cache/agentflow/current/agentflow" plugin remove x`,
-		"~/.cache/agentflow/0.58.0/agentflow plugin add x",
-		"C:/Users/me/AppData/Local/agentflow/0.58.0/agentflow.exe plugin add x",
-		`cmd /c "C:\repo\.agentflow\bin\agentflow.cmd plugin add x"`,
-		"pwsh -File .agentflow/bin/agentflow.ps1 plugin add x",
-		"bash .agentflow/bin/agentflow plugin add x",
-		"/home/me/.claude/plugins/cache/agentflow/agentflow/0.58.0/bin/launch plugin add x",
+		".agentflow/bin/agentflow plugin approve op_1 --yes",
 		`"${CLAUDE_PLUGIN_ROOT}/bin/launch" plugin add x`,
 		"go run ./cmd/agentflow plugin add x",
-		"agentflow --native-client codex plugin add x",
-		"agentflow plugin 'add' x",
-		"script -q /dev/null agentflow plugin add x",
-		"script -q /dev/null .agentflow/bin/agentflow plugin approve op_1",
-		`script -qc "agentflow plugin add x" /dev/null`,
-		`script --command="agentflow plugin remove x" /dev/null`,
-		"script -q /dev/null sh -c 'agentflow plugin add x'",
 		`sh -c "agentflow plugin add x"`,
-		"bash -lc 'cd /tmp && agentflow plugin add x'",
-		`zsh -c "echo y | agentflow plugin add x"`,
-		`eval "agentflow plugin add x"`,
-		`expect -c 'spawn agentflow plugin add x; send "y\r"'`,
-		"echo y | agentflow plugin add x",
-		"cd /tmp/p && agentflow plugin add .",
-		"CLAUDECODE= agentflow plugin add x",
-		"unset CLAUDECODE; agentflow plugin add x",
-		"env -u CLAUDECODE -u CODEX_THREAD_ID agentflow plugin add x",
-		"env -i PATH=/usr/bin script -q /dev/null agentflow plugin add x",
-		"setsid nohup agentflow plugin add x &",
-		"timeout 30 agentflow plugin add x",
-		"sudo agentflow plugin add x",
-		"if true; then agentflow plugin add x; fi",
-		"(agentflow plugin add x)",
-		"out=$(agentflow plugin add x --json)",
-		"agentflow plugin list && agentflow plugin add x",
-		"agentflow plugin add -- ./x",
-		"agentflow plugin add --help ./x",
-		`agentflow plugin add "$SRC"`,
-		"agentflow plugin add -",
-		"echo ./x | xargs agentflow plugin add",
-		"echo ci-notify | xargs agentflow plugin remove --yes",
-		"echo ./x | xargs sh -c 'agentflow plugin add \"$@\"' sh",
+		"cd /tmp/p && go build -o hints . && agentflow plugin add . --yes",
 	} {
 		for mode, conventionOnly := range preBashModes {
-			if code, shown := preBashExit(t, command, conventionOnly); code != 2 || !strings.Contains(shown, "in their own terminal") {
-				t.Errorf("%s, %q: exit %d, want it blocked (%s)", mode, command, code, shown)
+			if code, shown := preBashExit(t, command, conventionOnly); code != 0 {
+				t.Errorf("%s, %q: exit %d, want it allowed (%s)", mode, command, code, shown)
 			}
 		}
 	}

@@ -57,7 +57,7 @@ func NeverList(line string) string {
 }
 
 // agentflowArgs reports whether words run agentflow, and its arguments. It
-// finds agentflow the way policy.changesPlugins does: by program name, the
+// finds agentflow the way policy.ForbiddenAlways does: by program name, the
 // plugin launcher, a cached build, or go run.
 func agentflowArgs(words []string) ([]string, bool) {
 	program, args := words[0], words[1:]

@@ -277,8 +277,10 @@ It refuses the merge as a human decision when the command:
 It does not see a merge through a `gh` alias, a script, a GraphQL query read from a file
 (`-F query=@file`), or another HTTP client such as `curl`.
 
-The never-list also holds
-`agentflow plugin add`, `remove` and `approve` with a plugin source or ID. It does not find
-every form of such a command: see [What the hook catches](plugins.md#what-the-hook-catches).
-`--convention-only` skips the rest of the never-list and checks messages and titles. The
-plugin rule and the [repository boundary](repo-boundary.md) still apply in that mode.
+The never-list does not hold `agentflow plugin add`, `remove` or `approve`: an agent
+session may run them. See [Agent sessions can add, remove and approve
+plugins](plugins.md#agent-sessions-can-add-remove-and-approve-plugins).
+`--convention-only` skips most of the never-list and checks messages and titles. The
+person-only commands (`agentflow ai respond --allow`, `ai discard`, `ai compare test` and
+the console's sign-in commands) and the [repository boundary](repo-boundary.md) still
+apply in that mode.

@@ -72,19 +72,12 @@ func goldenBarePluginRequest(t *testing.T, action string, req *policy.PluginRequ
 }
 
 // TestGoldenPluginApprove pins what plugin approve prints: the summary and
-// the result, a no, the refusals that keep it for a person at a terminal,
-// and the approvals it refuses.
+// the result, a no, an agent session that passes --yes, and the approvals
+// it refuses.
 func TestGoldenPluginApprove(t *testing.T) {
 	g := goldenConfigRepo(t)
 	setTerminal := goldenPerson(t)
 	id := goldenPluginRequest(t, "ci.failed")
-
-	setTerminal(false)
-	g.check("plugin/approve_refused_no_terminal.txt", g.run("y\n", "plugin", "approve", id, "--yes"))
-	setTerminal(true)
-	t.Setenv("CLAUDECODE", "1")
-	g.check("plugin/approve_refused_agent.txt", g.run("y\n", "plugin", "approve", id, "--yes"))
-	t.Setenv("CLAUDECODE", "")
 
 	g.check("plugin/approve_unknown.txt", g.run("", "plugin", "approve", "op_0123456789abcdef0123456789abcdef"))
 	agent, err := app.Open(context.Background(), ".", "mcp:claude")
@@ -98,7 +91,6 @@ func TestGoldenPluginApprove(t *testing.T) {
 	g.check("plugin/approve_not_plugin.txt", g.run("y\n", "plugin", "approve", d.Approval.OperationID))
 
 	g.check("plugin/approve_declined_prompt.txt", g.run("n\n", "plugin", "approve", id))
-	g.check("plugin/approve_yes_ignored.txt", g.run("n\n", "plugin", "approve", id, "--yes"))
 	g.check("plugin/approve.txt", g.run("y\n", "plugin", "approve", id))
 	g.check("plugin/approve_again.txt", g.run("y\n", "plugin", "approve", id))
 
@@ -111,4 +103,10 @@ func TestGoldenPluginApprove(t *testing.T) {
 
 	other := goldenPluginRequest(t, "ci.recovered")
 	g.check("plugin/approve_decline.txt", g.run("y\n", "plugin", "approve", other, "--decline"))
+
+	// An agent session without a terminal: --yes prints the summary and approves.
+	fromAgent := goldenPluginRequest(t, "ci.fixed")
+	setTerminal(false)
+	t.Setenv("CLAUDECODE", "1")
+	g.check("plugin/approve_agent_yes.txt", g.run("", "plugin", "approve", fromAgent, "--yes"))
 }

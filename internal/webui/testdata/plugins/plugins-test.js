@@ -161,7 +161,7 @@
     await post("emit",delta(21,"approval.requested",[entry("approvals",{open:[asked,agent],recent:[]})]));
     const asks = card("timeline-notes").querySelector("[data-part=approvals]");
     await until(() => !asks.hidden,"the plugin's approval did not reach its card");
-    check(asks.querySelector("code").textContent === "agentflow plugin approve " + opID && asks.querySelector("strong").textContent === "Notify" && asks.querySelector("time").dateTime && asks.textContent.includes("only after you approve it in your own terminal") && card("ci-notify").querySelector("[data-part=approvals]").hidden,"the card does not show the approve command: " + asks.textContent);
+    check(asks.querySelector("code").textContent === "agentflow plugin approve " + opID && asks.querySelector("strong").textContent === "Notify" && asks.querySelector("time").dateTime && asks.textContent.includes("only after it is approved with the command below") && card("ci-notify").querySelector("[data-part=approvals]").hidden,"the card does not show the approve command: " + asks.textContent);
     // R.4: at 360 pixels the command a person approves wraps. It is read whole and never scrolls out of sight.
     await fetch("/fixture/emulate?width=360&scheme=light&forced=0",{method:"POST"});
     await until(() => innerWidth === 360,"the window is not 360 pixels wide");

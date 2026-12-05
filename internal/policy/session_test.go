@@ -110,9 +110,11 @@ func TestForbiddenAlwaysBlocksSessionAllow(t *testing.T) {
 			t.Errorf("%q: blocked (%s), want it allowed", cmd, reason)
 		}
 	}
-	// The plugin entry keeps its own message.
-	if reason := ForbiddenAlways("agentflow plugin add ./x"); !strings.Contains(reason, "plugins is a human decision") {
-		t.Fatalf("plugin entry: %q", reason)
+	// Plugin commands are not on the list: an agent session may run them.
+	for _, cmd := range []string{"agentflow plugin add ./x", "agentflow plugin remove ci-notify --yes", "agentflow plugin approve op_1"} {
+		if reason := ForbiddenAlways(cmd); reason != "" {
+			t.Errorf("%q: blocked (%s), want it allowed", cmd, reason)
+		}
 	}
 }
 
