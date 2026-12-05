@@ -144,7 +144,7 @@ func flowFieldsFixture(t *testing.T, checks string) {
 			}
 			var value map[string]any
 			if err := json.Unmarshal([]byte(in.Content), &value); err != nil {
-				http.Error(w, "bad source", 422)
+				http.Error(w, "bad source", http.StatusUnprocessableEntity)
 				return
 			}
 			reply(w, 200, map[string]any{"value": value, "schema": schema})
@@ -162,7 +162,7 @@ func flowFieldsFixture(t *testing.T, checks string) {
 			}
 			var value map[string]any
 			if err := json.Unmarshal([]byte(in.Content), &value); err != nil {
-				http.Error(w, "bad source", 422)
+				http.Error(w, "bad source", http.StatusUnprocessableEntity)
 				return
 			}
 			if in.Operation == "remove" {
@@ -186,7 +186,7 @@ func TestNextFlowConfigChangeBrowser(t *testing.T) {
 		mux.HandleFunc("GET /fixture/state-count", func(w http.ResponseWriter, _ *http.Request) { reply(w, 200, map[string]int32{"count": count.Load()}) })
 		worktree.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 			if !s.authorized(r) {
-				http.Error(w, "unauthorized", 401)
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
 			count.Add(1)
@@ -221,7 +221,7 @@ func TestNextFlowFailureBrowser(t *testing.T) {
 		var attempts atomic.Int32
 		worktree.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 			if !s.authorized(r) {
-				http.Error(w, "unauthorized", 401)
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
 			reply(w, 200, map[string]any{"root": "/fixture", "config": map[string]any{"files": []any{map[string]any{"path": "flow-map.yml", "content": "before\n", "digest": "old", "editable": true}}}})
