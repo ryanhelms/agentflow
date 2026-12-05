@@ -8,8 +8,13 @@ import { createContext, createElement, useContext, useLayoutEffect, useRef, useS
  */
 
 /** The update the rows are drawn from. `flash` says whether it replaced values already on screen. */
-export interface LiveUpdate { readonly version: unknown; readonly flash: boolean }
-const QUIET: LiveUpdate = { version: null, flash: false };
+export interface LiveUpdate {
+  readonly version: unknown;
+  readonly flash: boolean;
+  /** Set once the update is on screen: a row that appears later, by a filter or "Show more", is not news. */
+  readonly drawn: { done: boolean };
+}
+const QUIET: LiveUpdate = { version: null, flash: false, drawn: { done: true } };
 const Update = createContext<LiveUpdate>(QUIET);
 export const LiveUpdateProvider = Update.Provider;
 
@@ -19,13 +24,16 @@ export const LiveUpdateProvider = Update.Provider;
  */
 export function useLiveUpdate(version: unknown): LiveUpdate {
   const last = useRef<LiveUpdate>(QUIET);
-  if (last.current.version !== version) last.current = { version, flash: last.current.version !== null && version !== null };
-  return last.current;
+  if (last.current.version !== version) last.current = { version, flash: last.current.version !== null && version !== null, drawn: { done: false } };
+  const update = last.current;
+  // This runs after the rows' own effects, so they still see the update as new.
+  useLayoutEffect(() => { update.drawn.done = true; });
+  return update;
 }
 
 const timers = new WeakMap<Element, ReturnType<typeof setTimeout>>();
 /** Highlight a node for two seconds, restarting the highlight when it is already running. */
-function mark(node: HTMLElement): void {
+export function mark(node: HTMLElement): void {
   clearTimeout(timers.get(node));
   node.classList.remove('live-changed');
   void node.offsetWidth;
@@ -39,8 +47,10 @@ type FactTag = 'span' | 'p' | 'code' | 'strong' | 'time';
  * One named value of a row. An empty value hides it. `state` selects the mark shape or the tag
  * tone. `shape` adds the state mark before the text. `quiet` values are never highlighted.
  */
-export function Fact({ name, value, state, as = 'span', className = 'fact', shape = false, quiet = false, dateTime }: {
-  name: string; value: string; state?: string; as?: FactTag; className?: string; shape?: boolean; quiet?: boolean; dateTime?: string;
+export function Fact({ name, value, state, tone, as = 'span', className = 'fact', shape = false, quiet = false, dateTime }: {
+  name: string; value: string; state?: string;
+  /** A second tone, for a note whose colour does not follow its state. */
+  tone?: string; as?: FactTag; className?: string; shape?: boolean; quiet?: boolean; dateTime?: string;
 }) {
   const update = useContext(Update);
   const node = useRef<HTMLElement>(null);
@@ -50,17 +60,22 @@ export function Fact({ name, value, state, as = 'span', className = 'fact', shap
     shown.current = { value, version: update.version };
     if (was && was.version !== update.version && update.flash && !quiet && was.value !== value && value && node.current) mark(node.current);
   });
-  return createElement(as, { ref: node, 'data-fact': name, className: className || undefined, hidden: !value, 'data-state': state, dateTime },
+  return createElement(as, { ref: node, 'data-fact': name, className: className || undefined, hidden: !value, 'data-state': state, 'data-tone': tone, dateTime },
     shape ? <><span className="state-mark" aria-hidden="true" /><span className="fact-text">{value}</span></> : value);
 }
 
-/** One row of a live list. A row that arrives with an update that replaced earlier values is highlighted whole. */
-export function LiveRow({ id, children }: { id: string; children: ReactNode }) {
+/**
+ * One row of a live list. A row that arrives with an update that replaced earlier values is
+ * highlighted whole, and the values and rows inside it are then not highlighted one by one.
+ */
+export function LiveRow({ id, className = 'live-row', state, level, children }: { id: string; className?: string; state?: string; level?: string; children: ReactNode }) {
   const update = useContext(Update);
   const node = useRef<HTMLLIElement>(null);
-  const arrived = useRef(update.flash);
-  useLayoutEffect(() => { if (arrived.current && node.current) mark(node.current); }, []);
-  return <li ref={node} className="live-row" data-key={id}>{children}</li>;
+  const born = useRef(update.version);
+  useLayoutEffect(() => { if (update.flash && !update.drawn.done && node.current) mark(node.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const inner = useRef<LiveUpdate>(update);
+  if (inner.current.version !== update.version || inner.current.drawn !== update.drawn) inner.current = born.current === update.version ? { ...update, flash: false } : update;
+  return <li ref={node} className={className || undefined} data-key={id} data-state={state} data-level={level}><Update.Provider value={inner.current}>{children}</Update.Provider></li>;
 }
 
 /**
@@ -68,8 +83,15 @@ export function LiveRow({ id, children }: { id: string; children: ReactNode }) {
  * take keyboard focus with it: focus moves to the heading of the section. A row that moves keeps
  * its focus.
  */
-export function LiveList({ id, labelledBy, empty, children }: { id: string; labelledBy: string; empty: string; children: ReactNode[] }) {
-  const list = useRef<HTMLUListElement>(null);
+export function LiveList({ as = 'ul', id, className = 'ov-rows live-list', labelledBy, label, hidden, empty, before, children }: {
+  as?: 'ul' | 'ol'; id?: string; className?: string; labelledBy?: string; label?: string; hidden?: boolean;
+  /** What an empty list says; without it an empty list is left empty. */
+  empty?: string;
+  /** A line before the rows that is not a row. */
+  before?: ReactNode;
+  children: ReactNode[];
+}) {
+  const list = useRef<HTMLElement>(null);
   // The element that has focus before React changes the list.
   const active = typeof document === 'undefined' ? null : document.activeElement;
   const focused = useRef<Element | null>(null);
@@ -80,11 +102,8 @@ export function LiveList({ id, labelledBy, empty, children }: { id: string; labe
     if (target.contains(was)) was.focus({ preventScroll: true });
     else target.closest('section')?.querySelector('h2')?.focus({ preventScroll: true });
   });
-  return (
-    <ul className="ov-rows live-list" id={id} aria-labelledby={labelledBy} ref={list}>
-      {children.length ? children : <li className="muted live-empty">{empty}</li>}
-    </ul>
-  );
+  return createElement(as, { ref: list, id, className, 'aria-labelledby': labelledBy, 'aria-label': label, hidden },
+    before, children.length || empty === undefined ? children : <li className="muted live-empty">{empty}</li>);
 }
 
 /** A terminal command the reader copies: the text and one Copy button. Copying reports success or failure. */

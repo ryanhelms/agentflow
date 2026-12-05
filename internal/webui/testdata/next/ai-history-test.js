@@ -292,7 +292,36 @@
     await until(() => cells().length === 1,"the single row did not show");
     check(!used.querySelector("tfoot") && byID("ai-history-usage-summary").textContent.startsWith("12 sessions ended since "),"a single row has totals");
 
-    // The timeline is a separate React migration and is not mounted in this branch.
+    // The timeline says what the session an operation started used, in the harness's own figures.
+    const op = extra => ({id:"op-run",operation:"ai.run",action:"ai_run",class:"local",client:"cli",worktree:"first",subject:"ai run",state:"applied",started:at(-600000),updated:at(-599000),steps:[],...extra});
+    await post("emit",delta(9,"ai.session.ended",[entry({operations:[
+      op({usage:{session:ais(1),harness:"claude-acp",code:"end_turn",duration_ms:192000,context_used:41200,context_size:200000,cost_reported:true,cost_amount:0.42,cost_currency:"USD"}}),
+      op({id:"op-two",usage:{session:ais(2),harness:"codex\u202e-acp",code:"exited",duration_ms:0,context_used:0,context_size:0,cost_reported:true,cost_amount:1e300,cost_currency:"USD"}}),
+      op({id:"op-three"})]},"timeline")]));
+    document.querySelector('#rail button[data-view="overview"]').click();
+    await until(() => byID("v-overview").classList.contains("on") && byID("timeline-list").children.length === 3,"the timeline did not show");
+    const lines = [...byID("timeline-list").children].map(item => item.querySelector(".timeline-usage"));
+    check(visible(lines[0]) && lines[0].textContent === "AI session " + ais(1) + " on harness claude-acp ran for 3 min 12 s (end code end_turn). Context use: 41,200 of 200,000 (21%), as the harness last reported it, not tokens spent. Cost: 0.42 USD, as the harness reported it."
+      && lines[1].textContent === "AI session " + ais(2) + " ended (end code exited). Cost: none reported." && !visible(lines[2]) && !byID("timeline-list").querySelector(".timeline-usage a"),"the timeline's usage is wrong: " + lines[0].textContent + " | " + lines[1].textContent);
+
+    // The original calls its reader with damaged usage. The React build has no such global: the
+    // same input goes through the stream and is read from the page.
+    const cases = [
+      [{session:ais(1),harness:"Claude\u200b"},"AI session " + ais(1) + ". Cost: none reported."],
+      [{session:ais(1),harness:"claude-acp",duration_ms:9e15},"AI session " + ais(1) + " on harness claude-acp ran for 100000 h 00 min. Cost: none reported."],
+      [{session:ais(1),cost_reported:true,cost_amount:2e9,cost_currency:"USD"},"AI session " + ais(1) + ". Cost: none reported."],
+      [undefined,""],
+      [{session:"ais_x"},""],
+      [{session:ais(1),harness:7,code:"<b>",duration_ms:-1,context_used:"x",cost_reported:true,cost_amount:1,cost_currency:"usd"},"AI session " + ais(1) + ". Cost: none reported."],
+      [{session:ais(1),cost_reported:false,cost_amount:1,cost_currency:"USD"},"AI session " + ais(1) + ". Cost: none reported."],
+      [{session:ais(1),cost_reported:true,cost_amount:1,cost_currency:"USD"},"AI session " + ais(1) + ". Cost: 1.00 USD, as the harness reported it."],
+    ];
+    await post("emit",delta(10,"ai.session.ended",[entry({operations:cases.map(([usage], index) => op({id:"op-case-" + index,usage}))},"timeline")]));
+    const usageOf = index => { const line = [...byID("timeline-list").children].find(item => item.dataset.key === "op-case-" + index)?.querySelector(".timeline-usage"); return visible(line) ? line.textContent : ""; };
+    await until(() => byID("timeline-list").children.length === cases.length && usageOf(7) !== "","the damaged usage did not arrive");
+    cases.forEach(([, text], index) => check(usageOf(index) === text,"a timeline usage is not read safely (case " + index + "): " + usageOf(index)));
+    check(!byID("timeline-list").querySelector("img, script, iframe, b"),"a timeline usage became markup");
+
     // The views sent nothing, and nothing made untrusted text an element.
     check((await sent()).length === 0 && requests() === opened,"a view sent a request: " + started().slice(opened).map(item => item.name));
     check(inert(),"untrusted text became part of the page");

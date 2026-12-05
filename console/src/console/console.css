@@ -562,7 +562,7 @@
 .agentflow-ui .stream-state[data-state='reconnecting'] .stream-mark, .agentflow-ui .stream-state[data-state='resyncing'] .stream-mark { border-color: var(--warn); }
 .agentflow-ui .app[data-mode='phone'] .top .stream-state span:last-child { display: none; }
 
-/* Approvals and Activity (live/panels.ts keeps the rows). A mark's shape carries the state; colour repeats it:
+/* Approvals and Activity (organisms/ApprovalsPanel.tsx and ActivityPanel.tsx draw the rows). A mark's shape carries the state; colour repeats it:
    circle fine or neutral, hollow waiting, square stopped. */
 .agentflow-ui .live-panels { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
 .agentflow-ui .ov .tag { display: inline-flex; align-items: center; height: 22px; padding: 0 var(--s-2); border: var(--keyline) solid var(--sh-line); color: var(--sh-ink-2); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; }
@@ -613,7 +613,7 @@
 @media (max-width: 1040px) { .agentflow-ui .activity-columns { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .agentflow-ui .state-mark { animation: none !important; } }
 
-/* The operation timeline (live/timeline.ts keeps the rows). Marks as in the other live panels:
+/* The operation timeline (organisms/Timeline.tsx). Marks as in the other live panels:
    filled is done, hollow waits, a square has stopped. */
 .agentflow-ui .timeline-filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2) var(--s-3); }
 .agentflow-ui .timeline-filters label { display: grid; gap: var(--s-1); flex: 0 1 208px; min-width: min(100%, 144px); color: var(--sh-ink-2); font-size: var(--fs-xs); }

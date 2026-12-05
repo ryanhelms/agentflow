@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { usePart, useStore } from '../../sdk/core';
 import { useWireState } from '../contracts/react';
 import type { HostApi } from '../host';
 import { announce } from '../live/announce';
 import { ACTION_NAMES } from '../live/overview';
-import { CommandBox, Fact, LiveList, LiveRow, LiveUpdateProvider, useLiveUpdate } from '../molecules/LiveRows';
+import { CommandBox, Fact, LiveList, LiveRow, LiveUpdateProvider, mark, useLiveUpdate } from '../molecules/LiveRows';
+import type { OverviewApi } from '../screens/overview/part';
 import { actionNamer, approvalChanges, approvalRow, approvalsModel, counting, sentence, tickChanges, waiting, type Approval, type Approvals } from '../screens/overview/panels-model';
 import { streamNote, useLast, useTicker } from '../screens/overview/live';
 
@@ -68,21 +69,36 @@ export function ApprovalsPanel() {
     if (tick && before.current) announce(sentence(tickChanges(before.current, Date.now(), actionName, warned.current, lapsed.current)));
   }, [tick]);
 
+  // "Show in Approvals" of the timeline: move here and highlight the request. The request is
+  // answered in the session that asked; this panel shows its details.
+  const spotlight = useStore(usePart<OverviewApi>('overview').store, (s) => s.spotlight);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const seen = useRef(spotlight);
+  useLayoutEffect(() => {
+    if (!spotlight || spotlight === seen.current || !heading.current) return;
+    seen.current = spotlight;
+    const row = [...(document.getElementById('approval-open')?.children ?? [])].find((node): node is HTMLElement => node instanceof HTMLElement && node.dataset.key === spotlight.id);
+    (row ?? heading.current).scrollIntoView({ block: 'center' });
+    heading.current.focus({ preventScroll: true });
+    if (row) mark(row);
+    announce(row ? 'Approvals. The request is highlighted.' : 'Approvals. This request is not in the open list.');
+  }, [spotlight]);
+
   const note = streamNote(hs, !!state, !!shown, 'Approvals', 'The live stream has no approvals for this repository yet.');
   const pending = shown ? waiting(shown, now) : 0;
   return (
     <section className="ov-sec" id="approvals-panel" aria-labelledby="approvals-title">
-      <div className="ov-head"><h2 id="approvals-title" tabIndex={-1}>Approvals</h2><span className="tag" data-state="warn" id="approval-count">{pending ? pending + ' waiting' : ''}</span></div>
+      <div className="ov-head"><h2 id="approvals-title" tabIndex={-1} ref={heading}>Approvals</h2><span className="tag" data-state="warn" id="approval-count">{pending ? pending + ' waiting' : ''}</span></div>
       <p id="approvals-note" className="live-note" hidden={!note}>{note}</p>
       <p id="approvals-wait" className="ov-empty" role="status" hidden={!!shown || !!note}>Waiting for live updates…</p>
       <div id="approvals-body" hidden={!shown}>
         <LiveUpdateProvider value={update}>
           <h3 id="approval-open-title">Open</h3>
-          <LiveList id="approval-open" labelledBy="approval-open-title" empty="Nothing is waiting for approval.">
+          <LiveList id="approval-open" labelledBy="approval-open-title" empty={shown ? 'Nothing is waiting for approval.' : undefined}>
             {(shown?.open ?? []).map((item) => <ApprovalRowView key={item.id} item={item} now={now} />)}
           </LiveList>
           <h3 id="approval-recent-title">Recent outcomes</h3>
-          <LiveList id="approval-recent" labelledBy="approval-recent-title" empty="No approvals ended in the last 24 hours.">
+          <LiveList id="approval-recent" labelledBy="approval-recent-title" empty={shown ? 'No approvals ended in the last 24 hours.' : undefined}>
             {(shown?.recent ?? []).map((item) => <ApprovalRowView key={item.id} item={item} now={now} />)}
           </LiveList>
         </LiveUpdateProvider>

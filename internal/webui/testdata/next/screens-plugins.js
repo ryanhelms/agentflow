@@ -334,7 +334,47 @@
     await until(() => !byID("plugins-note").hidden && byID("plugins-note").textContent.includes("no plugin state for this repository"),"a stream without the plugins state is not explained");
     check(cards().length === 4,"the last values were cleared");
 
-    // Timeline annotations belong to the classic-only Timeline panel, not this screen.
+    // Timeline annotations: a plugin's notes sit under their operation, as text, with the plugin's ID.
+    const step = (id, type, state, ms) => ({event_id:id,seq:1,type,time:at(ms),state});
+    const note = (id, extra = {}) => ({event_id:id,plugin:"timeline-notes",text:"Note " + id,level:"info",time:at(-1000),...extra});
+    const operation = (annotations, extra = {}) => ({id:"op-noted",operation:"push",action:"push",class:"remote",client:"cli",worktree:"first",subject:"Push main",state:"applied",started:at(-60000),updated:at(-59000),
+      steps:[step("s1","op.requested","requested",-60000),step("s2","op.applied","applied",-59000)],annotations,...extra});
+
+    document.querySelector('#rail button[data-view="overview"]').click();
+    await until(() => visible(byID("v-overview")) && !visible(byID("page-plugins")) && current() === "overview","the overview did not reopen");
+    const plain = {id:"op-plain",operation:"commit",action:"commit",class:"local",client:"cli",worktree:"first",subject:"feat: plain",state:"applied",started:at(-90000),updated:at(-89000),steps:[step("q1","op.requested","requested",-90000)]};
+    const notes = [note("a1",{text:"Pushed 3 commits.",url:"https://ci.example.com/runs/412"}),note("a2",{text:"<img src=x onerror=alert(7)>",level:"warning",url:"javascript:alert(8)"}),note("a3",{plugin:"<b>",text:"From nobody",url:"https://user:secret@example.com/"})];
+    await post("emit",snapshot(11,[entry("plugins",plugins(base())),entry("timeline",{operations:[operation(notes),plain]})]));
+    const opRow = key => [...byID("timeline-list").children].find(node => node.dataset.key === key);
+    await until(() => Boolean(opRow("op-noted")),"the timeline did not arrive");
+    const noteList = opRow("op-noted").querySelector(".timeline-annotations");
+    const items = [...noteList.children];
+    check(!noteList.hidden && noteList.getAttribute("aria-label") === "Plugin notes on Push a branch" && items.length === 3 && opRow("op-plain").querySelector(".timeline-annotations").hidden && !document.querySelector("#timeline-panel .live-changed"),"the annotations are not listed under their operation");
+    check(items[0].querySelector(".timeline-annotation-from").textContent === "Note from plugin timeline-notes" && items[0].querySelector(".timeline-annotation-text").textContent === "Pushed 3 commits." && items[0].dataset.level === "info" && items[0].querySelector("time").dateTime,"the note is not labelled with its plugin: " + items[0].textContent);
+    const link = items[0].querySelector("a");
+    check(link.href === "https://ci.example.com/runs/412" && link.textContent === "ci.example.com (link from plugin timeline-notes)" && link.target === "_blank" && link.rel === "noopener noreferrer","the annotation link is wrong: " + link.textContent);
+    check(items[1].querySelector(".timeline-annotation-from").textContent === "Warning from plugin timeline-notes" && items[1].dataset.level === "warning" && items[1].querySelector(".timeline-annotation-text").textContent === "<img src=x onerror=alert(7)>" && !noteList.querySelector("img, b") && !items[1].querySelector("a") && !noteList.innerHTML.includes("javascript:"),"annotation text became markup, or an unsafe address became a link");
+    check(items[2].querySelector(".timeline-annotation-from").textContent === "Note from plugin an unknown plugin" && !items[2].querySelector("a"),"an annotation without a valid plugin ID or with a credential in its address is not handled");
+
+    // A new annotation arrives live under the same row.
+    const same = opRow("op-noted");
+    await post("emit",delta(12,"plugin.annotation.added",[entry("timeline",{operations:[operation([...notes,note("a4",{text:"CI passed."})]),plain]})]));
+    await until(() => noteList.children.length === 4,"the live annotation did not arrive");
+    check(opRow("op-noted") === same && noteList.children[3].classList.contains("live-changed") && !noteList.children[0].classList.contains("live-changed") && noteList.children[3].textContent.includes("CI passed."),"the new annotation is not added in place and highlighted");
+    check(document.documentElement.scrollWidth <= document.documentElement.clientWidth,"the annotations make the page scroll sideways");
+
+    // The original calls its reader with damaged annotations. The React build has no such global:
+    // the same input goes through the stream and is read from the page.
+    const shown = () => [...opRow("op-noted").querySelector(".timeline-annotations").children];
+    await post("emit",delta(13,"plugin.annotation.added",[entry("timeline",{operations:[operation([note("a"),note("a"),{event_id:"b"},null,note("c",{plugin:"Bad ID",level:"loud",url:"http://example.com/x",time:"never"}),note("d",{text:"line one\nline two\u0007"}),"x"]),plain]})]));
+    await until(() => shown().map(item => item.dataset.key).join() === "a,c,d","annotations are not read safely: " + shown().map(item => item.dataset.key).join());
+    const safe = shown();
+    check(safe[1].querySelector(".timeline-annotation-from").textContent === "Note from plugin an unknown plugin" && safe[1].dataset.level === "info" && !safe[1].querySelector("a") && !safe[1].querySelector("time")?.dateTime
+      && safe[2].querySelector(".timeline-annotation-text").textContent === "line one line two","a damaged annotation is not shown safely: " + safe[1].textContent + " | " + safe[2].textContent);
+    await post("emit",delta(14,"plugin.annotation.added",[entry("timeline",{operations:[operation(Array.from({length:8},(_, i) => note("n" + i))),plain]})]));
+    await until(() => shown().map(item => item.dataset.key).join() === "n3,n4,n5,n6,n7","annotations are not capped at five: " + shown().map(item => item.dataset.key).join());
+    await post("emit",delta(15,"plugin.annotation.added",[entry("timeline",{operations:[operation(undefined),plain]})]));
+    await until(() => shown().length === 0 && opRow("op-noted").querySelector(".timeline-annotations").hidden,"a missing list of annotations breaks the timeline");
     check(refused.length === 0, "content security policy refused " + refused.join(", "));
   } catch (error) {
     result = error.stack || error.message;
