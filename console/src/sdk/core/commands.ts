@@ -41,9 +41,9 @@ export function commandSpecs(prefix: string, table: CommandTable): CommandSpec[]
 /** Register every handler and return callers that go through the bus, so taps and policy see each call. */
 export function bindCommands<T extends CommandTable>(port: Port, prefix: string, table: T): ApiOf<T> {
   const api: Record<string, unknown> = {};
-  for (const key of Object.keys(table)) {
-    const name = commandName(prefix, key, table[key]);
-    port.handle(name, table[key].run);
+  for (const [key, def] of Object.entries(table)) {
+    const name = commandName(prefix, key, def);
+    port.handle(name, def.run);
     api[key] = (input: unknown) => port.request(name, input);
   }
   return api as ApiOf<T>;

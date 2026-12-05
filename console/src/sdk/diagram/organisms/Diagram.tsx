@@ -140,7 +140,9 @@ function Flow({ model, readOnly, phone, walking, id, label }: DiagramProps) {
   const seen = useRef<Record<string, number>>({});
   useEffect(() => {
     for (const node in pulses) {
-      const n = pulses[node].n;
+      const pulse = pulses[node];
+      if (!pulse) continue;
+      const n = pulse.n;
       if (seen.current[node] === n) continue;
       const first = seen.current[node] === undefined && !fitted.current;
       seen.current[node] = n;
@@ -176,7 +178,7 @@ function Flow({ model, readOnly, phone, walking, id, label }: DiagramProps) {
   const nodes: Node[] = [];
   for (const laneId in L.lanes) {
     const ln = L.lanes[laneId], info = lastLanes.current.get(laneId);
-    if (!info) continue;
+    if (!info || !ln) continue;
     const gone = !model.lanes.some((l) => l.id === laneId);
     const w = L.vert ? ln.c1 - ln.c0 : L.m1, h = L.vert ? L.m1 : ln.c1 - ln.c0;
     const lab = L.vert ? { x: ln.c - 46 - ln.c0, y: -56 } : { x: 0, y: (laneId === L.work ? ln.c + 33 : ln.c - 21) - ln.c0 };
@@ -212,17 +214,17 @@ function Flow({ model, readOnly, phone, walking, id, label }: DiagramProps) {
 
   const edges: Edge[] = [];
   const pulseOf = (node: string) => (drawing ? pulses[node] || null : null);
-  const first = model.nodes[0];
-  if (first && L.lanes[L.base] && L.nodes[first.id] && !tween.swap) {
-    edges.push({ id: 'fork', type: 'path', source: 'lane:' + L.base, target: first.id, ...QUIET, data: { d: forkPath(L, first.id), dot: P(L.fork, L.lanes[L.base].c), sim: walking, pulse: pulseOf(first.id), onArrive: () => land(first.id) } });
+  const first = model.nodes[0], baseLane = L.lanes[L.base];
+  if (first && baseLane && L.nodes[first.id] && !tween.swap) {
+    edges.push({ id: 'fork', type: 'path', source: 'lane:' + L.base, target: first.id, ...QUIET, data: { d: forkPath(L, first.id), dot: P(L.fork, baseLane.c), sim: walking, pulse: pulseOf(first.id), onArrive: () => land(first.id) } });
   }
   if (!tween.swap) {
     for (let i = 0; i < model.nodes.length - 1; i++) {
-      const a = model.nodes[i], b = model.nodes[i + 1];
-      if (!L.nodes[a.id] || !L.nodes[b.id]) continue;
+      const a = model.nodes[i], b = model.nodes[i + 1], pa = a && L.nodes[a.id];
+      if (!a || !b || !pa || !L.nodes[b.id]) continue;
       let ways: { x: number; y: number; text: string; end?: boolean }[] | undefined;
       if (!tween.tweening && !drag && a.lane !== b.lane) {
-        const ia = L.order.indexOf(a.lane), ib = L.order.indexOf(b.lane), M = mc(L.nodes[a.id]);
+        const ia = L.order.indexOf(a.lane), ib = L.order.indexOf(b.lane), M = mc(pa);
         ways = [];
         for (let k = Math.min(ia, ib) + 1; k < Math.max(ia, ib); k++) {
           const lane = model.lanes[k], ln = lane && L.lanes[lane.id];

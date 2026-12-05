@@ -67,7 +67,7 @@ export function checkoutFacts(loaded: LoadedState, now: Overview | null): Checko
   };
 }
 
-const FOLLOWED = ['Configuration needs attention', 'Uncommitted work'];
+const FOLLOWED: [string, string] = ['Configuration needs attention', 'Uncommitted work'];
 
 /**
  * Configuration problems and uncommitted work follow the stream; every other item (pins, pull

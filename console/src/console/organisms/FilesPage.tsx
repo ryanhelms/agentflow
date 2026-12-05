@@ -31,7 +31,7 @@ function ConfigForm() {
   useStore(cfg.store);
   const m = cfg.model();
   const top: Record<string, FieldDef[]> = {};
-  for (const s of STEPS) for (const x of s.f) { if (x.p[0] === '@') continue; const k = x.p.split('/')[0]; (top[k] = top[k] || []).push(x); }
+  for (const s of STEPS) for (const x of s.f) { if (x.p[0] === '@') continue; const k = x.p.split('/')[0] ?? ''; (top[k] = top[k] || []).push(x); }
   for (const x of POLICY_FIELDS) (top.policy = top.policy || []).push(x);
   return (
     <>
@@ -46,9 +46,9 @@ function ConfigForm() {
           </Section>
         );
       })}
-      {Object.keys(top).map((k) => (
+      {Object.entries(top).map(([k, list]) => (
         <Section key={k} title={cap(k)} right={<span className="mono">{k}</span>}>
-          {top[k].map((x) => <ConfigField key={x.p} f={x} />)}
+          {list.map((x) => <ConfigField key={x.p} f={x} />)}
         </Section>
       ))}
     </>
@@ -77,7 +77,7 @@ function FlowmapForm() {
   const cfg = usePart<ConfigApi>('config');
   useStore(cfg.store);
   const m = cfg.model(), k = m.transKind();
-  if (!k || !TRANS[k].map) {
+  if (!k || !TRANS[k]?.map) {
     return <Section><Note>{k ? `${m.provDef('task_management').name} keeps its status moves in config.yml. flow-map.yml is used by Jira, Asana and Linear.` : 'Tasks is off, so no event moves a task.'}</Note></Section>;
   }
   return (

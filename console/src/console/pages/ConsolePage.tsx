@@ -41,7 +41,7 @@ const PAGES: Record<string, () => ReactNode> = {
   overview: () => <OverviewPage />, flow: () => <FlowCanvas />, pipeline: () => <PipelinePage />, files: () => <FilesPage />, plugins: () => (EXAMPLES ? <><PluginsPage /><LivePluginsPage /></> : <LivePluginsPage />), sdk: () => <SdkPage />, components: () => <ComponentsPage />,
 };
 /** A page that is still in the classic console links there; every other page is its own organism. */
-const pageOf = (v: ViewItem): ReactNode => (v.classic ? <ClassicPage view={v} /> : PAGES[v.id]());
+const pageOf = (v: ViewItem): ReactNode => (v.classic ? <ClassicPage view={v} /> : PAGES[v.id]?.());
 
 /** The console: the template filled with organisms, plus the shortcuts, the screen size and the address. */
 export function ConsolePage() {
@@ -64,7 +64,7 @@ export function ConsolePage() {
   useEffect(() => {
     const fromHash = () => {
       const address = location.hash;
-      const name = address.slice(1).split('?')[0];
+      const name = address.slice(1).split('?')[0] ?? '';
       const v = name === 'providers' || name === 'autonomy' ? 'settings' : name;
       if (VIEWS.some((x) => x.id === v) && v !== con.store.get().view) {
         con.go({ view: v });
@@ -76,7 +76,7 @@ export function ConsolePage() {
     return () => removeEventListener('hashchange', fromHash);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const name = location.hash.slice(1).split('?')[0];
+    const name = location.hash.slice(1).split('?')[0] ?? '';
     const settingsAddress = cs.view === 'settings' && ['settings', 'providers', 'autonomy'].includes(name);
     if (!settingsAddress && name !== cs.view) { try { history.replaceState(null, '', '#' + cs.view); } catch { /* the frame may refuse */ } }
   }, [cs.view]);

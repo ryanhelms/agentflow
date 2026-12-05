@@ -116,10 +116,11 @@ function setup(ctx: PartContext) {
     if (real && next.V) {
       const bridge = real;
       const changed = [...new Set([...Object.keys(cur.V), ...Object.keys(next.V)])].filter((path) => !eq(cur.V[path], next.V?.[path]));
-      if (changed.length !== 1 || changed[0] === '@releases/branches' || changed[0] === '@pipeline/jobs') {
+      const path = changed[0];
+      if (changed.length !== 1 || path === undefined || path === '@releases/branches' || path === '@pipeline/jobs') {
         notify('This diagram action cannot be mapped to one repository field. Edit the file directly.'); return;
       }
-      const path = changed[0], file = fileOf(path), keys = path.slice(file.pre.length).split('/');
+      const file = fileOf(path), keys = path.slice(file.pre.length).split('/');
       const current = bridge.store.get();
       if (current.busy || current.status !== 'ready' || !current.files.some((f) => f.path === file.path && f.editable)) {
         notify('The repository file is not ready for editing.'); return;
@@ -232,8 +233,8 @@ function setup(ctx: PartContext) {
           if (nf.has(rest)) kept.push(rest); else { removed.push(rest); p[k] = undefined; }
         }
         if (role === 'task_management') {
-          const nk = to === 'none' ? null : TRANS[to] ? to : 'simple';
-          for (const k in V) if (k.startsWith('@flow-map/defaults/') && (!nk || !TRANS[nk].map || !TRANS[nk].opts.includes(V[k]))) { removed.push('status move on ' + k.split('/').pop()); p[k] = undefined; }
+          const nk = to === 'none' ? null : TRANS[to] ? to : 'simple', nt = nk ? TRANS[nk] : undefined;
+          for (const k in V) if (k.startsWith('@flow-map/defaults/') && (!nt || !nt.map || !nt.opts.includes(V[k]))) { removed.push('status move on ' + k.split('/').pop()); p[k] = undefined; }
         }
         store.set((s) => ({ ...s, notes: { ...s.notes, [role]: { from, to, kept, removed } } }));
         patchValues(p, `${r.name}: ${(r.prov[to] || { name: to }).name}`);

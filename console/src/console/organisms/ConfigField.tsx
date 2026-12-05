@@ -76,7 +76,7 @@ export function ConfigField({ f, o }: { f: FieldDef; o?: FieldAccess }) {
     case 'strategy': {
       const opts = f.w === 'branch'
         ? m.branches().filter((b) => b.role === 'default' || b.role === 'integration').map((b) => ({ v: b.name, l: `${b.name}, ${b.role}` }))
-        : f.w === 'strategy' ? Object.keys(STRATS).filter((k) => !cfg.real() || k === 'trunk' || k === 'gitflow').map((k) => ({ v: k, l: STRATS[k].name }))
+        : f.w === 'strategy' ? Object.entries(STRATS).filter(([k]) => !cfg.real() || k === 'trunk' || k === 'gitflow').map(([k, s]) => ({ v: k, l: s.name }))
           : (f.opts || []).map((x) => (typeof x === 'string' ? { v: x, l: x } : x as { v: string; l: string }));
       const v = read == null ? '' : String(read);
       const list = v !== '' && !opts.some((x) => x.v === v) ? [{ v, l: v + ' (not valid here)' }, ...opts] : opts;

@@ -34,7 +34,7 @@ export class MessageStore {
   }
 
   head(): number { return this.next - 1; }
-  oldest(): number { return this.log.length ? (this.log[0].seq as number) : this.next; }
+  oldest(): number { const first = this.log[0]; return first ? (first.seq as number) : this.next; }
   size(): number { return this.log.length; }
 
   readFrom(seq: number): ReadResult {
@@ -115,6 +115,7 @@ export class JobQueue {
       const job = [...this.list].reverse().find((j) => j.state === 'waiting');
       if (!free.length || !job) return;
       const w = free[this.turn++ % free.length];
+      if (!w) return;
       this.take(job, w);
     }
   }

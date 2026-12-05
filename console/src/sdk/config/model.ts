@@ -149,7 +149,7 @@ export function makeModel(V: Values, saved: Values, ext: Extensions, conflicts: 
     STEPS.forEach((s) => s.f.forEach((f) => { const field = actual({ ...f, own: { kind: 'step', id: s.id }, ownName: s.name }); if (field) out.push(field); }));
     roles.forEach((r) => roleFields(r.id).forEach((f) => out.push(f)));
     POLICY_FIELDS.forEach((f) => { const field = actual({ ...f, own: { kind: 'file', id: 'config' }, ownName: 'Policy' }); if (field) out.push(field); });
-    if (!real) { PERSONAL_FIELDS.forEach((f) => out.push({ ...f, own: { kind: 'file', id: 'personal' }, ownName: 'Personal' })); for (const k in EXAMPLE_FIELDS) EXAMPLE_FIELDS[k].forEach((f) => out.push({ ...f, own: { kind: 'file', id: k }, ownName: 'Example' })); }
+    if (!real) { PERSONAL_FIELDS.forEach((f) => out.push({ ...f, own: { kind: 'file', id: 'personal' }, ownName: 'Personal' })); for (const [k, list] of Object.entries(EXAMPLE_FIELDS)) list.forEach((f) => out.push({ ...f, own: { kind: 'file', id: k }, ownName: 'Example' })); }
     return (fields = out);
   };
   const fieldDef = (p: string) => allFields().find((f) => f.p === p);
@@ -173,13 +173,13 @@ export function makeModel(V: Values, saved: Values, ext: Extensions, conflicts: 
 
   /* task transitions depend on the task provider */
   const transKind = (): string | null => { const p = prov('task_management'); return p === 'none' ? null : TRANS[p] ? p : 'simple'; };
-  const transPath = (ev: string): string | null => { const k = transKind(); if (!k) return null; return TRANS[k].map ? '@flow-map/defaults/' + (real && ev.startsWith('#') ? 'verbs/' + ev.slice(1) : ev) : 'task_management/settings/transitions/' + ev; };
-  const transGet = (ev: string): string | null => { const k = transKind(); if (!k) return null; const p = transPath(ev) as string; return p in V ? V[p] : real ? null : TRANS[k].def[ev] || 'none'; };
+  const transPath = (ev: string): string | null => { const k = transKind(); if (!k) return null; return TRANS[k]?.map ? '@flow-map/defaults/' + (real && ev.startsWith('#') ? 'verbs/' + ev.slice(1) : ev) : 'task_management/settings/transitions/' + ev; };
+  const transGet = (ev: string): string | null => { const k = transKind(); if (!k) return null; const p = transPath(ev) as string; return p in V ? V[p] : real ? null : TRANS[k]?.def[ev] || 'none'; };
 
   /* autonomy: the effective level is the lower of the person's level and the repository ceiling */
   const ceiling = (a: string): Level => { const k = 'policy/max_autonomy/actions/' + a; return k in V ? V[k] : get('policy/max_autonomy/' + actScope(a)); };
   const personalLevel = (a: string): Level => get('@personal/autonomy/' + actScope(a));
-  const effective = (a: string): Level => LEVELS[Math.min(LEVELS.indexOf(ceiling(a)), LEVELS.indexOf(personalLevel(a)))];
+  const effective = (a: string): Level => LEVELS[Math.min(LEVELS.indexOf(ceiling(a)), LEVELS.indexOf(personalLevel(a)))] as Level;
 
   /* change list */
   const looseSub = (root: string, k: string, a: any, b: any): boolean => {

@@ -51,8 +51,9 @@ export function realConfig(host: HostApi) {
       const draft = drafts[file.path] || { content: file.content || '', base_digest: file.digest || '' };
       if (draft.base_digest !== file.digest) { errors.push(file.path + ': checkout changed; recover or discard your draft.'); return; }
       try {
-        documents[file.path] = await describe(file, draft);
-        originals[file.path] = drafts[file.path] ? await describe(file, { content: file.content || '', base_digest: file.digest || '' }) : documents[file.path];
+        const doc = await describe(file, draft);
+        documents[file.path] = doc;
+        originals[file.path] = drafts[file.path] ? await describe(file, { content: file.content || '', base_digest: file.digest || '' }) : doc;
       } catch (e) { errors.push(file.path + ': ' + (e instanceof Error ? e.message : String(e))); }
     }));
     if (revision === current) { store.patch({ documents, originals, status: 'ready', error: errors.join('\n') }); if (reloading) announce('Repository configuration reloaded.'); }
@@ -124,7 +125,9 @@ export function realConfig(host: HostApi) {
     const current = store.get();
     if (current.drafts[path]?.content !== content) return;
     const drafts = { ...current.drafts }; delete drafts[path];
-    store.patch({ drafts, documents: { ...current.documents, [path]: current.originals[path] }, undo: current.undo.filter((c) => c.path !== path), redo: current.redo.filter((c) => c.path !== path) }); persist();
+    const documents = { ...current.documents }, original = current.originals[path];
+    if (original) documents[path] = original; else delete documents[path];
+    store.patch({ drafts, documents, undo: current.undo.filter((c) => c.path !== path), redo: current.redo.filter((c) => c.path !== path) }); persist();
   }
   async function discard(path: string) {
     const current = store.get(), file = current.files.find((f) => f.path === path);

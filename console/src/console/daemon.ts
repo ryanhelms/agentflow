@@ -78,7 +78,9 @@ function setup(ctx: PartContext) {
   let i = 0;
   const stepOf = (type: string) => (DAEMON_EVENTS.find((e) => e.type === type)?.example?.step as string) || '';
   const next = () => {
-    const [type, raw] = FEED[i++ % FEED.length];
+    const entry = FEED[i++ % FEED.length];
+    if (!entry) return;
+    const [type, raw] = entry;
     let text = raw;
     if (ctx.has('config')) {
       const m = ctx.use<ConfigApi>('config').model();

@@ -38,7 +38,7 @@ export interface ViewItem {
  * console, the Overview first, and then the flow editor.
  */
 export const EXAMPLES = import.meta.env.MODE === 'demo';
-const DEMO_VIEWS: ViewItem[] = [
+const DEMO_VIEWS: [ViewItem, ...ViewItem[]] = [
   { id: 'flow', name: 'Flow', icon: 'flow' },
   { id: 'pipeline', name: 'Pipeline', icon: 'pipeline' },
   { id: 'files', name: 'Files', icon: 'files' },
@@ -52,7 +52,7 @@ const DEMO_VIEWS: ViewItem[] = [
   { id: 'settings', name: 'Settings', icon: 'sliders' },
   { id: 'harnesses', name: 'Harnesses', icon: 'term' },
 ];
-const REAL_VIEWS: ViewItem[] = [
+const REAL_VIEWS: [ViewItem, ...ViewItem[]] = [
   { id: 'overview', name: 'Overview', icon: 'layout' },
   { id: 'settings', name: 'Settings', icon: 'sliders' },
   { id: 'plugins', name: 'Plugins', icon: 'plugin' },
@@ -62,7 +62,7 @@ const REAL_VIEWS: ViewItem[] = [
   { id: 'pipeline', name: 'Pipeline', icon: 'pipeline' },
   { id: 'files', name: 'Files', icon: 'files' },
 ];
-export const VIEWS: ViewItem[] = EXAMPLES ? DEMO_VIEWS : REAL_VIEWS;
+export const VIEWS: [ViewItem, ...ViewItem[]] = EXAMPLES ? DEMO_VIEWS : REAL_VIEWS;
 /** The page a console opens on when the address names none. */
 export const HOME: View = VIEWS[0].id;
 export type Mode = 'desk' | 'tablet' | 'phone';
@@ -258,6 +258,7 @@ function setup(ctx: PartContext) {
       return;
     }
     const st = STEPS[i];
+    if (!st) return;
     let shown = false;
     const show = () => {
       if (shown || !s().walk) return;

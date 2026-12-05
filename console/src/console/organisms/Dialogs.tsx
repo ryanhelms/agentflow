@@ -39,11 +39,11 @@ function ExampleSaveDialog({ close }: { close: () => void }) {
   async function run() {
     const r: StepRow[] = plan.steps.map((text) => ({ text, state: 'todo' }));
     setRows(r);
-    for (let i = 0; i < r.length; i++) {
-      r[i] = { ...r[i], state: 'on' }; setRows([...r]);
+    for (const [i, row] of r.entries()) {
+      r[i] = { ...row, state: 'on' }; setRows([...r]);
       await wait(reduced() ? 40 : 400);
-      const ref = i === r.length - 1 ? '' : cfg.saveStep({ step: r[i].text, index: i, last: false });
-      r[i] = { ...r[i], state: 'done', ref }; setRows([...r]);
+      const ref = i === r.length - 1 ? '' : cfg.saveStep({ step: row.text, index: i, last: false });
+      r[i] = { ...row, state: 'done', ref }; setRows([...r]);
     }
     const out = cfg.save();
     if (out) setDone(out);
@@ -107,7 +107,7 @@ function ExampleSaveDialog({ close }: { close: () => void }) {
 function PresetsDialog({ close }: { close: () => void }) {
   const cfg = usePart<ConfigApi>('config'), con = usePart<ConsoleApi>('console');
   useStore(cfg.store);
-  const [cur, setCur] = useState(PRESET_LIST[0].id);
+  const [cur, setCur] = useState(PRESET_LIST[0]?.id ?? '');
   const m = cfg.model();
   const d = m.diffVals(m.V, { ...m.V, ...presetPatch(cur, m) });
   const lo = d.filter((c) => c.loose).length;
@@ -167,7 +167,7 @@ function ConflictsDialog({ close }: { close: () => void }) {
     const hit = CQ.find((x) => words.some((w) => x[0].toLowerCase().includes(w)));
     setTimeout(() => say(hit ? hit[1] : 'Here I only know these two conflicts: both files, the last sync and the run history. For anything else, use the assistant panel.'), reduced() ? 0 : 320);
   };
-  const same = list.every((c) => eq(c[pick[c.id]], c.ours));
+  const same = list.every((c) => { const k = pick[c.id]; return eq(k ? c[k] : undefined, c.ours); });
   if (!list.length) return <Dialog id="conflicts" title="Resolve CI conflicts" onClose={close} width={460}><Note icon="check">GitHub and agentflow agree. Nothing to resolve.</Note></Dialog>;
   return (
     <Dialog id="conflicts" title="Resolve CI conflicts" sub=".github/workflows/ci.yml and .agentflow/pipeline.yml both changed since the last sync." onClose={close} width={940} tall flush
@@ -244,9 +244,9 @@ function InstallDialog({ close, id }: { close: () => void; id: string }) {
   const [rows, setRows] = useState<StepRow[] | null>(null);
   if (!p) return null;
   async function run() {
-    const r: StepRow[] = [['Download from ' + p!.src, p!.ver], ['Check the published hash', p!.hash], ['Check the build attestation', 'signed build'], ['Install, switched off', '']].map(([text, ref]) => ({ text, ref, state: 'todo' as const }));
+    const r: StepRow[] = ([['Download from ' + p!.src, p!.ver], ['Check the published hash', p!.hash], ['Check the build attestation', 'signed build'], ['Install, switched off', '']] as const).map(([text, ref]) => ({ text, ref, state: 'todo' as const }));
     setRows(r);
-    for (let i = 0; i < r.length; i++) { r[i] = { ...r[i], state: 'on' }; setRows([...r]); await wait(reduced() ? 40 : 440); r[i] = { ...r[i], state: 'done' }; setRows([...r]); }
+    for (const [i, row] of r.entries()) { r[i] = { ...row, state: 'on' }; setRows([...r]); await wait(reduced() ? 40 : 440); r[i] = { ...row, state: 'done' }; setRows([...r]); }
     if (pl.install({ id })) {
       con.put({ plugTab: 'installed' });
       close();
@@ -358,7 +358,7 @@ function Palette() {
     m.roles.forEach((r) => it.push({ g: 'Providers', label: r.name, d: m.provDef(r.id).name, kw: Object.values(r.prov).map((p) => p.name).join(' '), run: () => { con.go({ view: 'flow' }); con.select({ kind: 'role', id: r.id }); } }));
     m.branches().forEach((b) => it.push({ g: 'Branches', label: laneName(b), d: b.role, run: () => { con.go({ view: 'flow' }); con.select({ kind: 'branch', id: b.name }); } }));
     m.allFields().forEach((f) => it.push({ g: 'Settings', label: (f.ownName ? f.ownName + ': ' : '') + f.label, d: dot(f.p), kw: f.p + ' ' + (f.desc || ''), run: () => con.jump({ path: f.p }) }));
-    if (!cs.ro) Object.keys(STRATS).forEach((k) => it.push({ g: 'Strategies', label: 'Use ' + STRATS[k].name, d: 'agentflow release strategy ' + k, run: () => { cfg.setStrategy({ key: k }); con.go({ view: 'flow' }); } }));
+    if (!cs.ro) Object.entries(STRATS).forEach(([k, s]) => it.push({ g: 'Strategies', label: 'Use ' + s.name, d: 'agentflow release strategy ' + k, run: () => { cfg.setStrategy({ key: k }); con.go({ view: 'flow' }); } }));
     con.layouts().forEach((l) => it.push({ g: 'Layouts', label: 'Layout: ' + l.name, d: l.scope, run: () => con.applyLayout({ name: l.name }) }));
     if (VIEWS.some((v) => v.id === 'sdk')) sdk.catalog.commands().filter((c) => c.cli).forEach((c) => it.push({ g: 'SDK commands', label: c.title, d: c.cli, kw: c.name + ' ' + c.owner, run: () => { con.put({ sdkTab: 'contracts' }); con.go({ view: 'sdk' }); } }));
     FILES.forEach((f) => it.push({ g: 'Files', label: f.path, d: f.desc, run: () => { con.put({ file: f.id }); con.go({ view: 'files' }); } }));

@@ -163,7 +163,7 @@ export const BASE: Values = {
   '@pipeline/jobs': JOBS,
 };
 
-export const JOB_TEMPLATES: Job[] = [
+export const JOB_TEMPLATES: [Job, ...Job[]] = [
   { name: 'security-scan', stage: 0, on: 'pr.opened', run: 'govulncheck ./...', timeout: 10, check: 'ci / security-scan', src: 'agentflow', why: 'Fails the pull request on known vulnerabilities.' },
   { name: 'docs-links', stage: 0, on: 'pr.opened', run: 'make doc-links', timeout: 5, check: 'ci / docs-links', src: 'agentflow', why: 'Catches broken links in docs.' },
   { name: 'e2e', stage: 1, on: 'pr.opened', run: 'make e2e', timeout: 30, check: 'e2e', src: 'agentflow', why: 'Drives the plugin end to end.' },
@@ -176,7 +176,7 @@ export const CONFLICTS: Conflict[] = [
     why: 'Agentflow runs the race detector. GitHub added shuffling and lost -race in the same edit.', pick: 'merged' },
 ];
 
-export const FILES: FileDef[] = [
+export const FILES: [FileDef, ...FileDef[]] = [
   { id: 'config', path: '.agentflow/config.yml', pre: '', desc: 'Providers, commit rules, policy', dest: 'pr' },
   { id: 'releases', path: '.agentflow/releases.yml', pre: '@releases/', desc: 'Strategy, branches, rules', dest: 'pr' },
   { id: 'flowmap', path: 'flow-map.yml', pre: '@flow-map/', desc: 'Events and verbs to task statuses', dest: 'pr' },

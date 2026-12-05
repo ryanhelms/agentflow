@@ -47,7 +47,7 @@ export function savePlan(s: DraftState): SavePlan {
   };
 }
 
-const stratPatch = (key: string): Values => ({ '@releases/strategy': key, '@releases/branches': presetBranches(key), 'policy/protected_branches': presetProtected(key), 'worktree/base': STRATS[key].base });
+const stratPatch = (key: string): Values => ({ '@releases/strategy': key, '@releases/branches': presetBranches(key), 'policy/protected_branches': presetProtected(key), 'worktree/base': STRATS[key]?.base });
 
 /** The draft values one preset would set. */
 export function presetPatch(id: string, m: Model): Values {

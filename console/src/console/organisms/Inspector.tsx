@@ -46,7 +46,7 @@ function FlowSubject() {
     <>
       <Head k="flow" title="Delivery flow">Select a step, a provider or a branch to edit it. Drag Merge to change where work lands.</Head>
       <Section title="Strategy">
-        <ConfigField f={{ ...strat, desc: st.desc }} />
+        <ConfigField f={{ ...strat, desc: st?.desc }} />
         <ConfigField f={base} />
         {!ro ? <Button size="sm" onClick={() => con.open({ dialog: 'presets' })}><Glyph name="box" size={14} />Load a preset</Button> : null}
       </Section>
@@ -76,6 +76,7 @@ export function TransField({ ev, label }: { ev: string; label?: string }) {
   const k = m.transKind();
   if (!k) return null;
   const t = TRANS[k], p = m.transPath(ev) as string;
+  if (!t) return null;
   return <ConfigField f={{ p, label: label || `When ${ev} arrives, move the task to`, w: 'select', opts: t.opts, def: t.def[ev] || 'none' }} o={{ get: () => m.transGet(ev) }} />;
 }
 
@@ -114,7 +115,7 @@ function StepSubject({ s }: { s: StepDef }) {
       </Section>
     );
   } else if (s.verbs && k) {
-    const set = VERBS.filter((v) => (m.transPath(v) as string) in m.V || (!m.real && TRANS[k].def[v]) || st.added['verb:' + v]);
+    const set = VERBS.filter((v) => (m.transPath(v) as string) in m.V || (!m.real && TRANS[k]?.def[v]) || st.added['verb:' + v]);
     const rest = VERBS.filter((v) => !set.includes(v));
     rules = (
       <Section title="Commit verbs" right={<span className="su">typed in a commit message</span>}>
@@ -157,10 +158,10 @@ function RoleSubject({ r }: { r: RoleDef }) {
       <Head k={dot(r.id + '/provider')} title={r.name}>{r.desc}</Head>
       <Section title="Provider">
         <div className="radio" role="radiogroup" aria-label={r.name + ' provider'}>
-          {Object.keys(r.prov).map((id) => (
+          {Object.entries(r.prov).map(([id, pv]) => (
             <button key={id} type="button" role="radio" aria-checked={id === cur} disabled={ro} onClick={() => { if (id !== cur) cfg.switchProvider({ role: r.id, to: id }); }}>
-              <span className="grow">{r.prov[id].name}</span>
-              {r.prov[id].plug ? <Flag tone="info" title={'From plugin ' + r.prov[id].plug}>Plugin</Flag> : null}
+              <span className="grow">{pv.name}</span>
+              {pv.plug ? <Flag tone="info" title={'From plugin ' + pv.plug}>Plugin</Flag> : null}
               {id === r.def ? <span className="su">default</span> : null}
             </button>
           ))}
@@ -185,7 +186,7 @@ function RoleSubject({ r }: { r: RoleDef }) {
         </Section>
       ) : null}
       {k ? (
-        <Section title="Status moves" right={<span className="su">{TRANS[k].map ? 'flow-map.yml' : 'config.yml'}</span>}>
+        <Section title="Status moves" right={<span className="su">{TRANS[k]?.map ? 'flow-map.yml' : 'config.yml'}</span>}>
           <UsesList items={evs.map((ev) => {
             const step = STEPS.find((x) => x.ev === ev) as StepDef;
             return { key: ev, a: ev, b: String(m.transGet(ev)), onClick: () => { con.select({ kind: 'step', id: step.id }); con.flash({ path: m.transPath(ev) as string }); } };

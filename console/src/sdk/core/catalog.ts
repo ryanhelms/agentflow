@@ -191,7 +191,7 @@ export function toJsonSchema(spec: FieldSpec): Record<string, unknown> {
 }
 
 export function shapeSchema(fields: Readonly<Record<string, FieldSpec>>): Record<string, unknown> {
-  const required = Object.keys(fields).filter((k) => fields[k].required);
+  const required = Object.keys(fields).filter((k) => fields[k]?.required);
   const out: Record<string, unknown> = { type: 'object', properties: Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, toJsonSchema(f)])) };
   if (required.length) out.required = required;
   return out;
