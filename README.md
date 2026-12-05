@@ -808,7 +808,7 @@ questions for this worktree. The console uses the agentflow design system. The
 [Repository console guide](docs/repository-console.md)
 
 The console is moving to React, and the new console is now its home: a plain
-`agentflow ui` opens it. It shows the worktree's repository, branch and live events.
+`agentflow ui` opens it. It shows the worktree's repository, branch, live events and AI sessions.
 Its settings are examples for now, and it cannot save. The current console keeps every
 screen that has not moved yet: `agentflow ui --screen providers` (or any other named
 screen) and `agentflow_ui_open` still open it, and a link in the new console's top bar
