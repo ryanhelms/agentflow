@@ -356,6 +356,7 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
   {
    "file": "src/console/part.ts",
    "names": [
+    "EXAMPLES",
     "VIEWS",
     "BUILT_IN"
    ]
