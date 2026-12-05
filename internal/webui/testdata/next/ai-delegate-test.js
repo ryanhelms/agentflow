@@ -56,6 +56,8 @@
   const label = () => byID("stream-label").textContent;
   const tag = () => byID("ai-delegate-item-state").textContent;
   const detail = () => byID("ai-delegate-item-detail").textContent;
+  // A picture for the checklist, taken only when AGENTFLOW_TEST_SCREENSHOTS names a folder: dark, 1440 wide, one region.
+  const picture = (name, clip) => fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
   const commands = within => [...(within || box).querySelectorAll(".ai-command code")].filter(node => node.closest("[hidden]") === null).map(node => node.textContent);
   const visible = node => node.closest("[hidden]") === null;
   const early = () => [...body.children].find(node => node.textContent.startsWith("Cancel appears here"));
@@ -161,6 +163,7 @@
     await post("emit",delta(6,"ai.delegate.changed",[entry(state([record(1,"running",{session:session(1,"running",{items:[...session(1,"running").items,{seq:4,time:at(0),kind:"message",text:"More."}]})})]))]));
     await until(() => body.querySelectorAll(".ai-items > li").length === 4,"a new item did not show");
     check(body.querySelector('.ai-item[data-kind="tool"] details') === change && change.open,"an update closed what the reader opened");
+    await picture("ai-delegate","#ai-delegate-item");
     // Every kind of the agent's words in this stream stands in the agent's container: a thought, a mode's name, an update of
     // an unknown kind and a tool call whose details are gone. An emoji in a one-line text is written out.
     const wordy = session(1,"running",{items:[...session(1,"running").items,{seq:4,time:at(0),kind:"thought",text:"Thinking it over."},{seq:5,time:at(0),kind:"mode",text:"\u2705 safe mode"},

@@ -53,12 +53,12 @@ export function useCopy(idle: string): { label: string; copy(value: string, what
 }
 
 /** A terminal command the reader copies: the text and one Copy button. It is shown, never run. */
-export function Command({ line, what }: { line: string; what: string }) {
+export function Command({ line, what, waits = false }: { line: string; what: string; /** The button waits: it stays in the tab order, and pressing it says why. */ waits?: boolean }) {
   const { label, copy } = useCopy('Copy');
   return (
     <div className="ai-command">
       <pre tabIndex={0} role="group" aria-label={what}><code>{line}</code></pre>
-      <button className="button secondary small" type="button" aria-label={'Copy the command: ' + line}
+      <button className="button secondary small" type="button" aria-label={'Copy the command: ' + line} aria-disabled={waits ? 'true' : undefined}
         onClick={() => { void copy(line, what, 'The browser did not allow copying. Select the command to copy it.'); }}>
         <span className="ai-copy-label">{label}</span>
       </button>
@@ -67,11 +67,11 @@ export function Command({ line, what }: { line: string; what: string }) {
 }
 
 /** A command to copy with what running it does. The words under it are Agentflow's. */
-export function Offer({ lead, line, what, effect }: { lead?: string; line: string; what: string; effect?: string }) {
+export function Offer({ lead, line, what, effect, waits }: { lead?: string; line: string; what: string; effect?: string; waits?: boolean }) {
   return (
     <>
       {lead ? <p className="ai-delegate-step">{lead}</p> : null}
-      <Command line={line} what={what} />
+      <Command line={line} what={what} waits={waits} />
       {effect ? <p className="muted ai-hint">{effect}</p> : null}
     </>
   );

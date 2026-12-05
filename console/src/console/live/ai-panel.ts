@@ -1,6 +1,5 @@
 // @ts-nocheck
 import { scope } from "./ai-scope";
-import "./ai-delegate";
 import "./ai-draft";
 import "./ai-report";
 import { text, list, record, count, time, pick, words, plural, number, unsafe, unsafeAll, unsafeInBlock, unsafeBlock, shown, block, whole, wholeBlock, exact, bytes, parts, markName, codeName, marksIn, foreign, quoted, program } from "../text/untrusted";
@@ -1224,10 +1223,9 @@ import { sessionForm, askForm, fingerprintForm, plainCode, currencyForm, session
         find("ai-session").scrollIntoView({block: "nearest"});
       }};
     const drafts = scope.AgentflowAIDraft.createDraft({...options, kit});
-    const delegations = scope.AgentflowAIDelegate.createDelegate({...options, kit});
     return {
-      show, status, tick, select, drafts, delegations, showSession: kit.showSession,
-      stop() { drafts.stop(); delegations.stop(); clearInterval(ticker); clearTimeout(armTimer); if (watching) cancelAnimationFrame(watching); window.removeEventListener("resize", onResize); },
+      show, status, tick, select, drafts, showSession: kit.showSession,
+      stop() { drafts.stop(); clearInterval(ticker); clearTimeout(armTimer); if (watching) cancelAnimationFrame(watching); window.removeEventListener("resize", onResize); },
       get state() { return current; },
       get selected() { return selected; }
     };

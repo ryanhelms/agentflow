@@ -166,6 +166,18 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/molecules/ai/stream.tsx",
+   "names": [
+    "AgentData",
+    "Exactly",
+    "Scroller",
+    "PromptBox",
+    "Lazy",
+    "DiffBody",
+    "StreamBlockBody"
+   ]
+  },
+  {
    "file": "src/console/molecules/settings/TableControl.tsx",
    "names": [
     "MapControl",
@@ -516,6 +528,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "file": "src/console/organisms/ai/CompareView.tsx",
    "names": [
     "CompareView"
+   ]
+  },
+  {
+   "file": "src/console/organisms/ai/DelegateView.tsx",
+   "names": [
+    "DelegateView"
    ]
   },
   {

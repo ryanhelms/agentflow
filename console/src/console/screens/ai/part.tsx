@@ -11,10 +11,12 @@ import { announce } from '../../live/announce';
 import { useObserved } from '../../molecules/useObserved';
 import { plural } from '../../text/untrusted';
 import { CompareView, type CompareLinks } from '../../organisms/ai/CompareView';
+import { DelegateView } from '../../organisms/ai/DelegateView';
 import { HistoryView } from '../../organisms/ai/HistoryView';
 import { ReportView, type ReportLinks } from '../../organisms/ai/ReportView';
 import { UsageView } from '../../organisms/ai/UsageView';
 import { CompareController } from './compare';
+import { DelegateController } from './delegate';
 import { cancelForm } from './delegate-model';
 import { HistoryController, UsageController } from './history';
 import { ReportController } from './report';
@@ -44,6 +46,15 @@ const jumpTo = (title: string, section: string) => () => {
 /** What the views ask of the page and of its views that are not components yet. */
 export interface PageLinks extends ReportLinks, CompareLinks {}
 
+function DelegatePanel() {
+  return <DelegateView controller={usePart<AiApi>('ai').delegations} />;
+}
+function DelegateJump() {
+  const { delegations } = usePart<AiApi>('ai');
+  useObserved(delegations);
+  const count = delegations.state?.items.length ?? 0, waiting = delegations.waiting;
+  return <button id="ai-delegate-jump" className="ai-delegate-jump-link" type="button" hidden={!delegations.state} onClick={jumpTo('ai-delegate-title', 'ai-delegate')}>{'Delegated sessions' + (count ? ' (' + count + (waiting ? ', ' + plural(waiting, 'request waits', 'requests wait') : '') + ')' : '')}</button>;
+}
 function ComparePanel() {
   const ai = usePart<AiApi>('ai');
   return <CompareView controller={ai.compares} links={ai.links} />;
@@ -97,7 +108,10 @@ function setup(ctx: PartContext) {
   const reveal = (id: string): void => document.getElementById(id)?.scrollIntoView({ block: 'nearest' });
   const history = new HistoryController({ announce, focus, holds, reveal });
   const reports = new ReportController({ focus, holds, reveal });
-  const compares = new CompareController({ focus, holds, reveal, announce, visible: () => location.hash === '#ai', send: async (session) => { await commands.cancel({ session }); } });
+  const visible = (): boolean => location.hash === '#ai';
+  const send = async (session: string): Promise<void> => { await commands.cancel({ session }); };
+  const compares = new CompareController({ focus, holds, reveal, announce, visible, send });
+  const delegations = new DelegateController({ focus, holds, reveal, announce, visible, send });
   const usage = new UsageController();
   // The views that are still drawn by the page itself answer these; the page sets them when it opens.
   const target: { current: PageLinks | null } = { current: null };
@@ -107,20 +121,27 @@ function setup(ctx: PartContext) {
     windows: () => target.current?.windows() ?? false,
     settingsRoute: (group) => target.current?.settingsRoute(group) ?? '#settings?group=' + encodeURIComponent(group),
   };
+  port.contribute(aiViewSeam, 'delegations', { id: 'delegations', order: 500, View: DelegatePanel, Jump: DelegateJump });
   port.contribute(aiViewSeam, 'compares', { id: 'compares', order: 600, View: ComparePanel, Jump: CompareJump });
   port.contribute(aiViewSeam, 'reports', { id: 'reports', order: 700, View: ReportPanel, Jump: ReportJump });
   port.contribute(aiViewSeam, 'history', { id: 'history', order: 800, View: HistoryPanel, Jump: HistoryJump });
   port.contribute(aiViewSeam, 'usage', { id: 'usage', order: 900, View: UsagePanel, Jump: UsageJump });
   return {
     /** The stream's state: a view that follows running work says when it may have moved on. */
-    status(next: { state: string }): void { compares.quiet(() => { compares.status(next); }); },
-    ...commands, history, usage, reports, compares, links,
+    status(next: { state: string }): void {
+      delegations.quiet(() => { delegations.status(next); });
+      compares.quiet(() => { compares.status(next); });
+    },
+    /** The page came into view or left it. */
+    tick(): void { delegations.quiet(() => { delegations.tick(); }); },
+    ...commands, history, usage, reports, compares, delegations, links,
     /** The views of the page, in order. */
     views: (): AiView[] => port.contributions(aiViewSeam).map((c) => c.item).sort((a, b) => a.order - b.order),
     /** The page says how its own views open a session and a draft. */
     connect(next: PageLinks | null): void { target.current = next; },
     /** Show the ai state of the stream. React starts this, so the views draw with its next pass. */
     show(raw: unknown, flash = false): void {
+      delegations.quiet(() => { delegations.show(raw, flash); });
       compares.quiet(() => { compares.show(raw, flash); });
       reports.quiet(() => { reports.show(raw); });
       history.quiet(() => { history.show(raw); });

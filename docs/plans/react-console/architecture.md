@@ -65,7 +65,7 @@ In use today:
 | Command, Command Message | `sdk/core/commands.ts` `command`, `bindCommands`; `screens/harnesses/part.ts` `probe`, `check`; `screens/ai/part.tsx` `cancel`; `screens/settings/part.tsx` `review`, `save`, `undo`, `discard`; `screens/settings/controller.ts` `DraftEdit` | One definition gives the handler, the catalog entry and a typed caller. A Settings edit is a command object too: the draft holds them, and the daemon applies them together on save |
 | Request-Reply | `sdk/core/bus.ts` `request`, `handle` | A command returns its outcome to the caller |
 | Request-Reply with a Correlation Identifier | `screens/settings/controller.ts` `runPreview`, `loadCatalog` | Each check of the draft carries a sequence number; an answer to an older draft is dropped |
-| State | `screens/ai/cancel.ts` `CancelFlow` (steps: none, confirm, sending, sent, late, failed) | One cancel request moves through fixed steps; the compare view uses it now and the other AI views reuse it |
+| State | `screens/ai/cancel.ts` `CancelFlow` (steps: none, confirm, sending, sent, late, failed) | One cancel request moves through fixed steps; the compare view and the delegated-sessions view use it |
 | Memento, Command with undo | `sdk/config/part.ts` draft `undo`, `redo` | Flow editor changes can be taken back |
 | State | `host.ts` `Phase`; `events/stream.ts` `setStatus`; `screens/settings/controller.ts` `Phase` | The connection moves between named states with fixed rules. A Settings save moves through idle, asking, confirm and saving, and a changed draft drops the token it held |
 | Adapter | `sdk/config/real.ts` | The flow editor reads repository files through the same interface as examples |

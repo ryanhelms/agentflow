@@ -8,6 +8,7 @@ import { scope as aiReaders } from '../live/ai-scope';
 import { EXAMPLES, type ConsoleApi } from '../part';
 import type { AiApi } from '../screens/ai/part';
 import { diffRows, read as compareReaders, runView, stateView as compareView } from '../screens/ai/compare-model';
+import { cdLine, discardEffect, failureText, gitFailure, named, onWindows, quoteWord, read as delegateReaders, stateView as delegationView } from '../screens/ai/delegate-model';
 import { money, read as historyReaders, span, unresumable } from '../screens/ai/history-model';
 
 /** AI sessions follow the repository projection; all actions use the host. */
@@ -43,8 +44,9 @@ function LiveAiPage() {
     });
     // The local browser fixture installs this script; expose the classic readers only to that fixture.
     if (document.querySelector('script[src="/fixture/checks.js"]')) {
-      Object.assign(page, { history: ai.history, usage: ai.usage, reports: ai.reports, compares: ai.compares });
+      Object.assign(page, { history: ai.history, usage: ai.usage, reports: ai.reports, compares: ai.compares, delegations: ai.delegations });
       Object.assign(window, { aiPage: page, ...aiReaders, AgentflowAIHistory: { span, money, unresumable, reader: () => historyReaders },
+        AgentflowAIDelegate: { reader: () => delegateReaders, stateView: delegationView, failureText, gitFailure, quoteWord, cdLine, onWindows, named, discardEffect },
         AgentflowAICompare: { diffRows, stateView: compareView, runView, reader: () => compareReaders } });
     }
     return () => { page.stop(); ai.connect(null); controller.current = null; };
@@ -52,7 +54,6 @@ function LiveAiPage() {
   useEffect(() => {
     controller.current?.show(hs.live.ai, !!seen.current && !!hs.live.ai);
     controller.current?.drafts.show(hs.live.ai, !!seen.current && !!hs.live.ai);
-    controller.current?.delegations.show(hs.live.ai, !!seen.current && !!hs.live.ai);
     ai.show(hs.live.ai, !!seen.current && !!hs.live.ai);
     seen.current = hs.live.ai;
   }, [hs.live.ai, ai]);
@@ -63,13 +64,12 @@ function LiveAiPage() {
     const state = { state: streamState, offline, ready: hs.ready, present };
     controller.current?.status(state);
     controller.current?.drafts.status(state);
-    controller.current?.delegations.status(state);
     ai.status(state);
   }, [streamState, offline, hs.ready, present]);
   useEffect(() => {
     controller.current?.tick();
     controller.current?.drafts.tick();
-    controller.current?.delegations.tick();
+    ai.tick();
   }, [cs.view]);
   return <div id="page-ai" className="ai-page" ref={root}>
     <span id="ai-nav-count" hidden /><span id="ai-nav-label" className="sr-only" />
@@ -78,7 +78,7 @@ function LiveAiPage() {
             <p id="ai-note" className="live-note" hidden></p>
             <p id="ai-wait" className="muted">Waiting for live updates…</p>
           </div>
-          <p className="ai-delegate-jumps"><span className="ai-delegate-jumps-label">Further down this page:</span> <button id="ai-delegate-jump" className="ai-delegate-jump-link" type="button" hidden>Delegated sessions</button>{views.map(({ id, Jump }) => (Jump ? <Fragment key={id}>{' '}<Jump /></Fragment> : null))}</p>
+          <p className="ai-delegate-jumps"><span className="ai-delegate-jumps-label">Further down this page:</span>{views.map(({ id, Jump }) => (Jump ? <Fragment key={id}>{' '}<Jump /></Fragment> : null))}</p>
           <section id="ai-draft" className="panel ai-draft" aria-labelledby="ai-draft-title" hidden>
             <div className="section-heading"><h2 id="ai-draft-title" tabIndex={-1}>Draft with AI</h2></div>
             <p className="ai-draft-lead">A draft is text that a harness writes for one command: a commit message, a pull request, a ticket, a check of the acceptance criteria, review replies, a standup summary, end-of-day notes or a CI failure triage. Before anything is sent, you see the list of what would be sent and where it goes. This page applies nothing: a finished draft comes with the command to copy into a terminal.</p>
@@ -197,33 +197,6 @@ function LiveAiPage() {
               <p className="muted ai-hint">The <a href="#harnesses">Harnesses page</a> lists the harnesses that are ready. This page starts no session, except a draft.</p>
             </section>
           </div>
-          <section id="ai-delegate" className="panel ai-delegate" aria-labelledby="ai-delegate-title" hidden>
-            <div className="section-heading"><h2 id="ai-delegate-title" tabIndex={-1}>Delegated sessions</h2></div>
-            <p className="ai-delegate-lead">A delegated session runs a coding agent on one task in another repository, in a new worktree that Agentflow created there. Here you follow it and cancel it. This page starts none and answers none of its requests: an answer counts only when it is given in the other repository.</p>
-            <p id="ai-delegate-none" className="live-note" hidden></p>
-            <p id="ai-delegate-summary" className="muted ai-summary" hidden></p>
-            <div id="ai-delegate-results" className="ai-layout ai-delegate-results" hidden>
-              <section className="ai-sessions" aria-labelledby="ai-delegate-list-title">
-                <h3 id="ai-delegate-list-title">Delegations</h3>
-                <ul id="ai-delegate-list" className="ai-session-list" aria-labelledby="ai-delegate-list-title"></ul>
-              </section>
-              <article id="ai-delegate-item" className="ai-delegate-item" aria-labelledby="ai-delegate-item-title" hidden>
-                <header className="ai-session-head">
-                  <h3 id="ai-delegate-item-title" tabIndex={-1}><span id="ai-delegate-item-name" dir="auto"></span></h3>
-                  <span id="ai-delegate-item-state" className="tag ai-state" data-tone="neutral"><span className="state-mark" aria-hidden="true"></span><span className="ai-state-text"></span></span>
-                </header>
-                <p id="ai-delegate-item-detail" className="ai-session-detail"></p>
-                <div id="ai-delegate-item-body" className="ai-delegate-item-body"></div>
-              </article>
-            </div>
-            <section className="ai-delegate-start" aria-labelledby="ai-delegate-start-title">
-              <h3 id="ai-delegate-start-title">Delegate a task in a terminal</h3>
-              <p id="ai-delegate-empty" hidden>No session has been delegated from this repository yet.</p>
-              <p>Put a repository from your <code>worktree.checkouts</code> setting in place of NAME, the ID of a ready harness in place of HARNESS and the task in place of TASK. Agentflow shows the worktree it would create in that repository, the exact git command and the harness, and asks you before it starts.</p>
-              <pre data-command>agentflow delegate --repo NAME --harness HARNESS "TASK"</pre>
-              <p className="muted ai-hint">The <a href="#harnesses">Harnesses page</a> lists the harnesses that are ready. This page starts no delegation.</p>
-            </section>
-          </section>
           {views.map(({ id, View }) => <View key={id} />)}
   </div>;
 }
