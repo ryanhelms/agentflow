@@ -199,15 +199,16 @@
       check(panels.length > 0 && panels.every(panel => !panel.from && !["cost", "learning", "calendar"].includes(panel.id)), "the bottom dock has an example plugin panel: " + panels.map(panel => panel.id).join(", "));
       check(!window.__sdk.has("creator") && window.__sdk.use("plugins").installedList().length === 0 && window.__sdk.use("plugins").marketList().length === 0, "an example plugin or the plugin creator is in the real console");
       check(![...document.querySelectorAll('[role="tab"]')].some(tab => /CI cost|Learning|Release calendar/.test(tab.textContent)), "an example plugin panel has a tab");
-      // The settings are examples: an edit stays a draft, and Save says it is not connected.
+      // The flow editor works on the repository's files: an edit becomes a draft of its file, and Save opens the review.
       document.querySelector('.node[data-id="commit"]').click();
       await until(() => document.querySelector('#rbody button[aria-label="Increase Subject length"]'), () => "the inspector did not open");
       document.querySelector('#rbody button[aria-label="Increase Subject length"]').click();
       await until(() => !document.getElementById("save").disabled, () => "the edit did not reach the draft");
       document.getElementById("save").click();
-      await new Promise(resolve => setTimeout(resolve, 300));
-      check(window.__sdk.use("console").store.get().dialog === null, "the example save dialog opened against a real repository");
-      check([...document.querySelectorAll("body *")].some(n => n.children.length === 0 && n.textContent.includes("Saving is not connected")), "Save did not say why it does nothing");
+      await until(() => window.__sdk.use("console").store.get().dialog !== null && document.getElementById("commit-title") && document.getElementById("file"), () => "Save did not open the review of the repository file");
+      check(!document.getElementById("published") || document.getElementById("published").hidden !== false || !document.getElementById("published").textContent, "the change was published without a review");
+      window.__sdk.use("console").close();
+      await until(() => window.__sdk.use("console").store.get().dialog === null, () => "the review did not close");
       check(getComputedStyle(document.querySelector(".crumb")).fontFamily.includes("DM Mono") && document.fonts.check('12px "DM Mono"'), "the console's own font did not load");
       check(refused.length === 0, "the console's policy refused: " + refused.join("; "));
       check(failed.length === 0, "page errors: " + failed.join("; "));

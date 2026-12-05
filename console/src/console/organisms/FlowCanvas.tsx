@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { usePart, useStore, useCatalog } from '../../sdk/core';
 import { STEPS, type ConfigApi } from '../../sdk/config';
 import { Diagram, DiagramControls, LensSwitch, type DiagramApi } from '../../sdk/diagram';
@@ -33,12 +34,15 @@ export function FlowCanvas() {
   const lens = useStore(dg.store, (s) => s.lens);
   useStore(dg.store, (s) => s.activity);
   const mode = useStore(con.store, (s) => s.mode), ro = useStore(con.store, (s) => s.ro);
+  const open = useStore(con.store, (s) => s.view === 'flow');
+  useEffect(() => { if (open) cfg.real()?.activate(); }, [open, cfg]);
   const walking = useStore(con.store, (s) => !!s.walk);
   const item = dg.lenses().find((l) => l.id === lens);
   const model = graphOf(cfg.model(), cfg.diags(), (id) => (item ? item.line(id) : null));
   const phone = mode === 'phone';
   return (
     <div className="canvas flowcv">
+      <h1 className="sr-only" tabIndex={-1}>Flow</h1>
       <div className="canvas-stage">
         <Diagram id="cv" label="Delivery flow" model={model} readOnly={ro} phone={phone} walking={walking} />
       </div>

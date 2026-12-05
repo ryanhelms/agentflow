@@ -6,8 +6,16 @@ import { LiveDot } from '../atoms';
 import { eventText } from '../molecules';
 import { BUILT_IN, type ConsoleApi } from '../part';
 import type { DaemonApi, Link } from '../daemon';
+import type { RealConfig } from '../../sdk/config/real';
 
 const LINK: Record<Link, string> = { example: 'example data', live: 'live', connecting: 'connecting', reconnecting: 'reconnecting', offline: 'offline', 'signed-out': 'not signed in' };
+
+function RealStatus({ real, con }: { real: RealConfig; con: ConsoleApi }) {
+  const state = useStore(real.store);
+  return <button type="button" id="stchk" className={state.error ? 'bad' : undefined} onClick={() => con.go({ view: 'files' })}>
+    <Glyph name={state.error ? 'bad' : 'check'} size={13} /><span>{state.error ? 'Configuration needs attention' : state.status === 'idle' ? 'Open Flow or Files to load configuration' : state.status === 'loading' ? 'Loading configuration' : 'Repository files loaded'}</span>
+  </button>;
+}
 
 /** Stream state, the latest event, checks, CI conflicts, layouts and the panel switches. */
 export function StatusBar() {
@@ -35,10 +43,10 @@ export function StatusBar() {
         {e ? <span key={e.id}><span className="ty">{e.type}</span>  {eventText(e)}</span> : <span>Waiting for the first event</span>}
       </button>
       <div className="r">
-        <button type="button" id="stchk" className={nb ? 'bad' : nw ? 'wrn' : undefined} data-tip="Open checks" onClick={() => con.openDock({ side: 'bottom', tab: 'checks' })}>
+        {cfg.real() ? <RealStatus real={cfg.real()!} con={con} /> : <button type="button" id="stchk" className={nb ? 'bad' : nw ? 'wrn' : undefined} data-tip="Open checks" onClick={() => con.openDock({ side: 'bottom', tab: 'checks' })}>
           <Glyph name={nb ? 'bad' : nw ? 'warn' : 'check'} size={13} />
           <span>{nb ? `${nb} blocking${nw ? `, ${pl(nw, 'warning')}` : ''}` : nw ? pl(nw, 'warning') : 'Checks pass'}</span>
-        </button>
+        </button>}
         {conflicts ? (
           <button type="button" id="stcf" className="wrn" data-tip="CI settings differ between GitHub and agentflow" onClick={() => con.open({ dialog: 'conflicts' })}>
             <Glyph name="merge" size={13} /><span>{pl(conflicts, 'CI conflict')}</span>

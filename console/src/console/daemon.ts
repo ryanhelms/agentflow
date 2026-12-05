@@ -102,7 +102,19 @@ function setup(ctx: PartContext) {
     halt,
     worktree: 'main',
     /** The example answers a reply as the daemon does: first a confirmation is asked, then the reply is delivered. */
-    request<T>(path: string, body?: { approval?: string }): Promise<T> {
+    request<T>(path: string, body?: { approval?: string; content?: string; draft?: boolean; keys?: string[]; operation?: string; value?: unknown }): Promise<T> {
+      // Flow editor actions use isolated example responses in the demo build.
+      if (path === 'api/document') {
+        const base = /^\s*base:\s*(.*)$/m.exec(body?.content || '')?.[1] || '';
+        return Promise.resolve({ value: { worktree: { base } }, schema: { type: 'object', properties: { worktree: { type: 'object', properties: { base: { type: 'string' } } } } } } as T);
+      }
+      if (path === 'api/document/edit') {
+        if (body?.keys?.join('.') !== 'worktree.base') return Promise.reject(new Error('This example supports editing worktree.base only.'));
+        const content = body.operation === 'remove' ? 'worktree: {}\n' : 'worktree:\n  base: ' + String(body.value || '') + '\n';
+        return Promise.resolve({ content } as T);
+      }
+      if (path === 'api/preview') return Promise.resolve({ before: 'worktree:\n  base: develop\n', after: body?.content || '', approval: 'example', destination: 'Example only', reason: 'Example data: nothing will be published.', plan: { diff: '', changes: [] } } as T);
+      if (path === 'api/publish') return Promise.resolve({ state: 'Example only: nothing was published.' } as T);
       if (path === 'api/harnesses/check') return Promise.resolve({} as T);
       if (path === 'api/harnesses/probe') {
         const ids = (body as { ids?: string[] } | undefined)?.ids || demoHarnesses.harnesses.map(item => item.id);

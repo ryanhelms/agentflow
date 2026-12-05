@@ -108,7 +108,7 @@ export function ConsolePage() {
       const s = con.store.get();
       if (mod && k.toLowerCase() === 'k') { e.preventDefault(); con.palette({}); return; }
       if (mod && k.toLowerCase() === 's') { e.preventDefault(); if (!s.dialog) con.open({ dialog: 'save' }); return; }
-      if (mod && k.toLowerCase() === 'z' && !typing && !s.dialog && !s.ro) { e.preventDefault(); if (e.shiftKey) cfg.redo(); else cfg.undo(); return; }
+      if (mod && k.toLowerCase() === 'z' && !typing && !s.dialog && !s.ro) { e.preventDefault(); const real = cfg.real(); if (real) void (e.shiftKey ? real.redo() : real.undo()); else if (e.shiftKey) cfg.redo(); else cfg.undo(); return; }
       if (k === 'Escape') {
         if (s.palette) { con.palette({ open: false }); return; }
         if (s.dialog) return; // the dialog closes itself

@@ -5,6 +5,7 @@
  */
 import { CONFLICTS, EXAMPLE_FIELDS, FILES, LEVELS, PERSONAL_FIELDS, POLICY_FIELDS, REMOTE_ACTS, ROLES, RULES, STEPS, STRATS, TRANS } from './data';
 import type { Branch, Change, Diag, DraftState, Extensions, FieldDef, FileDef, Job, Level, ProviderDef, RoleDef, Sel, StepDef, Values } from './types';
+import { schemaAt, type Schema } from './types';
 
 export const eq = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 export const clone = <T,>(o: T): T => (o === undefined ? o : JSON.parse(JSON.stringify(o)));
@@ -74,6 +75,7 @@ export function setDeep(o: Record<string, any>, k: string, v: unknown): void {
 }
 
 export interface Model {
+  real: boolean;
   V: Values;
   saved: Values;
   roles: RoleDef[];
@@ -117,36 +119,51 @@ function rolesWith(ext: Extensions): RoleDef[] {
   });
 }
 
-export function makeModel(V: Values, saved: Values, ext: Extensions, conflicts: string[]): Model {
-  const roles = rolesWith(ext);
+export function makeModel(V: Values, saved: Values, ext: Extensions, conflicts: string[], defaults: Values = {}, real = false, schemas: Record<string, Schema> = {}): Model {
+  const actual = (f: FieldDef): FieldDef | undefined => {
+    if (!real) return f;
+    const schema = schemaAt(schemas, f.p);
+    if (!schema) return undefined;
+    const choices = schema.enum?.filter((item): item is string => typeof item === 'string');
+    return { ...f, req: schema.required, def: schema.default, sug: schema.suggestions, opts: choices?.length ? choices : f.w === 'select' ? undefined : f.opts,
+      w: f.w === 'select' && !choices?.length ? 'text' : f.w };
+  };
+  const roles = rolesWith(ext).map((role) => {
+    if (!real) return role;
+    const key = role.id + '/provider', selected = V[key] || defaults[key], providerSchema = schemaAt(schemas, key);
+    const choices = [...new Set([...(providerSchema?.enum?.filter((item): item is string => typeof item === 'string') || []), ...(typeof selected === 'string' && selected ? [selected] : [])])];
+    const prov = Object.fromEntries(choices.map((id) => [id, role.prov[id] || { name: id, f: [] }]));
+    return { ...role, def: typeof providerSchema?.default === 'string' ? providerSchema.default : 'unavailable', prov };
+  });
   const roleOf = (id: string) => roles.find((r) => r.id === id) as RoleDef;
-  const prov = (role: string): string => { const k = role + '/provider'; return k in V ? V[k] : roleOf(role).def; };
+  const prov = (role: string): string => { const k = role + '/provider'; return k in V ? V[k] : k in defaults ? defaults[k] : real ? 'unavailable' : roleOf(role).def; };
   const provDef = (role: string): ProviderDef => roleOf(role).prov[prov(role)] || { name: prov(role), f: [], missing: true };
   const roleFields = (role: string): FieldDef[] => {
     const r = roleOf(role);
-    return provDef(role).f.map((f) => ({ ...f, p: role + '/settings/' + f.p, own: { kind: 'role', id: role } as Sel, ownName: r.name }));
+    return provDef(role).f.map((f) => actual({ ...f, p: role + '/settings/' + f.p, own: { kind: 'role', id: role } as Sel, ownName: r.name })).filter((f): f is FieldDef => !!f);
   };
   let fields: FieldDef[] | null = null;
   const allFields = (): FieldDef[] => {
     if (fields) return fields;
     const out: FieldDef[] = [];
-    STEPS.forEach((s) => s.f.forEach((f) => out.push({ ...f, own: { kind: 'step', id: s.id }, ownName: s.name })));
+    STEPS.forEach((s) => s.f.forEach((f) => { const field = actual({ ...f, own: { kind: 'step', id: s.id }, ownName: s.name }); if (field) out.push(field); }));
     roles.forEach((r) => roleFields(r.id).forEach((f) => out.push(f)));
-    POLICY_FIELDS.forEach((f) => out.push({ ...f, own: { kind: 'file', id: 'config' }, ownName: 'Policy' }));
-    PERSONAL_FIELDS.forEach((f) => out.push({ ...f, own: { kind: 'file', id: 'personal' }, ownName: 'Personal' }));
-    for (const k in EXAMPLE_FIELDS) EXAMPLE_FIELDS[k].forEach((f) => out.push({ ...f, own: { kind: 'file', id: k }, ownName: 'Example' }));
+    POLICY_FIELDS.forEach((f) => { const field = actual({ ...f, own: { kind: 'file', id: 'config' }, ownName: 'Policy' }); if (field) out.push(field); });
+    if (!real) { PERSONAL_FIELDS.forEach((f) => out.push({ ...f, own: { kind: 'file', id: 'personal' }, ownName: 'Personal' })); for (const k in EXAMPLE_FIELDS) EXAMPLE_FIELDS[k].forEach((f) => out.push({ ...f, own: { kind: 'file', id: k }, ownName: 'Example' })); }
     return (fields = out);
   };
   const fieldDef = (p: string) => allFields().find((f) => f.p === p);
   const get = (p: string): any => {
     if (p in V) return V[p];
+    if (p in defaults) return defaults[p];
+    if (real) return undefined;
     if (p.endsWith('/provider')) { const r = roles.find((x) => x.id === p.slice(0, -9)); if (r) return r.def; }
     const f = fieldDef(p);
     return f ? f.def : undefined;
   };
   const branches = (): Branch[] => V['@releases/branches'] || [];
   const jobs = (): Job[] => V['@pipeline/jobs'] || [];
-  const defaultBranch = (): Branch => branches().find((b) => b.role === 'default') || branches()[0];
+  const defaultBranch = (): Branch => branches().find((b) => b.role === 'default') || { name: '(not configured)', role: 'other', pre: '', from: null, target: null, rules: {} };
   const baseBranch = (): Branch => {
     const n = get('worktree/base'), b = branches().find((x) => x.name === n);
     return b && (b.role === 'default' || b.role === 'integration') ? b : defaultBranch();
@@ -156,8 +173,8 @@ export function makeModel(V: Values, saved: Values, ext: Extensions, conflicts: 
 
   /* task transitions depend on the task provider */
   const transKind = (): string | null => { const p = prov('task_management'); return p === 'none' ? null : TRANS[p] ? p : 'simple'; };
-  const transPath = (ev: string): string | null => { const k = transKind(); if (!k) return null; return TRANS[k].map ? '@flow-map/defaults/' + ev : 'task_management/settings/transitions/' + ev; };
-  const transGet = (ev: string): string | null => { const k = transKind(); if (!k) return null; const p = transPath(ev) as string; return p in V ? V[p] : TRANS[k].def[ev] || 'none'; };
+  const transPath = (ev: string): string | null => { const k = transKind(); if (!k) return null; return TRANS[k].map ? '@flow-map/defaults/' + (real && ev.startsWith('#') ? 'verbs/' + ev.slice(1) : ev) : 'task_management/settings/transitions/' + ev; };
+  const transGet = (ev: string): string | null => { const k = transKind(); if (!k) return null; const p = transPath(ev) as string; return p in V ? V[p] : real ? null : TRANS[k].def[ev] || 'none'; };
 
   /* autonomy: the effective level is the lower of the person's level and the repository ceiling */
   const ceiling = (a: string): Level => { const k = 'policy/max_autonomy/actions/' + a; return k in V ? V[k] : get('policy/max_autonomy/' + actScope(a)); };
@@ -249,10 +266,10 @@ export function makeModel(V: Values, saved: Values, ext: Extensions, conflicts: 
     return (diagList = d);
   };
 
-  const shownFields = (fs: FieldDef[], added: Record<string, true>) => fs.filter((f) => !f.adv || f.p in V || added[f.p]);
+  const shownFields = (fs: FieldDef[], added: Record<string, true>) => fs.map(actual).filter((f): f is FieldDef => !!f && (!f.adv || f.p in V || !!added[f.p]));
 
   return {
-    V, saved, roles, recognizers: ['GitHub Actions', ...ext.recognizers.map((r) => r.name)],
+    real, V, saved, roles, recognizers: ['GitHub Actions', ...ext.recognizers.map((r) => r.name)],
     roleOf, prov, provDef, roleFields, allFields, fieldDef, get, branches, jobs, defaultBranch, baseBranch, requiredOn, isRequired,
     transKind, transPath, transGet, ceiling, personalLevel, effective, diffVals, changes, diags, shownFields,
   };
@@ -263,7 +280,7 @@ const cache = new WeakMap<DraftState, Model>();
 /** The model of one draft state. States are never changed in place, so the model is cached per state. */
 export function modelOf(s: DraftState): Model {
   let m = cache.get(s);
-  if (!m) { m = makeModel(s.V, s.saved, s.ext, s.conflicts); cache.set(s, m); }
+  if (!m) { m = makeModel(s.V, s.saved, s.ext, s.conflicts, s.effective, s.real, s.schemas); cache.set(s, m); }
   return m;
 }
 

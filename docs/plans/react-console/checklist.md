@@ -169,14 +169,14 @@ what the original did for a reader: change a real file, preview it and publish i
 
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| F1 | Open any repository configuration file in the flow editor | `#file` | | | | todo |
-| F2 | Change any value the original could change (set, add, remove, reset) | `document-editor.js`, `typed-editor.js` | | | | todo |
-| F3 | See the file's source text for the change | `#source` | | | | todo |
-| F4 | Staged edits survive a reload and can be recovered | `app.js` `storeDrafts`, `restoreDrafts` | | | | todo |
-| F5 | Commit title, task reference and delivery choice | `#commit-title`, `#task-ref`, `#delivery` | | | | todo |
-| F6 | Preview: readiness, patch, source diff, download the patch | `POST api/preview`, `#download-patch` | | | | todo |
-| F7 | Publish, or go back to edit | `POST api/publish` | | | | todo |
-| F8 | Autonomy: show the rule that applies and inspect it | `autonomy.go` | | | | todo |
+| F1 | Open any repository configuration file in the flow editor | `#file` | `organisms/FlowCanvas.tsx` `FlowCanvas`; `organisms/RealFilesPage.tsx` `RealFilesPage` | `TestNextFlowBrowser`, `TestNextFlowStatesBrowser` | no picture yet | built |
+| F2 | Change any value the original could change (set, add, remove, reset) **Gap:** Diagram branch and pipeline actions without corresponding repository fields are refused; actual file keys remain editable in Files. | `document-editor.js`, `typed-editor.js` | `sdk/config/real.ts` `realConfig.edit`; `organisms/RealFilesPage.tsx` `Values`; `organisms/ConfigField.tsx` `ConfigField` | `TestNextFlowBrowser`, `TestNextFlowFieldsBrowser`, `TestNextFlowTypedBrowser` | no picture yet | built |
+| F3 | See the file's source text for the change | `#source` | `organisms/RealFilesPage.tsx` `RealFilesPage` | `TestNextFlowFieldsBrowser` | no picture yet | built |
+| F4 | Staged edits survive a reload and can be recovered **Gap:** Unfinished text before staging is not retained on reload. | `app.js` `storeDrafts`, `restoreDrafts` | `sdk/config/real.ts` `realConfig` | `TestNextFlowFieldsBrowser`, `TestNextFlowConfigChangeBrowser` | no picture yet | built |
+| F5 | Commit title, task reference and delivery choice | `#commit-title`, `#task-ref`, `#delivery` | `organisms/RealSaveDialog.tsx` `RealSaveDialog` | `TestNextFlowBrowser`, `TestNextFlowFailureBrowser` | no picture yet | built |
+| F6 | Preview: readiness, patch, source diff, download the patch | `POST api/preview`, `#download-patch` | `organisms/RealSaveDialog.tsx` `preview` | `TestNextFlowBrowser`, `TestNextFlowFailureBrowser` | no picture yet | built |
+| F7 | Publish, or go back to edit **Gap:** No engine journal exists for undoing a file publication; `api/settings/undo` targets a different journal. | `POST api/publish` | `organisms/RealSaveDialog.tsx` `publish` | `TestNextFlowBrowser`, `TestNextFlowFailureBrowser` | no picture yet | built |
+| F8 | Autonomy: show the rule that applies and inspect it **Gap:** Inspection opens the original autonomy settings screen. | `autonomy.go` | `organisms/RealSaveDialog.tsx` `approvalExplanation` | `TestNextFlowBrowser` | no picture yet | built |
 
 ## Handoff
 

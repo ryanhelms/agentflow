@@ -11,6 +11,7 @@ import { StreamState } from './StreamState';
 import type { HostApi } from '../host';
 import { LiveFact } from '../molecules';
 import { checkoutFacts, overviewState } from '../live/overview';
+import type { RealConfig } from '../../sdk/config/real';
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const MOD = MAC ? '⌘' : 'Ctrl ';
@@ -29,6 +30,13 @@ function RealBranch() {
 }
 
 const LOOKS: Record<Appearance, string> = { system: 'System', light: 'Light', dark: 'Dark' };
+
+function RealActions({ real, con, ro }: { real: RealConfig; con: ConsoleApi; ro: boolean }) {
+  const state = useStore(real.store), count = Object.keys(state.drafts).length;
+  return <><IconButton id="undo" icon="undo" label="Undo" tip="Undo the last draft edit" hotkey={MOD + 'Z'} disabled={ro || state.busy || !state.undo.length} onClick={() => void real.undo()} />
+    <IconButton id="redo" icon="redo" label="Redo" tip="Redo the last draft edit" hotkey={'⇧' + MOD + 'Z'} disabled={ro || state.busy || !state.redo.length} onClick={() => void real.redo()} />
+    <Button id="save" variant="primary" size="sm" disabled={!count || state.busy} data-tip="Review repository file changes" data-key={MOD + 'S'} onClick={() => con.open({ dialog: 'save' })}>Save<Count n={count} className="savec" /></Button></>;
+}
 
 /** Brand, repository and branch, search, live stream, undo, redo and save. */
 export function TopBar() {
@@ -62,12 +70,12 @@ export function TopBar() {
         </button>
         <StreamState />
         <MenuButton small right items={looks} glyph="theme" tip="Appearance" label={'Appearance: ' + LOOKS[look]} className="look" id="appearance">{LOOKS[look]}</MenuButton>
-        <IconButton id="undo" icon="undo" label="Undo" tip={u ? 'Undo: ' + u.label : 'Nothing to undo'} hotkey={MOD + 'Z'} disabled={!u || ro} onClick={() => cfg.undo()} />
+        {cfg.real() ? <RealActions real={cfg.real()!} con={con} ro={ro} /> : <><IconButton id="undo" icon="undo" label="Undo" tip={u ? 'Undo: ' + u.label : 'Nothing to undo'} hotkey={MOD + 'Z'} disabled={!u || ro} onClick={() => cfg.undo()} />
         <IconButton id="redo" icon="redo" label="Redo" tip={r ? 'Redo: ' + r.label : 'Nothing to redo'} hotkey={'⇧' + MOD + 'Z'} disabled={!r || ro} onClick={() => cfg.redo()} />
         <Button id="save" variant="primary" size="sm" disabled={!ch} data-tip={host.real ? 'Saving is not connected here yet. Use the current console' : !ch ? 'Nothing to save' : nb ? `${nb} check${nb > 1 ? 's' : ''} would refuse this save` : 'Review and save'} data-key={MOD + 'S'}
           onClick={() => con.open({ dialog: 'save' })}>
           Save<Count n={ch} className="savec" />
-        </Button>
+        </Button></>}
       </div>
     </header>
   );
