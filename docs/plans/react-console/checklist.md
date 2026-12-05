@@ -23,20 +23,29 @@ Status values: `todo`, `built` (code exists, evidence missing), `done` (all evid
 
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| G1 | One shared event stream per browser (SharedWorker, with a single-tab fallback) **Gap:** React loads the original `event-worker.js`; it must move into `console/` before removal. | `event-worker.js` | `console/src/console/host.ts` `loadEvents` | `TestNextConsoleBrowser` | no picture | built |
-| G2 | The stream is read with `fetch`, so the session key stays in a header **Gap:** same file as G1. | `event-worker.js` | `console/src/console/host.ts` `connect` | `TestNextConsoleBrowser` | no picture | built |
+| G1 | One shared event stream per browser (SharedWorker, with a single-tab fallback) | `event-worker.js` | `console/src/console/events/stream.ts` `createHub`, `connect`; `events/worker.ts`; `host.ts` `connect` | `TestNextEventStreamBrowser`, `TestNextConsoleBrowser` | no picture | done |
+| G2 | The stream is read with `fetch`, so the session key stays in a header | `event-worker.js` | `console/src/console/events/stream.ts` `run` | `TestNextEventStreamBrowser` | no picture | done |
 | G3 | Every value shown arrives over the stream; nothing polls | all scripts | | | no picture | todo |
-| G4 | Connection states: connecting, live, reconnecting, resync after lost events **Gap:** only "live" and "signed out" are tested. | `live-stream.md`, `app.js` | `console/src/console/host.ts` `onStatus` | `TestNextConsoleBrowser` |  | built |
+| G4 | Connection states: connecting, live, reconnecting, resync after lost events **Gap:** the stream reader's states are tested; on the page only "live" and "signed out" are, and there is no picture. | `live-stream.md`, `app.js` | `console/src/console/events/stream.ts` `setStatus`; `host.ts` `onStatus` | `TestNextEventStreamBrowser`, `TestNextConsoleBrowser` |  | built |
 | G5 | A live change is marked and announced to screen readers | `live-stream.md` | | | | todo |
 | G6 | Text from agents, plugins, models and the repository is shown as text, never as markup | all scripts | | | no picture | todo |
 | G7 | Hidden characters in untrusted text show as marks | `ai-panel.js` | | | | todo |
-| G8 | Works under the daemon's content security policy (same-origin files only) | `server.go` | `console/vite.config.ts` | `TestNextConsoleBrowser` | no picture | built |
-| G9 | Light, dark and system appearance, set before first paint and remembered | `appearance.js` | | | | todo |
+| G8 | Works under the daemon's content security policy (same-origin files only), the stream's worker file included | `server.go` | `console/vite.config.ts` | `TestNextConsoleBrowser` | no picture | built |
+| G9 | Light, dark and system appearance, set before first paint and remembered **Gap:** React follows the system and switches light and dark; the choice is not remembered, "system" cannot be chosen again, and nothing is set before first paint. | `appearance.js` | `console/src/sdk/ui/part.ts` `systemTheme`, `toggleTheme`; tokens in `console/src/console/console.css` | `theme` in `console/scripts/browser-tests.cjs` (example data) | | built |
 | G10 | Page address (`#page`) selects the screen; back and forward work | `app.js` | | | | todo |
 | G11 | Keyboard use, focus moves to the new heading, labels on every control | each design note, "Accessibility" | | | | todo |
 | G12 | Empty, loading and error state for every panel | each design note, "Page states" | | | | todo |
 | G13 | Copy buttons report success or failure | all scripts | | | | todo |
 | G14 | The UI review audit passes on every screen | `ui_review_browser_test.go` | | | no picture | todo |
+
+## Example pages
+
+Ryan decided on 2026-12-04 to hide the React-only example pages until they show real
+data. The console that `agentflow ui` serves has no SDK page, no Components page, no
+example plugin and no plugin creator: not in the rail, the command palette or the bottom
+dock. `TestNextConsoleBrowser` checks this. Their source stays in `console/src/`, and the
+demo build (`vite build --mode demo`) still has them for its browser tests. Each comes
+back when the row it belongs to is built on real data.
 
 ## Sign-in and connection
 
@@ -59,7 +68,7 @@ Status values: `todo`, `built` (code exists, evidence missing), `done` (all evid
 | S1 | Rail with every screen that carries over and counts on entries that need attention | `index.html` nav | | | | todo |
 | S2 | Repository and branch in the header | `app.js` `renderRepository` | `console/src/console/host.ts` `overview` | `TestNextConsoleBrowser` |  | built |
 | S3 | "Next" link to the item that needs attention | `#nav-next` | | | | todo |
-| S4 | Appearance menu | `#appearance` | | | | todo |
+| S4 | Appearance menu **Gap:** React has one light and dark switch in the rail, not a menu with System. | `#appearance` | `console/src/console/organisms/Rail.tsx` | `theme` in `console/scripts/browser-tests.cjs` (example data) | | built |
 | S5 | Refresh button | `#refresh` | | | | todo |
 | S6 | Tab control: the tab attaches, acknowledges and follows a navigation sent to it | `tab-navigation.js` | | | | todo |
 | S7 | A tab that leaves tells the console | `tab-navigation.js`, `POST api/tabs/leave` | | | no picture | todo |

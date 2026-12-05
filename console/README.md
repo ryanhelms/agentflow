@@ -20,8 +20,10 @@ session, it opens `next/`. A launch for any other screen stays in the current co
 | --- | --- |
 | Sign-in | Real. It uses the session and the remembered browser grant of the current console. |
 | Repository name and branch | Real. They come from `api/state` and then from the event stream. |
-| Live events | Real. They come from the console's one event stream. Nothing polls. |
-| Settings, pipeline, files, plugins | Examples. The flow editor does not read the repository yet. |
+| Live events | Real. They come from one event stream per browser, read by `src/console/events/` in a SharedWorker. Nothing polls. |
+| Settings, pipeline, files | Examples. The flow editor does not read the repository yet. |
+| Plugins page | Empty. The example plugins are in the demo build only. |
+| SDK page, Components page, plugin creator | Hidden until they show real data. They are in the demo build only. |
 | Save | Off. It tells you to use the current console. |
 
 ## Commands
@@ -68,8 +70,9 @@ src/
   sdk/<part>/           ui, config, diagram, store, stream, assistant, plugins, creator
   console/              the console: atoms, molecules, organisms, templates, pages
   console/host.ts       the real daemon: session, api client, event stream
+  console/events/       the event stream reader and its SharedWorker (built as assets/event-worker.js)
   console/daemon.ts     the simulated daemon of the demo build
-  plugins/              example plugins
+  plugins/              example plugins (demo build only)
 ```
 
 ## Rules
