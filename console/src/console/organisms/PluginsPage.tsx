@@ -23,7 +23,7 @@ export function PluginsPage() {
   return (
     <div className="pg">
       <div className="ph">
-        <h1>Plugins</h1>
+        <h1 tabIndex={-1}>Plugins</h1>
         <SegSwitch label="Plugin list" value={tab} onChange={(v) => con.put({ plugTab: v })}
           options={[{ value: 'installed', label: `Installed ${installed.length}` }, { value: 'market', label: `Marketplace ${market.length}` }]} />
         <span className="su">{inst ? 'Plugins belong to you. A repository can only turn one off.' : 'From ryanhelms/agentflow-marketplace. Example listing.'}</span>

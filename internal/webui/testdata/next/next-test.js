@@ -177,6 +177,17 @@
       await until(() => current() === "ai", () => "forward did not return to the page after: " + location.hash);
       location.hash = "#overview";
       await until(() => current() === "overview", () => "the address did not select the page");
+      // The editor's pages and the Overview take the focus to their heading too, and every rail entry has a name.
+      for (const view of ["flow", "pipeline", "files", "overview"]) {
+        const entry = document.querySelector('#rail button[data-view="' + view + '"]');
+        check(Boolean(entry.getAttribute("aria-label")), "the rail entry of " + view + " has no name");
+        entry.focus();
+        entry.click();
+        await until(() => current() === view && location.hash === "#" + view, () => "the rail did not open " + view);
+        const heading = document.querySelector("#v-" + view + " h1");
+        check(Boolean(heading && heading.textContent.trim()), "the " + view + " page has no heading");
+        await until(() => document.activeElement === heading, () => "the focus did not move to the heading of " + view + ": it is on " + (document.activeElement?.id || document.activeElement?.localName));
+      }
       for (const view of ["sdk", "components"]) {
         let opened = false;
         try { opened = con.go({view}) !== false; } catch { /* refused */ }

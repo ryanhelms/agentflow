@@ -87,6 +87,15 @@
       await post("emit",frame("delta",2,{event:{id:"safe",type:"config.layer.changed",repo,seq:2},states:[entry(state(base(),{problems:[{severity:"error",message:hostile}]}))]}));
       await until(() => byID("settings-problem-list").textContent.includes(hostile), "configuration text missing");
       check(!byID("settings-problem-list").querySelector("img"), "configuration text became markup");
+      // Offline: the page keeps the last values and says that they may be behind; it recovers when the stream returns.
+      await post("status?code=503");
+      await post("drop");
+      await until(() => shownText("settings-note") !== "","Settings does not say that live updates are offline");
+      check(/offline|not available/i.test(shownText("settings-note")),"the offline note is wrong: " + shownText("settings-note"));
+      check(!byID("settings-body").hidden && Boolean(control("repo:policy.test_cmd|","input")) && byID("settings-problem-list").textContent.includes(hostile),"Settings dropped its values offline");
+      await post("status?code=0");
+      await post("emit",frame("snapshot",3,{cursor:"v1:" + repo + "=3",states:[overview,entry(state(base()))]}));
+      await until(() => shownText("settings-note") === "","Settings did not recover when the stream returned: " + shownText("settings-note"));
       check(refused.length === 0, "content security policy refused " + refused.join(", "));
       await fetch("/result",{method:"POST",body:result});
       return;

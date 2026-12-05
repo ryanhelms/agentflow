@@ -53,7 +53,7 @@ export function PipelinePage() {
   return (
     <div className="pg">
       <div className="ph">
-        <h1>Pipeline</h1>
+        <h1 tabIndex={-1}>Pipeline</h1>
         {nc ? (
           <button type="button" className="chip warn" data-tip="Open the conflict resolver" onClick={() => con.open({ dialog: 'conflicts' })}><Glyph name="merge" size={11} />{nc} conflict{nc > 1 ? 's' : ''} with GitHub</button>
         ) : changed ? <Flag tone="info">Save writes ci.yml</Flag> : <Flag tone="ok">In sync with GitHub</Flag>}
