@@ -7,6 +7,30 @@ original is removed only when every row is checked with evidence.
 in `docs/design/ui/` and the browser tests. Each row is read against the script again
 before its React work starts, and split when it hides more than one behaviour.
 
+## How the screens are built
+
+Ryan decided on 2026-12-05: every ported screen is rewritten as typed React before the
+original console is removed. [architecture.md](architecture.md) says how. This table is
+kept current.
+
+| Screen or part | How it is built today |
+| --- | --- |
+| Shell: rail, top bar, status bar, docks, appearance, address | React components |
+| Opening and reconnect screen | React components |
+| Overview: checkout facts, needs attention, provider roles, reply form | React components |
+| Flow editor: diagram, inspector, Files, save dialog | React components |
+| Overview: approvals and activity panels | Port of the original controller (`live/panels.ts`), mounted in React |
+| Overview: timeline | Port (`live/timeline.ts`), mounted in React |
+| Tab navigation | Port (`live/tabs.ts`), called by the host part |
+| Settings | Port (`live/settings.ts`, `live/settings-widgets.ts`), mounted in React |
+| Plugins | Port (`live/plugins.ts`), mounted in React |
+| Harnesses | Port (`live/harnesses.ts`), mounted in React |
+| AI sessions: panel, draft, report, delegate, compare, history | Port (`live/ai-*.ts`), mounted in React |
+| Stream states | Typed contracts and decoders generated from the Go structs (`contracts/wire.gen.ts`); converted screens read only these |
+
+A port is the original script moved to TypeScript with type checks off, drawing its own
+markup inside a React container. It behaves like the original but is not React code.
+
 ## How a row gets checked
 
 A row is checked when all of these are filled in:
