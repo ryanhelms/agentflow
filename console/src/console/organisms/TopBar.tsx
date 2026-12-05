@@ -49,7 +49,7 @@ export function TopBar() {
       <div className="crumb">
         <span className="repo">{host.repository || 'repository'}</span>
         <RealBranch />
-        {host.real ? <a className="bt pv" id="classic" href="../#overview" data-tip="The settings shown here are examples for now. Overview, Settings, Plugins, Harnesses, AI sessions, Configuration and Handoff are in the current console">Example settings. Open the current console</a> : null}
+        {host.real ? <a className="bt pv" id="classic" href="../#overview" data-tip="Open the current console for AI sessions, Configuration and Handoff">Open the current console</a> : null}
       </div>
       <button className="find" id="find" type="button" aria-label="Search settings and commands" onClick={() => con.palette({ open: true })}>
         <Glyph name="search" size={14} />

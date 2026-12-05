@@ -63,5 +63,12 @@ export const EXAMPLE_REQUESTS = [{ title: 'Worker asks: which base branch?', det
 
 /** The stream states at step `n` of the example. */
 export function exampleStates(n: number): LiveStates {
-  return { overview: OVERVIEW[n % OVERVIEW.length], activity: activity(n), approvals: approvals(n), timeline: null, tabs: null };
+  return { overview: OVERVIEW[n % OVERVIEW.length], activity: activity(n), approvals: approvals(n), timeline: null, tabs: null, harnesses: { detector: true, auto_probe: true, checked_at: at(-5000), registry: { agents: 2 }, harnesses: [
+    { id: 'gemini', name: 'Gemini CLI', kind: 'native', state: 'native', code: 'ok', command: 'gemini', path: '~/.local/bin/gemini', probe: { status: 'ok', code: 'ok', probed_at: at(-60000), duration_ms: 500 }, auth: { status: 'unknown', code: 'no_check' } },
+    { id: 'cursor', name: 'Cursor', kind: 'native', state: 'native', code: n % 2 ? 'ok' : 'not_probed', command: 'cursor-agent', probe: n % 2 ? { status: 'ok', code: 'ok', probed_at: at(-5000) } : { status: 'none', code: 'not_probed' }, auth: { status: 'unknown', code: 'no_check' } },
+  ] }, plugins: { host: true, plugins: [{ id: 'timeline-notes', name: 'Timeline notes', version: '1.0.0', tier: 'declarative', enabled: true, state: n % 3 === 1 ? 'degraded' : 'running', description: 'Adds notes to the timeline.', extensions: [], permissions: { subscribe: [], publish: [], invoke: [] } }], dead_letters: [] }, settings: { revisions: { personal: "p1", repo: "r" + (n % 2) }, catalog_revision: "sha256:fixture-1", values: [
+    { id: 'repo:task_management.provider', layer: { set: true, json: 'github-issues' }, effective: { set: true, json: 'github-issues' }, source: 'repo', active: true },
+    { id: 'repo:commit.subject_max', layer: { set: true, json: n % 2 ? 80 : 72 }, effective: { set: true, json: n % 2 ? 80 : 72 }, source: 'repo', active: true },
+    { id: 'repo:commit.require_key', layer: { set: true, json: false }, effective: { set: true, json: false }, source: 'repo', active: true },
+  ], problems: [], branch: "develop", protected: false } };
 }

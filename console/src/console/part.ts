@@ -47,12 +47,15 @@ const DEMO_VIEWS: ViewItem[] = [
   { id: 'components', name: 'Components', icon: 'layers' },
   // the screens of the real build, on example data
   { id: 'overview', name: 'Overview', icon: 'layout', group: true },
+  // Real Settings screen on example data.
+  { id: 'settings', name: 'Settings', icon: 'sliders' },
+  { id: 'harnesses', name: 'Harnesses', icon: 'term' },
 ];
 const REAL_VIEWS: ViewItem[] = [
   { id: 'overview', name: 'Overview', icon: 'layout' },
-  { id: 'settings', name: 'Settings', icon: 'sliders', classic: 'settings' },
-  { id: 'plugins', name: 'Plugins', icon: 'plugin', classic: 'plugins' },
-  { id: 'harnesses', name: 'Harnesses', icon: 'term', classic: 'harnesses' },
+  { id: 'settings', name: 'Settings', icon: 'sliders' },
+  { id: 'plugins', name: 'Plugins', icon: 'plugin' },
+  { id: 'harnesses', name: 'Harnesses', icon: 'term' },
   { id: 'ai', name: 'AI sessions', icon: 'bolt', classic: 'ai' },
   { id: 'flow', name: 'Flow', icon: 'flow', group: true },
   { id: 'pipeline', name: 'Pipeline', icon: 'pipeline' },
@@ -145,7 +148,9 @@ const toSel = (r: { kind?: string; id?: string }): Sel | null =>
 function setup(ctx: PartContext) {
   const { port, sdk } = ctx;
   const cfg = ctx.use<ConfigApi>('config'), dg = ctx.use<DiagramApi>('diagram'), stream = ctx.use<StreamApi>('stream');
-  const start = (location.hash.slice(1) || HOME);
+  // Providers and autonomy are addresses within Settings.
+  const initialHash = location.hash.slice(1).split('?')[0];
+  const start = initialHash === 'providers' || initialHash === 'autonomy' ? 'settings' : (initialHash || HOME);
   const store = createStore<ConsoleState>({
     view: isView(start) ? start : HOME, sel: null, mode: 'desk', ro: false, focus: false, layout: 'Edit',
     right: RIGHT, bottom: BOTTOM, last: 'right', dialog: null, palette: false, flash: null,

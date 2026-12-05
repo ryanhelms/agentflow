@@ -14,12 +14,15 @@ import { FilesPage } from '../organisms/FilesPage';
 import { FlowCanvas } from '../organisms/FlowCanvas';
 import { LiveAnnouncer, OverviewPage } from '../organisms/OverviewPage';
 import { PipelinePage } from '../organisms/PipelinePage';
-import { PluginsPage } from '../organisms/PluginsPage';
+import { LivePluginsPage } from '../organisms/LivePluginsPage';
+import { LiveHarnessesPage } from '../organisms/LiveHarnessesPage';
 import { Rail } from '../organisms/Rail';
 import { SdkPage } from '../organisms/SdkPage';
 import { StatusBar } from '../organisms/StatusBar';
+import { SettingsPage } from '../organisms/SettingsPage';
 import { TopBar } from '../organisms/TopBar';
 import { EXAMPLES, VIEWS, type ConsoleApi, type Mode, type ViewItem } from '../part';
+import type { HostApi } from '../host';
 
 const modeOf = (w: number): Mode => (w <= 720 ? 'phone' : w <= 1100 ? 'tablet' : 'desk');
 const typingIn = (t: EventTarget | null) => {
@@ -28,7 +31,10 @@ const typingIn = (t: EventTarget | null) => {
 };
 
 const PAGES: Record<string, () => ReactNode> = {
-  overview: () => <OverviewPage />, flow: () => <FlowCanvas />, pipeline: () => <PipelinePage />, files: () => <FilesPage />, plugins: () => <PluginsPage />, sdk: () => <SdkPage />, components: () => <ComponentsPage />,
+  // Settings is a live worktree page.
+  settings: () => <SettingsPage />,
+  harnesses: () => <LiveHarnessesPage />,
+  overview: () => <OverviewPage />, flow: () => <FlowCanvas />, pipeline: () => <PipelinePage />, files: () => <FilesPage />, plugins: () => <LivePluginsPage />, sdk: () => <SdkPage />, components: () => <ComponentsPage />,
 };
 /** A page that is still in the classic console links there; every other page is its own organism. */
 const pageOf = (v: ViewItem): ReactNode => (v.classic ? <ClassicPage view={v} /> : PAGES[v.id]());
@@ -38,6 +44,8 @@ export function ConsolePage() {
   const sdk = useSdk();
   const con = usePart<ConsoleApi>('console'), cfg = usePart<ConfigApi>('config'), ui = usePart<UiApi>('ui');
   const cs = useStore(con.store);
+  const host = usePart<HostApi>('daemon');
+  const phase = useStore(host.store, state => state.phase);
 
   // screen size class, now and on resize
   useEffect(() => {
@@ -50,22 +58,44 @@ export function ConsolePage() {
 
   // the address names the page (#overview, #flow, ...); back and forward move between pages
   useEffect(() => {
-    const fromHash = () => { const v = location.hash.slice(1); if (VIEWS.some((x) => x.id === v) && v !== con.store.get().view) con.go({ view: v }); };
+    const fromHash = () => {
+      const address = location.hash;
+      const name = address.slice(1).split('?')[0];
+      const v = name === 'providers' || name === 'autonomy' ? 'settings' : name;
+      if (VIEWS.some((x) => x.id === v) && v !== con.store.get().view) {
+        con.go({ view: v });
+        if (v === 'settings' && address !== '#settings') history.replaceState(null, '', address);
+      }
+    };
     fromHash();
     addEventListener('hashchange', fromHash);
     return () => removeEventListener('hashchange', fromHash);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (location.hash.slice(1) !== cs.view) { try { history.replaceState(null, '', '#' + cs.view); } catch { /* the frame may refuse */ } }
+    const name = location.hash.slice(1).split('?')[0];
+    const settingsAddress = cs.view === 'settings' && ['settings', 'providers', 'autonomy'].includes(name);
+    if (!settingsAddress && name !== cs.view) { try { history.replaceState(null, '', '#' + cs.view); } catch { /* the frame may refuse */ } }
   }, [cs.view]);
   // a new page takes the focus to its heading, so a keyboard or screen reader user lands on it
   const shown = useRef(cs.view);
+  const focusPending = useRef(false);
   useEffect(() => {
-    if (shown.current === cs.view) return;
-    shown.current = cs.view;
-    const page = document.getElementById('v-' + cs.view);
-    (page?.querySelector<HTMLElement>('h1[tabindex]') || page)?.focus({ preventScroll: true });
-  }, [cs.view]);
+    if (shown.current !== cs.view) {
+      shown.current = cs.view;
+      focusPending.current = true;
+    }
+    if (!focusPending.current || phase !== 'connected') return;
+    // ConnectionScreen clears the shell's inert state in its own effect. Wait
+    // for that commit before focusing the newly visible page.
+    const frame = requestAnimationFrame(() => {
+      const page = document.getElementById('v-' + cs.view);
+      const heading = page?.querySelector<HTMLElement>('h1[tabindex]') || page;
+      if (!heading) return;
+      heading.focus({ preventScroll: true });
+      if (document.activeElement === heading) focusPending.current = false;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [cs.view, phase]);
 
   // shortcuts
   useEffect(() => {
