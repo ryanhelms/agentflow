@@ -185,6 +185,7 @@
     check(name() === "Compare run" && tag() === "Ended" && facts()["End code"] === "None recorded" && body.querySelector(".ai-history-why").textContent.includes("A compare run cannot be resumed."),"a compare run is wrong");
 
     // The filters: kind, harness, how it ended, and text. Each change says the count.
+    await picture("ai-history","#ai-history");
     choose("ai-history-kind","draft");
     await until(() => said() === "The filters show 1 of 6 kept.","a filter change was not announced: " + said());
     check(rows().length === 1 && row(3) && summary() === "The filters show 1 of 6 kept." && visible(byID("ai-history-reset")) && aiPage.history.selected === ais(3) && name() === "Commit message draft","the kind filter is wrong: " + summary());
@@ -280,6 +281,7 @@
     ];
     await post("emit",delta(7,"ai.session.ended",[entry(state(mixed(),usage(table)))]));
     await until(() => cells().length === 5,"the usage table did not show");
+    await picture("ai-usage","#ai-history-usage");
     check(byID("ai-history-usage-summary").textContent.startsWith("46 sessions ended since ") && used.querySelector("caption").textContent === "Usage for each feature and harness"
       && JSON.stringify([...used.querySelectorAll("thead th")].map(cell => cell.textContent)) === JSON.stringify(["Feature","Harness","Sessions","Did not end well","Time","Cost, as reported"])
       && JSON.stringify(cells()[0]) === JSON.stringify(["Session","Claude Agent claude-acp","12","2","2 h 05 min","4.20 USD from 9 of 12 sessions0.0042 EUR from 1 of 12 sessions"])

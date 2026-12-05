@@ -69,6 +69,18 @@
     made.node.remove();
     removeWidget();
     check(W.kindOf(colour) === "text" && W.kinds.join() === kinds,"a control taken out of the seam is still chosen");
+
+    // A view of the AI sessions page: registered in the console.ai.view seam, it is drawn at its place among the views
+    // with its entry in the "Further down this page" line; gone when taken away.
+    location.hash = "#ai";
+    await until(() => byID("page-ai") && byID("ai-history") && byID("ai-history-usage"),"the AI sessions page did not open");
+    const page = byID("page-ai"), jumps = page.querySelector(".ai-delegate-jumps");
+    const removeView = sdk.port("ai").contribute("console.ai.view","reviews",{id:"reviews",order:850,View:() => "Reviews view from a plugin",Jump:() => "Reviews jump from a plugin"});
+    await until(() => page.textContent.includes("Reviews view from a plugin") && jumps.textContent.includes("Reviews jump from a plugin"),"a registered view of the AI sessions page is not drawn");
+    const place = [...page.childNodes].findIndex(node => node.textContent === "Reviews view from a plugin"), nodes = [...page.childNodes];
+    check(place > nodes.indexOf(byID("ai-history")) && place < nodes.indexOf(byID("ai-history-usage")),"the registered view is not at the place its order names");
+    removeView();
+    await until(() => !page.textContent.includes("Reviews view from a plugin") && !jumps.textContent.includes("Reviews jump from a plugin") && byID("ai-history") && byID("ai-history-usage"),"a view taken out of the seam stays, or took another with it");
   } catch (error) {
     result = error.stack || error.message;
   }

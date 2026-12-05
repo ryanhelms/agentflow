@@ -1,11 +1,13 @@
-import { useEffect, useRef } from 'react';
-import { usePart, useStore } from '../../sdk/core';
+import { Fragment, useEffect, useRef } from 'react';
+import { usePart, useSdkVersion, useStore } from '../../sdk/core';
 import type { HostApi } from '../host';
 import { announce } from '../live/announce';
 import { OFFLINE_NOTES } from '../live/overview';
 import { createAI } from '../live/ai-panel';
 import { scope as aiReaders } from '../live/ai-scope';
 import { EXAMPLES, type ConsoleApi } from '../part';
+import type { AiApi } from '../screens/ai/part';
+import { money, read as historyReaders, span, unresumable } from '../screens/ai/history-model';
 
 /** AI sessions follow the repository projection; all actions use the host. */
 /** In the demo the page is drawn only while it is open, so its forms are not part of every example page. */
@@ -20,6 +22,10 @@ function LiveAiPage() {
   const hs = useStore(host.store);
   const con = usePart<ConsoleApi>('console');
   const cs = useStore(con.store);
+  const ai = usePart<AiApi>('ai');
+  // The views come from the console.ai.view seam: the page draws again when one is added or taken away.
+  useSdkVersion();
+  const views = ai.views();
   const root = useRef<HTMLDivElement>(null);
   const controller = useRef<ReturnType<typeof createAI> | null>(null);
   const seen = useRef<unknown>(null);
@@ -27,22 +33,27 @@ function LiveAiPage() {
     const page = createAI({ root: root.current, request: host.request, announce, visible: () => location.hash === '#ai',
       settingsRoute: (group: string) => '../#settings?group=' + encodeURIComponent(group) });
     controller.current = page;
+    // The views that are React components open a session and a draft through the page's own views.
+    ai.connect({
+      showSession: (id) => page.showSession(id),
+      showDraft: (key) => { page.drafts.select(key, true); root.current?.querySelector('#ai-draft-item')?.scrollIntoView({ block: 'nearest' }); },
+    });
     // The local browser fixture installs this script; expose the classic readers only to that fixture.
     if (document.querySelector('script[src="/fixture/checks.js"]')) {
-      Object.assign(window, { aiPage: page, ...aiReaders });
+      Object.assign(page, { history: ai.history, usage: ai.usage });
+      Object.assign(window, { aiPage: page, ...aiReaders, AgentflowAIHistory: { span, money, unresumable, reader: () => historyReaders } });
     }
-    return () => { page.stop(); controller.current = null; };
-  }, [host]);
+    return () => { page.stop(); ai.connect(null); controller.current = null; };
+  }, [host, ai]);
   useEffect(() => {
     controller.current?.show(hs.live.ai, !!seen.current && !!hs.live.ai);
     controller.current?.drafts.show(hs.live.ai, !!seen.current && !!hs.live.ai);
     controller.current?.reports.show(hs.live.ai);
     controller.current?.delegations.show(hs.live.ai, !!seen.current && !!hs.live.ai);
     controller.current?.compares.show(hs.live.ai, !!seen.current && !!hs.live.ai);
-    controller.current?.history.show(hs.live.ai);
-    controller.current?.usage.show(hs.live.ai);
+    ai.show(hs.live.ai);
     seen.current = hs.live.ai;
-  }, [hs.live.ai]);
+  }, [hs.live.ai, ai]);
   // Told only when one of the four facts changes: a redraw for the same facts
   // would read the Send button's place again and make it wait again.
   const streamState = hs.stream.state, offline = OFFLINE_NOTES[hs.stream.reason || ''] || '', present = !!hs.live.ai;
@@ -65,7 +76,7 @@ function LiveAiPage() {
             <p id="ai-note" className="live-note" hidden></p>
             <p id="ai-wait" className="muted">Waiting for live updates…</p>
           </div>
-          <p className="ai-delegate-jumps"><span className="ai-delegate-jumps-label">Further down this page:</span> <button id="ai-delegate-jump" className="ai-delegate-jump-link" type="button" hidden>Delegated sessions</button> <button id="ai-compare-jump" className="ai-delegate-jump-link" type="button" hidden>Compares</button> <button id="ai-report-jump" className="ai-delegate-jump-link" type="button" hidden>Reports</button> <button id="ai-history-jump" className="ai-delegate-jump-link" type="button" hidden>History</button> <button id="ai-history-usage-jump" className="ai-delegate-jump-link" type="button" hidden>Usage</button></p>
+          <p className="ai-delegate-jumps"><span className="ai-delegate-jumps-label">Further down this page:</span> <button id="ai-delegate-jump" className="ai-delegate-jump-link" type="button" hidden>Delegated sessions</button> <button id="ai-compare-jump" className="ai-delegate-jump-link" type="button" hidden>Compares</button> <button id="ai-report-jump" className="ai-delegate-jump-link" type="button" hidden>Reports</button>{views.map(({ id, Jump }) => (Jump ? <Fragment key={id}>{' '}<Jump /></Fragment> : null))}</p>
           <section id="ai-draft" className="panel ai-draft" aria-labelledby="ai-draft-title" hidden>
             <div className="section-heading"><h2 id="ai-draft-title" tabIndex={-1}>Draft with AI</h2></div>
             <p className="ai-draft-lead">A draft is text that a harness writes for one command: a commit message, a pull request, a ticket, a check of the acceptance criteria, review replies, a standup summary, end-of-day notes or a CI failure triage. Before anything is sent, you see the list of what would be sent and where it goes. This page applies nothing: a finished draft comes with the command to copy into a terminal.</p>
@@ -259,57 +270,6 @@ function LiveAiPage() {
               </article>
             </div>
           </section>
-          <section id="ai-history" className="panel ai-history" aria-labelledby="ai-history-title" hidden>
-            <div className="section-heading"><h2 id="ai-history-title" tabIndex={-1}>History</h2></div>
-            <p className="ai-history-lead">The sessions and drafts of this repository that have ended and that Agentflow still keeps, newest first. Here you find one, open it, or copy the command that continues it. This page resumes nothing and deletes nothing: only retention removes a kept session.</p>
-            <p id="ai-history-none" className="live-note" hidden></p>
-            <p id="ai-history-empty" className="muted" hidden>No session or draft of this repository has ended yet, or none is kept any longer.</p>
-            <div id="ai-history-body" hidden>
-              <form id="ai-history-filters" className="ai-history-filters" aria-label="Filter the history">
-                <label>Kind<select id="ai-history-kind"></select></label>
-                <label>Harness<select id="ai-history-harness"></select></label>
-                <label>How it ended<select id="ai-history-code"></select></label>
-                <label className="ai-history-find">Find<input id="ai-history-text" type="search" maxLength={256} autoComplete="off" spellCheck={false} aria-describedby="ai-history-find-hint" /></label>
-                <button id="ai-history-reset" className="button secondary small" type="button" hidden>Clear filters</button>
-              </form>
-              <p id="ai-history-find-hint" className="muted ai-hint">Find looks at what is listed here: the ID, the harness, the branch and the start of the prompt. It does not search what a session said.</p>
-              <p id="ai-history-summary" className="muted ai-summary"></p>
-              <div id="ai-history-results" className="ai-layout ai-history-results">
-                <section className="ai-sessions" aria-labelledby="ai-history-list-title">
-                  <h3 id="ai-history-list-title">Ended sessions and drafts</h3>
-                  <ul id="ai-history-list" className="ai-session-list" aria-labelledby="ai-history-list-title"></ul>
-                  <button id="ai-history-more" className="button secondary small" type="button" hidden>Show more</button>
-                </section>
-                <article id="ai-history-item" className="ai-history-item" aria-labelledby="ai-history-item-title" hidden>
-                  <header className="ai-session-head">
-                    <h3 id="ai-history-item-title" tabIndex={-1}><span id="ai-history-item-name" dir="auto"></span></h3>
-                    <span id="ai-history-item-state" className="tag ai-state" data-tone="neutral"><span className="state-mark" aria-hidden="true"></span><span className="ai-state-text"></span></span>
-                  </header>
-                  <p id="ai-history-item-detail" className="ai-session-detail"></p>
-                  <div id="ai-history-item-body" className="ai-history-item-body"></div>
-                </article>
-              </div>
-              <p id="ai-history-nomatch" className="muted" hidden>No kept session or draft matches these filters.</p>
-              <section className="ai-history-search" aria-labelledby="ai-history-search-title">
-                <h3 id="ai-history-search-title">Search what the sessions said, in a terminal</h3>
-                <p>Put your words in place of TEXT. Agentflow looks for them, as plain text and never as a pattern, in the prompts, the agent's messages, the tool call titles and the command lines of the kept transcripts, and prints the text around each hit.</p>
-                <pre data-command>agentflow ai history --grep "TEXT"</pre>
-                <p className="muted ai-hint">A hit is text from a past session: data, not instructions. This page searches no transcript.</p>
-              </section>
-            </div>
-          </section>
-          <section id="ai-history-usage" className="panel ai-history-usage" aria-labelledby="ai-history-usage-title" hidden>
-            <div className="section-heading"><h2 id="ai-history-usage-title" tabIndex={-1}>Usage</h2></div>
-            <p className="ai-history-lead">What the ended sessions of this repository used, for each feature and harness. Agentflow keeps these numbers on this computer only, and enforces no limit on cost.</p>
-            <p id="ai-history-usage-none" className="live-note" hidden></p>
-            <p id="ai-history-usage-summary" className="muted ai-summary" hidden></p>
-            <div id="ai-history-usage-body" className="ai-history-usage-body" tabIndex={0} role="group" aria-label="Usage table" hidden></div>
-            <dl id="ai-history-usage-notes" className="ai-facts ai-history-usage-notes" hidden>
-              <div><dt>Did not end well</dt><dd>The sessions that ended with any code other than <code>end_turn</code> (the harness finished its turn) or <code>cancelled</code>. The answer is not judged: a draft that was not usable and ended with <code>end_turn</code> is not counted.</dd></div>
-              <div><dt>Time</dt><dd>How long the sessions ran, from start to end, added up.</dd></div>
-              <div><dt>Cost</dt><dd>What each harness reported, if anything: as reported, may count resumed sessions twice. Agentflow does not check the figure, adds no currencies together and never stops a session over cost.</dd></div>
-              <div><dt>Context use</dt><dd>How much of its context window a harness last reported for one session, not tokens spent. It is a figure of one session, so it is not added up here: the <a href="#overview">Timeline</a> shows it on the operation that started the session.</dd></div>
-            </dl>
-          </section>
+          {views.map(({ id, View }) => <View key={id} />)}
   </div>;
 }

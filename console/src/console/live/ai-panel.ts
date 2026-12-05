@@ -4,7 +4,6 @@ import "./ai-delegate";
 import "./ai-draft";
 import "./ai-report";
 import "./ai-compare";
-import "./ai-history";
 import { text, list, record, count, time, pick, words, plural, number, unsafe, unsafeAll, unsafeInBlock, unsafeBlock, shown, block, whole, wholeBlock, exact, bytes, parts, markName, codeName, marksIn, foreign, quoted, program } from "../text/untrusted";
 import { sessionForm, askForm, fingerprintForm, plainCode, currencyForm, sessionStates, itemKinds, askKinds, toolKinds, toolStates, planStates, optionKinds, armAfter, retryCancelAfter, maxDiffRows, confirmWithin, maxSessions, maxItems, maxTools, maxTerminals, maxAsks, maxPaths, maxFiles, maxPreview, usageState, countersState, askState, sessionState, aiState, endings, stateView, cancellable, ownTool, toolSays, askHeading, askEffect, reasonText, optionNames, blockedText, toolNames, toolStatus, planStatus, raisedNote, itemLabels, sameDay, clock, remaining, lineDiff } from "../screens/ai/model";
 // Line-for-line port of the classic AI sessions controller; see docs/design/ui/ai-panel.md.
@@ -1210,6 +1209,7 @@ import { sessionForm, askForm, fingerprintForm, plainCode, currencyForm, session
       find("ai-latest").hidden = true;
       box.focus({preventScroll: true});
     });
+
     for (const node of options.root.querySelectorAll("#page-ai pre[data-command]")) node.replaceWith(command(node.textContent, "Command"));
 
     // The helpers the other views of this page draw with, so all of them treat untrusted text the same way.
@@ -1228,10 +1228,8 @@ import { sessionForm, askForm, fingerprintForm, plainCode, currencyForm, session
     const reports = scope.AgentflowAIReport.createReport({...options, kit, drafts});
     const delegations = scope.AgentflowAIDelegate.createDelegate({...options, kit});
     const compares = scope.AgentflowAICompare.createCompare({...options, kit});
-    const history = scope.AgentflowAIHistory.createHistory({...options, kit, drafts});
-    const usage = scope.AgentflowAIHistory.createUsage({...options, kit});
     return {
-      show, status, tick, select, drafts, reports, delegations, compares, history, usage,
+      show, status, tick, select, drafts, reports, delegations, compares, showSession: kit.showSession,
       stop() { drafts.stop(); delegations.stop(); clearInterval(ticker); clearTimeout(armTimer); if (watching) cancelAnimationFrame(watching); window.removeEventListener("resize", onResize); },
       get state() { return current; },
       get selected() { return selected; }

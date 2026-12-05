@@ -142,6 +142,17 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/molecules/ai/parts.tsx",
+   "names": [
+    "StateTag",
+    "Marked",
+    "TextBox",
+    "Command",
+    "Offer",
+    "Term"
+   ]
+  },
+  {
    "file": "src/console/molecules/settings/TableControl.tsx",
    "names": [
     "MapControl",
@@ -486,6 +497,18 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "names": [
     "MOD",
     "TopBar"
+   ]
+  },
+  {
+   "file": "src/console/organisms/ai/HistoryView.tsx",
+   "names": [
+    "HistoryView"
+   ]
+  },
+  {
+   "file": "src/console/organisms/ai/UsageView.tsx",
+   "names": [
+    "UsageView"
    ]
   },
   {
