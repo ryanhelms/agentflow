@@ -73,7 +73,7 @@ export function ConsolePage() {
         return;
       }
       if (typing || mod || e.altKey || s.dialog || s.palette) return;
-      const view = (i: number) => () => con.go({ view: VIEWS[i].id });
+      const view = (i: number) => () => { if (VIEWS[i]) con.go({ view: VIEWS[i].id }); };
       const map: Record<string, () => void> = {
         '1': view(0), '2': view(1), '3': view(2), '4': view(3), '5': view(4), '6': view(5),
         f: () => { if (s.view === 'flow' && sdk.has('diagram')) sdk.use<DiagramApi>('diagram').fit(); },

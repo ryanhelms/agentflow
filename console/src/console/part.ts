@@ -22,14 +22,21 @@ import { responderSeam } from '../sdk/assistant';
 import { BUILT_IN_PANELS } from './organisms/panels';
 
 export type View = 'flow' | 'pipeline' | 'files' | 'plugins' | 'sdk' | 'components';
-export const VIEWS: Array<{ id: View; name: string; icon: 'flow' | 'pipeline' | 'files' | 'plugin' | 'seam' | 'layers' }> = [
+type ViewItem = { id: View; name: string; icon: 'flow' | 'pipeline' | 'files' | 'plugin' | 'seam' | 'layers'; example?: boolean };
+/**
+ * Example pages are hidden until they show real data: the SDK page and the Components page are
+ * in the demo build only (`vite build --mode demo`), not in the console `agentflow ui` serves.
+ */
+export const EXAMPLES = import.meta.env.MODE === 'demo';
+const ALL_VIEWS: ViewItem[] = [
   { id: 'flow', name: 'Flow', icon: 'flow' },
   { id: 'pipeline', name: 'Pipeline', icon: 'pipeline' },
   { id: 'files', name: 'Files', icon: 'files' },
   { id: 'plugins', name: 'Plugins', icon: 'plugin' },
-  { id: 'sdk', name: 'SDK', icon: 'seam' },
-  { id: 'components', name: 'Components', icon: 'layers' },
+  { id: 'sdk', name: 'SDK', icon: 'seam', example: true },
+  { id: 'components', name: 'Components', icon: 'layers', example: true },
 ];
+export const VIEWS: ViewItem[] = ALL_VIEWS.filter((v) => EXAMPLES || !v.example);
 export type Mode = 'desk' | 'tablet' | 'phone';
 export type Side = 'right' | 'bottom';
 

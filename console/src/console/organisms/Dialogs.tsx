@@ -354,7 +354,7 @@ function Palette() {
     m.allFields().forEach((f) => it.push({ g: 'Settings', label: (f.ownName ? f.ownName + ': ' : '') + f.label, d: dot(f.p), kw: f.p + ' ' + (f.desc || ''), run: () => con.jump({ path: f.p }) }));
     if (!cs.ro) Object.keys(STRATS).forEach((k) => it.push({ g: 'Strategies', label: 'Use ' + STRATS[k].name, d: 'agentflow release strategy ' + k, run: () => { cfg.setStrategy({ key: k }); con.go({ view: 'flow' }); } }));
     con.layouts().forEach((l) => it.push({ g: 'Layouts', label: 'Layout: ' + l.name, d: l.scope, run: () => con.applyLayout({ name: l.name }) }));
-    sdk.catalog.commands().filter((c) => c.cli).forEach((c) => it.push({ g: 'SDK commands', label: c.title, d: c.cli, kw: c.name + ' ' + c.owner, run: () => { con.put({ sdkTab: 'contracts' }); con.go({ view: 'sdk' }); } }));
+    if (VIEWS.some((v) => v.id === 'sdk')) sdk.catalog.commands().filter((c) => c.cli).forEach((c) => it.push({ g: 'SDK commands', label: c.title, d: c.cli, kw: c.name + ' ' + c.owner, run: () => { con.put({ sdkTab: 'contracts' }); con.go({ view: 'sdk' }); } }));
     FILES.forEach((f) => it.push({ g: 'Files', label: f.path, d: f.desc, run: () => { con.put({ file: f.id }); con.go({ view: 'files' }); } }));
     return it;
   }, [cs.ro]); // eslint-disable-line react-hooks/exhaustive-deps

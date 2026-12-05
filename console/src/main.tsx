@@ -25,9 +25,11 @@ import { LISTING, PREINSTALLED } from './plugins';
 // The demo build runs on a simulated daemon. The embedded build talks to the real one.
 const DEMO = import.meta.env.MODE === 'demo';
 
+// Example plugins and the plugin creator are hidden until they are real: the demo build has them,
+// the embedded build starts with no plugin, so none of their panels reaches the bottom dock.
 const sdk = createSdk([
   uiPart, configPart, diagramPart, storePart, streamPart, consolePart, DEMO ? daemonPart : hostPart, assistantPart,
-  makePluginsPart(LISTING, PREINSTALLED), creatorPart, gatewayPart,
+  makePluginsPart(DEMO ? LISTING : [], DEMO ? PREINSTALLED : []), ...(DEMO ? [creatorPart] : []), gatewayPart,
 ]).start();
 (window as unknown as { __sdk: typeof sdk }).__sdk = sdk;
 
@@ -37,7 +39,7 @@ if (sdk.has('daemon')) {
   sdk.use<DaemonApi>('daemon').run();
 }
 // plugins start off; the two that were on last time are turned on again
-for (const id of ['agentflow-developer', 'linear-tasks']) sdk.use<PluginsApi>('plugins').enable({ id });
+if (DEMO) for (const id of ['agentflow-developer', 'linear-tasks']) sdk.use<PluginsApi>('plugins').enable({ id });
 // that is the saved state, not news: no notices for it
 sdk.use<UiApi>('ui').store.set((s) => ({ ...s, toasts: [] }));
 if (!DEMO) sdk.use<UiApi>('ui').toast({ text: 'This is the new console. Live events are real. The settings are examples for now, and nothing here changes your repository. Use the link in the top bar for the current console.', ms: 12000 });

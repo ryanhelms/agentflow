@@ -65,6 +65,33 @@
       await until(() => text("#ticker").includes("commit.created") && text("#ticker").includes("feat: add lane layout"), () => "the commit event was not drawn: " + text("#ticker"));
       const seen = window.__sdk.use("stream").store.get().events.find(e => e.type === "commit.created");
       check(seen && seen.source === "daemon" && seen.payload.step === "commit" && seen.worktree === "first", "the commit event was not translated to the bus");
+      // Example pages are hidden until they are real: no SDK or Components page in the rail, by
+      // address, by command or in the palette, and no example plugin panel in the bottom dock.
+      const con = window.__sdk.use("console");
+      const rail = [...document.querySelectorAll("#rail button[data-view]")].map(button => button.dataset.view).join(",");
+      check(rail === "flow,pipeline,files,plugins", "the rail lists pages that are examples: " + rail);
+      for (const view of ["sdk", "components"]) {
+        let opened = false;
+        try { opened = con.go({view}) !== false; } catch { /* refused */ }
+        check(!opened && con.store.get().view !== view, "the example page " + view + " opened by command");
+      }
+      con.palette({open: true});
+      await until(() => document.querySelector(".pal input"), () => "the command palette did not open");
+      const options = () => [...document.querySelectorAll('.pal [role="option"] span:first-child')].map(span => span.textContent);
+      const groups = () => [...document.querySelectorAll(".pal .gh")].map(head => head.textContent);
+      check(options().includes("Flow") && options().includes("Plugins"), "the palette does not list the pages: " + options().join(", "));
+      check(!options().includes("SDK") && !options().includes("Components"), "the palette lists an example page");
+      const search = document.querySelector(".pal input");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(search, "sdk");
+      search.dispatchEvent(new Event("input", {bubbles: true}));
+      await until(() => !options().includes("Flow"), () => "the palette did not search");
+      check(!options().includes("SDK") && !groups().includes("SDK commands") && !groups().includes("Views"), "a search for sdk found an example page: " + groups().join(", "));
+      con.palette({open: false});
+      await until(() => !document.querySelector(".pal"), () => "the command palette did not close");
+      const panels = con.panels();
+      check(panels.length > 0 && panels.every(panel => !panel.from && !["cost", "learning", "calendar"].includes(panel.id)), "the bottom dock has an example plugin panel: " + panels.map(panel => panel.id).join(", "));
+      check(!window.__sdk.has("creator") && window.__sdk.use("plugins").installedList().length === 0 && window.__sdk.use("plugins").marketList().length === 0, "an example plugin or the plugin creator is in the real console");
+      check(![...document.querySelectorAll('[role="tab"]')].some(tab => /CI cost|Learning|Release calendar/.test(tab.textContent)), "an example plugin panel has a tab");
       // The settings are examples: an edit stays a draft, and Save says it is not connected.
       document.querySelector('.node[data-id="commit"]').click();
       await until(() => document.querySelector('#rbody button[aria-label="Increase Subject length"]'), () => "the inspector did not open");
