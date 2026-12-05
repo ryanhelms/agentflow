@@ -69,16 +69,15 @@ The ACP platform program is running. Its goal, plan and ledger are in
 >
 > **Rules for every agent:** Follow `AGENTS.md`. Use the GoF and EIP patterns named in the ADR. Every MCP tool has a CLI command. Every UI update arrives over the SSE event stream. Every config option has a structured control. Never merge into or push to `main`, and never run `agentflow promote`. Tests never call real external services or harnesses.
 >
-> **Only the coordinator** merges, tags, releases and publishes. No other agent changes the repository's visibility or settings.
+> Agents do not change the repository's visibility or settings.
 >
 > **Stop and wait for the owner when:** a compatibility contract would break or a change needs `!`; a dependency other than `fsnotify` is needed; a security finding can't be fixed; a plan decision turns out wrong; a step needs secrets, credentials or another repository; a choice would change what agents may do, what leaves the owner's machine, or what gets deleted; or the publishing scan finds a secret or private data the owner has not accepted.
 
 While the program is active:
 
 - PRs for program lanes target `develop`, not `main`.
-- Only the coordinator merges into `develop`.
-- At a passing phase gate the coordinator tags the `develop` commit `develop-pN`. CI
-  (`.github/workflows/auto-promote.yml`) then checks it and merges it into `main` and
+- A `develop-pN` tag triggers CI (`.github/workflows/auto-promote.yml`), which checks
+  the tagged commit and merges it into `main` and
   releases. The owner runs `agentflow promote` only for breaking changes and for
   anything the workflow refuses.
 - Agents never merge into or push to `main` and never run `agentflow promote`. CI does
