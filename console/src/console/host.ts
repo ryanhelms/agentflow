@@ -15,6 +15,7 @@ import type { DaemonApi, DaemonState } from './daemon';
 import { connect as connectEvents, type EventsClient } from './events/stream';
 // The stream's worker, built as its own same-origin file (assets/event-worker.js).
 import workerUrl from './events/worker?worker&url';
+import { consoleTabs, settingsNavigationBlock } from './live/tabs';
 
 /** The daemon's `bus.Event`, as the stream delivers it. */
 interface WireEvent {
@@ -150,6 +151,9 @@ type Failure = Error & { status?: number; body?: Record<string, unknown> };
 
 function setup(ctx: PartContext) {
   const { port } = ctx;
+  // A browser fixture can exercise the same controller and stream client in isolation.
+  const fixture = (window as Window & { __agentflowTabsFixture?: (tabs: typeof consoleTabs, connect: typeof connectEvents) => void }).__agentflowTabsFixture;
+  fixture?.(consoleTabs, connectEvents);
   // The console of this worktree is one folder up: /w/<worktree>/ serves the current console and /w/<worktree>/next/ this one.
   const base = new URL('../', location.href);
   const worktree = /^\/w\/([a-z0-9][a-z0-9-]{0,62})\/$/.exec(base.pathname)?.[1] || '*';
@@ -195,6 +199,7 @@ function setup(ctx: PartContext) {
   const rememberGrant = () => { try { return localStorage.getItem(rememberKey) || ''; } catch { return memoryGrant; } };
 
   function setCommander(value: unknown) {
+    const previous = commander;
     commander = typeof value === 'string' ? value : '';
     try {
       if (commander) sessionStorage.setItem(commanderKey, commander);
@@ -203,6 +208,7 @@ function setup(ctx: PartContext) {
     // worker requests belong to the capability they were read with
     epoch++;
     store.patch({ commander: !!commander, requests: [], ...(commander ? { commanderNote: '' } : {}) });
+    if (commander !== previous) tabs.refresh();
   }
 
   /** Read the worker requests. Only a tab that Agent Commander opened asks; the daemon reads the capability from the header. */
@@ -311,6 +317,34 @@ function setup(ctx: PartContext) {
     return data as T;
   }
 
+  // Tab navigation is delivered by the worktree's tabs projection.
+  const tabs = consoleTabs({
+    credential: () => session, commander: () => commander, unauthorized: renew, request,
+    send: (path, options) => fetch(new URL(path, base), options),
+    navigate(event) {
+      const screen = typeof event.screen === 'string' ? event.screen : '';
+      const page = Object.hasOwn(SCREENS, screen) ? SCREENS[screen] : '';
+      const roles = ['code_hosting', 'task_management', 'knowledge_base', 'devops.checks', 'devops.deployments', 'devops.releases', 'secops', 'notifications'];
+      if (!page || (event.role && (screen !== 'providers' || typeof event.role !== 'string' || !roles.includes(event.role)))) return null;
+      let next: URL | undefined;
+      if (event.target) {
+        if (typeof event.target !== 'string') return null;
+        try { next = new URL(event.target); } catch { return null; }
+        if (next.origin !== location.origin || next.username || next.password || next.search || !/^\/w\/[a-z0-9][a-z0-9-]{0,62}\/$/.test(next.pathname)) return null;
+      }
+      window.focus();
+      epoch++;
+      store.patch({ requests: [], ...(store.get().requests.length ? { commanderNote: 'Worker requests were cleared when this tab was asked to navigate. Use Resync to load them again.' } : {}) });
+      if (!next && location.hash === `#${page}`) return { handled: true };
+      const blocked = settingsNavigationBlock(Boolean(next));
+      if (blocked) return { blocked };
+      return { handled: true, perform() {
+        if (next) location.assign(next.href);
+        else { location.hash = page; window.dispatchEvent(new HashChangeEvent('hashchange')); }
+      } };
+    },
+  });
+
   const own = (name: string) => (e: StateEntry) => e.projection === name && (worktree === '*' || e.worktree === worktree);
   const ownTabs = (e: StateEntry) => e.projection === 'tabs' && e.worktree === worktree;
   // A stream serves one repository, so a state without a worktree is this one's.
@@ -341,6 +375,7 @@ function setup(ctx: PartContext) {
     client = connectEvents({
       endpoint: new URL('api/events', base).href,
       worker: workerUrl,
+      tab: () => tabs.id,
       credential: () => session,
       topics: () => [`*/${worktree}/git.**`, `*/${worktree}/config.**`, '*/*/gh.**', '*/*/commit.created', '*/*/hook.ran', '*/*/git.head.changed', '*/*/git.worktrees.changed', '*/*/approval.**', '*/*/op.**', '*/*/ui.**',
         // A plugin's note on an operation is not an op.* event.
@@ -355,6 +390,7 @@ function setup(ctx: PartContext) {
         for (const [name, find] of FINDERS) live[name] = states.find(find)?.state ?? null;
         store.patch({ ready: true, live });
         crumb(live.overview);
+        tabs.receive(live.tabs);
       },
       onDelta({ states, event: e }) {
         let live = store.get().live;
@@ -363,6 +399,8 @@ function setup(ctx: PartContext) {
           if (next) live = { ...live, [name]: next.state };
         }
         if (live !== store.get().live) { store.patch({ live }); crumb(live.overview); }
+        const tabState = states.find(ownTabs);
+        if (tabState) tabs.receive(tabState.state);
         const wire = e as WireEvent | null;
         translate(wire);
         // The configuration changed on disk: load the checkout again.
@@ -377,6 +415,7 @@ function setup(ctx: PartContext) {
 
   /** Leave the console for the reconnect help. The stream stops; what was loaded stays in memory. */
   function showConnection(message: string) {
+    tabs.stop();
     client?.stop();
     store.patch({ phase: 'reconnect', reason: message, signed: !!session, link: session ? 'offline' : 'signed-out', note: session ? message : SIGN_IN });
   }
@@ -393,6 +432,7 @@ function setup(ctx: PartContext) {
         repository: next.repository || '', branch: next.branch || store.get().branch, head: next.head || store.get().head,
       });
       if (store.get().link === 'signed-out' || store.get().link === 'offline') store.patch({ link: 'connecting', note: '' });
+      tabs.start();
       events().start();
       void loadRequests();
     } catch (err) {
@@ -429,22 +469,22 @@ function setup(ctx: PartContext) {
   // A launch link opened in this tab while the console is showing.
   const onHash = () => { if (started && takeLaunch()) void connect(); };
   window.addEventListener('hashchange', onHash);
-  const onHide = () => { client?.stop(); };
+  const onHide = () => { tabs.stop(); client?.stop(); };
   const onShow = (e: PageTransitionEvent) => {
     if (store.get().phase !== 'connected') return;
-    if (e.persisted) void load(); else client?.start();
+    if (e.persisted) { epoch++; store.patch({ requests: [] }); void load(); } else { tabs.start(); client?.start(); }
   };
   window.addEventListener('pagehide', onHide);
   window.addEventListener('pageshow', onShow);
   ctx.onStop(() => {
-    stopped = true; client?.stop(); client = null; clearTimeout(configTimer);
+    stopped = true; tabs.stop(); client?.stop(); client = null; clearTimeout(configTimer);
     window.removeEventListener('hashchange', onHash); window.removeEventListener('pagehide', onHide); window.removeEventListener('pageshow', onShow);
   });
   return {
     store,
     request,
     run() { if (!started && !stopped) { started = true; void connect(); } },
-    halt() { client?.stop(); },
+    halt() { tabs.stop(); client?.stop(); },
     /** "Try again" on the reconnect help: read the checkout with the session this tab has. */
     retry() { return load(); },
     /** Resync: forget what the stream delivered, ask it for a fresh snapshot and read the checkout again. */

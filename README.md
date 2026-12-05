@@ -809,6 +809,8 @@ questions for this worktree. The console uses the agentflow design system. The
 
 The console is moving to React, and the new console is now its home: a plain
 `agentflow ui` opens it. It shows the worktree's repository, branch and live events.
+Agent Commander can navigate an attached tab to a requested screen; screens still
+being migrated show a link to the current console.
 Its settings are examples for now, and it cannot save. The current console keeps every
 screen that has not moved yet: `agentflow ui --screen providers` (or any other named
 screen) and `agentflow_ui_open` still open it, and a link in the new console's top bar
