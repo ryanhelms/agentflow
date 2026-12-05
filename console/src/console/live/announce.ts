@@ -13,8 +13,18 @@ export function announce(message: string): void {
   if (!node) { pending = []; return; }
   // Clearing first makes a repeated message audible again.
   node.textContent = '';
-  requestAnimationFrame(() => {
-    node.textContent = pending.join(' ');
+  // The text follows with the next frame. A page that draws no frame for a while (a hidden
+  // tab, a starved machine) still gets it: a timer delivers it then.
+  let sent = false;
+  const send = (): void => {
+    if (sent) return;
+    sent = true;
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    const text = pending.join(' ');
     pending = [];
-  });
+    const now = document.getElementById('live-announcer');
+    if (now) now.textContent = text;
+  };
+  const frame = requestAnimationFrame(send), timer = setTimeout(send, 250);
 }

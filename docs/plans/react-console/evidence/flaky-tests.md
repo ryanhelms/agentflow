@@ -80,6 +80,21 @@ The view now reads the place only after a change of its own controller, as the o
 did (`organisms/ai/DraftView.tsx`). After the fix: 0 of 30 runs failed. The test is not
 changed.
 
+## An announcement that never arrived (fixed)
+
+`TestNextPanelsBrowser` failed once in a full run with
+`the removal or the closed issue was not announced`. Alone it passed 30 of 30 runs. With
+four copies of the test running at once, 1 of 160 runs failed the same way, and a record
+of the announcer showed the cause: the announcer was empty and never changed in the
+8 seconds the test waited. `announce` (`console/src/console/live/announce.ts`) clears the
+announcer and writes the text with the next animation frame. On a starved machine the
+page drew no frame, so the text never arrived. The original console's `announce`
+(`app.js`) waits for a frame in the same way. The fix is in the code: a timer writes the
+text after 250 ms when no frame came first. The test is not changed.
+
+The failure `the new draft was not announced` below is probably the same cause; it has not
+been seen since, and stays listed until enough runs pass.
+
 ## Seen once, cause not found
 
 `TestNextAIFullDraft` failed 1 of 150 runs after that fix with
