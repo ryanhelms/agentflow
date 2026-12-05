@@ -131,6 +131,14 @@ func TestNextPanelsBrowser(t *testing.T) {
 	nextLiveFixture(t, "testdata/next/panels-test.js", nil)
 }
 
+// Drive the timeline of the React console from a scripted event stream:
+// one operation per row, states and failure codes, steps, links, plugin
+// notes, AI usage, the filters, "Show more", "Show in Approvals" and Copy ID.
+// testdata/next/timeline-test.js holds the checks.
+func TestNextTimelineBrowser(t *testing.T) {
+	nextLiveFixture(t, "testdata/next/timeline-test.js", nil)
+}
+
 // nextLiveFixture serves the React console at /w/first/next/ under the real
 // handler and its policy, with a scripted event stream, and runs the checks
 // file in it. extra adds fixture endpoints.

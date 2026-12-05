@@ -612,3 +612,57 @@
 .agentflow-ui .reply-status:empty { display: none; }
 @media (max-width: 1040px) { .agentflow-ui .activity-columns { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .agentflow-ui .state-mark { animation: none !important; } }
+
+/* The operation timeline (live/timeline.ts keeps the rows). Marks as in the other live panels:
+   filled is done, hollow waits, a square has stopped. */
+.agentflow-ui .timeline-filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2) var(--s-3); }
+.agentflow-ui .timeline-filters label { display: grid; gap: var(--s-1); flex: 0 1 208px; min-width: min(100%, 144px); color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .timeline-filters select { height: var(--ctl-h); padding: 0 var(--s-2); border: var(--keyline) solid var(--ctl-edge); background: var(--ctl-well); color: var(--sh-ink); font: inherit; font-size: var(--fs-sm); box-shadow: var(--ctl-sink); }
+.agentflow-ui .timeline-filters .btn[hidden], .agentflow-ui #timeline-more[hidden], .agentflow-ui #timeline-body[hidden] { display: none; }
+.agentflow-ui .timeline-summary { margin-top: var(--s-2); color: var(--sh-ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.agentflow-ui .timeline-list { margin-top: var(--s-2); }
+.agentflow-ui .timeline-list > li { padding: var(--s-3) 0; }
+.agentflow-ui .timeline-subject { margin-top: 2px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .timeline-row .row-note { color: var(--sh-ink-2); }
+.agentflow-ui .timeline-row .row-note[data-tone=bad] { color: var(--bad); }
+.agentflow-ui .timeline-usage { margin-top: 2px; color: var(--sh-ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.agentflow-ui .timeline-approval { margin-top: var(--s-1); padding: var(--s-1) var(--s-3); border-left: 2px solid var(--warn); background: var(--ctl-well); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .timeline-approval[hidden] { display: none; }
+.agentflow-ui .timeline-row[data-state=approved] .timeline-approval { border-left-color: var(--ok); }
+/* A text button: it moves within the page or copies, so it is not a link. */
+.agentflow-ui .timeline-jump { min-height: 24px; padding: 2px var(--s-1); border: 0; background: none; color: var(--sh-ink); font: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.agentflow-ui .timeline-jump:hover { text-decoration-thickness: 2px; }
+/* Steps read left to right, oldest first, and wrap. A short rule joins one step to the next. */
+.agentflow-ui .timeline-steps { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 0; margin: var(--s-2) 0 0; padding: 0; list-style: none; color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .timeline-steps > li { display: inline-flex; align-items: baseline; gap: var(--s-1); padding: 0; border: 0; }
+.agentflow-ui .timeline-steps > li + li::before { content: ""; align-self: center; width: 14px; margin-inline: var(--s-2); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .timeline-steps .fact { color: var(--sh-ink); font-weight: 500; }
+.agentflow-ui .timeline-steps time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.agentflow-ui .timeline-links { display: flex; flex-wrap: wrap; gap: 2px var(--s-3); margin: var(--s-1) 0 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.agentflow-ui .timeline-links > li { padding: 0; border: 0; }
+.agentflow-ui .timeline-links[hidden], .agentflow-ui .timeline-annotations[hidden] { display: none; }
+.agentflow-ui .timeline-audit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s-1); margin-top: var(--s-1); color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .timeline-audit code { font-family: var(--mono); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui #timeline-more, .agentflow-ui #timeline-empty { margin-top: var(--s-3); }
+.agentflow-ui .panel-hint code { font-family: var(--mono); }
+.agentflow-ui .timeline-panel [data-state=requested] > .state-mark { animation: agentflow-pulse 1.2s var(--ease-in-out) infinite alternate; }
+.agentflow-ui .timeline-steps [data-state=requested] > .state-mark { animation: none; }
+.agentflow-ui .timeline-panel [data-state=awaiting_approval] > .state-mark { color: var(--warn); }
+.agentflow-ui .timeline-panel [data-state=approved] > .state-mark, .agentflow-ui .timeline-panel [data-state=prepared] > .state-mark { color: var(--ok); }
+.agentflow-ui .timeline-panel [data-state=applied] > .state-mark { color: var(--ok); background: currentColor; }
+.agentflow-ui .timeline-panel [data-state=consumed] > .state-mark, .agentflow-ui .timeline-panel [data-state=info] > .state-mark { background: currentColor; }
+.agentflow-ui .timeline-panel [data-state=suggested] > .state-mark, .agentflow-ui .timeline-panel [data-state=cancelled] > .state-mark, .agentflow-ui .timeline-panel [data-state=unknown] > .state-mark { border-radius: 0; }
+.agentflow-ui .timeline-panel [data-state=expired] > .state-mark { color: var(--bad); border-radius: 0; }
+.agentflow-ui .timeline-panel [data-state=warning] > .state-mark { color: var(--warn); border-radius: 0; }
+/* Plugin notes under an operation: the plugin's ID leads each note, and its text is set apart from Agentflow's own. */
+.agentflow-ui .timeline-annotations { display: grid; gap: var(--s-1); margin: var(--s-2) 0 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.agentflow-ui .timeline-annotations > li { padding: var(--s-1) var(--s-3); border: 0; border-left: 2px solid var(--sh-line); background: var(--ctl-well); overflow-wrap: anywhere; }
+.agentflow-ui .timeline-annotations > li[data-level=warning] { border-left-color: var(--warn); }
+.agentflow-ui .timeline-annotation-from { color: var(--sh-ink-2); font-size: var(--fs-xs); font-weight: 600; }
+.agentflow-ui .timeline-annotations time { color: var(--sh-ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 608px) {
+  .agentflow-ui .timeline-filters label { flex: 1 1 100%; }
+  .agentflow-ui .timeline-row .row-head { flex-wrap: wrap; }
+  .agentflow-ui .timeline-steps { flex-direction: column; align-items: start; }
+  .agentflow-ui .timeline-steps > li + li::before { display: none; }
+}

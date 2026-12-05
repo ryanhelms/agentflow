@@ -389,6 +389,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/organisms/Timeline.tsx",
+   "names": [
+    "Timeline"
+   ]
+  },
+  {
    "file": "src/console/organisms/TopBar.tsx",
    "names": [
     "MOD",

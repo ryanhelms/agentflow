@@ -4,6 +4,7 @@ import { LiveFact } from '../molecules';
 import type { AttentionItem, HostApi } from '../host';
 import { EXAMPLES, type ConsoleApi } from '../part';
 import { LivePanels } from './LivePanels';
+import { Timeline } from './Timeline';
 import { announce } from '../live/announce';
 import { approvalExplanation, checkoutAttention, commanderItem, checkoutFacts, clock, OFFLINE_NOTES, OPERATIONS, outbound, overviewState, plural, ROLE_NAMES, STREAM_LABELS } from '../live/overview';
 
@@ -184,7 +185,7 @@ export function OverviewPage() {
     <div className="pg">
       <div className="ph"><h1 id="overview-title" tabIndex={-1}>Overview</h1></div>
       <div className="pb ov" id="page-overview">
-        {loaded ? <><Checkout /><Attention /><LivePanels /><Roles /></> : <p className="ov-empty" role="status">Opening the checkout…</p>}
+        {loaded ? <><Checkout /><Attention /><LivePanels /><Timeline root={() => document.getElementById('page-overview')} /><Roles /></> : <p className="ov-empty" role="status">Opening the checkout…</p>}
       </div>
     </div>
   );

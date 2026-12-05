@@ -58,10 +58,32 @@ const approvals = (n: number) => {
   return step < 2 ? { open: [{ ...push, state: step ? 'approved' : 'pending' }], recent: [used] } : { open: [], recent: [{ ...push, state: 'consumed' }, used] };
 };
 
+const stepOf = (id: string, type: string, state: string, ms: number, code?: string) => ({ event_id: id, seq: 1, type, time: at(ms), state, ...(code ? { code } : {}) });
+/** The "timeline" state: one operation per row. The push waits for the approval of the example above, then is applied. */
+const timeline = (n: number) => {
+  const step = n % 4;
+  const push = {
+    id: 'op_' + '4'.repeat(32), operation: 'push', action: 'push', class: 'remote', client: 'claude-code', worktree: 'main', subject: 'Push feat/482-flow-editor', task: 'ryanhelms/agentflow#482', branch: 'feat/482-flow-editor',
+    state: step === 0 ? 'awaiting_approval' : step === 1 ? 'approved' : 'applied', started: ASKED, updated: at(-1000),
+    ...(step < 2 ? { approval: { state: step ? 'approved' : 'pending', expires_at: DUE } } : {}),
+    steps: [stepOf('p1', 'op.requested', 'requested', -60000), stepOf('p2', 'op.awaiting_approval', 'awaiting_approval', -59000), ...(step > 0 ? [stepOf('p3', 'approval.resolved', 'approved', -20000)] : []), ...(step > 1 ? [stepOf('p4', 'op.applied', 'applied', -5000)] : [])],
+    links: step > 1 ? [{ kind: 'branch', id: 'feat/482-flow-editor', url: 'https://github.com/ryanhelms/agentflow/tree/feat/482-flow-editor' }] : [],
+  };
+  return { operations: [
+    push,
+    { id: 'op-commit', operation: 'commit', action: 'commit', class: 'local', client: 'cli', worktree: 'main', subject: 'feat(482): add lane layout', state: 'applied', started: at(-900000), updated: at(-899000),
+      steps: [stepOf('c1', 'op.requested', 'requested', -900000), stepOf('c2', 'op.applied', 'applied', -899000)],
+      links: [{ kind: 'commit', id: '5e6f7a8b9c0d1e2f3a4b', url: 'https://github.com/ryanhelms/agentflow/commit/5e6f7a8b9c0d1e2f3a4b' }, { kind: 'task', id: 'ryanhelms/agentflow#482', url: 'https://github.com/ryanhelms/agentflow/issues/482' }],
+      annotations: [{ event_id: 'a1', plugin: 'linear-tasks', level: 'info', text: 'Moved the task to In Review.', time: at(-898000) }] },
+    { id: 'op-pr', operation: 'pr.open', action: 'pr_open_draft', class: 'remote', client: 'codex', worktree: 'docs', subject: 'Open the docs pull request', state: 'failed', code: 'operation_changed', started: at(-1800000), updated: at(-1799000),
+      steps: [stepOf('f1', 'op.requested', 'requested', -1800000), stepOf('f2', 'op.failed', 'failed', -1799000, 'operation_changed')] },
+  ] };
+};
+
 /** Worker requests, as `api/activity` would report them to a tab that Agent Commander opened. */
 export const EXAMPLE_REQUESTS = [{ title: 'Worker asks: which base branch?', detail: 'feat/482-flow-editor · asked 2 minutes ago', run_id: 'run-example', request_id: 'req-example' }];
 
 /** The stream states at step `n` of the example. */
 export function exampleStates(n: number): LiveStates {
-  return { overview: OVERVIEW[n % OVERVIEW.length], activity: activity(n), approvals: approvals(n), timeline: null, tabs: null };
+  return { overview: OVERVIEW[n % OVERVIEW.length], activity: activity(n), approvals: approvals(n), timeline: timeline(n), tabs: null };
 }
