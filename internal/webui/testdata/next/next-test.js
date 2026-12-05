@@ -78,13 +78,64 @@
         // The choice is remembered: the next page load is checked for it below.
         localStorage.setItem("agentflow.appearance", other);
         sessionStorage.setItem("fixture.theme", other);
+        // Without a session the reconnect help covers the console: a chat request, the terminal
+        // command for the page the address names, copy buttons that report, and no "Try again".
+        const byID = id => document.getElementById(id);
+        check(byID("connection") && text("#connection-title") === "Reconnect to agentflow" && text("#connection-message") === "Open a local session for this worktree to continue.", "the reconnect help did not open: " + text("#connection-title") + " / " + text("#connection-message"));
+        check(byID("app").inert, "the console can be reached under the reconnect help");
+        check(text("#chat-prompt") === "Open the agentflow repository overview for this repository." && text("#reconnect-command") === "agentflow ui --screen overview", "the reconnect help names the wrong screen: " + text("#reconnect-command"));
+        check(!byID("connection-retry"), "Try again is offered without a session");
+        check(document.title === "Reconnect · agentflow", "the page title does not say Reconnect: " + document.title);
+        byID("copy-command").click();
+        await until(() => ["Command copied.", "Text selected. Use your browser’s Copy command."].includes(text("#connection-feedback")), () => "the copy button did not report: " + text("#connection-feedback"));
+        byID("copy-prompt").click();
+        await until(() => text("#connection-feedback") === "Chat request copied." || getSelection().toString() === text("#chat-prompt"), () => "the chat request was not copied or selected");
+        // A launch link opened in this tab is accepted here: the ticket leaves the address before
+        // it is exchanged, and the screen it names opens.
+        location.hash = "launch=" + encodeURIComponent(await (await fetch("/fixture/ticket", {method: "POST"})).text()) + "&screen=plugins";
+        await until(() => !location.href.includes("launch"), () => "the launch ticket stayed in the address");
+        await until(() => !byID("connection") && !byID("app").inert, () => "the launch link did not open the console: " + text("#connection-message"));
+        check(location.hash === "#plugins" && document.querySelector("#rail button[aria-current=page]")?.dataset.view === "plugins", "the launch did not open the screen it names: " + location.hash);
+        check(sessionStorage.getItem("agentflow.session:/w/first/") && localStorage.getItem("agentflow.browser"), "the launch left no tab session or browser grant");
+        await until(() => text(".crumb .repo") !== "" && text(".crumb .repo") !== "repository" && document.title.endsWith(" · agentflow") && !document.title.startsWith("Reconnect"), () => "the checkout did not load after the launch: " + document.title);
+        // A session that ends is renewed from the browser grant without a word.
+        const before = sessionStorage.getItem("agentflow.session:/w/first/");
+        await fetch("/fixture/expire", {method: "POST"});
+        byID("refresh").click();
+        await until(() => sessionStorage.getItem("agentflow.session:/w/first/") !== before && !byID("refresh").disabled, () => "a valid browser grant did not renew the session");
+        check(!byID("connection"), "a renewed session still showed the reconnect help");
+        // When the grant has ended too, the session expires: back to the reconnect help, which
+        // takes the focus, names this page, and forgets the session and the grant.
+        await fetch("/fixture/expire?remember", {method: "POST"});
+        byID("refresh").click();
+        await until(() => byID("connection") && text("#connection-message") === "Your local console session has ended.", () => "an expired session did not return to the reconnect help");
+        check(byID("app").inert && document.activeElement === byID("connection-title"), "the reconnect help did not take the focus");
+        check(!sessionStorage.getItem("agentflow.session:/w/first/") && !localStorage.getItem("agentflow.browser"), "an expired session or grant was kept");
+        check(text("#reconnect-command") === "agentflow ui --screen plugins" && text("#chat-prompt") === "Open the agentflow plugins page for this repository.", "the reconnect help does not name the page that was open: " + text("#reconnect-command"));
+        check(!byID("connection-retry"), "Try again is offered after the session ended");
+        location.hash = "#overview";
         // A plain `agentflow ui` opens a launch link for the overview.
         const ticket = await (await fetch("/fixture/ticket", {method: "POST"})).text();
         sessionStorage.setItem("fixture.phase", "launched");
         location.href = "/w/first/#launch=" + encodeURIComponent(ticket) + "&screen=overview";
         return;
       }
+      if (phase === "retry") {
+        // The checkout could not be read, but the session is good: the reconnect help says why
+        // and "Try again" reads it again.
+        await until(() => document.getElementById("connection-retry"), () => "a failed load did not offer Try again: " + text("#connection-message"));
+        check(text("#connection-message") === "the fixture checkout is not ready", "the reconnect help does not say why the load failed: " + text("#connection-message"));
+        document.getElementById("connection-retry").click();
+        await until(() => !document.getElementById("connection") && text("#stlive").trim() === "live", () => "Try again did not open the console");
+        check(refused.length === 0 && failed.length === 0, "trouble after Try again" + trouble());
+        // The link back opens the current console, which does not send the tab here again.
+        sessionStorage.setItem("fixture.phase", "back");
+        document.getElementById("classic").click();
+        return;
+      }
       check(phase === "launched", "unexpected phase " + phase);
+      // While the console connects, the opening screen covers it.
+      check(document.getElementById("connection") ? text("#connection-title") === "Opening your console…" : true, "the opening screen has the wrong title: " + text("#connection-title"));
       // The remembered appearance was applied before the first paint of this load.
       const remembered = sessionStorage.getItem("fixture.theme");
       check(themed[0]?.theme === remembered && themed[0].state === "loading" && !themed[0].body && document.documentElement.dataset.theme === remembered, "the remembered appearance was not applied before the first paint: " + JSON.stringify(themed[0]));
@@ -157,11 +208,12 @@
       check(getComputedStyle(document.querySelector(".crumb")).fontFamily.includes("DM Mono") && document.fonts.check('12px "DM Mono"'), "the console's own font did not load");
       check(refused.length === 0, "the console's policy refused: " + refused.join("; "));
       check(failed.length === 0, "page errors: " + failed.join("; "));
-      // The link back opens the current console, which does not send the tab here again.
       const back = document.getElementById("classic");
       check(back?.getAttribute("href") === "../#overview", "the React console has no link to the current console");
-      sessionStorage.setItem("fixture.phase", "back");
-      back.click();
+      // Next: a load that fails with a good session.
+      await fetch("/fixture/expire?down", {method: "POST"});
+      sessionStorage.setItem("fixture.phase", "retry");
+      location.reload();
       return;
     } catch (error) { result = error.message; }
     await report(result);

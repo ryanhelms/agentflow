@@ -270,6 +270,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/organisms/ConnectionScreen.tsx",
+   "names": [
+    "ConnectionScreen"
+   ]
+  },
+  {
    "file": "src/console/organisms/Dialogs.tsx",
    "names": [
     "Dialogs"

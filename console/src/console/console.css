@@ -512,3 +512,17 @@
 .agentflow-ui .crumb a.pv { color: var(--warn); border-color: var(--warn); text-decoration: none; }
 .agentflow-ui .crumb a.pv:hover, .agentflow-ui .crumb a.pv:focus-visible { text-decoration: underline; }
 .agentflow-ui .status #stlive.wrn { color: var(--warn); }
+
+/* the opening screen and the reconnect help: they cover the console until it has a session */
+.agentflow-ui .conn { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; gap: var(--s-6); padding: var(--s-6) var(--s-4); overflow: auto; background: var(--sh-canvas); color: var(--sh-ink); }
+.agentflow-ui .conn-brand { display: flex; align-items: center; }
+.agentflow-ui .conn-card { display: flex; flex-direction: column; gap: var(--s-3); width: 100%; max-width: 68ch; margin: 0 auto; padding: var(--s-6); border: var(--keyline) solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .conn-card h1 { font-size: var(--fs-xl); font-weight: 600; }
+.agentflow-ui .conn-card h1:focus { outline: none; }
+.agentflow-ui .conn-card h2 { font-size: var(--fs-md); font-weight: 600; }
+.agentflow-ui .conn-card p { color: var(--sh-ink-2); }
+.agentflow-ui .conn-card #connection-options, .agentflow-ui .conn-card section { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); }
+.agentflow-ui .conn-card #connection-options { gap: var(--s-4); }
+.agentflow-ui .conn-card section { width: 100%; padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .conn-example { display: block; width: 100%; padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--ctl-edge); background: var(--ctl-well); color: var(--sh-ink); font-family: var(--mono); font-size: var(--fs-sm); overflow-wrap: anywhere; user-select: all; }
+.agentflow-ui .conn-card .btn { white-space: nowrap; }

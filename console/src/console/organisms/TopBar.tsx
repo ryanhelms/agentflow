@@ -6,6 +6,7 @@ import { Button } from '@agentflow/design-components/atoms';
 import { Brand, Count, LiveDot } from '../atoms';
 import type { ConsoleApi } from '../part';
 import type { DaemonApi } from '../daemon';
+import type { HostApi, HostState } from '../host';
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export const MOD = MAC ? '⌘' : 'Ctrl ';
@@ -15,7 +16,8 @@ const LOOKS: Record<Appearance, string> = { system: 'System', light: 'Light', da
 /** Brand, repository and branch, search, live stream, undo, redo and save. */
 export function TopBar() {
   const cfg = usePart<ConfigApi>('config'), con = usePart<ConsoleApi>('console'), stream = usePart<StreamApi>('stream');
-  const host = useStore(usePart<DaemonApi>('daemon').store);
+  const daemon = usePart<DaemonApi>('daemon');
+  const host = useStore(daemon.store);
   const st = useStore(cfg.store);
   const ro = useStore(con.store, (s) => s.ro);
   const on = useStore(stream.store, (s) => s.on), last = useStore(stream.store, (s) => s.last?.id);
@@ -42,6 +44,9 @@ export function TopBar() {
         <button className="ib" id="live" type="button" aria-label="Event stream" data-tip={on ? 'Event stream: connected. Click to pause' : 'Event stream: paused. Click to resume'} onClick={() => stream.toggle()}>
           <LiveDot on={on} beat={last} />
         </button>
+        {host.real ? (
+          <Button id="refresh" size="sm" disabled={(host as HostState).loading} data-tip="Reload this checkout and restart live updates" onClick={() => void (daemon as unknown as HostApi).resync()}>Resync</Button>
+        ) : null}
         <MenuButton small right items={looks} glyph="theme" tip="Appearance" label={'Appearance: ' + LOOKS[look]} className="look" id="appearance">{LOOKS[look]}</MenuButton>
         <IconButton id="undo" icon="undo" label="Undo" tip={u ? 'Undo: ' + u.label : 'Nothing to undo'} hotkey={MOD + 'Z'} disabled={!u || ro} onClick={() => cfg.undo()} />
         <IconButton id="redo" icon="redo" label="Redo" tip={r ? 'Redo: ' + r.label : 'Nothing to redo'} hotkey={'⇧' + MOD + 'Z'} disabled={!r || ro} onClick={() => cfg.redo()} />

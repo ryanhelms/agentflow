@@ -8,6 +8,7 @@ import { ConsoleTemplate } from '../templates';
 import { BottomDock, RightDock } from '../organisms/Dock';
 import { ClassicPage } from '../organisms/ClassicPage';
 import { ComponentsPage } from '../organisms/ComponentsPage';
+import { ConnectionScreen } from '../organisms/ConnectionScreen';
 import { Dialogs } from '../organisms/Dialogs';
 import { FilesPage } from '../organisms/FilesPage';
 import { FlowCanvas } from '../organisms/FlowCanvas';
@@ -18,7 +19,7 @@ import { Rail } from '../organisms/Rail';
 import { SdkPage } from '../organisms/SdkPage';
 import { StatusBar } from '../organisms/StatusBar';
 import { TopBar } from '../organisms/TopBar';
-import { VIEWS, type ConsoleApi, type Mode, type ViewItem } from '../part';
+import { EXAMPLES, VIEWS, type ConsoleApi, type Mode, type ViewItem } from '../part';
 
 const modeOf = (w: number): Mode => (w <= 720 ? 'phone' : w <= 1100 ? 'tablet' : 'desk');
 const typingIn = (t: EventTarget | null) => {
@@ -123,6 +124,7 @@ export function ConsolePage() {
         exit={cs.focus ? <div className="exitfocus"><Button size="sm" onClick={() => con.focus({ on: false })}><Glyph name="shrink" size={12} />Leave focus mode</Button></div> : null}
         overlays={<Dialogs />}
       />
+      {EXAMPLES ? null : <ConnectionScreen />}
       <Toasts />
       <TipLayer />
     </>

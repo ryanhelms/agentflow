@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -49,6 +50,37 @@ func TestNextConsoleBrowser(t *testing.T) {
 		mux.HandleFunc("GET /fixture/checks.js", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/javascript")
 			_, _ = w.Write(checks)
+		})
+		// The session can be made to end: the next read of the checkout is
+		// refused once (401), with ?remember the grant is refused too, and
+		// with ?down the read fails once without ending the session (503).
+		var expire, denyResume, down atomic.Bool
+		worktree.HandleFunc("POST /api/resume", func(w http.ResponseWriter, r *http.Request) {
+			if denyResume.Swap(false) {
+				problem(w, http.StatusUnauthorized, "expired fixture grant")
+				return
+			}
+			handler.ServeHTTP(w, r)
+		})
+		worktree.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
+			if down.Swap(false) {
+				problem(w, http.StatusServiceUnavailable, "the fixture checkout is not ready")
+				return
+			}
+			if expire.Swap(false) {
+				problem(w, http.StatusUnauthorized, "expired fixture")
+				return
+			}
+			handler.ServeHTTP(w, r)
+		})
+		mux.HandleFunc("POST /fixture/expire", func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Has("down") {
+				down.Store(true)
+			} else {
+				expire.Store(true)
+				denyResume.Store(r.URL.Query().Has("remember"))
+			}
+			w.WriteHeader(http.StatusNoContent)
 		})
 		// The one-time ticket of a launch link.
 		mux.HandleFunc("POST /fixture/ticket", func(w http.ResponseWriter, _ *http.Request) {
