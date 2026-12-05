@@ -26,6 +26,8 @@
     return;
   }
   const post = (path, body) => fetch("/fixture/stream/" + path,{method:"POST",body});
+  // A picture for the checklist, taken only when AGENTFLOW_TEST_SCREENSHOTS names a folder: dark, 1440 wide, one region.
+  const picture = (name, clip) => fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
   const sent = async () => (await fetch("/fixture/ai/requests")).json();
   const repo = "3f2a9c1b7d4e5f60";
   const at = ms => new Date(Date.now() + ms).toISOString();
@@ -160,6 +162,7 @@
     const line = aiPage.drafts.read.draft(draft(2,"eod",{candidates:[notes]})).result.candidates[0].command;
     check(name() === "End-of-day notes" && [...body.querySelectorAll(".ai-report-name")].map(node => node.textContent).join("|") === "Note for PROJ-1|Note for PROJ-2" && body.querySelectorAll(".ai-report-note").length === 2 && button("Copy text")
       && JSON.stringify(commands(body)) === JSON.stringify([line]) && line.startsWith("agentflow eod post ") && !line.includes(" $(touch p) the 'quota'") && button("Copy command") && body.textContent.includes("Nothing is posted until you run it. This page runs nothing."),"the end-of-day notes are wrong: " + JSON.stringify(commands(body)));
+    await picture("ai-report-notes","#ai-report");
 
     // A CI triage a session received: the findings, where the work went, the allow-rules warning and the session's changed files.
     row(ais(7) + ":2").click();
@@ -173,6 +176,7 @@
       && byID("ai-report-item-detail").textContent.includes("the session that received the work may have changed files") && !byID("ai-report-item-detail").textContent.includes("Nothing has been applied")
       && route.textContent.includes("3 files changed in the worktree so far. The list is the whole session's, not only this turn's.") && route.querySelectorAll(".ai-report-files li").length === 3 && route.querySelector(".ai-report-files").tabIndex === 0
       && route.querySelector(".ai-report-files .ai-mark") && button("Show the session"),"where the work went is wrong: " + route.textContent);
+    await picture("ai-report-triage","#ai-report");
     button("Show the session").click();
     check(aiPage.selected === ais(7) && document.activeElement === byID("ai-session-title"),"Show the session did not open the stream view");
 

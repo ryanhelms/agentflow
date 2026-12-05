@@ -142,6 +142,13 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/molecules/ai/Written.tsx",
+   "names": [
+    "CopyText",
+    "Written"
+   ]
+  },
+  {
    "file": "src/console/molecules/ai/parts.tsx",
    "names": [
     "StateTag",
@@ -503,6 +510,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "file": "src/console/organisms/ai/HistoryView.tsx",
    "names": [
     "HistoryView"
+   ]
+  },
+  {
+   "file": "src/console/organisms/ai/ReportView.tsx",
+   "names": [
+    "ReportView"
    ]
   },
   {

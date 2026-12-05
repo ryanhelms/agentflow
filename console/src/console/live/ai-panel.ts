@@ -1225,11 +1225,10 @@ import { sessionForm, askForm, fingerprintForm, plainCode, currencyForm, session
         find("ai-session").scrollIntoView({block: "nearest"});
       }};
     const drafts = scope.AgentflowAIDraft.createDraft({...options, kit});
-    const reports = scope.AgentflowAIReport.createReport({...options, kit, drafts});
     const delegations = scope.AgentflowAIDelegate.createDelegate({...options, kit});
     const compares = scope.AgentflowAICompare.createCompare({...options, kit});
     return {
-      show, status, tick, select, drafts, reports, delegations, compares, showSession: kit.showSession,
+      show, status, tick, select, drafts, delegations, compares, showSession: kit.showSession,
       stop() { drafts.stop(); delegations.stop(); clearInterval(ticker); clearTimeout(armTimer); if (watching) cancelAnimationFrame(watching); window.removeEventListener("resize", onResize); },
       get state() { return current; },
       get selected() { return selected; }

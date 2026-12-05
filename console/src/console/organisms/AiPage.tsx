@@ -37,10 +37,11 @@ function LiveAiPage() {
     ai.connect({
       showSession: (id) => page.showSession(id),
       showDraft: (key) => { page.drafts.select(key, true); root.current?.querySelector('#ai-draft-item')?.scrollIntoView({ block: 'nearest' }); },
+      windows: () => page.drafts.windows === true,
     });
     // The local browser fixture installs this script; expose the classic readers only to that fixture.
     if (document.querySelector('script[src="/fixture/checks.js"]')) {
-      Object.assign(page, { history: ai.history, usage: ai.usage });
+      Object.assign(page, { history: ai.history, usage: ai.usage, reports: ai.reports });
       Object.assign(window, { aiPage: page, ...aiReaders, AgentflowAIHistory: { span, money, unresumable, reader: () => historyReaders } });
     }
     return () => { page.stop(); ai.connect(null); controller.current = null; };
@@ -48,7 +49,6 @@ function LiveAiPage() {
   useEffect(() => {
     controller.current?.show(hs.live.ai, !!seen.current && !!hs.live.ai);
     controller.current?.drafts.show(hs.live.ai, !!seen.current && !!hs.live.ai);
-    controller.current?.reports.show(hs.live.ai);
     controller.current?.delegations.show(hs.live.ai, !!seen.current && !!hs.live.ai);
     controller.current?.compares.show(hs.live.ai, !!seen.current && !!hs.live.ai);
     ai.show(hs.live.ai);
@@ -76,7 +76,7 @@ function LiveAiPage() {
             <p id="ai-note" className="live-note" hidden></p>
             <p id="ai-wait" className="muted">Waiting for live updates…</p>
           </div>
-          <p className="ai-delegate-jumps"><span className="ai-delegate-jumps-label">Further down this page:</span> <button id="ai-delegate-jump" className="ai-delegate-jump-link" type="button" hidden>Delegated sessions</button> <button id="ai-compare-jump" className="ai-delegate-jump-link" type="button" hidden>Compares</button> <button id="ai-report-jump" className="ai-delegate-jump-link" type="button" hidden>Reports</button>{views.map(({ id, Jump }) => (Jump ? <Fragment key={id}>{' '}<Jump /></Fragment> : null))}</p>
+          <p className="ai-delegate-jumps"><span className="ai-delegate-jumps-label">Further down this page:</span> <button id="ai-delegate-jump" className="ai-delegate-jump-link" type="button" hidden>Delegated sessions</button> <button id="ai-compare-jump" className="ai-delegate-jump-link" type="button" hidden>Compares</button>{views.map(({ id, Jump }) => (Jump ? <Fragment key={id}>{' '}<Jump /></Fragment> : null))}</p>
           <section id="ai-draft" className="panel ai-draft" aria-labelledby="ai-draft-title" hidden>
             <div className="section-heading"><h2 id="ai-draft-title" tabIndex={-1}>Draft with AI</h2></div>
             <p className="ai-draft-lead">A draft is text that a harness writes for one command: a commit message, a pull request, a ticket, a check of the acceptance criteria, review replies, a standup summary, end-of-day notes or a CI failure triage. Before anything is sent, you see the list of what would be sent and where it goes. This page applies nothing: a finished draft comes with the command to copy into a terminal.</p>
@@ -248,27 +248,6 @@ function LiveAiPage() {
               <pre data-command>agentflow ai compare --harness HARNESS --harness HARNESS "PROMPT"</pre>
               <p className="muted ai-hint">The <a href="#harnesses">Harnesses page</a> lists the harnesses that are ready. This page starts no compare.</p>
             </section>
-          </section>
-          <section id="ai-report" className="panel ai-report" aria-labelledby="ai-report-title" hidden>
-            <div className="section-heading"><h2 id="ai-report-title" tabIndex={-1}>Reports</h2></div>
-            <p className="ai-report-lead">The standup summaries, end-of-day notes and CI failure triages drafted in this repository. Here you read and copy a report, copy the command that posts the notes, and see where a CI triage's work went. This page posts nothing and changes no file: a report is requested and cancelled under <button id="ai-report-request" className="ai-delegate-jump-link" type="button">Draft with AI</button>.</p>
-            <p id="ai-report-none" className="live-note" hidden></p>
-            <p id="ai-report-empty" className="muted" hidden>No standup summary, end-of-day notes or CI failure triage has been drafted in this repository yet, or none is kept any longer.</p>
-            <p id="ai-report-summary" className="muted ai-summary" hidden></p>
-            <div id="ai-report-results" className="ai-layout ai-report-results" hidden>
-              <section className="ai-sessions" aria-labelledby="ai-report-list-title">
-                <h3 id="ai-report-list-title">Reports of this repository</h3>
-                <ul id="ai-report-list" className="ai-session-list" aria-labelledby="ai-report-list-title"></ul>
-              </section>
-              <article id="ai-report-item" className="ai-report-item" aria-labelledby="ai-report-item-title" hidden>
-                <header className="ai-session-head">
-                  <h3 id="ai-report-item-title" tabIndex={-1}><span id="ai-report-item-name" dir="auto"></span></h3>
-                  <span id="ai-report-item-state" className="tag ai-state" data-tone="neutral"><span className="state-mark" aria-hidden="true"></span><span className="ai-state-text"></span></span>
-                </header>
-                <p id="ai-report-item-detail" className="ai-session-detail"></p>
-                <div id="ai-report-item-body" className="ai-report-item-body"></div>
-              </article>
-            </div>
           </section>
           {views.map(({ id, View }) => <View key={id} />)}
   </div>;

@@ -8,9 +8,11 @@ import type { ComponentType } from 'react';
 import { definePart, seam, t, usePart, type PartContext } from '../../../sdk/core';
 import { announce } from '../../live/announce';
 import { useObserved } from '../../molecules/useObserved';
-import { HistoryView, type HistoryLinks } from '../../organisms/ai/HistoryView';
+import { HistoryView } from '../../organisms/ai/HistoryView';
+import { ReportView, type ReportLinks } from '../../organisms/ai/ReportView';
 import { UsageView } from '../../organisms/ai/UsageView';
 import { HistoryController, UsageController } from './history';
+import { ReportController } from './report';
 
 /** One view of the AI sessions page. */
 export interface AiView {
@@ -34,6 +36,16 @@ const jumpTo = (title: string, section: string) => () => {
   document.getElementById(section)?.scrollIntoView({ block: 'start' });
 };
 
+function ReportPanel() {
+  const ai = usePart<AiApi>('ai');
+  return <ReportView controller={ai.reports} links={ai.links} />;
+}
+function ReportJump() {
+  const { reports } = usePart<AiApi>('ai');
+  useObserved(reports);
+  const count = reports.state?.items.length ?? 0;
+  return <button id="ai-report-jump" className="ai-delegate-jump-link" type="button" hidden={!reports.state} onClick={jumpTo('ai-report-title', 'ai-report')}>{'Reports' + (count ? ' (' + count + ')' : '')}</button>;
+}
 function HistoryPanel() {
   const ai = usePart<AiApi>('ai');
   return <HistoryView controller={ai.history} links={ai.links} />;
@@ -55,24 +67,29 @@ function UsageJump() {
 
 function setup(ctx: PartContext) {
   const { port } = ctx;
-  const history = new HistoryController({ announce, focus, holds, reveal: (id) => document.getElementById(id)?.scrollIntoView({ block: 'nearest' }) });
+  const reveal = (id: string): void => document.getElementById(id)?.scrollIntoView({ block: 'nearest' });
+  const history = new HistoryController({ announce, focus, holds, reveal });
+  const reports = new ReportController({ focus, holds, reveal });
   const usage = new UsageController();
   // The views that are still drawn by the page itself answer these; the page sets them when it opens.
-  const target: { current: HistoryLinks | null } = { current: null };
-  const links: HistoryLinks = {
+  const target: { current: ReportLinks | null } = { current: null };
+  const links: ReportLinks = {
     showSession: (id) => target.current?.showSession(id),
     showDraft: (key) => target.current?.showDraft(key),
+    windows: () => target.current?.windows() ?? false,
   };
+  port.contribute(aiViewSeam, 'reports', { id: 'reports', order: 700, View: ReportPanel, Jump: ReportJump });
   port.contribute(aiViewSeam, 'history', { id: 'history', order: 800, View: HistoryPanel, Jump: HistoryJump });
   port.contribute(aiViewSeam, 'usage', { id: 'usage', order: 900, View: UsagePanel, Jump: UsageJump });
   return {
-    history, usage, links,
+    history, usage, reports, links,
     /** The views of the page, in order. */
     views: (): AiView[] => port.contributions(aiViewSeam).map((c) => c.item).sort((a, b) => a.order - b.order),
     /** The page says how its own views open a session and a draft. */
-    connect(next: HistoryLinks | null): void { target.current = next; },
+    connect(next: ReportLinks | null): void { target.current = next; },
     /** Show the ai state of the stream. React starts this, so the views draw with its next pass. */
     show(raw: unknown): void {
+      reports.quiet(() => { reports.show(raw); });
       history.quiet(() => { history.show(raw); });
       usage.quiet(() => { usage.show(raw); });
     },
