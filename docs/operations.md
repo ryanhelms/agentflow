@@ -240,11 +240,24 @@ from 1.0.0 (`ryanhelms/agentflow/...@v0` for reusable workflows and actions, and
 
 `v*` tags are protected by the repository ruleset **Protect release tags**: nobody can
 create, move or delete them except repository admins and the release workflow, which
-pushes tags with a write deploy key ("release workflow: tags (ruleset bypass)", private
-key in the `RELEASE_DEPLOY_KEY` secret). GitHub Actions itself can't be a ruleset bypass
-actor. To rotate the key: generate a new ed25519 key pair, replace the deploy key and the
-secret, and delete the old key. Once the agentflow GitHub App exists, it can replace the
-deploy key as the bypass actor.
+pushes tags with a write deploy key ("release workflow: tags (ruleset bypass)"). The
+private key is the `RELEASE_DEPLOY_KEY` secret of the `release-tags` environment, which
+admits runs on `main` only. GitHub Actions itself can't be a ruleset bypass actor. The
+ruleset lets every deploy key through, so keep this the repository's only one.
+
+A repository admin sets this up from their own terminal. The script shows each change and
+asks before it makes it:
+
+```bash
+scripts/release-tag-protection.sh key      # environment, secret and deploy key
+scripts/release-tag-protection.sh ruleset  # the tag ruleset
+scripts/release-tag-protection.sh check    # read-only: what GitHub has now
+```
+
+Run `key` before the first release that uses the key. Run `ruleset` once that release
+workflow is on `main`: a release run by an older workflow can't push its tag past the
+ruleset. To rotate the key, run `key` again, then delete the old deploy key. Once the
+agentflow GitHub App exists, it can replace the deploy key as the bypass actor.
 
 To move the floating tag by hand (repository admins only):
 
