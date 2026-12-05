@@ -1490,7 +1490,7 @@
 .agentflow-ui .live-plugins-page .pg-command pre, .agentflow-ui .live-plugins-page pre#plugins-add-command { flex: 1; min-width: 0; margin: 0; padding: .5rem var(--s-3); border: 1px solid var(--sh-line); background: var(--sh-head); overflow-x: auto; }
 .agentflow-ui .live-plugins-page .pg-command pre code, .agentflow-ui .live-plugins-page pre#plugins-add-command code { padding: 0; background: none; font-size: var(--fs-sm); white-space: pre; }
 .agentflow-ui .live-plugins-page .pg-command pre::before, .agentflow-ui .live-plugins-page pre#plugins-add-command::before { content: "$ "; color: var(--sh-ink-2); font-family: var(--mono); font-size: var(--fs-sm); user-select: none; }
-.agentflow-ui .live-plugins-page .pg-command .button { flex: none; align-self: stretch; min-width: 4.25rem; }
+.agentflow-ui .live-plugins-page .pg-command .button, .agentflow-ui .live-plugins-page .pg-command .btn { flex: none; align-self: stretch; min-width: 4.25rem; }
 
 /* The empty state and the way to add a plugin share one panel. */
 .agentflow-ui .live-plugins-page .pg-add p { max-width: 78ch; }

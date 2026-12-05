@@ -378,15 +378,15 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
-   "file": "src/console/organisms/LiveHarnessesPage.tsx",
+   "file": "src/console/organisms/InstalledPlugins.tsx",
    "names": [
-    "LiveHarnessesPage"
+    "InstalledPlugins"
    ]
   },
   {
-   "file": "src/console/organisms/LivePluginsPage.tsx",
+   "file": "src/console/organisms/LiveHarnessesPage.tsx",
    "names": [
-    "LivePluginsPage"
+    "LiveHarnessesPage"
    ]
   },
   {
@@ -504,6 +504,14 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "names": [
     "PAGE_SIZE",
     "STATE_VIEWS"
+   ]
+  },
+  {
+   "file": "src/console/screens/plugins/model.ts",
+   "names": [
+    "MAX_LETTERS",
+    "STATE_VIEWS",
+    "TIER_VIEWS"
    ]
   },
   {

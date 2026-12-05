@@ -15,7 +15,7 @@ import { FilesPage } from '../organisms/FilesPage';
 import { FlowCanvas } from '../organisms/FlowCanvas';
 import { LiveAnnouncer, OverviewPage } from '../organisms/OverviewPage';
 import { PipelinePage } from '../organisms/PipelinePage';
-import { LivePluginsPage } from '../organisms/LivePluginsPage';
+import { InstalledPlugins } from '../organisms/InstalledPlugins';
 // the demo keeps its example plugin manager and shows the daemon's plugins below it
 import { PluginsPage } from '../organisms/PluginsPage';
 import { LiveHarnessesPage } from '../organisms/LiveHarnessesPage';
@@ -38,7 +38,7 @@ const PAGES: Record<string, () => ReactNode> = {
   // Settings is a live worktree page.
   settings: () => <SettingsPage />,
   harnesses: () => <LiveHarnessesPage />,
-  overview: () => <OverviewPage />, flow: () => <FlowCanvas />, pipeline: () => <PipelinePage />, files: () => <FilesPage />, plugins: () => (EXAMPLES ? <><PluginsPage /><LivePluginsPage /></> : <LivePluginsPage />), sdk: () => <SdkPage />, components: () => <ComponentsPage />,
+  overview: () => <OverviewPage />, flow: () => <FlowCanvas />, pipeline: () => <PipelinePage />, files: () => <FilesPage />, plugins: () => (EXAMPLES ? <><PluginsPage /><InstalledPlugins /></> : <InstalledPlugins />), sdk: () => <SdkPage />, components: () => <ComponentsPage />,
 };
 /** A page that is still in the classic console links there; every other page is its own organism. */
 const pageOf = (v: ViewItem): ReactNode => (v.classic ? <ClassicPage view={v} /> : PAGES[v.id]?.());

@@ -31,6 +31,39 @@ export function useLiveUpdate(version: unknown): LiveUpdate {
   return update;
 }
 
+/**
+ * Follow several values from the stream that one screen draws together. `flash` is true when
+ * one of them replaced an earlier value of its own; a value that arrives for the first time, or
+ * after the stream had none, is shown quietly.
+ */
+export function useJoinedUpdate(parts: readonly unknown[]): LiveUpdate {
+  const last = useRef<{ parts: readonly unknown[]; update: LiveUpdate }>({ parts: [], update: QUIET });
+  const before = last.current.parts;
+  if (before.length !== parts.length || parts.some((part, index) => part !== before[index])) {
+    const flash = parts.some((part, index) => part !== before[index] && part !== null && before[index] !== null && before[index] !== undefined);
+    last.current = { parts, update: { version: parts, flash, drawn: { done: false } } };
+  }
+  const update = last.current.update;
+  useLayoutEffect(() => { update.drawn.done = true; });
+  return update;
+}
+
+/**
+ * Highlight a part of a row that is not one value (a sublist, a summary) when `signature`
+ * changed with an update that replaced earlier values. `when` is asked at that moment.
+ */
+export function useMarked<T extends HTMLElement>(signature: string, when: (node: T) => boolean = () => true) {
+  const update = useContext(Update);
+  const node = useRef<T>(null);
+  const shown = useRef<{ signature: string; version: unknown } | null>(null);
+  useLayoutEffect(() => {
+    const was = shown.current;
+    shown.current = { signature, version: update.version };
+    if (was && was.version !== update.version && update.flash && was.signature !== signature && node.current && when(node.current)) mark(node.current);
+  });
+  return node;
+}
+
 const timers = new WeakMap<Element, ReturnType<typeof setTimeout>>();
 /** Highlight a node for two seconds, restarting the highlight when it is already running. */
 export function mark(node: HTMLElement): void {
@@ -41,54 +74,60 @@ export function mark(node: HTMLElement): void {
   timers.set(node, setTimeout(() => node.classList.remove('live-changed'), 2000));
 }
 
-type FactTag = 'span' | 'p' | 'code' | 'strong' | 'time';
+type FactTag = 'span' | 'p' | 'code' | 'strong' | 'time' | 'dd';
 
 /**
  * One named value of a row. An empty value hides it. `state` selects the mark shape or the tag
  * tone. `shape` adds the state mark before the text. `quiet` values are never highlighted.
  */
-export function Fact({ name, value, state, tone, as = 'span', className = 'fact', shape = false, quiet = false, dateTime }: {
+export function Fact({ name, value, state, tone, as = 'span', className = 'fact', shape = false, quiet = false, dateTime, title, textDir, basis }: {
   name: string; value: string; state?: string;
   /** A second tone, for a note whose colour does not follow its state. */
-  tone?: string; as?: FactTag; className?: string; shape?: boolean; quiet?: boolean; dateTime?: string;
+  tone?: string; as?: FactTag; className?: string; shape?: boolean; quiet?: boolean; dateTime?: string; title?: string;
+  /** The direction of the text itself, for text that is data ("auto"); it needs `shape`. */
+  textDir?: 'auto';
+  /** What the text rests on, when its words also change with the clock: only a change of this is highlighted. */
+  basis?: string;
 }) {
   const update = useContext(Update);
   const node = useRef<HTMLElement>(null);
-  const shown = useRef<{ value: string; version: unknown } | null>(null);
+  const shown = useRef<{ value: string; basis: string | undefined; version: unknown } | null>(null);
   useLayoutEffect(() => {
     const was = shown.current;
-    shown.current = { value, version: update.version };
-    if (was && was.version !== update.version && update.flash && !quiet && was.value !== value && value && node.current) mark(node.current);
+    shown.current = { value, basis, version: update.version };
+    if (was && was.version !== update.version && update.flash && !quiet && was.value !== value && (basis === undefined || was.basis !== basis) && value && node.current) mark(node.current);
   });
-  return createElement(as, { ref: node, 'data-fact': name, className: className || undefined, hidden: !value, 'data-state': state, 'data-tone': tone, dateTime },
-    shape ? <><span className="state-mark" aria-hidden="true" /><span className="fact-text">{value}</span></> : value);
+  return createElement(as, { ref: node, 'data-fact': name, className: className || undefined, hidden: !value, 'data-state': state, 'data-tone': tone, dateTime, title },
+    shape ? <><span className="state-mark" aria-hidden="true" /><span className="fact-text" dir={textDir}>{value}</span></> : value);
 }
 
 /**
  * One row of a live list. A row that arrives with an update that replaced earlier values is
  * highlighted whole, and the values and rows inside it are then not highlighted one by one.
  */
-export function LiveRow({ id, className = 'live-row', state, level, children }: { id: string; className?: string; state?: string; level?: string; children: ReactNode }) {
+export function LiveRow({ id, className = 'live-row', state, level, labelledBy, children }: { id: string; className?: string; state?: string; level?: string; labelledBy?: string; children: ReactNode }) {
   const update = useContext(Update);
   const node = useRef<HTMLLIElement>(null);
   const born = useRef(update.version);
   useLayoutEffect(() => { if (update.flash && !update.drawn.done && node.current) mark(node.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const inner = useRef<LiveUpdate>(update);
   if (inner.current.version !== update.version || inner.current.drawn !== update.drawn) inner.current = born.current === update.version ? { ...update, flash: false } : update;
-  return <li ref={node} className={className || undefined} data-key={id} data-state={state} data-level={level}><Update.Provider value={inner.current}>{children}</Update.Provider></li>;
+  return <li ref={node} className={className || undefined} data-key={id} data-state={state} data-level={level} aria-labelledby={labelledBy}><Update.Provider value={inner.current}>{children}</Update.Provider></li>;
 }
 
 /**
  * A keyed list of live rows. When the list is empty it says so. A row that goes away does not
- * take keyboard focus with it: focus moves to the heading of the section. A row that moves keeps
- * its focus.
+ * take keyboard focus with it: focus moves to the heading of the section, or to the element
+ * `focusTo` names. A row that moves keeps its focus.
  */
-export function LiveList({ as = 'ul', id, className = 'ov-rows live-list', labelledBy, label, hidden, empty, before, children }: {
+export function LiveList({ as = 'ul', id, className = 'ov-rows live-list', labelledBy, label, hidden, empty, before, focusTo, children }: {
   as?: 'ul' | 'ol'; id?: string; className?: string; labelledBy?: string; label?: string; hidden?: boolean;
   /** What an empty list says; without it an empty list is left empty. */
   empty?: string;
   /** A line before the rows that is not a row. */
   before?: ReactNode;
+  /** The ID of the element that takes focus when the focused row goes away. */
+  focusTo?: string;
   children: ReactNode[];
 }) {
   const list = useRef<HTMLElement>(null);
@@ -100,14 +139,14 @@ export function LiveList({ as = 'ul', id, className = 'ov-rows live-list', label
     const was = focused.current, target = list.current;
     if (!was || !target || was === document.activeElement || !(was instanceof HTMLElement)) return;
     if (target.contains(was)) was.focus({ preventScroll: true });
-    else target.closest('section')?.querySelector('h2')?.focus({ preventScroll: true });
+    else (focusTo ? document.getElementById(focusTo) : target.closest('section')?.querySelector('h2'))?.focus({ preventScroll: true });
   });
   return createElement(as, { ref: list, id, className, 'aria-labelledby': labelledBy, 'aria-label': label, hidden },
     before, children.length || empty === undefined ? children : <li className="muted live-empty">{empty}</li>);
 }
 
 /** A terminal command the reader copies: the text and one Copy button. Copying reports success or failure. */
-export function CommandBox({ command, what, onSaid }: { command: string; what: string; onSaid(message: string): void }) {
+export function CommandBox({ command, what, onSaid, id }: { command: string; what: string; onSaid(message: string): void; id?: string }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   useLayoutEffect(() => () => clearTimeout(timer.current), []);
@@ -123,7 +162,7 @@ export function CommandBox({ command, what, onSaid }: { command: string; what: s
     }
   };
   return (
-    <div className="pg-command">
+    <div className="pg-command" id={id}>
       <pre><code>{command}</code></pre>
       <button type="button" className="btn btn-sm" aria-label={'Copy the command: ' + command} onClick={() => void copy()}><span className="pg-copy-label">{copied ? 'Copied' : 'Copy'}</span></button>
     </div>

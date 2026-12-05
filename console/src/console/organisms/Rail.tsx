@@ -3,8 +3,7 @@ import { useHasPart, usePart, useStore } from '../../sdk/core';
 import type { ConfigApi } from '../../sdk/config';
 import { Glyph, type UiApi } from '../../sdk/ui';
 import { VIEWS, type ConsoleApi } from '../part';
-import type { HostApi } from '../host';
-import { pluginsState } from '../live/plugins';
+import { usePluginAttention } from './InstalledPlugins';
 
 /** The pages, then the assistant, theme and help. Icons only on desk and tablet; a tab bar with labels on a phone. */
 export function Rail() {
@@ -12,9 +11,7 @@ export function Rail() {
   const view = useStore(con.store, (s) => s.view);
   const right = useStore(con.store, (s) => s.right), focus = useStore(con.store, (s) => s.focus);
   const conflicts = useStore(cfg.store, (s) => s.conflicts.length);
-  const host = usePart<HostApi>('daemon');
-  const livePlugins = useStore(host.store, state => state.live.plugins);
-  const pluginCount = pluginsState(livePlugins)?.plugins.filter((plugin: { state: string }) => ['degraded', 'backoff', 'failed'].includes(plugin.state)).length || 0;
+  const pluginCount = usePluginAttention();
   const assistant = useHasPart('assistant');
   const chat = right.open && right.tab === 'assistant' && !focus;
   return (

@@ -97,6 +97,9 @@
     check(byID("plugins-summary").textContent === "4 plugins installed · 1 running · 1 turned off · 2 need attention · 3 failed deliveries since the daemon started.","the summary is wrong: " + byID("plugins-summary").textContent);
     check(byID("plugins-nav-count").textContent === "2" && !byID("plugins-nav-count").hidden && byID("plugins-nav-label").textContent === ", 2 plugins need attention","the rail does not count the plugins that need attention");
     check(byID("plugins-add-title").textContent === "Add a plugin" && byID("plugins-add-lead").hidden && byID("plugins-orphans").hidden,"the add panel or the orphan list is wrong");
+    await picture("plugins-cards","#plugins-list");
+    await picture("plugins-rail","#rail");
+    await picture("plugins-card","#plugins-list [data-key=ci-notify]");
 
     // The stream carries the state: the plugins state has no topic of its own, and the page sends no request.
     const topics = new URLSearchParams((await requests())[0].query).getAll("topic");
@@ -128,6 +131,8 @@
     // A failed plugin says why in words, and that this repository turned it off.
     check(shows("release-check","status") === "Failed" && fact("release-check","status").dataset.state === "bad" && shows("release-check","detail").startsWith("Its installed files changed after you installed it") && fact("release-check","detail").dataset.tone === "bad","the failure is not explained: " + shows("release-check","detail"));
     check(shows("release-check","here") === "Turned off in this repository" && fact("release-check","dead").dataset.state === "bad" && fact("release-check","dropped").dataset.state === "warn" && shows("release-check","dropped") === "4","turned off here, or the failure counters, are wrong");
+    await picture("plugins-failed","#plugins-list [data-key=release-check]");
+    await picture("plugins-settings-link","#plugins-list [data-key=friday-freeze] .pg-enable");
 
     // A restarting plugin counts down to its retry time; its dead letters are listed newest first.
     check(shows("timeline-notes","status") === "Restarting" && fact("timeline-notes","status").dataset.state === "warn" && shows("timeline-notes","tier") === "Process","the restarting plugin is wrong");
@@ -146,6 +151,7 @@
     const install = byID("page-plugins").querySelector(".pg-add .pg-command");
     check(install && install.querySelector("code") && install.querySelector("button"), "install command or copy button is missing");
     check(install.querySelector("code").textContent === "agentflow plugin add PATH" && install.querySelector("button").getAttribute("aria-label") === "Copy the command: agentflow plugin add PATH","the install command is missing");
+    await picture("plugins-add","#page-plugins .pg-add");
     install.querySelector("button").click();
     await until(() => copied === "agentflow plugin add PATH" && said() === "Install command copied." && install.querySelector("button").textContent === "Copied","the install command was not copied: " + said());
     const remove = card("ci-notify").querySelector("[data-part=remove]");
@@ -171,6 +177,7 @@
     await post("emit",delta(21,"approval.requested",[entry("approvals",{open:[asked,agent],recent:[]})]));
     const asks = card("timeline-notes").querySelector("[data-part=approvals]");
     await until(() => !asks.hidden,"the plugin's approval did not reach its card");
+    await picture("plugins-approval","#plugins-list [data-key=timeline-notes] [data-part=approvals]");
     check(asks.querySelector("code").textContent === "agentflow plugin approve " + opID && asks.querySelector("strong").textContent === "Notify" && asks.querySelector("time").dateTime && asks.textContent.includes("only after it is approved with the command below") && card("ci-notify").querySelector("[data-part=approvals]").hidden,"the card does not show the approve command: " + asks.textContent);
     // R.4: at 360 pixels the command a person approves wraps. It is read whole and never scrolls out of sight.
     await fetch("/fixture/emulate?width=360&scheme=light&forced=0",{method:"POST"});
@@ -228,6 +235,7 @@
     byID("live-announcer").textContent = "";
     await post("emit",delta(28,"config.layer.changed",[entry("plugins",plugins(base().map(item => ({...item,enabled:false})),{held:heldText}))]));
     await until(() => !byID("plugins-held").hidden,"the held notice did not show");
+    await picture("plugins-held","#plugins-held");
     check(byID("plugins-held-title").textContent.startsWith("Your personal config.yml cannot be read.") && byID("plugins-held-reason").textContent === heldText && !byID("plugins-held").querySelector("b")
       && byID("plugins-held-reason").localName === "pre" && getComputedStyle(byID("plugins-held-reason")).borderTopStyle === "dashed" && byID("plugins-held").getAttribute("aria-labelledby") === "plugins-held-title","the held notice is wrong: " + byID("plugins-held").textContent);
     check(shows("ci-notify","enabled") === "On or off: not known" && shows("friday-freeze","enabled") === "On or off: not known","a card guesses whether its plugin is enabled: " + shows("ci-notify","enabled"));
@@ -284,6 +292,7 @@
     check(document.activeElement === byID("plugins-title"),"focus was dropped with the removed card");
     await until(() => said() === "Plugin Release checker removed.","the removal was not announced: " + said());
     check(!byID("plugins-orphans").hidden && byID("plugins-orphan-list").children.length === 1 && byID("plugins-orphan-list").textContent.includes("release-check"),"a removed plugin's dead letters are lost");
+    await picture("plugins-orphans","#plugins-orphans");
 
     // Plugin text is text. Names, descriptions, deny messages and codes never become markup.
     const hostile = plugin("evil",{name:"<img src=x onerror=alert(1)>",description:"<script>alert(2)</script> <a href=\"javascript:alert(3)\">click</a>",code:"<b>bold</b>",state:"failed",
