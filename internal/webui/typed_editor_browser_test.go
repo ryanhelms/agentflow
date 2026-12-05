@@ -91,10 +91,17 @@ func runBrowserFixtureWithin(t *testing.T, limit time.Duration, path string, con
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { removeProfile(t, profile) })
-	cmd := exec.CommandContext(ctx, chrome, "--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+	flags := []string{"--headless", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
 		"--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-default-apps",
 		"--disable-extensions", "--enable-automation", "--use-mock-keychain", "--remote-debugging-port=0",
-		"--proxy-server=http://127.0.0.1:1", "--proxy-bypass-list=127.0.0.1", "--user-data-dir="+profile, "about:blank")
+		"--proxy-server=http://127.0.0.1:1", "--proxy-bypass-list=127.0.0.1", "--user-data-dir=" + profile}
+	// The React console is desktop only (Ryan's decision of 2026-12-05), so its
+	// tests open a desktop window. The original console's tests keep Chrome's
+	// own window size.
+	if strings.HasPrefix(t.Name(), "TestNext") {
+		flags = append(flags, "--window-size=1440,900")
+	}
+	cmd := exec.CommandContext(ctx, chrome, append(flags, "about:blank")...)
 	// Stop Chrome with SIGTERM, so it shuts down its helper processes, and kill
 	// it only if it has not exited 5 s later. Where SIGTERM cannot be sent
 	// (Windows), WaitDelay kills it at once.
@@ -199,6 +206,14 @@ func openFixtureTab(t *testing.T, ctx context.Context, profile, fixture string) 
 		if err := tab.call("Emulation.setFocusEmulationEnabled", map[string]any{"enabled": true}); err != nil {
 			tab.close()
 			t.Fatalf("focus the fixture tab: %v", err)
+		}
+		// AGENTFLOW_TEST_CPU_SLOWDOWN=4 runs the page as on a CPU four times
+		// slower, to look for checks that depend on timing. Off by default.
+		if rate, _ := strconv.ParseFloat(os.Getenv("AGENTFLOW_TEST_CPU_SLOWDOWN"), 64); rate > 1 {
+			if err := tab.call("Emulation.setCPUThrottlingRate", map[string]any{"rate": rate}); err != nil {
+				tab.close()
+				t.Fatalf("slow the fixture tab down: %v", err)
+			}
 		}
 		if err := tab.call("Page.navigate", map[string]any{"url": fixture}); err != nil {
 			tab.close()

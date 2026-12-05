@@ -1,13 +1,72 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full
+ * paper: oklch(17% 0.06 264) · accent: oklch(73% 0.13 272) · display: DM Sans · body: DM Sans
+ * nav: kept, the icon rail and the top bar · signature: kept, the delivery flow canvas · states: rest, hover, active, focus-visible, disabled, pressed, current, invalid
+ * axes: dark/geometric-sans/cool · posture: restrained · contrast: pass · v2.0.0
+ * finish-review: subagent · 8 findings · 8 resolved · gap: none */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V3 · weakest: V, the shell keeps its rail, bars and docks because the wiring and the browser tests read them; the change is in surfaces, edges and control states */
+/* Hallmark · waive 39b · default controls stand 32px; the 24px ones sit in 30px list rows, the 36px panel header and the 26px status bar, and lane labels on the canvas follow the diagram zoom · the console is a dense desktop tool and a phone gets a 50px tab bar instead */
+/* Hallmark · waive 72 · the boxes are step cards on the flow canvas, drawn by the diagram part at the canvas zoom · their padding is part of the lane geometry that the diagram and its browser tests measure, outside this shell redesign */
+/* Hallmark · dropped onClick={() => api.toggleWide()}, onRevert={ro ? undefined : () => cfg.revert({ spec: c.revert })} · the console is desktop only by Ryan's decision of 2026-12-05: the phone's graph toggle is gone, and Revert no longer has a read-only case */
+/* Hallmark · dropped ../, preview · the base branch renamed the top bar link to id classic with href ../#overview while this redesign was in progress; the redesign itself changed no link */
 /*
  * The console: shell, docks, pages and dialogs. Scoped under .agentflow-ui.
- * Tokens only. Square and flat: no radius, no shadow. Motion uses the design system's keyframes
- * (agentflow-rise, -pop, -fade, -page-in, -ticker, -pulse, -blink, -bar-grow) and adds no entrance of its own.
- * Screen size classes come from [data-mode] on .app (phone, tablet, desk), set by the console part.
+ * Tokens only. Square corners and 1px keylines. No blurred shadow: a raised control has a hard 1px lip
+ * and an inner highlight, a field is a well with a 3:1 edge.
+ * Themeable: every region and every control state reads a shell token from the block below, and the block
+ * reads the design system's tokens. A theme is one block of overrides:
+ *   [data-theme='name'] { --sh-rail: ...; --ctl-edge: ...; }
+ * Motion uses the design system's keyframes (agentflow-rise, -pop, -fade, -page-in, -ticker, -pulse, -blink)
+ * and adds no entrance of its own. Only transform, opacity and colour move.
+ * The console is desktop only (Ryan's decision of 2026-12-05): 1280 pixels is its smallest window, and
+ * no rule here lays the page out for a narrower one.
  */
 
-.agentflow-ui.af-app { position: fixed; inset: 0; background: var(--bg); color: var(--text); font: 400 var(--fs-sm)/1.4 var(--font); -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
+/* ── shell tokens: dark, the default. The console root always carries data-theme. ── */
+[data-theme] {
+  /* regions */
+  --sh-canvas: var(--bg);          /* the page and the flow canvas */
+  --sh-deep: #020817;              /* the deepest step, below the canvas */
+  --sh-top: var(--surface-2);      /* top bar and page toolbars */
+  --sh-rail: var(--sh-deep);       /* views rail */
+  --sh-panel: var(--surface);      /* inspector and bottom panel */
+  --sh-head: var(--surface-2);     /* panel headers, table heads, section bars */
+  --sh-status: var(--sh-deep);     /* status bar */
+  --sh-line: var(--border-strong); /* keyline between regions; --border stays the keyline inside one */
+  --sh-ink: var(--text);
+  --sh-ink-2: var(--text-muted);
+  --sh-mark: var(--ok);            /* current view, live signal, pressed switch */
+  /* controls */
+  --ctl-edge: #5c6fb5;             /* 3:1 or better on --bg, --surface and --surface-2 */
+  --ctl-fill: var(--surface-2);    /* a raised control at rest */
+  --ctl-hover: #1b2f63;            /* its fill under the pointer */
+  --ctl-well: var(--bg);           /* a field, and a control held down */
+  --ctl-off: var(--surface);       /* a disabled control */
+  --ctl-hi: rgba(253, 255, 248, 0.17);  /* inner highlight on the top edge */
+  --ctl-on-hi: rgba(253, 255, 248, 0.22); /* the same, on a blue control */
+  --ctl-lip: #010614;              /* hard lower edge under a raised control */
+  --ctl-shade: rgba(1, 6, 20, 0.55);    /* inner top edge of a well */
+  --ctl-raise: inset 0 1px 0 var(--ctl-hi), 0 2px 0 var(--ctl-lip);
+  --ctl-sink: inset 0 1px 0 var(--ctl-shade);
+  --ctl-h: 32px;
+}
+/* ── shell tokens: light ── */
+[data-theme='light'] {
+  /* The design system's faintest ink is 3.6 to 1 on the light panels; small labels need 4.5 to 1. */
+  --text-subtle: #5f6677;
+  --sh-rail: var(--surface-2);
+  --sh-top: var(--surface);
+  --sh-status: var(--surface-2);
+  --ctl-edge: #6f83c9;
+  --ctl-hover: #dfe8f8;
+  --ctl-hi: #ffffff;
+  --ctl-lip: #b9c9ec;
+  --ctl-shade: rgba(4, 14, 39, 0.10);
+}
+
+.agentflow-ui.af-app { position: fixed; inset: 0; background: var(--sh-canvas); color: var(--text); font: 400 var(--fs-sm)/1.4 var(--font); -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
 .agentflow-ui *, .agentflow-ui *::before, .agentflow-ui *::after { box-sizing: border-box; }
 .agentflow-ui h1, .agentflow-ui h2, .agentflow-ui h3, .agentflow-ui p { margin: 0; }
+.agentflow-ui h1, .agentflow-ui h2, .agentflow-ui h3 { text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
 .agentflow-ui :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .agentflow-ui .mono { font-family: var(--mono); font-size: var(--fs-xs); }
 .agentflow-ui .su { color: var(--text-subtle); font-size: var(--fs-xs); }
@@ -17,21 +76,21 @@
 .agentflow-ui .sub-eyebrow { padding: var(--s-2) var(--s-4) var(--s-1); }
 .agentflow-ui .fh { color: var(--text-muted); font-size: var(--fs-xs); line-height: 1.4; }
 .agentflow-ui .ferr { color: var(--bad); font-size: var(--fs-xs); }
-.agentflow-ui .kbd { font: 400 var(--fs-2xs)/1.3 var(--mono); border: var(--keyline) solid currentColor; padding: 0 4px; opacity: 0.7; white-space: nowrap; }
+.agentflow-ui .kbd { font: 400 var(--fs-2xs)/1.3 var(--mono); border: var(--keyline) solid currentColor; padding: 0 4px; opacity: 0.85; white-space: nowrap; }
 .agentflow-ui .empty-line { padding: var(--s-4); color: var(--text-muted); font-size: var(--fs-sm); max-width: 60ch; }
 .agentflow-ui .del { color: var(--bad); }
 .agentflow-ui .add { color: var(--ok); }
 .agentflow-ui span.del::before { content: '\2212\00a0'; }
 .agentflow-ui span.add::before { content: '+\00a0'; }
-.agentflow-ui .kv { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 6px var(--s-3); align-items: center; }
+.agentflow-ui .kv { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: var(--s-2) var(--s-3); align-items: center; }
 .agentflow-ui .kv .k { font: 400 var(--fs-xs)/1.4 var(--mono); color: var(--text-muted); white-space: nowrap; }
 .agentflow-ui .perm { display: flex; flex-wrap: wrap; gap: var(--s-1); }
 .agentflow-ui .stack { display: flex; flex-direction: column; gap: var(--s-3); }
 .agentflow-ui .boxed { border: var(--keyline) solid var(--border); }
 
 /* buttons that carry a glyph in their children keep it on the same line */
-.agentflow-ui .btn { display: inline-flex; align-items: center; gap: 6px; }
-.agentflow-ui .btn > span:has(> svg) { display: inline-flex; align-items: center; gap: 6px; }
+.agentflow-ui .btn { display: inline-flex; align-items: center; gap: var(--s-2); }
+.agentflow-ui .btn > span:has(> svg) { display: inline-flex; align-items: center; gap: var(--s-2); }
 
 /* notes: the glyph carries the kind, the colour repeats it */
 .agentflow-ui .note { display: flex; gap: var(--s-2); align-items: flex-start; padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--border); color: var(--text-muted); font-size: var(--fs-xs); line-height: 1.45; }
@@ -45,74 +104,93 @@
 .agentflow-ui .sec .note { margin: 0; }
 
 /* ── shell ── */
-.agentflow-ui .app { height: 100%; display: grid; grid-template: var(--topbar-h) minmax(0, 1fr) var(--statusbar-h) / calc(var(--rail-w-collapsed) + env(safe-area-inset-left, 0px)) minmax(0, 1fr);
-  transition: grid-template-rows var(--t-med) var(--ease-out), grid-template-columns var(--t-med) var(--ease-out); }
+.agentflow-ui .app { height: 100%; display: grid; grid-template: var(--topbar-h) minmax(0, 1fr) var(--statusbar-h) / calc(var(--rail-w-collapsed) + env(safe-area-inset-left, 0px)) minmax(0, 1fr); }
 .agentflow-ui .app.focus { grid-template: 0 minmax(0, 1fr) 0 / 0 minmax(0, 1fr); }
 .agentflow-ui .app.focus .top, .agentflow-ui .app.focus .rail, .agentflow-ui .app.focus .status { visibility: hidden; }
 
+/* top bar: brand, where you are, search, then the actions */
 .agentflow-ui .top { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s-3); min-width: 0; overflow: hidden;
   padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px));
-  background: var(--brand-midnight); color: var(--on-dark-primary); border-bottom: var(--keyline) solid color-mix(in srgb, var(--on-dark-faint) 30%, transparent); }
+  background: var(--sh-top); color: var(--sh-ink); border-bottom: var(--keyline) solid var(--sh-line); }
 .agentflow-ui .brand { display: flex; align-items: center; gap: var(--s-2); flex: none; font-weight: 600; font-size: var(--fs-md); }
 .agentflow-ui .brand svg { display: block; }
+.agentflow-ui .brand svg path:not(:first-child) { stroke: var(--sh-mark); }
+.agentflow-ui .brand svg path:last-child { fill: var(--sh-top); }
 .agentflow-ui .brand-path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: af-ink 900ms var(--ease-out) 200ms forwards; }
 @keyframes af-ink { to { stroke-dashoffset: 0; } }
-.agentflow-ui .crumb { display: flex; align-items: center; gap: var(--s-2); min-width: 0; color: var(--on-dark-secondary); font: 400 var(--fs-xs)/1 var(--mono); white-space: nowrap; }
-.agentflow-ui .crumb .bt { display: inline-flex; align-items: center; gap: var(--s-1); padding: 2px 6px; border: var(--keyline) solid color-mix(in srgb, var(--on-dark-faint) 45%, transparent); }
-.agentflow-ui .find { margin-inline: auto; flex: 1 1 200px; max-width: 380px; min-width: 0; height: 28px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2);
-  background: color-mix(in srgb, var(--on-dark-primary) 6%, transparent); border: var(--keyline) solid color-mix(in srgb, var(--on-dark-faint) 40%, transparent);
-  color: var(--on-dark-secondary); font: inherit; font-size: var(--fs-xs); text-align: left; cursor: pointer; transition: border-color var(--t-fast), background var(--t-fast); }
-.agentflow-ui .find:hover { border-color: var(--on-dark-secondary); background: color-mix(in srgb, var(--on-dark-primary) 10%, transparent); }
+.agentflow-ui .crumb { display: flex; align-items: center; gap: var(--s-2); min-width: 0; color: var(--sh-ink-2); font: 400 var(--fs-xs)/1 var(--mono); white-space: nowrap; overflow: hidden; }
+.agentflow-ui .crumb .bt { flex: none; display: inline-flex; align-items: center; gap: var(--s-1); height: 24px; padding: 0 var(--s-2); background: var(--ctl-well); border: var(--keyline) solid var(--sh-line); color: var(--sh-ink); }
+.agentflow-ui .find { margin-inline: auto; flex: 1 1 200px; max-width: 380px; min-width: 0; height: var(--ctl-h); display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2);
+  background: var(--ctl-well); border: var(--keyline) solid var(--ctl-edge); box-shadow: var(--ctl-sink);
+  color: var(--sh-ink-2); font: inherit; font-size: var(--fs-xs); text-align: left; cursor: pointer; transition: border-color var(--t-fast), background var(--t-fast), color var(--t-fast); }
+.agentflow-ui .find:hover { border-color: var(--accent); color: var(--sh-ink); }
+.agentflow-ui .find:active { background: var(--ctl-fill); }
 .agentflow-ui .find .grow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agentflow-ui .tr { display: flex; align-items: center; gap: var(--s-1); flex: none; }
-.agentflow-ui .top .ib, .agentflow-ui .top .btn:not(.btn-primary) { color: var(--on-dark-secondary); }
-.agentflow-ui .top .ib:hover:not(:disabled) { color: var(--on-dark-primary); background: color-mix(in srgb, var(--on-dark-primary) 10%, transparent); }
-.agentflow-ui .top .ib { display: inline-grid; place-items: center; background: none; border: var(--keyline) solid transparent; cursor: pointer; }
-.agentflow-ui .savec { display: inline-block; margin-left: 6px; padding: 0 5px; font: 500 var(--fs-2xs)/16px var(--mono); background: color-mix(in srgb, var(--on-blue) 20%, transparent); }
+.agentflow-ui .top .ib { display: inline-grid; place-items: center; background: none; border: var(--keyline) solid transparent; color: var(--sh-ink-2); cursor: pointer; transition: color var(--t-fast), background var(--t-fast), border-color var(--t-fast); }
+.agentflow-ui .top .ib:hover:not(:disabled) { color: var(--sh-ink); background: var(--ctl-hover); border-color: var(--sh-line); }
+.agentflow-ui .top .ib:active:not(:disabled) { background: var(--ctl-well); }
+.agentflow-ui .top .ib:disabled { color: var(--text-subtle); cursor: not-allowed; }
+.agentflow-ui .savec { display: inline-block; margin-left: var(--s-2); padding: 0 var(--s-1); font: 500 var(--fs-2xs)/16px var(--mono); background: color-mix(in srgb, var(--on-blue) 20%, transparent); }
 .agentflow-ui .savec[data-bump] { animation: agentflow-pop var(--t-slow) var(--ease-out); }
 
-.agentflow-ui .rail { grid-row: 2; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 0; overflow: hidden;
-  padding: var(--s-2) 0 var(--s-2) env(safe-area-inset-left, 0px); background: var(--brand-midnight); border-right: var(--keyline) solid color-mix(in srgb, var(--on-dark-faint) 30%, transparent); }
-.agentflow-ui .rail button { position: relative; width: 36px; height: 36px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--on-dark-faint); cursor: pointer; transition: color var(--t-fast), background var(--t-fast); }
-.agentflow-ui .rail button:hover { color: var(--on-dark-primary); background: color-mix(in srgb, var(--on-dark-primary) 8%, transparent); }
-.agentflow-ui .rail button[aria-current='page'], .agentflow-ui .rail button[aria-pressed='true'] { color: var(--on-dark-primary); }
-.agentflow-ui .rail button[aria-current='page']::before { content: ''; position: absolute; left: -8px; top: 9px; bottom: 9px; width: 2px; background: var(--brand-spearmint); animation: agentflow-pop var(--t-med) var(--ease-out); }
+/* views rail: one mark on the current view */
+.agentflow-ui .rail { grid-row: 2; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-height: 0; overflow: hidden;
+/* The name of a page is in its button for tests and tools that read text; the icon is what shows. */
 .agentflow-ui .rail .lbl { display: none; }
+  padding: var(--s-2) 0 var(--s-2) env(safe-area-inset-left, 0px); background: var(--sh-rail); border-right: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .rail button { position: relative; width: 100%; height: 40px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--sh-ink-2); cursor: pointer; transition: color var(--t-fast), background var(--t-fast); }
+.agentflow-ui .rail button:hover { color: var(--sh-ink); background: var(--ctl-fill); }
+.agentflow-ui .rail button:active { background: var(--ctl-well); }
+.agentflow-ui .rail button:focus-visible { outline-offset: -2px; }
+.agentflow-ui .rail button[aria-current='page'] { color: var(--sh-ink); background: var(--ctl-fill); }
+.agentflow-ui .rail button[aria-pressed='true'] { color: var(--sh-mark); background: var(--ctl-well); box-shadow: var(--ctl-sink); }
+.agentflow-ui .rail button[aria-current='page']::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--sh-mark); animation: agentflow-pop var(--t-med) var(--ease-out); }
 .agentflow-ui .rail .sp { flex: 1; }
-.agentflow-ui .rail .cnt { position: absolute; top: 1px; right: 1px; font: 500 var(--fs-2xs)/1 var(--mono); color: var(--warn); animation: agentflow-pop var(--t-med) var(--ease-out); }
+.agentflow-ui .rail .rule { flex: none; height: var(--keyline); margin: var(--s-2) var(--s-2); background: var(--sh-line); }
+.agentflow-ui .rail .cnt { position: absolute; top: 4px; right: 8px; font: 500 var(--fs-2xs)/1 var(--mono); color: var(--warn); animation: agentflow-pop var(--t-med) var(--ease-out); }
 
-.agentflow-ui .stage { grid-row: 2; grid-column: 2; position: relative; overflow: hidden; min-width: 0; min-height: 0; }
-.agentflow-ui .status { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s-3); min-width: 0; overflow: hidden; white-space: nowrap;
-  padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px));
-  background: var(--brand-midnight); color: var(--on-dark-secondary); border-top: var(--keyline) solid color-mix(in srgb, var(--on-dark-faint) 30%, transparent); font-size: var(--fs-xs); }
-.agentflow-ui .status button { display: inline-flex; align-items: center; gap: 6px; height: 100%; flex: none; padding: 0 2px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-.agentflow-ui .status button:hover { color: var(--on-dark-primary); }
-.agentflow-ui .status button[aria-pressed='true'] { color: var(--brand-spearmint); }
+.agentflow-ui .stage { grid-row: 2; grid-column: 2; position: relative; overflow: hidden; min-width: 0; min-height: 0; background: var(--sh-canvas); }
+
+/* status bar: mono, one line, each item a button */
+.agentflow-ui .status { grid-column: 1 / -1; display: flex; align-items: stretch; gap: var(--s-1); min-width: 0; overflow: hidden; white-space: nowrap;
+  padding: 0 max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px));
+  background: var(--sh-status); color: var(--sh-ink-2); border-top: var(--keyline) solid var(--sh-line); font: 400 var(--fs-xs)/1 var(--mono); }
+.agentflow-ui .status button { display: inline-flex; align-items: center; gap: var(--s-2); height: 100%; flex: none; padding: 0 var(--s-2); border: 0; background: none; color: inherit; font: inherit; cursor: pointer; transition: color var(--t-fast), background var(--t-fast); }
+.agentflow-ui .status button:hover { color: var(--sh-ink); background: var(--ctl-hover); }
+.agentflow-ui .status button:active { background: var(--ctl-well); }
+.agentflow-ui .status button:focus-visible { outline-offset: -2px; }
+.agentflow-ui .status button[aria-pressed='true'] { color: var(--sh-mark); box-shadow: inset 0 2px 0 var(--sh-mark); }
 .agentflow-ui .status .tk { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .agentflow-ui .status .tk > span { display: inline-block; overflow: hidden; text-overflow: ellipsis; animation: agentflow-ticker var(--t-med) var(--ease-out); }
-.agentflow-ui .status .tk .ty { font-family: var(--mono); color: var(--on-dark-faint); }
-.agentflow-ui .status .r { margin-left: auto; display: flex; align-items: center; gap: var(--s-3); height: 100%; flex: none; }
+.agentflow-ui .status .tk .ty { color: var(--accent); }
+.agentflow-ui .status .r { margin-left: auto; display: flex; align-items: stretch; gap: 0; height: 100%; flex: none; }
 .agentflow-ui .status .bad { color: var(--bad); }
 .agentflow-ui .status .wrn { color: var(--warn); }
-.agentflow-ui .status .stlay .btn, .agentflow-ui .status .stlay > button { height: 20px; color: inherit; background: none; border-color: transparent; font-size: var(--fs-xs); }
-.agentflow-ui .livedot { width: 6px; height: 6px; flex: none; background: var(--brand-spearmint); }
+.agentflow-ui .status .stlay { display: flex; align-items: stretch; }
+.agentflow-ui .status .stlay .btn, .agentflow-ui .status .stlay > button { height: 100%; color: inherit; background: none; border-color: transparent; box-shadow: none; font: inherit; }
+.agentflow-ui .livedot { width: 6px; height: 6px; flex: none; background: var(--sh-mark); }
 .agentflow-ui .livedot[data-beat] { animation: af-beat 900ms var(--ease-out); }
 .agentflow-ui .livedot.off { background: var(--warn); }
-@keyframes af-beat { 0% { outline: 0 solid color-mix(in srgb, var(--brand-spearmint) 70%, transparent); } 100% { outline: 7px solid transparent; } }
+@keyframes af-beat { 0% { outline: 0 solid color-mix(in srgb, var(--sh-mark) 70%, transparent); } 100% { outline: 7px solid transparent; } }
 
 /* ── stage: pages and docks ── */
-.agentflow-ui .center { position: absolute; inset: 0 var(--ir) var(--ib) 0; min-width: 0; transition: right var(--t-med) var(--ease-out), bottom var(--t-med) var(--ease-out); }
+.agentflow-ui .center { position: absolute; inset: 0 var(--ir) var(--ib) 0; min-width: 0; }
 .agentflow-ui .view { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; visibility: hidden; opacity: 0; }
+/* React Flow makes each node visible in its own style: in a page that is not shown, that would leave the nodes in the focus order */
+.agentflow-ui .view:not(.on) .react-flow__node { visibility: hidden !important; }
 .agentflow-ui .view.on { visibility: visible; opacity: 1; animation: agentflow-page-in var(--t-med) var(--ease-out); }
-.agentflow-ui .dock { position: absolute; z-index: 5; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface); visibility: hidden;
-  transition: transform var(--t-med) var(--ease-out), visibility 0s var(--t-med), right var(--t-med) var(--ease-out); }
-.agentflow-ui .dock.r { top: 0; right: 0; bottom: 0; width: var(--rw); max-width: 100%; border-left: var(--keyline) solid var(--border); transform: translateX(100%); }
-.agentflow-ui .dock.b { left: 0; right: var(--ir); bottom: 0; height: var(--bh); max-height: 100%; border-top: var(--keyline) solid var(--border); transform: translateY(100%); }
-.agentflow-ui .dock.open { visibility: visible; transform: none; transition: transform var(--t-med) var(--ease-out), right var(--t-med) var(--ease-out); }
+.agentflow-ui .dock { position: absolute; z-index: 5; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--sh-panel); visibility: hidden;
+  transition: transform var(--t-med) var(--ease-out), visibility 0s var(--t-med); }
+.agentflow-ui .dock.r { top: 0; right: 0; bottom: 0; width: var(--rw); max-width: 100%; border-left: var(--keyline) solid var(--sh-line); transform: translateX(100%); }
+.agentflow-ui .dock.b { left: 0; right: var(--ir); bottom: 0; height: var(--bh); max-height: 100%; border-top: var(--keyline) solid var(--sh-line); transform: translateY(100%); }
+.agentflow-ui .dock.open { visibility: visible; transform: none; transition: transform var(--t-med) var(--ease-out); }
 .agentflow-ui .dock.float { z-index: 8; }
 .agentflow-ui .dock.r.float { border-left-color: var(--accent); right: 0; }
 .agentflow-ui .dock.b.float { border-top-color: var(--accent); right: 0; }
-.agentflow-ui .dh { display: flex; align-items: stretch; flex: none; gap: 2px; height: 34px; padding: 0 6px 0 4px; border-bottom: var(--keyline) solid var(--border); }
+.agentflow-ui .dh { display: flex; align-items: stretch; flex: none; gap: 2px; height: 36px; padding: 0 var(--s-2) 0 0; background: var(--sh-head); border-bottom: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .dh .tab { height: 100%; }
+.agentflow-ui .dh .tab.is-active { background: var(--sh-panel); }
 .agentflow-ui .dh .acts { display: flex; align-items: center; gap: 1px; margin-left: auto; flex: none; }
 .agentflow-ui .db { position: relative; flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .agentflow-ui .db.flush { overflow: hidden; display: flex; flex-direction: column; }
@@ -124,17 +202,17 @@
 .agentflow-ui .exitfocus { position: absolute; top: 10px; right: max(16px, env(safe-area-inset-right, 0px)); z-index: 9; animation: agentflow-rise var(--t-med) var(--ease-out); }
 
 /* ── flow canvas ── */
-.agentflow-ui .flowcv { position: absolute; inset: 0; overflow: hidden; background: var(--bg); } /* the DS canvas is always dark; the editor follows the theme */
+.agentflow-ui .flowcv { position: absolute; inset: 0; overflow: hidden; background: var(--sh-canvas); } /* the DS canvas is always dark; the editor follows the theme */
 .agentflow-ui .canvas-stage { position: absolute; inset: 0; }
-.agentflow-ui .hud { position: absolute; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; pointer-events: none; }
+.agentflow-ui .hud { position: absolute; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); pointer-events: none; }
 .agentflow-ui .hud > * { pointer-events: auto; }
 .agentflow-ui .hud.tl { left: 12px; top: 10px; right: 12px; }
 .agentflow-ui .hud.br { right: max(16px, env(safe-area-inset-right, 0px)); bottom: 12px; }
 .agentflow-ui .walkbtn.on { border-color: var(--ok); color: var(--ok); }
 .agentflow-ui .simcard { position: absolute; left: 50%; top: 52px; z-index: 4; transform: translateX(-50%); display: flex; flex-direction: column; gap: var(--s-1);
-  min-width: min(420px, calc(100% - 24px)); max-width: calc(100% - 24px); padding: var(--s-2) var(--s-3); background: var(--surface); border: var(--keyline) solid var(--ok); animation: agentflow-rise var(--t-med) var(--ease-out); }
+  min-width: min(420px, calc(100% - 24px)); max-width: calc(100% - 24px); padding: var(--s-2) var(--s-3); background: var(--sh-panel); border: var(--keyline) solid var(--ok); animation: agentflow-rise var(--t-med) var(--ease-out); }
 .agentflow-ui .simcard .hd { display: flex; align-items: center; gap: var(--s-2); font-weight: 600; }
-.agentflow-ui .simcard .ticks { display: flex; gap: 3px; margin-left: auto; }
+.agentflow-ui .simcard .ticks { display: flex; gap: var(--s-1); margin-left: auto; }
 .agentflow-ui .simcard .ticks i { width: 14px; height: 3px; background: var(--border); transition: background var(--t-med); }
 .agentflow-ui .simcard .ticks i.on { background: var(--ok); }
 .agentflow-ui .simcard ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; color: var(--text-muted); font-size: var(--fs-xs); }
@@ -142,21 +220,24 @@
 .agentflow-ui .simcard li.fe { color: var(--bad); }
 
 /* ── inspector ── */
-.agentflow-ui .ih { display: flex; flex-direction: column; gap: 2px; padding: var(--s-3) var(--s-4) 10px; border-bottom: var(--keyline) solid var(--border); animation: agentflow-rise var(--t-med) var(--ease-out); }
-.agentflow-ui .ih .k { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); font: 400 var(--fs-2xs)/1.4 var(--mono); color: var(--text-subtle); }
+.agentflow-ui .ih { display: flex; flex-direction: column; gap: 2px; padding: var(--s-3) var(--s-4) var(--s-3); border-bottom: var(--keyline) solid var(--sh-line); animation: agentflow-rise var(--t-med) var(--ease-out); }
+/* the short accent rule that opens every inspector */
+.agentflow-ui .ih::before { content: ''; width: 24px; height: 2px; margin-bottom: var(--s-2); background: var(--accent); }
+.agentflow-ui .ih .k { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); font: 400 var(--fs-2xs)/1.4 var(--mono); color: var(--sh-ink-2); }
 .agentflow-ui .ih h2 { font-size: var(--fs-md); font-weight: 600; }
 .agentflow-ui .ih h2.mono { font-size: var(--fs-sm); }
 .agentflow-ui .ih p { margin-top: 2px; color: var(--text-muted); font-size: var(--fs-xs); }
 .agentflow-ui .sec > h3 { font-size: var(--fs-xs); font-weight: 400; color: var(--text-subtle); }
 .agentflow-ui .uses { display: flex; flex-wrap: wrap; gap: var(--s-1); }
-.agentflow-ui .uses button { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 var(--s-2); border: var(--keyline) solid var(--border); background: none; color: var(--text); font: inherit; font-size: var(--fs-xs); cursor: pointer; transition: border-color var(--t-fast), background var(--t-fast); }
-.agentflow-ui .uses button:hover { border-color: var(--accent); background: var(--surface-2); }
+.agentflow-ui .uses button { display: inline-flex; align-items: center; gap: var(--s-2); height: 24px; padding: 0 var(--s-2); border: var(--keyline) solid var(--sh-line); background: var(--ctl-fill); box-shadow: var(--ctl-raise); color: var(--text); font: inherit; font-size: var(--fs-xs); cursor: pointer; transition: border-color var(--t-fast), background var(--t-fast), transform var(--t-fast); }
+.agentflow-ui .uses button:hover { border-color: var(--ctl-edge); background: var(--ctl-hover); }
+.agentflow-ui .uses button:active { background: var(--ctl-well); box-shadow: var(--ctl-sink); transform: translateY(1px); }
 .agentflow-ui .uses button b { font-weight: 600; }
 .agentflow-ui .cmp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: var(--keyline) solid var(--border); font-size: var(--fs-xs); }
 .agentflow-ui .cmp [role='cell'], .agentflow-ui .cmp .hd { padding: 4px var(--s-2); border-bottom: var(--keyline) solid var(--border); min-width: 0; overflow-wrap: anywhere; }
 .agentflow-ui .cmp .hd { color: var(--text-subtle); }
 .agentflow-ui .cmp .df { color: var(--ok); }
-.agentflow-ui .fp button { padding: 0; border: 0; background: none; color: var(--text-subtle); font: 400 var(--fs-2xs)/1.4 var(--mono); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.agentflow-ui .fp button { min-height: 24px; padding: 0; border: 0; background: none; color: var(--sh-ink-2); font: 400 var(--fs-2xs)/1.4 var(--mono); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .agentflow-ui .fp button:hover { color: var(--accent); }
 .agentflow-ui .af-field.flash, .agentflow-ui [data-flash] { animation: agentflow-flash 1.1s var(--ease-out); }
 .agentflow-ui .addprop { position: relative; }
@@ -165,7 +246,11 @@
 .agentflow-ui .rows { display: flex; flex-direction: column; }
 .agentflow-ui .grp + .grp { border-top: var(--keyline) solid var(--border); }
 .agentflow-ui .ypanel, .agentflow-ui .evpanel, .agentflow-ui .clipanel, .agentflow-ui .plugpanel { display: flex; flex-direction: column; min-height: 100%; }
-.agentflow-ui .bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px var(--s-3); background: var(--surface); border-bottom: var(--keyline) solid var(--border); }
+.agentflow-ui .bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); flex: none; padding: var(--s-2) var(--s-3); background: var(--sh-head); border-bottom: var(--keyline) solid var(--border); }
+/* a panel's bar stays put because its list scrolls under it, not because the bar sticks */
+.agentflow-ui .db:has(> .ypanel), .agentflow-ui .db:has(> .evpanel) { display: flex; flex-direction: column; overflow: hidden; }
+.agentflow-ui .db > .ypanel, .agentflow-ui .db > .evpanel { flex: 1; min-height: 0; }
+.agentflow-ui .ypanel > pre.yaml, .agentflow-ui .ypanel > .ycols, .agentflow-ui .evpanel > .evlist { flex: 1; min-height: 0; min-width: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .agentflow-ui pre.yaml { margin: 0; padding: var(--s-2) var(--s-4) var(--s-3); font: 400 var(--fs-xs)/18px var(--mono); white-space: pre; tab-size: 2; min-width: max-content; }
 .agentflow-ui pre.yaml .ln { display: block; margin: 0 calc(var(--s-2) * -1); padding: 0 var(--s-2); }
 .agentflow-ui pre.yaml .ln.ch { background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 2px 0 0 var(--accent); animation: agentflow-flash 1.1s var(--ease-out); }
@@ -176,15 +261,17 @@
 .agentflow-ui .ycols > div + div { border-left: var(--keyline) solid var(--border); }
 .agentflow-ui .ycap { padding: 4px var(--s-4); font-size: var(--fs-xs); color: var(--text-subtle); border-bottom: var(--keyline) solid var(--border); }
 .agentflow-ui .evlist { display: flex; flex-direction: column; }
-.agentflow-ui .evr { display: grid; grid-template-columns: 52px 64px minmax(110px, 190px) minmax(0, 1fr) auto; gap: 10px; width: 100%; padding: 3px var(--s-3); border: 0; border-bottom: var(--keyline) solid var(--border);
+.agentflow-ui .evr { display: grid; grid-template-columns: 52px 64px minmax(110px, 190px) minmax(0, 1fr) auto; gap: var(--s-3); width: 100%; padding: var(--s-1) var(--s-3); border: 0; border-bottom: var(--keyline) solid var(--border);
   background: none; color: var(--text); font: 400 var(--fs-xs)/18px var(--mono); text-align: left; white-space: nowrap; cursor: pointer; }
-.agentflow-ui .evr:hover { background: var(--surface-2); }
+.agentflow-ui .evr:hover { background: var(--ctl-fill); }
+.agentflow-ui .evr:active { background: var(--ctl-well); }
+.agentflow-ui .evr:focus-visible { outline-offset: -2px; }
 .agentflow-ui .evr.new { animation: agentflow-rise var(--t-med) var(--ease-out); }
 .agentflow-ui .evr .sq, .agentflow-ui .evr .tm, .agentflow-ui .evr .src { color: var(--text-subtle); }
 .agentflow-ui .evr .ty { color: var(--accent); overflow: hidden; text-overflow: ellipsis; }
 .agentflow-ui .evr.cf .ty { color: var(--ok); }
 .agentflow-ui .evr .tx { font-family: var(--font); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; }
-.agentflow-ui .cli { display: flex; align-items: center; gap: 10px; padding: 3px var(--s-3); border-bottom: var(--keyline) solid var(--border); font: 400 var(--fs-xs)/20px var(--mono); animation: agentflow-rise var(--t-med) var(--ease-out); }
+.agentflow-ui .cli { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-1) var(--s-3); border-bottom: var(--keyline) solid var(--border); font: 400 var(--fs-xs)/20px var(--mono); animation: agentflow-rise var(--t-med) var(--ease-out); }
 .agentflow-ui .cli .pr { color: var(--ok); }
 .agentflow-ui .cli .mcp, .agentflow-ui .cli .by { color: var(--text-subtle); white-space: nowrap; }
 .agentflow-ui .cli .mcp { margin-left: auto; }
@@ -193,14 +280,14 @@
 
 /* ── assistant ── */
 .agentflow-ui .chat { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.agentflow-ui .chat .hd { display: grid; gap: 6px; padding: var(--s-2) var(--s-4); border-bottom: var(--keyline) solid var(--border); }
-.agentflow-ui .chat .rowc { display: flex; gap: 6px; }
+.agentflow-ui .chat .hd { display: grid; gap: var(--s-2); padding: var(--s-2) var(--s-4); border-bottom: var(--keyline) solid var(--border); }
+.agentflow-ui .chat .rowc { display: flex; gap: var(--s-2); }
 .agentflow-ui .chat .rowc > * { flex: 1 1 0; min-width: 0; }
 .agentflow-ui .chat .ctx { font-size: var(--fs-xs); color: var(--text-subtle); }
-.agentflow-ui .chat .log { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: var(--s-3) var(--s-4); scrollbar-width: thin; }
+.agentflow-ui .chat .log { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-3) var(--s-4); scrollbar-width: thin; }
 .agentflow-ui .msg { max-width: 100%; font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; animation: agentflow-rise var(--t-med) var(--ease-out); }
-.agentflow-ui .msg.u, .agentflow-ui .msg.you { align-self: flex-end; max-width: 90%; padding: 5px 10px; background: var(--surface-2); border: var(--keyline) solid var(--border); }
-.agentflow-ui .msg.warn { padding: 6px 10px; border: var(--keyline) solid var(--warn); background: color-mix(in srgb, var(--warn) 11%, transparent); }
+.agentflow-ui .msg.u, .agentflow-ui .msg.you { align-self: flex-end; max-width: 90%; padding: var(--s-1) var(--s-3); background: var(--surface-2); border: var(--keyline) solid var(--border); }
+.agentflow-ui .msg.warn { padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--warn); background: color-mix(in srgb, var(--warn) 11%, transparent); }
 .agentflow-ui .msg.caret::after { content: ''; display: inline-block; width: 6px; height: 13px; margin-left: 2px; vertical-align: -2px; background: var(--ok); animation: agentflow-blink 1s steps(2, start) infinite; }
 .agentflow-ui .tool { display: flex; align-items: center; gap: var(--s-2); font: 400 var(--fs-2xs)/16px var(--mono); color: var(--text-subtle); animation: agentflow-rise var(--t-med) var(--ease-out); }
 .agentflow-ui .tool .ok { display: grid; color: var(--ok); }
@@ -208,43 +295,51 @@
 .agentflow-ui .prop { border: var(--keyline) solid var(--border-strong); background: var(--bg); animation: agentflow-rise var(--t-med) var(--ease-out); }
 .agentflow-ui .prop.applied { border-color: var(--ok); }
 .agentflow-ui .prop.dismissed, .agentflow-ui .prop.undone { opacity: 0.7; }
-.agentflow-ui .prop .ph2 { display: flex; gap: var(--s-2); padding: 5px 10px; border-bottom: var(--keyline) solid var(--border); font-size: var(--fs-xs); color: var(--text-subtle); }
-.agentflow-ui .prop .pl { padding: 4px 10px; border-bottom: var(--keyline) solid var(--border); font: 400 var(--fs-xs)/17px var(--mono); overflow-wrap: anywhere; }
-.agentflow-ui .prop .pa { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; }
+.agentflow-ui .prop .ph2 { display: flex; gap: var(--s-2); padding: var(--s-1) var(--s-3); border-bottom: var(--keyline) solid var(--border); font-size: var(--fs-xs); color: var(--text-subtle); }
+.agentflow-ui .prop .pl { padding: 4px var(--s-3); border-bottom: var(--keyline) solid var(--border); font: 400 var(--fs-xs)/17px var(--mono); overflow-wrap: anywhere; }
+.agentflow-ui .prop .pa { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); }
 .agentflow-ui .sugs { display: flex; flex-wrap: wrap; gap: var(--s-1); padding: 0 var(--s-4) var(--s-2); }
-.agentflow-ui .sug { padding: 3px var(--s-2); border: var(--keyline) solid var(--border); background: none; color: var(--text-muted); font: inherit; font-size: var(--fs-xs); text-align: left; cursor: pointer; transition: border-color var(--t-fast), color var(--t-fast); }
-.agentflow-ui .sug:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
-.agentflow-ui .sug:disabled { opacity: 0.5; cursor: default; }
-.agentflow-ui .chat form.ask, .agentflow-ui form.ask { display: flex; gap: 6px; padding: var(--s-2) var(--s-4) var(--s-3); border-top: var(--keyline) solid var(--border); }
+.agentflow-ui .sug { padding: var(--s-1) var(--s-2); border: var(--keyline) solid var(--ctl-edge); background: var(--ctl-fill); box-shadow: var(--ctl-raise); color: var(--text-muted); font: inherit; font-size: var(--fs-xs); text-align: left; cursor: pointer; transition: border-color var(--t-fast), color var(--t-fast), background var(--t-fast), transform var(--t-fast); }
+.agentflow-ui .sug:hover:not(:disabled) { border-color: var(--accent); background: var(--ctl-hover); color: var(--text); }
+.agentflow-ui .sug:active:not(:disabled) { background: var(--ctl-well); box-shadow: var(--ctl-sink); transform: translateY(1px); }
+.agentflow-ui .sug:disabled { background: var(--ctl-off); border-color: var(--border); box-shadow: none; color: var(--text-subtle); cursor: not-allowed; }
+.agentflow-ui .chat form.ask, .agentflow-ui form.ask { display: flex; gap: var(--s-2); padding: var(--s-2) var(--s-4) var(--s-3); border-top: var(--keyline) solid var(--border); }
 .agentflow-ui form.ask .input { flex: 1; min-width: 0; }
 
 /* ── pages ── */
 .agentflow-ui .pg { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.agentflow-ui .ph { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; flex: none; min-height: 44px; padding: var(--s-2) var(--s-4); border-bottom: var(--keyline) solid var(--border); }
+.agentflow-ui .ph { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); flex: none; min-height: 44px; padding: var(--s-2) var(--s-4); background: var(--sh-top); border-bottom: var(--keyline) solid var(--sh-line); }
 .agentflow-ui .ph h1 { font-size: var(--fs-md); font-weight: 600; }
-.agentflow-ui .ph .r { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.agentflow-ui .ph .chip { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 var(--s-2); border: var(--keyline) solid var(--warn); background: color-mix(in srgb, var(--warn) 11%, transparent); color: var(--text); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+.agentflow-ui .ph .r { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.agentflow-ui .ph .chip { display: inline-flex; align-items: center; gap: var(--s-2); height: 22px; padding: 0 var(--s-2); border: var(--keyline) solid var(--warn); background: color-mix(in srgb, var(--warn) 11%, transparent); color: var(--text); font: inherit; font-size: var(--fs-xs); cursor: pointer; }
 .agentflow-ui .pb { position: relative; flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+/* a screen that is still in the classic console: say so, and link there */
+.agentflow-ui .classic-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); max-width: 68ch; padding: var(--s-6) var(--s-4); }
+.agentflow-ui .classic-empty h2 { font-size: var(--fs-lg); font-weight: 600; }
+.agentflow-ui .classic-empty p { color: var(--sh-ink-2); }
+.agentflow-ui .classic-empty .btn { display: inline-flex; align-items: center; gap: var(--s-2); text-decoration: none; white-space: nowrap; }
+.agentflow-ui .view:focus, .agentflow-ui .ph h1:focus { outline: none; }
 
 .agentflow-ui .pipe { display: flex; align-items: flex-start; padding: 28px var(--s-5); min-width: max-content; }
 .agentflow-ui .stagewrap { display: flex; align-items: flex-start; }
-.agentflow-ui .stagec { display: flex; flex-direction: column; gap: 10px; }
+.agentflow-ui .stagec { display: flex; flex-direction: column; gap: var(--s-3); }
 .agentflow-ui .stagec > .eyebrow { height: 18px; }
-.agentflow-ui .conn { position: relative; flex: none; width: 44px; height: 2px; margin-top: 58px; background: var(--ok); transform-origin: left; animation: agentflow-draw-x var(--t-slow) var(--ease-out) both; }
+.agentflow-ui .conn { position: relative; flex: none; width: 44px; height: 2px; margin-top: 60px; background: var(--ok); transform-origin: left; animation: agentflow-draw-x var(--t-slow) var(--ease-out) both; }
 .agentflow-ui .conn::after { content: ''; position: absolute; right: 0; top: -3px; width: 8px; height: 8px; border-top: 2px solid var(--ok); border-right: 2px solid var(--ok); transform: rotate(45deg); }
-.agentflow-ui .job { position: relative; display: grid; gap: var(--s-1); width: 176px; padding: 7px 9px var(--s-2); background: var(--surface); border: var(--keyline) solid var(--border-strong); color: var(--text); font: inherit; text-align: left; cursor: pointer;
+.agentflow-ui .job { position: relative; display: grid; gap: var(--s-1); width: 176px; padding: var(--s-2) var(--s-2) var(--s-2); background: var(--surface); border: var(--keyline) solid var(--border-strong); color: var(--text); font: inherit; text-align: left; cursor: pointer;
   transition: background var(--t-fast), border-color var(--t-fast), transform var(--t-fast); animation: agentflow-rise var(--t-med) var(--ease-out) both; }
 .agentflow-ui .stagewrap:nth-child(2) .job { animation-delay: 60ms; }
 .agentflow-ui .stagewrap:nth-child(3) .job { animation-delay: 120ms; }
 .agentflow-ui .stagewrap:nth-child(4) .job { animation-delay: 180ms; }
 .agentflow-ui .job:hover { border-color: var(--accent); background: var(--surface-2); transform: translateY(-1px); }
+.agentflow-ui .job:active { background: var(--ctl-well); transform: none; }
 .agentflow-ui .job.sel { border-color: var(--ok); background: var(--surface-2); }
 .agentflow-ui .job.opq { border-style: dashed; }
 .agentflow-ui .job .nm { font: 500 var(--fs-xs)/1.3 var(--mono); }
 .agentflow-ui .job .tg { display: flex; flex-wrap: wrap; gap: var(--s-1); }
 .agentflow-ui .job .bar { position: static; display: block; height: 2px; padding: 0; background: var(--border); border: 0; }
-.agentflow-ui .job .bar i { display: block; height: 100%; width: 0; background: var(--ok); }
-.agentflow-ui .job .bar i.go { width: 100%; transition: width var(--ms, 600ms) var(--ease-out); }
+.agentflow-ui .job .bar i { display: block; height: 100%; width: 100%; background: var(--ok); transform: scaleX(0); transform-origin: left; }
+.agentflow-ui .job .bar i.go { transform: none; transition: transform var(--ms, 600ms) var(--ease-out); }
 .agentflow-ui .job .bar i.fail { background: var(--bad); }
 .agentflow-ui .job .du { font: 400 var(--fs-2xs)/1.3 var(--mono); color: var(--text-subtle); }
 
@@ -252,24 +347,28 @@
 .agentflow-ui .split > * { min-height: 0; overflow: auto; scrollbar-width: thin; }
 .agentflow-ui .flist { display: flex; flex-direction: column; border-right: var(--keyline) solid var(--border); }
 .agentflow-ui .flist button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--s-2); padding: var(--s-2) var(--s-3) var(--s-2) var(--s-4); border: 0; border-bottom: var(--keyline) solid var(--border); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background var(--t-fast), box-shadow var(--t-fast); }
-.agentflow-ui .flist button:hover { background: var(--surface-2); }
-.agentflow-ui .flist button[aria-current='true'] { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--ok); }
+.agentflow-ui .flist button:hover { background: var(--ctl-fill); }
+.agentflow-ui .flist button:active { background: var(--ctl-well); }
+.agentflow-ui .flist button:focus-visible { outline-offset: -2px; }
+.agentflow-ui .flist button[aria-current='true'] { background: var(--ctl-fill); box-shadow: inset 2px 0 0 var(--sh-mark); }
 .agentflow-ui .flist .fn { font: 500 var(--fs-xs)/1.3 var(--mono); overflow-wrap: anywhere; }
-.agentflow-ui .flist .fd { grid-column: 1 / -1; font-size: var(--fs-xs); color: var(--text-subtle); }
+.agentflow-ui .flist .fd { grid-column: 1 / -1; font-size: var(--fs-xs); color: var(--sh-ink-2); }
 .agentflow-ui .fed { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); height: 100%; overflow: hidden !important; }
 .agentflow-ui .fed > div { min-width: 0; min-height: 0; overflow: auto; scrollbar-width: thin; }
 .agentflow-ui .fform { animation: agentflow-page-in var(--t-med) var(--ease-out); }
-.agentflow-ui .fyaml { border-left: var(--keyline) solid var(--border); background: var(--surface); }
-.agentflow-ui .ybar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; background: var(--surface); border-bottom: var(--keyline) solid var(--border); }
+.agentflow-ui .fyaml { border-left: var(--keyline) solid var(--border); background: var(--sh-panel); }
+.agentflow-ui .fed > .fyaml { display: flex; flex-direction: column; overflow: hidden; }
+.agentflow-ui .ybar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); flex: none; padding: var(--s-2) var(--s-3); background: var(--sh-head); border-bottom: var(--keyline) solid var(--border); }
+.agentflow-ui .fyaml > pre.yaml { flex: 1; min-height: 0; min-width: 0; overflow: auto; scrollbar-width: thin; }
 
 .agentflow-ui .tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-xs); }
-.agentflow-ui .tbl th { position: sticky; top: 0; z-index: 1; padding: 6px var(--s-3); border-bottom: var(--keyline) solid var(--border); background: var(--bg); color: var(--text-subtle); font-weight: 400; text-align: left; white-space: nowrap; }
-.agentflow-ui .tbl td { padding: 7px var(--s-3); border-bottom: var(--keyline) solid var(--border); vertical-align: top; }
+.agentflow-ui .tbl th { padding: var(--s-2) var(--s-3); border-bottom: var(--keyline) solid var(--sh-line); background: var(--sh-head); color: var(--text-muted); font-weight: 400; text-align: left; white-space: nowrap; }
+.agentflow-ui .tbl td { padding: var(--s-2) var(--s-3); border-bottom: var(--keyline) solid var(--border); vertical-align: top; }
 .agentflow-ui .tbl tbody tr { animation: agentflow-rise var(--t-med) var(--ease-out) both; }
 .agentflow-ui .tbl tbody tr:hover td { background: var(--surface-2); }
 .agentflow-ui .tbl .nm { font-weight: 600; }
 .agentflow-ui .tbl td.act { white-space: nowrap; text-align: right; }
-.agentflow-ui .tbl td.act > * { vertical-align: middle; margin-left: 6px; }
+.agentflow-ui .tbl td.act > * { vertical-align: middle; margin-left: var(--s-2); }
 
 /* SDK page */
 .agentflow-ui .contracts { display: flex; flex-direction: column; }
@@ -285,12 +384,12 @@
 .agentflow-ui .cform { border-right: var(--keyline) solid var(--border); }
 .agentflow-ui .cform .cf { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: var(--s-2); padding: 0; border: 0; }
 .agentflow-ui .cform .cf > span:first-child { color: var(--text-muted); font-size: var(--fs-xs); }
-.agentflow-ui .crow2 { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: center; gap: 6px; }
+.agentflow-ui .crow2 { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.4fr) auto; align-items: center; gap: var(--s-2); }
 .agentflow-ui .crow2:has(> :nth-child(3):last-child), .agentflow-ui .crow2:has(> .ferr:nth-child(3)) { grid-template-columns: minmax(0, 1fr) auto; }
 .agentflow-ui .crow2 .ferr { grid-column: 1 / -1; }
 .agentflow-ui .cout { display: flex; flex-direction: column; min-width: 0; }
 .agentflow-ui .cout > .af-code { flex: 1; margin: 0; border: 0; border-bottom: var(--keyline) solid var(--border); max-height: none; overflow: auto; }
-.agentflow-ui .trybox { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: var(--s-2) var(--s-3); border-bottom: var(--keyline) solid var(--border); animation: agentflow-rise var(--t-med) var(--ease-out); }
+.agentflow-ui .trybox { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); border-bottom: var(--keyline) solid var(--border); animation: agentflow-rise var(--t-med) var(--ease-out); }
 .agentflow-ui .trybox .sub-eyebrow { flex-basis: 100%; padding: 0; color: var(--ok); }
 .agentflow-ui .trybox .rw { flex-basis: 100%; }
 
@@ -298,7 +397,7 @@
 .agentflow-ui .specs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-3); padding: 0 var(--s-4) var(--s-3); }
 .agentflow-ui .spec { border: var(--keyline) solid var(--border); animation: agentflow-rise var(--t-med) var(--ease-out) both; }
 .agentflow-ui .spec:nth-child(2) { animation-delay: 50ms; } .agentflow-ui .spec:nth-child(3) { animation-delay: 100ms; } .agentflow-ui .spec:nth-child(4) { animation-delay: 150ms; } .agentflow-ui .spec:nth-child(5) { animation-delay: 200ms; }
-.agentflow-ui .spec .sub-eyebrow { padding: 6px var(--s-3); border-bottom: var(--keyline) solid var(--border); }
+.agentflow-ui .spec .sub-eyebrow { padding: var(--s-2) var(--s-3); border-bottom: var(--keyline) solid var(--border); }
 .agentflow-ui .specb { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-3); }
 .agentflow-ui .specb > .rw, .agentflow-ui .specb > .steps, .agentflow-ui .specb > .cli, .agentflow-ui .specb > .note { flex-basis: 100%; }
 .agentflow-ui .glyphs { display: grid; grid-template-columns: repeat(auto-fill, 24px); gap: var(--s-1); width: 100%; color: var(--text-muted); }
@@ -307,7 +406,7 @@
 .agentflow-ui .comps .clist .rw { grid-template-columns: minmax(200px, auto) minmax(0, 1fr) auto; }
 .agentflow-ui .comps .clist .rw .p { display: flex; flex-wrap: wrap; gap: var(--s-1); }
 .agentflow-ui .keyhint { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-xs); }
-.agentflow-ui .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px var(--s-3); }
+.agentflow-ui .keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s-2) var(--s-3); }
 
 /* plugin panels */
 .agentflow-ui .plugpanel .bar .btn { flex: none; }
@@ -315,75 +414,40 @@
 /* ── dialogs ── */
 .agentflow-ui .dfoot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); width: 100%; }
 .agentflow-ui .dfoot .r { margin-left: auto; display: flex; gap: var(--s-2); }
-.agentflow-ui .dscroll { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; flex: 1; scrollbar-width: thin; }
+.agentflow-ui .dscroll { display: flex; flex-direction: column; gap: var(--s-3); min-height: 0; overflow: auto; flex: 1; scrollbar-width: thin; }
 .agentflow-ui .ack { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--warn); background: color-mix(in srgb, var(--warn) 11%, transparent); font-size: var(--fs-xs); cursor: pointer; }
 .agentflow-ui .two { display: grid; grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; }
 .agentflow-ui .two.rev { grid-template-columns: 250px minmax(0, 1fr); }
-.agentflow-ui .two > .col { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; overflow: auto; padding: var(--s-3) var(--s-4); }
+.agentflow-ui .two > .col { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; min-height: 0; overflow: auto; padding: var(--s-3) var(--s-4); }
 .agentflow-ui .two > .col.side { border-left: var(--keyline) solid var(--border); }
 .agentflow-ui .two > .chat.mini { padding: 0; gap: 0; }
 .agentflow-ui .chat.mini .ctx { padding: var(--s-2) var(--s-4); border-bottom: var(--keyline) solid var(--border); }
 .agentflow-ui .chat.mini .log { padding: var(--s-3) var(--s-4); }
-.agentflow-ui .tallopt { height: auto !important; padding: 6px var(--s-2) !important; align-items: flex-start !important; }
-.agentflow-ui .cfl { display: grid; gap: var(--s-2); padding: var(--s-2) 10px; border: var(--keyline) solid var(--border); }
+.agentflow-ui .tallopt { height: auto !important; padding: var(--s-2) var(--s-2) !important; align-items: flex-start !important; }
+.agentflow-ui .cfl { display: grid; gap: var(--s-2); padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--border); }
 .agentflow-ui .cfl h3 { font-size: var(--fs-sm); font-weight: 600; }
 .agentflow-ui .cf3 { display: grid; gap: var(--s-1); }
-.agentflow-ui .cf3 button { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: baseline; gap: 10px; min-width: 0; padding: 6px 10px; background: var(--bg); border: var(--keyline) solid var(--border); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color var(--t-fast), background var(--t-fast); }
-.agentflow-ui .cf3 button:hover { border-color: var(--accent); }
+.agentflow-ui .cf3 button { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: baseline; gap: var(--s-3); min-width: 0; padding: var(--s-2) var(--s-3); background: var(--bg); border: var(--keyline) solid var(--border); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color var(--t-fast), background var(--t-fast); }
+.agentflow-ui .cf3 button:hover { border-color: var(--accent); background: var(--ctl-fill); }
+.agentflow-ui .cf3 button:active { background: var(--ctl-well); }
 .agentflow-ui .cf3 button[aria-pressed='true'] { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .agentflow-ui .cf3 pre { margin: 0; font: 400 var(--fs-xs)/17px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .agentflow-ui .palbg { position: fixed; inset: 0; z-index: 149; background: var(--scrim); animation: agentflow-fade var(--t-fast) var(--ease-out); }
-.agentflow-ui .pal { position: fixed; left: 50%; top: min(14vh, 120px); z-index: 150; transform: translateX(-50%); display: flex; flex-direction: column; width: min(580px, calc(100vw - 32px)); max-height: min(70vh, 520px);
-  background: var(--surface); border: var(--keyline) solid var(--border-strong); animation: agentflow-rise var(--t-med) var(--ease-out); }
-.agentflow-ui .pal input { height: 42px; padding: 0 14px; border: 0; border-bottom: var(--keyline) solid var(--border); background: none; color: var(--text); font: inherit; font-size: var(--fs-md); outline: none; }
-.agentflow-ui .pal .lst { overflow: auto; padding: 3px; scrollbar-width: thin; }
-.agentflow-ui .pal .lst button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 30px; padding: 6px 10px; border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
-.agentflow-ui .pal .lst button.cur { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--ok); }
+.agentflow-ui .pal { position: fixed; left: 50%; top: min(14vh, 120px); z-index: 150; transform: translateX(-50%); display: flex; flex-direction: column; width: min(580px, calc(100% - 32px)); max-height: min(70vh, 520px);
+  background: var(--sh-panel); border: var(--keyline) solid var(--ctl-edge); animation: agentflow-rise var(--t-med) var(--ease-out); }
+.agentflow-ui .pal input { height: 42px; padding: 0 var(--s-4); border: 0; border-bottom: var(--keyline) solid var(--sh-line); background: var(--ctl-well); color: var(--text); font: inherit; font-size: var(--fs-md); }
+.agentflow-ui .pal input:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.agentflow-ui .pal .lst { overflow: auto; padding: var(--s-1); scrollbar-width: thin; }
+.agentflow-ui .pal .lst button { display: flex; align-items: center; gap: var(--s-3); width: 100%; min-height: 30px; padding: var(--s-2) var(--s-3); border: 0; background: none; color: var(--text); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.agentflow-ui .pal .lst button:hover { background: var(--ctl-fill); }
+.agentflow-ui .pal .lst button:active { background: var(--ctl-well); }
+.agentflow-ui .pal .lst button.cur { background: var(--ctl-fill); box-shadow: inset 2px 0 0 var(--sh-mark); }
 .agentflow-ui .pal .lst .d { margin-left: auto; font: 400 var(--fs-2xs)/1.3 var(--mono); color: var(--text-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
-.agentflow-ui .pal .gh { padding: var(--s-2) 10px 2px; font-size: var(--fs-xs); color: var(--text-subtle); }
-.agentflow-ui .pal .ft { display: flex; gap: 14px; padding: 6px var(--s-3); border-top: var(--keyline) solid var(--border); font-size: var(--fs-xs); color: var(--text-subtle); }
+.agentflow-ui .pal .gh { padding: var(--s-2) var(--s-3) 2px; font-size: var(--fs-xs); color: var(--text-subtle); }
+.agentflow-ui .pal .ft { display: flex; gap: var(--s-4); padding: var(--s-2) var(--s-3); border-top: var(--keyline) solid var(--border); font-size: var(--fs-xs); color: var(--text-subtle); }
 
-/* ── tablet: panels float over the page ── */
-@media (max-width: 1100px) {
-  .agentflow-ui .find .kbd { display: none; }
-  .agentflow-ui .crumb .repo { display: none; }
-}
 
-/* ── phone: view, review and approve. The rail becomes a tab bar at the bottom. ── */
-.agentflow-ui .app[data-mode='phone'] { grid-template: var(--topbar-h) minmax(0, 1fr) calc(50px + env(safe-area-inset-bottom, 0px)) / minmax(0, 1fr); }
-.agentflow-ui .app[data-mode='phone'].focus { grid-template: 0 minmax(0, 1fr) 0 / minmax(0, 1fr); }
-.agentflow-ui .app[data-mode='phone'] .status { display: none; }
-.agentflow-ui .app[data-mode='phone'] .rail { grid-row: 3; grid-column: 1; flex-direction: row; justify-content: space-around; border-right: 0; border-top: var(--keyline) solid color-mix(in srgb, var(--on-dark-faint) 30%, transparent);
-  padding: 0 max(16px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(16px, env(safe-area-inset-left, 0px)); }
-.agentflow-ui .app[data-mode='phone'] .rail .sp, .agentflow-ui .app[data-mode='phone'] .rail .desk { display: none; }
-.agentflow-ui .app[data-mode='phone'] .rail button { flex: 1; width: auto; height: 50px; grid-auto-flow: row; align-content: center; gap: 1px; }
-.agentflow-ui .app[data-mode='phone'] .rail .lbl { display: block; font-size: var(--fs-2xs); }
-.agentflow-ui .app[data-mode='phone'] .rail button[aria-current='page']::before { left: 25%; right: 25%; top: 0; bottom: auto; width: auto; height: 2px; }
-.agentflow-ui .app[data-mode='phone'] .stage { grid-column: 1; }
-.agentflow-ui .app[data-mode='phone'] .find .grow { display: none; }
-.agentflow-ui .app[data-mode='phone'] .find { flex: 0 0 auto; margin-inline: auto 0; padding: 0 6px; border-color: transparent; background: none; }
-.agentflow-ui .app[data-mode='phone'] .dock.r, .agentflow-ui .app[data-mode='phone'] .dock.b { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: 74%; border: 0; border-top: var(--keyline) solid var(--accent); transform: translateY(100%); }
-.agentflow-ui .app[data-mode='phone'] .dock.open { transform: none; }
-.agentflow-ui .app[data-mode='phone'] .rz { display: none; }
-.agentflow-ui .app[data-mode='phone'] .split { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-.agentflow-ui .app[data-mode='phone'] .flist { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: var(--keyline) solid var(--border); }
-.agentflow-ui .app[data-mode='phone'] .flist button { flex: none; border-bottom: 0; border-right: var(--keyline) solid var(--border); }
-.agentflow-ui .app[data-mode='phone'] .flist .fd { display: none; }
-.agentflow-ui .app[data-mode='phone'] .fed { grid-template-columns: minmax(0, 1fr); }
-.agentflow-ui .app[data-mode='phone'] .fyaml { display: none; }
-.agentflow-ui .app[data-mode='phone'] .ycols { grid-template-columns: minmax(0, 1fr); }
-.agentflow-ui .app[data-mode='phone'] .evr { grid-template-columns: 44px minmax(90px, 130px) minmax(0, 1fr); }
-.agentflow-ui .app[data-mode='phone'] .evr .tm, .agentflow-ui .app[data-mode='phone'] .evr .src { display: none; }
-.agentflow-ui .app[data-mode='phone'] .tbl .opt { display: none; }
-.agentflow-ui .app[data-mode='phone'] .creator { grid-template-columns: minmax(0, 1fr); }
-.agentflow-ui .app[data-mode='phone'] .ph .su { display: none; }
-@media (max-width: 720px) {
-  .agentflow-ui .two, .agentflow-ui .two.rev { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-  .agentflow-ui .two > .col.side { border-left: 0; border-top: var(--keyline) solid var(--border); max-height: 40vh; }
-  .agentflow-ui .cf3 button { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-}
-.agentflow-ui .app[data-mode='tablet'] .tbl .opt:nth-of-type(5) { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .agentflow-ui *, .agentflow-ui *::before, .agentflow-ui *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
@@ -415,3 +479,1138 @@
 .agentflow-ui .crumb a.pv { color: var(--warn); border-color: var(--warn); text-decoration: none; }
 .agentflow-ui .crumb a.pv:hover, .agentflow-ui .crumb a.pv:focus-visible { text-decoration: underline; }
 .agentflow-ui .status #stlive.wrn { color: var(--warn); }
+
+/* the opening screen and the reconnect help: they cover the console until it has a session */
+.agentflow-ui .conn-screen { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; gap: var(--s-6); padding: var(--s-6) var(--s-4); overflow: auto; background: var(--sh-canvas); color: var(--sh-ink); }
+.agentflow-ui .conn-brand { display: flex; align-items: center; }
+.agentflow-ui .conn-card { display: flex; flex-direction: column; gap: var(--s-3); width: 100%; max-width: 68ch; margin: 0 auto; padding: var(--s-6); border: var(--keyline) solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .conn-card h1 { font-size: var(--fs-xl); font-weight: 600; }
+.agentflow-ui .conn-card h1:focus { outline: none; }
+.agentflow-ui .conn-card h2 { font-size: var(--fs-md); font-weight: 600; }
+.agentflow-ui .conn-card p { color: var(--sh-ink-2); }
+.agentflow-ui .conn-card #connection-options, .agentflow-ui .conn-card section { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); }
+.agentflow-ui .conn-card #connection-options { gap: var(--s-4); }
+.agentflow-ui .conn-card section { width: 100%; padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .conn-example { display: block; width: 100%; padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--ctl-edge); background: var(--ctl-well); color: var(--sh-ink); font-family: var(--mono); font-size: var(--fs-sm); overflow-wrap: anywhere; user-select: all; }
+.agentflow-ui .conn-card .btn { white-space: nowrap; }
+/* the worktree picker: each worktree is one row that is a link */
+.agentflow-ui .picker-list { display: flex; flex-direction: column; width: 100%; margin: 0; padding: 0; list-style: none; }
+.agentflow-ui .picker-list li + li { border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .picker-list a { display: block; padding: var(--s-3) var(--s-2); color: var(--sh-ink); font-family: var(--mono); font-size: var(--fs-sm); text-decoration: none; overflow-wrap: anywhere; }
+.agentflow-ui .picker-list a:hover { background: var(--ctl-hover); }
+.agentflow-ui .picker-list a:focus-visible { outline-offset: -2px; }
+.agentflow-ui .conn-drafts { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.agentflow-ui .conn-card .conn-drafts .btn { height: auto; min-height: var(--ctl-h); padding-block: var(--s-1); white-space: normal; overflow-wrap: anywhere; text-align: left; }
+
+/* the overview: regions of live values. A value that changed live is marked for two seconds */
+.agentflow-ui .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@keyframes agentflow-live-changed { from { background: color-mix(in srgb, var(--sh-mark) 34%, transparent); } to { background: transparent; } }
+.agentflow-ui .live-changed { animation: agentflow-live-changed 2s var(--ease-out); }
+.agentflow-ui .ov { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-content: start; gap: var(--s-4); padding: var(--s-4); }
+.agentflow-ui .ov > * { grid-column: 1 / -1; }
+.agentflow-ui .ov-sec { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; padding: var(--s-4); border: var(--keyline) solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ov-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.agentflow-ui .ov-head h2 { font-size: var(--fs-md); font-weight: 600; margin-right: auto; }
+.agentflow-ui .ov-head h2:focus { outline: none; }
+.agentflow-ui .ov-pills { display: inline-flex; flex-wrap: wrap; gap: var(--s-2); }
+.agentflow-ui .ov .pill { display: inline-flex; align-items: center; height: 22px; padding: 0 var(--s-2); border: var(--keyline) solid var(--sh-line); color: var(--sh-ink-2); font-size: var(--fs-xs); white-space: nowrap; }
+.agentflow-ui .ov .pill.warn { border-color: var(--warn); color: var(--sh-ink); }
+.agentflow-ui .ov .pill[hidden] { display: none; }
+.agentflow-ui .checkout-name { font-size: var(--fs-lg); font-weight: 600; overflow-wrap: anywhere; }
+.agentflow-ui .root-path { color: var(--sh-ink-2); font-family: var(--mono); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui .metadata { display: grid; grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); gap: var(--s-3) var(--s-4); margin: var(--s-2) 0 0; }
+.agentflow-ui .metadata dt { color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .metadata dd { margin: 0; font-family: var(--mono); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .live-note, .agentflow-ui .ov-empty { color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .live-note { padding: var(--s-2) var(--s-3); border-left: 2px solid var(--warn); background: var(--ctl-well); color: var(--sh-ink); }
+.agentflow-ui .ov-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.agentflow-ui .ov-rows > li { padding: var(--s-2) 0; border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .ov-rows > li:first-child { border-top: 0; }
+.agentflow-ui .attention-item { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-2); }
+.agentflow-ui .attention-detail { color: var(--sh-ink-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .ov a { color: var(--sh-ink); text-underline-offset: 2px; }
+.agentflow-ui .top .stream { display: inline-flex; align-items: center; gap: var(--s-2); }
+.agentflow-ui .stream-state { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--sh-ink-2); font-family: var(--mono); font-size: var(--fs-xs); white-space: nowrap; }
+.agentflow-ui .stream-mark { width: 8px; height: 8px; border: var(--keyline) solid var(--sh-ink-2); }
+.agentflow-ui .stream-state[data-state='live'] .stream-mark { border-color: var(--ok); background: var(--ok); }
+.agentflow-ui .stream-state[data-state='offline'] .stream-mark { border-color: var(--bad); background: var(--bad); transform: rotate(45deg); }
+.agentflow-ui .stream-state[data-state='reconnecting'] .stream-mark, .agentflow-ui .stream-state[data-state='resyncing'] .stream-mark { border-color: var(--warn); }
+
+/* Approvals and Activity (organisms/ApprovalsPanel.tsx and ActivityPanel.tsx draw the rows). A mark's shape carries the state; colour repeats it:
+   circle fine or neutral, hollow waiting, square stopped. */
+.agentflow-ui .live-panels { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
+.agentflow-ui .ov .tag { display: inline-flex; align-items: center; height: 22px; padding: 0 var(--s-2); border: var(--keyline) solid var(--sh-line); color: var(--sh-ink-2); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; }
+.agentflow-ui .ov .tag:empty, .agentflow-ui .ov .tag[hidden], .agentflow-ui .ov .fact[hidden] { display: none; }
+.agentflow-ui .ov .tag[data-state=good] { border-color: var(--ok); color: var(--sh-ink); }
+.agentflow-ui .ov .tag[data-state=warn] { border-color: var(--warn); color: var(--sh-ink); }
+.agentflow-ui .ov .tag[data-state=bad] { border-color: var(--bad); color: var(--sh-ink); }
+.agentflow-ui .ov h3 { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-2); color: var(--sh-ink-2); font-size: var(--fs-sm); font-weight: 600; }
+.agentflow-ui .activity-columns { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--s-5); }
+.agentflow-ui .activity-columns[hidden], .agentflow-ui #approvals-body[hidden] { display: none; }
+.agentflow-ui .panel-hint { margin-top: var(--s-2); color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .live-empty { color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .row-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-1) var(--s-3); }
+.agentflow-ui .row-head > .tag, .agentflow-ui .row-head > .row-time { flex: none; }
+.agentflow-ui .row-title { min-width: 0; font-size: var(--fs-md); font-weight: 600; overflow-wrap: anywhere; }
+.agentflow-ui a.row-title:not([href]) { color: var(--sh-ink); text-decoration: none; }
+.agentflow-ui .row-number { color: var(--sh-ink-2); font-family: var(--mono); font-size: var(--fs-sm); }
+.agentflow-ui .row-time { color: var(--sh-ink-2); font-size: var(--fs-xs); white-space: nowrap; }
+.agentflow-ui .row-facts { display: flex; flex-wrap: wrap; gap: 2px var(--s-3); margin-top: 2px; color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .row-facts code { font-family: var(--mono); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui .row-note { margin-top: 2px; color: var(--bad); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .fact, .agentflow-ui .health { display: inline-flex; align-items: baseline; gap: var(--s-1); min-width: 0; overflow-wrap: anywhere; }
+.agentflow-ui .health { color: var(--sh-ink-2); font-size: var(--fs-xs); font-weight: 500; }
+.agentflow-ui .health[hidden] { display: none; }
+.agentflow-ui .state-mark { flex: none; align-self: center; width: 8px; height: 8px; border: 1.5px solid currentColor; border-radius: 50%; color: var(--sh-ink-2); }
+.agentflow-ui [data-state=success] > .state-mark, .agentflow-ui [data-state=ok] > .state-mark { color: var(--ok); background: currentColor; }
+.agentflow-ui [data-state=commit] > .state-mark { background: currentColor; }
+.agentflow-ui [data-state=pending] > .state-mark, .agentflow-ui [data-state=waiting] > .state-mark, .agentflow-ui [data-state=blocked] > .state-mark { color: var(--warn); }
+.agentflow-ui [data-state=pending] > .state-mark { animation: agentflow-pulse 1.2s var(--ease-in-out) infinite alternate; }
+.agentflow-ui [data-state=rate_limited] > .state-mark, .agentflow-ui [data-state=soon] > .state-mark { color: var(--warn); background: linear-gradient(to right, currentColor 50%, transparent 50%); }
+.agentflow-ui [data-state=failure] > .state-mark, .agentflow-ui [data-state=failed] > .state-mark, .agentflow-ui [data-state=unavailable] > .state-mark { color: var(--bad); background: currentColor; border-radius: 0; }
+.agentflow-ui [data-state=blocked] > .state-mark { border-radius: 0; }
+.agentflow-ui .fact[data-state=soon], .agentflow-ui .health[data-state=rate_limited] { color: var(--warn); }
+.agentflow-ui .fact[data-state=failure], .agentflow-ui .health[data-state=unavailable] { color: var(--bad); }
+.agentflow-ui .fact[data-fact=expiry] { font-variant-numeric: tabular-nums; }
+.agentflow-ui .approval-plugin { margin-top: var(--s-2); font-size: var(--fs-sm); }
+.agentflow-ui .approval-plugin[hidden] { display: none; }
+.agentflow-ui .pg-command { display: flex; align-items: stretch; gap: var(--s-2); max-width: 44rem; margin-top: var(--s-2); }
+.agentflow-ui .pg-command pre { flex: 1; min-width: 0; margin: 0; padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--sh-line); background: var(--ctl-well); overflow-x: auto; }
+.agentflow-ui .pg-command pre code { font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.agentflow-ui .pg-command pre::before { content: "$ "; color: var(--sh-ink-2); font-family: var(--mono); font-size: var(--fs-sm); user-select: none; }
+.agentflow-ui .pg-command .btn { flex: none; align-self: stretch; min-width: 68px; }
+.agentflow-ui .reply-form { display: grid; justify-items: start; gap: var(--s-2); margin: var(--s-2) 0; }
+.agentflow-ui .reply-form label { display: grid; gap: var(--s-1); width: 100%; color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .reply-form textarea { width: 100%; min-height: 56px; padding: var(--s-2); border: var(--keyline) solid var(--ctl-edge); background: var(--ctl-well); color: var(--sh-ink); font: inherit; resize: vertical; box-shadow: var(--ctl-sink); }
+.agentflow-ui .reply-status { color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .reply-status:empty { display: none; }
+@media (prefers-reduced-motion: reduce) { .agentflow-ui .state-mark { animation: none !important; } }
+
+/* The operation timeline (organisms/Timeline.tsx). Marks as in the other live panels:
+   filled is done, hollow waits, a square has stopped. */
+.agentflow-ui .timeline-filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2) var(--s-3); }
+.agentflow-ui .timeline-filters label { display: grid; gap: var(--s-1); flex: 0 1 208px; min-width: min(100%, 144px); color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .timeline-filters select { height: var(--ctl-h); padding: 0 var(--s-2); border: var(--keyline) solid var(--ctl-edge); background: var(--ctl-well); color: var(--sh-ink); font: inherit; font-size: var(--fs-sm); box-shadow: var(--ctl-sink); }
+.agentflow-ui .timeline-filters .btn[hidden], .agentflow-ui #timeline-more[hidden], .agentflow-ui #timeline-body[hidden] { display: none; }
+.agentflow-ui .timeline-summary { margin-top: var(--s-2); color: var(--sh-ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.agentflow-ui .timeline-list { margin-top: var(--s-2); }
+.agentflow-ui .timeline-list > li { padding: var(--s-3) 0; }
+.agentflow-ui .timeline-subject { margin-top: 2px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .timeline-row .row-note { color: var(--sh-ink-2); }
+.agentflow-ui .timeline-row .row-note[data-tone=bad] { color: var(--bad); }
+.agentflow-ui .timeline-usage { margin-top: 2px; color: var(--sh-ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.agentflow-ui .timeline-approval { margin-top: var(--s-1); padding: var(--s-1) var(--s-3); border-left: 2px solid var(--warn); background: var(--ctl-well); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .timeline-approval[hidden] { display: none; }
+.agentflow-ui .timeline-row[data-state=approved] .timeline-approval { border-left-color: var(--ok); }
+/* A text button: it moves within the page or copies, so it is not a link. */
+.agentflow-ui .timeline-jump { min-height: 24px; padding: 2px var(--s-1); border: 0; background: none; color: var(--sh-ink); font: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.agentflow-ui .timeline-jump:hover { text-decoration-thickness: 2px; }
+/* Steps read left to right, oldest first, and wrap. A short rule joins one step to the next. */
+.agentflow-ui .timeline-steps { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 0; margin: var(--s-2) 0 0; padding: 0; list-style: none; color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .timeline-steps > li { display: inline-flex; align-items: baseline; gap: var(--s-1); padding: 0; border: 0; }
+.agentflow-ui .timeline-steps > li + li::before { content: ""; align-self: center; width: 14px; margin-inline: var(--s-2); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .timeline-steps .fact { color: var(--sh-ink); font-weight: 500; }
+.agentflow-ui .timeline-steps time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.agentflow-ui .timeline-links { display: flex; flex-wrap: wrap; gap: 2px var(--s-3); margin: var(--s-1) 0 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.agentflow-ui .timeline-links > li { padding: 0; border: 0; }
+.agentflow-ui .timeline-links[hidden], .agentflow-ui .timeline-annotations[hidden] { display: none; }
+.agentflow-ui .timeline-audit { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s-1); margin-top: var(--s-1); color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .timeline-audit code { font-family: var(--mono); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui #timeline-more, .agentflow-ui #timeline-empty { margin-top: var(--s-3); }
+.agentflow-ui .panel-hint code { font-family: var(--mono); }
+.agentflow-ui .timeline-panel [data-state=requested] > .state-mark { animation: agentflow-pulse 1.2s var(--ease-in-out) infinite alternate; }
+.agentflow-ui .timeline-steps [data-state=requested] > .state-mark { animation: none; }
+.agentflow-ui .timeline-panel [data-state=awaiting_approval] > .state-mark { color: var(--warn); }
+.agentflow-ui .timeline-panel [data-state=approved] > .state-mark, .agentflow-ui .timeline-panel [data-state=prepared] > .state-mark { color: var(--ok); }
+.agentflow-ui .timeline-panel [data-state=applied] > .state-mark { color: var(--ok); background: currentColor; }
+.agentflow-ui .timeline-panel [data-state=consumed] > .state-mark, .agentflow-ui .timeline-panel [data-state=info] > .state-mark { background: currentColor; }
+.agentflow-ui .timeline-panel [data-state=suggested] > .state-mark, .agentflow-ui .timeline-panel [data-state=cancelled] > .state-mark, .agentflow-ui .timeline-panel [data-state=unknown] > .state-mark { border-radius: 0; }
+.agentflow-ui .timeline-panel [data-state=expired] > .state-mark { color: var(--bad); border-radius: 0; }
+.agentflow-ui .timeline-panel [data-state=warning] > .state-mark { color: var(--warn); border-radius: 0; }
+/* Plugin notes under an operation: the plugin's ID leads each note, and its text is set apart from Agentflow's own. */
+.agentflow-ui .timeline-annotations { display: grid; gap: var(--s-1); margin: var(--s-2) 0 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.agentflow-ui .timeline-annotations > li { padding: var(--s-1) var(--s-3); border: 0; border-left: 2px solid var(--sh-line); background: var(--ctl-well); overflow-wrap: anywhere; }
+.agentflow-ui .timeline-annotations > li[data-level=warning] { border-left-color: var(--warn); }
+.agentflow-ui .timeline-annotation-from { color: var(--sh-ink-2); font-size: var(--fs-xs); font-weight: 600; }
+.agentflow-ui .timeline-annotations time { color: var(--sh-ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* AI sessions page: classic panel */
+.agentflow-ui .ai-page { min-height: 0; height: 100%; overflow: auto; padding: var(--s-5); color: var(--sh-ink); }
+.agentflow-ui .ai-page [hidden] { display: none !important; }
+.agentflow-ui .ai-page .panel { padding: var(--s-4); border: var(--keyline) solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-page .page-heading { margin-bottom: var(--s-4); }
+.agentflow-ui .ai-page .button { min-height: var(--ctl-h); padding: var(--s-1) var(--s-3); border: var(--keyline) solid var(--ctl-edge); color: var(--sh-ink); background: var(--ctl-fill); cursor: pointer; }
+.agentflow-ui .ai-page .button:hover:enabled { background: var(--ctl-hover); }
+.agentflow-ui .ai-page code, .agentflow-ui .ai-page .ai-row-path, .agentflow-ui .ai-page .ai-row-branch { unicode-bidi: isolate; }
+/* The AI sessions page (docs/design/ui/ai-panel.md). Tokens only: light and dark share these rules. */
+.agentflow-ui .ico-ai::after { content: ""; position: absolute; inset: 1.5px; background: currentColor; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+/* The stream note keeps its room, so the page does not move when it comes or goes. */
+.agentflow-ui .ai-note-slot { min-height: 3.5rem; }
+.agentflow-ui #ai-note { margin: 0 0 var(--s-3); }
+.agentflow-ui #page-ai code { font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui #page-ai dt { color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui #page-ai dd { margin: 0; overflow-wrap: anywhere; }
+.agentflow-ui .ai-summary { margin-bottom: var(--s-4); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.agentflow-ui .ai-hint { max-width: 78ch; font-size: var(--fs-xs); }
+.agentflow-ui .ai-part > .ai-hint { margin-bottom: var(--s-2); }
+.agentflow-ui .ai-count { color: var(--sh-ink-2); font: 500 var(--fs-xs)/1.4 var(--mono); letter-spacing: 0; font-variant-numeric: tabular-nums; }
+
+/* The session list beside the selected session. The list stays in view while the session scrolls. */
+.agentflow-ui .ai-layout { display: grid; grid-template-columns: minmax(13rem, 18rem) minmax(0, 1fr); align-items: start; gap: var(--s-4); }
+.agentflow-ui .ai-sessions { position: sticky; top: var(--s-4); min-width: 0; }
+.agentflow-ui .ai-sessions > h2 { margin-bottom: var(--s-2); font-size: var(--fs-lg); letter-spacing: -.02em; }
+.agentflow-ui .ai-session-list { display: grid; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-row { display: grid; gap: .15rem; width: 100%; padding: var(--s-3); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--sh-line); color: var(--sh-ink); background: var(--sh-panel); text-align: start; }
+.agentflow-ui .ai-row:hover { border-color: var(--sh-mark); }
+.agentflow-ui .ai-row[aria-current=true] { border-inline-start-color: var(--sh-mark); background: var(--sh-head); }
+.agentflow-ui .ai-row-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+.agentflow-ui .ai-row-name { min-width: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
+.agentflow-ui .ai-row-asks { color: var(--warn); font-size: var(--fs-xs); font-weight: 650; }
+.agentflow-ui .ai-row-start, .agentflow-ui .ai-row-path, .agentflow-ui .ai-row-turns { color: var(--sh-ink-2); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui .ai-row-branch { justify-self: start; max-width: 100%; padding: .05rem .3rem; border: var(--keyline) solid var(--sh-line); background: var(--sh-head); }
+.agentflow-ui .ai-row[aria-current=true] .ai-row-branch { background: var(--sh-panel); }
+
+/* A state tag. The label carries the state; the tone and the mark's shape repeat it. */
+.agentflow-ui .ai-state { white-space: nowrap; }
+.agentflow-ui .ai-state > .state-mark { color: currentColor; }
+.agentflow-ui .ai-state[data-tone=ok] { color: var(--ok); background: var(--ok-bg); }
+.agentflow-ui .ai-state[data-tone=ok] > .state-mark { background: currentColor; }
+.agentflow-ui .ai-state[data-tone=info] { color: var(--info); background: var(--info-bg); }
+.agentflow-ui .ai-state[data-tone=info] > .state-mark { animation: stream-pulse 1.2s var(--ease-in-out) infinite alternate; }
+.agentflow-ui .ai-state[data-tone=warn] { color: var(--warn); background: var(--warn-bg); }
+.agentflow-ui .ai-state[data-tone=warn] > .state-mark { background: linear-gradient(to right, currentColor 50%, transparent 50%); }
+.agentflow-ui .ai-state[data-tone=bad] { color: var(--bad); background: var(--bad-bg); }
+.agentflow-ui .ai-state[data-tone=bad] > .state-mark { border-radius: 0; background: currentColor; }
+/* Between turns (phase 10A): alive but doing nothing, so a dashed ring that does not pulse. */
+.agentflow-ui .ai-state[data-tone=idle] { color: var(--sh-ink); background: var(--sh-head); }
+.agentflow-ui .ai-state[data-tone=idle] > .state-mark { border-style: dashed; }
+
+/* The selected session. */
+.agentflow-ui .ai-session-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
+.agentflow-ui .ai-session-head h2 { min-width: 0; overflow-wrap: anywhere; }
+.agentflow-ui .ai-session-head h2:focus-visible, .agentflow-ui .ai-asks > h3:focus-visible, .agentflow-ui .ai-ask-title:focus-visible { outline-offset: 2px; }
+/* Focus rings stay inside their own box, so none is cut by a scrolling box or covers a neighbour. */
+.agentflow-ui .ai-row:focus-visible, .agentflow-ui .ai-stream:focus-visible, .agentflow-ui .ai-text:focus-visible, .agentflow-ui .ai-command pre:focus-visible, .agentflow-ui .ai-more > summary:focus-visible { outline-offset: -2px; }
+.agentflow-ui .ai-session-detail { max-width: 78ch; margin-top: var(--s-1); color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .ai-facts { display: grid; gap: var(--s-2); margin-top: var(--s-3); }
+.agentflow-ui .ai-facts > div, .agentflow-ui .ai-ask-facts > div { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: var(--s-1) var(--s-3); align-items: baseline; font-size: var(--fs-sm); }
+.agentflow-ui .ai-part { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .ai-part > h3 { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-2); margin-bottom: var(--s-2); }
+.agentflow-ui .ai-part > .ai-facts { margin-top: 0; }
+.agentflow-ui .ai-session-more { margin-top: var(--s-3); }
+.agentflow-ui .ai-paths { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-changed-list { max-height: 16rem; overflow-y: auto; margin-top: var(--s-2); }
+
+/* Cancel asks once more, and focus lands on the choice that changes nothing. */
+.agentflow-ui .ai-cancel { margin-top: var(--s-4); }
+.agentflow-ui .ai-cancel-confirm { max-width: 62ch; padding: var(--s-3); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--bad); background: var(--sh-head); font-size: var(--fs-sm); }
+.agentflow-ui .ai-cancel-actions { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); margin-top: var(--s-3); }
+.agentflow-ui .ai-cancel-queued { margin-top: var(--s-2); font-weight: 600; }
+.agentflow-ui .button.secondary.ai-danger { border-color: var(--bad); color: var(--bad); }
+.agentflow-ui .button.secondary.ai-danger:hover:enabled { border-color: var(--bad); color: var(--bad); background: var(--bad-bg); }
+.agentflow-ui .ai-cancel-status { margin-top: var(--s-2); color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .ai-cancel-status[data-state=bad], .agentflow-ui .ai-ask-status[data-state=bad] { color: var(--bad); }
+
+/* Permission cards. The agent's words come first, in a dashed box: a full-contrast label over a muted,
+   clamped quote. What Agentflow checked sits below it in a solid box, next to the buttons. Reject and
+   Allow once have the same weight, sit at opposite ends, and wait after a card appears or moves. */
+.agentflow-ui .ai-asks { margin-top: var(--s-5); padding: var(--s-4); border: 2px solid var(--warn); background: var(--warn-bg); }
+.agentflow-ui .ai-asks-lead { max-width: 78ch; margin-top: var(--s-1); font-size: var(--fs-sm); }
+.agentflow-ui .ai-ask-list { display: grid; gap: var(--s-4); margin: var(--s-3) 0 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-ask { min-width: 0; padding: var(--s-4); border: var(--keyline) solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-ask-title { font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.agentflow-ui .ai-ask-warn { max-width: 78ch; margin-top: var(--s-3); padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); font-size: var(--fs-sm); font-weight: 600; }
+.agentflow-ui .ai-ask-resolved { margin-top: var(--s-3); }
+.agentflow-ui .ai-ask-label, .agentflow-ui .ai-said-label { color: var(--sh-ink); font-size: var(--fs-sm); font-weight: 700; line-height: 1.4; }
+.agentflow-ui .ai-ask-facts { display: grid; gap: var(--s-2); margin-top: var(--s-1); padding: var(--s-3); border: var(--keyline) solid var(--sh-line); background: var(--sh-head); }
+.agentflow-ui .ai-ask-facts .muted { margin-top: var(--s-1); font-size: var(--fs-xs); }
+.agentflow-ui .ai-ask-about { margin-top: var(--s-3); }
+/* A path or a command line in full: it wraps, keeps its spaces and never scrolls out of view. */
+.agentflow-ui #page-ai .ai-exact { display: block; padding: .2rem .4rem; border: var(--keyline) solid var(--sh-line); color: var(--sh-ink); background: var(--sh-panel); font: var(--fs-sm)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A request's values are shown whole, however long: the card grows, and nothing in a value is clipped or scrolls on its own. */
+.agentflow-ui #page-ai .ai-ask .ai-exact { max-height: none; overflow: visible; }
+.agentflow-ui .ai-ask-count { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+/* What is still below the edge of a change's box, under the box. */
+.agentflow-ui .ai-ask-more { margin-top: var(--s-1); padding: var(--s-1) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* A hidden character the session host wrote out as <U+XXXX>: a mark, never ordinary text. It does not break across lines. */
+.agentflow-ui .ai-mark { display: inline-block; margin: 0 .1em; padding: 0 .3em; border: var(--keyline) solid var(--warn); border-radius: 2px; color: var(--sh-ink); background: var(--warn-bg); font: 700 .86em/1.35 var(--mono); white-space: nowrap; text-decoration: underline wavy var(--warn); text-underline-offset: .2em; }
+.agentflow-ui .ai-ask-odd .ai-mark { text-decoration: none; }
+/* Where a link leads: joined to its path, in the warning tone, so the two are read together. */
+.agentflow-ui .ai-ask-leads { margin-top: var(--s-1); padding: var(--s-2) var(--s-3); border: 2px solid var(--warn); border-inline-start-width: 6px; background: var(--warn-bg); }
+.agentflow-ui .ai-ask-leads-label { margin-bottom: var(--s-1); color: var(--sh-ink); font-size: var(--fs-sm); font-weight: 700; }
+.agentflow-ui .ai-ask-set { max-width: 78ch; font-size: var(--fs-sm); font-weight: 600; }
+.agentflow-ui .ai-env { display: grid; gap: var(--s-3); margin: var(--s-2) 0 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-env > li { min-width: 0; }
+.agentflow-ui .ai-env-name { font-size: var(--fs-sm); }
+.agentflow-ui #page-ai .ai-env-key { display: inline; padding: .1rem .3rem; font-weight: 700; }
+.agentflow-ui #page-ai .ai-env-value { margin-top: var(--s-1); }
+.agentflow-ui .ai-ask-diff { max-height: 16rem; margin-top: var(--s-1); }
+.agentflow-ui .ai-ask-odd { max-width: 78ch; margin-top: var(--s-2); padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .ai-ask-effect { max-width: 78ch; margin-top: var(--s-2); font-size: var(--fs-sm); }
+/* Emoji in the agent's words draw as text glyphs, so none can pass for a status mark of the console. */
+.agentflow-ui .ai-said { margin-top: var(--s-3); padding: var(--s-2) var(--s-3); border: var(--keyline) dashed var(--sh-ink-2); border-inline-start-width: 3px; font-size: var(--fs-sm); font-variant-emoji: text; }
+.agentflow-ui .ai-said .ai-claims { border-style: dashed; border-color: var(--sh-ink-2); background: none; padding: var(--s-2) 0 0; border-width: var(--keyline) 0 0; margin-top: var(--s-2); color: var(--sh-ink-2); }
+.agentflow-ui .ai-quote { margin: var(--s-1) 0 0; color: var(--sh-ink-2); font-style: italic; overflow-wrap: anywhere; }
+.agentflow-ui .ai-quote::before { content: "“"; }
+.agentflow-ui .ai-quote::after { content: "”"; }
+.agentflow-ui .ai-said-note { margin-top: var(--s-2); color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .ai-choices { margin: var(--s-1) 0 0; padding-inline-start: 1.1rem; color: var(--sh-ink-2); overflow-wrap: anywhere; }
+.agentflow-ui .ai-choices q { font-style: italic; }
+.agentflow-ui .ai-ask-fixed { max-width: 78ch; margin-top: var(--s-3); padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--sh-line); background: var(--sh-head); font-size: var(--fs-sm); }
+.agentflow-ui .ai-ask-time { margin-top: var(--s-3); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.agentflow-ui .ai-ask-time[data-state=soon], .agentflow-ui .ai-ask-time[data-state=over] { color: var(--warn); font-weight: 650; }
+.agentflow-ui .ai-ask-offline { margin-top: var(--s-2); padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); font-size: var(--fs-sm); }
+.agentflow-ui .ai-ask-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--s-7) var(--s-6); margin-top: var(--s-3); }
+.agentflow-ui .ai-ask-actions .button { min-width: 8.5rem; min-height: 2.75rem; }
+.agentflow-ui .ai-ask-actions .button[aria-disabled=true] { opacity: .57; cursor: not-allowed; }
+/* The status line keeps its room when empty, so answering one card does not move the next. */
+.agentflow-ui .ai-ask-status { min-height: 1.5em; margin-top: var(--s-2); font-size: var(--fs-sm); line-height: 1.5; }
+
+/* The plan. */
+.agentflow-ui .ai-plan-list { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-plan-row { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; gap: var(--s-1) var(--s-3); align-items: baseline; font-size: var(--fs-sm); }
+.agentflow-ui .ai-plan-state { display: inline-flex; align-items: center; gap: .4rem; color: var(--sh-ink-2); font-size: var(--fs-xs); white-space: nowrap; }
+.agentflow-ui .ai-plan-text { overflow-wrap: anywhere; }
+.agentflow-ui .ai-plan-row[data-state=completed] .state-mark { color: var(--ok); background: currentColor; }
+.agentflow-ui .ai-plan-row[data-state=completed] .ai-plan-text { color: var(--sh-ink-2); }
+.agentflow-ui .ai-plan-row[data-state=in_progress] .state-mark { color: var(--info); background: linear-gradient(to right, currentColor 50%, transparent 50%); }
+.agentflow-ui .ai-plan-row[data-state=in_progress] .ai-plan-text { font-weight: 600; }
+
+/* What the agent did: a box that scrolls by itself, so the request cards and Cancel above it stay in reach. */
+.agentflow-ui .ai-stream { position: relative; min-height: 5rem; max-height: min(70vh, 44rem); overflow-y: auto; overscroll-behavior: contain; padding: var(--s-3); border: var(--keyline) solid var(--sh-line); background: var(--sh-head); }
+.agentflow-ui .ai-items { display: grid; gap: var(--s-3); margin: 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-item { min-width: 0; font-size: var(--fs-sm); }
+.agentflow-ui .ai-message { max-width: 86ch; font-size: var(--fs-md); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agentflow-ui .ai-thought { margin-top: var(--s-1); padding-inline-start: var(--s-3); border-inline-start: var(--keyline) solid var(--sh-line); color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .ai-item[data-kind=tool] { padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-item[data-kind=tool][data-tone=ok] { border-inline-start-color: var(--ok); }
+.agentflow-ui .ai-item[data-kind=tool][data-tone=info] { border-inline-start-color: var(--info); }
+.agentflow-ui .ai-item[data-kind=tool][data-tone=warn] { border-inline-start-color: var(--warn); }
+.agentflow-ui .ai-item[data-kind=tool][data-tone=bad] { border-inline-start-color: var(--bad); }
+.agentflow-ui .ai-tool-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+.agentflow-ui .ai-kind { color: var(--sh-ink); font: 650 var(--fs-xs)/1.45 var(--mono); }
+/* The agent's own words in the stream and the plan (docs/design/ui/ai-panel.md, "Whose text it is"): a dashed line
+   at the start, as on a permission card. No note of Agentflow has one. */
+.agentflow-ui .ai-agent-data { padding-inline-start: var(--s-3); border-inline-start: 3px dashed var(--sh-ink-2); font-variant-emoji: text; }
+.agentflow-ui div.ai-agent-data { display: grid; gap: var(--s-1); }
+.agentflow-ui span.ai-agent-data { display: inline-block; max-width: 100%; vertical-align: top; overflow-wrap: anywhere; }
+.agentflow-ui .ai-prompt-box { display: grid; gap: var(--s-1); }
+.agentflow-ui .ai-prompt-by { color: var(--sh-ink-2); font: 650 var(--fs-xs)/1.45 var(--mono); }
+.agentflow-ui .ai-agent-by { color: var(--sh-ink-2); font: 650 var(--fs-xs)/1.45 var(--mono); font-style: normal; }
+.agentflow-ui .ai-agent-data .ai-thought { margin-top: 0; padding-inline-start: 0; border-inline-start: 0; }
+.agentflow-ui .ai-agent-line { margin-top: var(--s-1); font-style: italic; overflow-wrap: anywhere; }
+.agentflow-ui .ai-said-inline { color: var(--sh-ink-2); font-size: var(--fs-xs); font-style: normal; }
+.agentflow-ui .ai-warn { max-width: 78ch; margin-top: var(--s-2); padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); }
+.agentflow-ui .ai-item .ai-paths, .agentflow-ui .ai-term-line { margin-top: var(--s-1); }
+.agentflow-ui .ai-event { color: var(--sh-ink-2); overflow-wrap: anywhere; }
+.agentflow-ui .ai-item[data-tone=warn] > .ai-event { color: var(--warn); }
+.agentflow-ui .ai-item[data-tone=bad] > .ai-event { color: var(--bad); }
+/* A turn's start (phase 10A): a rule across the stream and a heading, so turns read apart without colour. */
+.agentflow-ui .ai-item[data-kind=turn] { padding-top: var(--s-3); border-top: 2px solid var(--sh-line); }
+.agentflow-ui .ai-items > .ai-item[data-kind=turn]:first-child { padding-top: 0; border-top: 0; }
+.agentflow-ui .ai-item[data-kind=turn][data-tone=warn] { padding-inline-start: var(--s-3); border-inline-start: 3px solid var(--warn); }
+.agentflow-ui .ai-turn-title { color: var(--sh-ink); font: 700 var(--fs-sm)/1.45 var(--mono); letter-spacing: 0; }
+.agentflow-ui .ai-turn-note { max-width: 78ch; margin-top: var(--s-1); }
+.agentflow-ui .ai-item[data-kind=ceiling] > .ai-event { padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--warn); color: var(--sh-ink); background: var(--warn-bg); }
+.agentflow-ui .ai-more { margin-top: var(--s-1); }
+.agentflow-ui .ai-more > summary { font-size: var(--fs-xs); }
+.agentflow-ui .ai-text { max-height: 22rem; overflow: auto; margin: var(--s-2) 0 0; padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--sh-line); color: var(--sh-ink); background: var(--sh-panel); font-size: var(--fs-xs); line-height: 1.55; tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agentflow-ui .ai-prompt-text { max-height: 12rem; margin-top: 0; font-family: var(--mono); font-size: var(--fs-sm); }
+.agentflow-ui .ai-diff { padding-inline: 0; }
+.agentflow-ui .ai-diff-row { display: flex; gap: var(--s-2); padding: 0 var(--s-3); }
+.agentflow-ui .ai-diff-op { flex: none; width: 1ch; font-weight: 700; user-select: none; }
+.agentflow-ui .ai-diff-row[data-op=add] { color: var(--ok); background: var(--ok-bg); }
+.agentflow-ui .ai-diff-row[data-op=remove] { color: var(--bad); background: var(--bad-bg); }
+.agentflow-ui .ai-diff-row[data-op=skip] { color: var(--sh-ink-2); font-style: italic; }
+.agentflow-ui .ai-latest { margin-top: var(--s-2); }
+.agentflow-ui .ai-truncated { margin-bottom: var(--s-3); font-size: var(--fs-sm); }
+.agentflow-ui .ai-command-list { display: grid; gap: var(--s-3); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+
+/* A terminal command to copy. */
+.agentflow-ui .ai-command { display: flex; align-items: stretch; gap: var(--s-2); max-width: 44rem; margin: var(--s-2) 0 0; }
+.agentflow-ui .ai-command pre { flex: 1; min-width: 0; margin: 0; padding: .5rem var(--s-3); border: var(--keyline) solid var(--sh-line); background: var(--sh-head); overflow-x: auto; }
+.agentflow-ui #page-ai .ai-command pre code { font-size: var(--fs-sm); white-space: pre; overflow-wrap: normal; }
+.agentflow-ui .ai-command pre::before { content: "$ "; color: var(--sh-ink-2); font-family: var(--mono); font-size: var(--fs-sm); user-select: none; }
+.agentflow-ui .ai-command .button { flex: none; align-self: stretch; min-width: 4.25rem; }
+.agentflow-ui .ai-start { margin-top: var(--s-5); }
+.agentflow-ui .ai-start p { max-width: 78ch; }
+.agentflow-ui .ai-start p + p, .agentflow-ui .ai-start .ai-command + p { margin-top: var(--s-3); }
+
+@media (forced-colors: active) {
+  .agentflow-ui .ai-asks, .agentflow-ui .ai-ask, .agentflow-ui .ai-ask-facts, .agentflow-ui .ai-mark, .agentflow-ui .ai-ask-leads { border-color: CanvasText; }
+  .agentflow-ui .ai-row[aria-current=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .agentflow-ui .ai-state > .state-mark { color: CanvasText; }
+  .agentflow-ui .ai-item[data-kind=turn], .agentflow-ui .ai-item[data-kind=ceiling] > .ai-event, .agentflow-ui .ai-draft-route { border-color: CanvasText; }
+  .agentflow-ui .ai-agent-data { border-inline-start-color: CanvasText; }
+}
+
+
+
+/* AI sessions page: draft */
+/* The draft view on the AI sessions page (docs/design/ui/ai-draft.md). Tokens only: light and dark share these rules. */
+.agentflow-ui .ai-draft { margin-bottom: var(--s-5); }
+.agentflow-ui .ai-draft-lead { max-width: 78ch; }
+.agentflow-ui .ai-draft-features { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); gap: var(--s-3); margin: var(--s-4) 0 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-draft-feature { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; padding: var(--s-3); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-draft-feature:has(.ai-draft-open[aria-expanded=true]) { border-inline-start-color: var(--sh-mark); background: var(--sh-head); }
+.agentflow-ui .ai-draft-feature > :last-child { align-self: start; margin-top: auto; }
+.agentflow-ui .ai-draft-feature-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+.agentflow-ui .ai-draft-feature-name { font-size: var(--fs-md); letter-spacing: 0; }
+.agentflow-ui .ai-draft-feature-what, .agentflow-ui .ai-draft-feature-why { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .ai-draft-feature .button, .agentflow-ui .ai-draft-settings { margin-block-start: var(--s-2); }
+.agentflow-ui .ai-draft-settings { font-size: var(--fs-sm); font-weight: 600; }
+.agentflow-ui .ai-draft-open[aria-expanded=true] { border-color: var(--sh-mark); color: var(--sh-mark); }
+
+/* Asking: the request, then the list of what would be sent. The list is the one place where the reader lets data leave the computer. */
+.agentflow-ui .ai-draft-compose { max-width: 46rem; margin-top: var(--s-4); padding: var(--s-4); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--sh-mark); background: var(--sh-head); }
+.agentflow-ui .ai-draft-compose h3:focus-visible, .agentflow-ui .ai-draft-confirm h3:focus-visible, .agentflow-ui .ai-draft-item h3:focus-visible, .agentflow-ui #ai-draft-title:focus-visible { outline-offset: 2px; }
+.agentflow-ui .ai-draft-inputs { display: grid; gap: var(--s-2); margin: var(--s-3) 0; }
+.agentflow-ui .ai-draft-inputs textarea { min-height: 3.2rem; resize: vertical; }
+.agentflow-ui .ai-draft-count { color: var(--sh-ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.agentflow-ui .ai-draft-count[data-state=bad], .agentflow-ui .ai-draft-status[data-state=bad] { color: var(--bad); font-weight: 600; }
+.agentflow-ui .ai-draft-actions { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); margin-top: var(--s-3); }
+.agentflow-ui .ai-draft-status { max-width: 78ch; min-height: 1.5em; margin-top: var(--s-3); font-size: var(--fs-sm); line-height: 1.5; }
+.agentflow-ui .ai-draft-confirm { margin-top: var(--s-4); padding: var(--s-4); border: 2px solid var(--warn); background: var(--warn-bg); }
+.agentflow-ui .ai-draft-confirm-lead { max-width: 78ch; margin-top: var(--s-1); font-size: var(--fs-sm); font-weight: 600; }
+.agentflow-ui .ai-draft-manifest { min-width: 0; margin-top: var(--s-3); padding: var(--s-4); border: var(--keyline) solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-draft-manifest .ai-ask-label, .agentflow-ui .ai-draft-sent .ai-ask-label { margin-top: var(--s-3); }
+.agentflow-ui .ai-draft-manifest .ai-ask-label:first-child { margin-top: 0; }
+.agentflow-ui .ai-draft-held { max-width: 78ch; margin-top: var(--s-3); font-size: var(--fs-sm); }
+/* Where a draft ran (phase 10A): its own box above the facts. */
+.agentflow-ui .ai-draft-route { max-width: 52rem; margin-top: var(--s-4); padding: var(--s-3); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-draft-route[data-target=session], .agentflow-ui .ai-draft-route[data-target=new] { border-inline-start-color: var(--sh-mark); }
+.agentflow-ui .ai-draft-route > .ai-facts { margin-top: 0; }
+.agentflow-ui .ai-draft-route-open { margin-top: var(--s-3); }
+/* The session a New route starts: its plan, under the route's facts. */
+.agentflow-ui .ai-draft-start-title { margin: var(--s-4) 0 var(--s-2); font-size: var(--fs-md); font-weight: 650; }
+.agentflow-ui .ai-draft-route > .ai-draft-start { margin-top: var(--s-3); }
+.agentflow-ui .ai-draft-start-files > p { margin: 0 0 var(--s-2); }
+.agentflow-ui .ai-draft-start-list { max-height: 9rem; overflow-y: auto; }
+.agentflow-ui .ai-draft-start-list:focus-visible { outline-offset: -2px; }
+.agentflow-ui .ai-draft-parts { width: 100%; margin-top: var(--s-3); border-collapse: collapse; font-size: var(--fs-sm); }
+.agentflow-ui .ai-draft-parts caption { padding-bottom: var(--s-1); color: var(--sh-ink); font-weight: 700; text-align: start; }
+.agentflow-ui .ai-draft-parts th, .agentflow-ui .ai-draft-parts td { padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--sh-line); font-weight: 400; text-align: start; vertical-align: top; }
+.agentflow-ui .ai-draft-parts thead th { color: var(--sh-ink-2); background: var(--sh-head); font-size: var(--fs-xs); font-weight: 650; }
+.agentflow-ui .ai-draft-part { min-width: 0; }
+.agentflow-ui .ai-draft-part-name { font-weight: 650; }
+/* The files left out of a part: a row of their own under the part, as wide as the table. */
+.agentflow-ui .ai-draft-parts .ai-draft-part-left { border-top: 0; padding-top: 0; }
+/* The model's words inside a command: a dashed underline, as the dashed box marks the model's text. */
+.agentflow-ui .ai-draft-model { text-decoration: underline dashed; text-decoration-thickness: 1px; text-underline-offset: .22em; }
+.agentflow-ui .ai-draft-part-note { margin-top: var(--s-1); font-size: var(--fs-xs); }
+.agentflow-ui .ai-draft-parts .ai-draft-size { white-space: nowrap; text-align: end; font-variant-numeric: tabular-nums; }
+.agentflow-ui .ai-draft-excluded { display: grid; gap: var(--s-1); max-height: 13rem; margin: var(--s-1) 0 0; padding: 0; overflow-y: auto; list-style: none; }
+.agentflow-ui .ai-draft-excluded > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: .1rem var(--s-3); min-width: 0; }
+.agentflow-ui .ai-draft-reason { display: block; color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .ai-draft-target-list { display: grid; gap: var(--s-2); margin: var(--s-2) 0 0; padding-inline-start: 1.6rem; }
+.agentflow-ui .ai-draft-never-list { margin: var(--s-1) 0 0; padding-inline-start: 1.1rem; color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui #page-ai .ai-draft-own { max-height: 10rem; margin-top: var(--s-1); font-family: var(--mono); font-size: var(--fs-sm); }
+.agentflow-ui #page-ai .ai-draft-own-long { max-height: 24rem; }
+.agentflow-ui .ai-draft-excluded:focus-visible, .agentflow-ui .ai-draft-command pre:focus-visible { outline-offset: -2px; }
+
+/* The drafts. The model's words sit in a dashed box of their own, over Agentflow's findings and the command. */
+.agentflow-ui .ai-draft-results { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .ai-draft-results .ai-sessions > h3 { margin-bottom: var(--s-2); }
+.agentflow-ui .ai-draft-item { min-width: 0; }
+.agentflow-ui .ai-draft-item-body { display: grid; gap: var(--s-3); margin-top: var(--s-3); }
+.agentflow-ui .ai-draft-item-body > * { min-width: 0; margin-top: 0; }
+.agentflow-ui .ai-draft-part-title { font-size: var(--fs-md); }
+.agentflow-ui .ai-draft-candidates { display: grid; gap: var(--s-4); margin: 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-draft-candidate { min-width: 0; padding: var(--s-4); border: var(--keyline) solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-draft-candidate-title { margin: 0; font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.agentflow-ui .ai-draft-candidate > .ai-ask-label { margin-top: var(--s-3); }
+.agentflow-ui .ai-draft-about { margin-top: var(--s-2); font-size: var(--fs-sm); }
+.agentflow-ui .ai-draft-about-label { display: block; margin-bottom: var(--s-1); color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .ai-draft-field-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin-top: var(--s-3); }
+.agentflow-ui .ai-draft-field-name { font-size: var(--fs-sm); font-weight: 650; }
+.agentflow-ui .ai-draft-field-head .ai-draft-copy { margin-inline-start: auto; }
+.agentflow-ui .ai-draft-field-gone { margin-top: var(--s-1); font-size: var(--fs-sm); }
+.agentflow-ui #page-ai .ai-draft-value { max-height: 20rem; margin-top: var(--s-1); border-style: dashed; border-color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .ai-draft-notes { display: grid; gap: var(--s-1); margin: var(--s-1) 0 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.agentflow-ui .ai-draft-notes > li { max-width: 78ch; padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); overflow-wrap: anywhere; }
+.agentflow-ui .ai-draft-issues > li { border-inline-start-color: var(--bad); background: var(--bad-bg); }
+.agentflow-ui .ai-draft-command { max-width: none; margin-top: var(--s-1); }
+.agentflow-ui .ai-draft-command pre { max-height: 14rem; overflow: auto; }
+.agentflow-ui #page-ai .ai-draft-command pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.agentflow-ui .ai-draft-use .ai-ask-label { margin: 0; }
+.agentflow-ui .ai-draft-again { justify-self: start; }
+.agentflow-ui .ai-draft-sent > summary { margin-bottom: var(--s-2); }
+@media (forced-colors: active) {
+  .agentflow-ui .ai-draft-feature, .agentflow-ui .ai-draft-compose, .agentflow-ui .ai-draft-confirm, .agentflow-ui .ai-draft-manifest, .agentflow-ui .ai-draft-candidate, .agentflow-ui .ai-draft-parts th, .agentflow-ui .ai-draft-parts td { border-color: CanvasText; }
+}
+
+
+
+/* AI sessions page: reports */
+/* The Reports view of the AI sessions page, and a report in the draft view (docs/design/ui/ai-report.md). Tokens only: light and dark share these rules. */
+.agentflow-ui .ai-report-lead { max-width: 78ch; }
+.agentflow-ui .ai-report > .muted, .agentflow-ui .ai-report > .ai-summary { margin-top: var(--s-3); }
+.agentflow-ui .ai-report-results .ai-sessions > h3 { margin-bottom: var(--s-2); }
+.agentflow-ui .ai-report-item { min-width: 0; }
+.agentflow-ui .ai-report-item h3:focus-visible, .agentflow-ui #ai-report-title:focus-visible { outline-offset: 2px; }
+.agentflow-ui .ai-report-notice > .ai-delegate-step:first-child { margin-top: var(--s-3); }
+.agentflow-ui .ai-report-part-title { margin-bottom: var(--s-2); font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.agentflow-ui .ai-report-wrote > .ai-report-part-title { margin-top: var(--s-5); }
+.agentflow-ui .ai-report-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin-top: var(--s-3); }
+.agentflow-ui .ai-report-head .ai-draft-copy { margin-inline-start: auto; }
+.agentflow-ui .ai-report-name { color: var(--sh-ink); font-size: var(--fs-sm); font-weight: 650; }
+.agentflow-ui .ai-report-count { margin-top: var(--s-4); }
+/* A report is prose: it wraps, and reads in the page's own face rather than as code. */
+.agentflow-ui .ai-report-text, .agentflow-ui .ai-report-detail { max-height: 26rem; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agentflow-ui .ai-report-note { max-height: 8rem; }
+.agentflow-ui .ai-report-findings { display: grid; gap: var(--s-3); margin: var(--s-2) 0 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-report-finding { padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--sh-line); }
+.agentflow-ui .ai-report-finding[data-severity=high] { border-inline-start-color: var(--bad); }
+.agentflow-ui .ai-report-finding[data-severity=medium] { border-inline-start-color: var(--warn); }
+.agentflow-ui .ai-report-finding[data-severity=low] { border-inline-start-color: var(--info); }
+.agentflow-ui .ai-report-finding-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+.agentflow-ui .ai-report-finding-title { min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
+.agentflow-ui .ai-report-place { margin-top: .15rem; color: var(--sh-ink-2); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui .ai-report-detail { max-height: 12rem; border-style: dashed; }
+.agentflow-ui .ai-report-command { max-width: none; }
+.agentflow-ui .ai-report-command .ai-draft-copy { align-self: stretch; }
+.agentflow-ui .ai-report-route .ai-report-open { margin-top: var(--s-3); }
+.agentflow-ui .ai-report-where > .ai-facts { margin-top: 0; }
+.agentflow-ui .ai-report-files-title { margin: var(--s-4) 0 0; font-size: var(--fs-md); font-weight: 650; }
+.agentflow-ui .ai-report-wrote > .ai-ask-label { margin-top: var(--s-4); }
+.agentflow-ui .ai-report-notice:empty + .ai-report-wrote > .ai-said:first-child { margin-top: var(--s-3); }
+.agentflow-ui .ai-report-files-title + .ai-delegate-step, .agentflow-ui .ai-report-files-title + .muted { margin-top: var(--s-1); }
+.agentflow-ui .ai-report-facts { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .ai-report-more { margin-top: var(--s-4); }
+@media (forced-colors: active) {
+  .agentflow-ui .ai-report-finding { border-color: CanvasText; }
+}
+
+
+/* AI sessions page: delegations, compares, history and usage */
+/* The delegated-session and compare views on the AI sessions page (docs/design/ui/ai-delegate.md, ai-compare.md). Tokens only: light and dark share these rules. */
+/* The way down to the two views, which sit below the sessions: buttons that read as links. The line shows once a view has a state. */
+.agentflow-ui .ai-delegate-jumps { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin: 0 0 var(--s-3); font-size: var(--fs-sm); }
+.agentflow-ui .ai-delegate-jumps:not(:has(button:not([hidden]))) { display: none; }
+.agentflow-ui .ai-delegate-jumps-label { color: var(--sh-ink-2); }
+.agentflow-ui .ai-delegate-jump-link { padding: 0; border: 0; color: var(--sh-mark); background: none; font-size: var(--fs-sm); font-weight: 600; text-decoration: underline; text-underline-offset: .19em; font-variant-numeric: tabular-nums; }
+/* Every panel of the AI page keeps the same distance from the one before it (Reports, History and Usage touched). */
+.agentflow-ui .ai-delegate, .agentflow-ui .ai-compare, .agentflow-ui .ai-report, .agentflow-ui .ai-history, .agentflow-ui .ai-history-usage { margin-top: var(--s-5); }
+.agentflow-ui .ai-delegate-lead, .agentflow-ui .ai-compare-lead { max-width: 78ch; }
+.agentflow-ui .ai-delegate > .ai-summary, .agentflow-ui .ai-compare > .ai-summary { margin: var(--s-3) 0 0; }
+.agentflow-ui .ai-delegate-results, .agentflow-ui .ai-compare-results { margin-top: var(--s-4); padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .ai-delegate-results .ai-sessions > h3, .agentflow-ui .ai-compare-list > h3 { margin-bottom: var(--s-2); }
+.agentflow-ui .ai-delegate-item, .agentflow-ui .ai-compare-item { min-width: 0; }
+.agentflow-ui .ai-delegate-item h3:focus-visible, .agentflow-ui .ai-compare-item h3:focus-visible, .agentflow-ui #ai-delegate-title:focus-visible, .agentflow-ui #ai-compare-title:focus-visible { outline-offset: 2px; }
+.agentflow-ui .ai-delegate-item-body > .ai-ask-offline, .agentflow-ui .ai-compare-item-body > .ai-ask-offline { max-width: 78ch; margin-top: var(--s-3); }
+.agentflow-ui .ai-delegate-item-body .ai-part > h4, .agentflow-ui .ai-compare-item-body .ai-part > h4 { margin-bottom: var(--s-2); font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.agentflow-ui .ai-delegate-item-body > .ai-hint { margin-top: var(--s-3); }
+/* One step of what to do in a terminal, above its command. */
+.agentflow-ui .ai-delegate-step { max-width: 78ch; margin-top: var(--s-3); font-size: var(--fs-sm); }
+.agentflow-ui .ai-delegate-step + .ai-hint, .agentflow-ui .ai-command + .ai-hint { margin-top: var(--s-1); }
+.agentflow-ui .ai-delegate-step .ai-exact { margin-top: var(--s-1); }
+/* A command in these views wraps, so its last word (--allow or --reject) is never out of sight. What is copied is the command's text, without the line breaks of the box. */
+.agentflow-ui .ai-delegate .ai-command, .agentflow-ui .ai-compare .ai-command { max-width: 52rem; }
+.agentflow-ui #page-ai .ai-delegate .ai-command pre code, .agentflow-ui #page-ai .ai-compare .ai-command pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.agentflow-ui .ai-delegate-start, .agentflow-ui .ai-compare-start { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .ai-delegate-start > h3, .agentflow-ui .ai-compare-start > h3 { margin-bottom: var(--s-2); }
+.agentflow-ui .ai-delegate-start p, .agentflow-ui .ai-compare-start p { max-width: 78ch; }
+.agentflow-ui .ai-delegate-start p + p, .agentflow-ui .ai-compare-start p + p, .agentflow-ui .ai-delegate-start .ai-command + p, .agentflow-ui .ai-compare-start .ai-command + p { margin-top: var(--s-3); }
+
+/* Requests a delegated session waits on. The box has the warning tone of the permission cards, and no answer button: each card ends with the commands that answer it in the other repository. */
+.agentflow-ui .ai-delegate-asks > h4 { font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.agentflow-ui .ai-delegate-ask .ai-ask-title { margin: 0; }
+.agentflow-ui .ai-delegate-ask .ai-quote { font-style: italic; }
+/* A card that moved waits a moment before its Copy buttons copy, so a click aimed at one request's command cannot copy another's. */
+.agentflow-ui .ai-delegate-ask .ai-command .button[aria-disabled=true] { opacity: .57; cursor: not-allowed; }
+
+/* A compare. The list sits above the compare, so the runs get the whole width. */
+.agentflow-ui .ai-compare-list .ai-session-list { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
+.agentflow-ui .ai-compare-item { margin-top: var(--s-5); }
+.agentflow-ui .ai-compare-tests { max-width: 62rem; margin-top: var(--s-4); padding: var(--s-3) var(--s-4); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--sh-line); background: var(--sh-head); }
+.agentflow-ui .ai-compare-tests > h4 { font-size: var(--fs-md); font-weight: 650; }
+.agentflow-ui .ai-compare-tests > .ai-delegate-step { margin-top: var(--s-1); }
+.agentflow-ui .ai-compare-glance { margin-top: var(--s-4); overflow-x: auto; }
+.agentflow-ui .ai-compare-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.agentflow-ui .ai-compare-table caption { padding-bottom: var(--s-1); color: var(--sh-ink); font-weight: 700; text-align: start; }
+.agentflow-ui .ai-compare-table th, .agentflow-ui .ai-compare-table td { padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--sh-line); font-weight: 400; text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+.agentflow-ui .ai-compare-table thead th { color: var(--sh-ink-2); background: var(--sh-head); font-size: var(--fs-xs); font-weight: 650; overflow-wrap: normal; }
+.agentflow-ui .ai-compare-table td { overflow-wrap: normal; }
+.agentflow-ui .ai-compare-table tbody th { font-weight: 650; }
+/* The runs side by side. Each run is five parts in the same rows (name, where it ran, files, diff, tests), so a part starts at the same height in every run. */
+.agentflow-ui .ai-compare-runs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); gap: 0 var(--s-4); margin: var(--s-3) 0 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-compare-run { display: grid; grid-row: span 5; grid-template-rows: subgrid; row-gap: 0; min-width: 0; margin-bottom: var(--s-4); padding: var(--s-3) var(--s-4) var(--s-4); border: var(--keyline) solid var(--sh-line); border-block-start: 3px solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-compare-run[data-tone=ok] { border-block-start-color: var(--ok); }
+.agentflow-ui .ai-compare-run[data-tone=info] { border-block-start-color: var(--info); }
+.agentflow-ui .ai-compare-run[data-tone=warn] { border-block-start-color: var(--warn); }
+.agentflow-ui .ai-compare-run[data-tone=bad] { border-block-start-color: var(--bad); }
+.agentflow-ui .ai-compare-run > div { min-width: 0; padding-top: var(--s-3); }
+.agentflow-ui .ai-compare-run > .ai-compare-run-head { padding-top: 0; }
+.agentflow-ui .ai-compare-run > div > .ai-command:first-child, .agentflow-ui .ai-compare-run > div > .ai-facts:first-child { margin-top: 0; }
+.agentflow-ui .ai-compare-run-head > header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+.agentflow-ui .ai-compare-run-name { min-width: 0; margin: 0; font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.agentflow-ui .ai-compare-run-id { margin-top: .1rem; color: var(--sh-ink-2); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui .ai-compare-run-facts > div { grid-template-columns: 5rem minmax(0, 1fr); }
+.agentflow-ui .ai-compare-run code { overflow-wrap: anywhere; }
+.agentflow-ui .ai-compare-files { max-height: 9rem; margin-top: var(--s-1); padding: var(--s-2) var(--s-3); overflow-y: auto; border: var(--keyline) solid var(--sh-line); font-size: var(--fs-sm); }
+.agentflow-ui #page-ai .ai-compare-stat { max-height: 8rem; margin-top: var(--s-1); }
+.agentflow-ui .ai-compare-cut { margin-top: var(--s-2); font-weight: 400; }
+.agentflow-ui .ai-compare-diff { max-height: min(70vh, 40rem); }
+/* A diff line keeps its first character (+, - or a space), so the colour only repeats it. */
+.agentflow-ui .ai-compare-diff .ai-diff-row { display: block; min-height: 1.55em; }
+.agentflow-ui .ai-compare-diff .ai-diff-row[data-op=meta] { color: var(--sh-ink-2); font-weight: 650; }
+.agentflow-ui .ai-compare-diff .ai-diff-row[data-op=hunk] { color: var(--info); background: var(--info-bg); }
+.agentflow-ui .ai-compare-test { margin-top: var(--s-1); }
+.agentflow-ui #page-ai .ai-compare-output { max-height: 16rem; }
+.agentflow-ui .ai-compare-files:focus-visible, .agentflow-ui .ai-compare-glance:focus-visible { outline-offset: -2px; }
+.agentflow-ui .ai-compare-waits { margin-top: var(--s-3); }
+/* The compare's ID beside its title: quiet, and it wraps under the title when there is no room. */
+/* Three or four runs stand in one row on a wide screen (review P9.5): at 1440 pixels four runs no longer wrap two by two. */
+@media (min-width: 85rem) {
+  .agentflow-ui .ai-compare-runs[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .agentflow-ui .ai-compare-runs[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 var(--s-3); }
+  .agentflow-ui .ai-compare-runs[data-count="4"] > .ai-compare-run { padding-inline: var(--s-3); }
+}
+.agentflow-ui .ai-compare-run-tags { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-1) var(--s-2); }
+.agentflow-ui .ai-compare-unasked { color: var(--warn); font-weight: 600; }
+.agentflow-ui .ai-compare-id { color: var(--sh-ink-2); font-size: var(--fs-sm); font-weight: 400; letter-spacing: 0; overflow-wrap: anywhere; }
+@media (forced-colors: active) {
+  .agentflow-ui .ai-compare-tests, .agentflow-ui .ai-compare-run, .agentflow-ui .ai-compare-table th, .agentflow-ui .ai-compare-table td, .agentflow-ui .ai-compare-files { border-color: CanvasText; }
+}
+
+/* The History and Usage views of the AI sessions page (docs/design/ui/ai-history.md). Tokens only: light and dark share these rules. */
+.agentflow-ui .ai-history-lead { max-width: 78ch; }
+.agentflow-ui .ai-history > .muted, .agentflow-ui .ai-history-usage > .ai-summary { margin-top: var(--s-3); }
+.agentflow-ui .ai-history-filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2) var(--s-3); margin-top: var(--s-4); }
+.agentflow-ui .ai-history-filters label { flex: 0 1 12rem; min-width: min(100%, 9rem); color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .ai-history-filters .ai-history-find { flex: 1 1 14rem; max-width: 24rem; }
+.agentflow-ui .ai-history-filters select, .agentflow-ui .ai-history-filters input { height: 2.15rem; padding: .34rem .5rem; color: var(--sh-ink); font-size: var(--fs-sm); }
+.agentflow-ui .ai-history-filters + .ai-hint { margin-top: var(--s-2); }
+.agentflow-ui .ai-history .ai-summary { margin: var(--s-3) 0; }
+.agentflow-ui .ai-history-results .ai-sessions > h3 { margin-bottom: var(--s-2); }
+.agentflow-ui .ai-history-results .ai-sessions { position: static; }
+.agentflow-ui #ai-history-more { margin-top: var(--s-3); }
+/* The start of a prompt in a row: one line, cut by the row's width. */
+.agentflow-ui .ai-history-row-prompt { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.agentflow-ui .ai-history-item { min-width: 0; }
+.agentflow-ui .ai-history-item h3:focus-visible, .agentflow-ui #ai-history-title:focus-visible, .agentflow-ui #ai-history-usage-title:focus-visible { outline-offset: 2px; }
+.agentflow-ui .ai-history-item-body .ai-part > h4 { margin-bottom: var(--s-2); font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.agentflow-ui .ai-history-item-body .ai-part > .ai-delegate-step:first-of-type, .agentflow-ui .ai-history-item-body .ai-part > .ai-ask-fixed:first-of-type { margin-top: 0; }
+.agentflow-ui .ai-history-show { margin-top: var(--s-2); }
+.agentflow-ui .ai-history-prompt-text { max-height: 9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agentflow-ui .ai-history-facts { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .ai-history-facts code, .agentflow-ui .ai-history-item-body .ai-delegate-step code { overflow-wrap: anywhere; }
+.agentflow-ui .ai-history-search { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .ai-history-search > h3 { margin-bottom: var(--s-2); }
+.agentflow-ui .ai-history-search p { max-width: 78ch; }
+.agentflow-ui .ai-history-search .ai-command + p { margin-top: var(--s-3); }
+.agentflow-ui .ai-history-usage-body { margin-top: var(--s-3); overflow-x: auto; }
+.agentflow-ui .ai-history-usage-body:focus-visible { outline-offset: -2px; }
+/* Figures line up on the right, so a column of counts can be compared at a glance. */
+.agentflow-ui .ai-history-usage-table .ai-history-usage-figure { text-align: end; white-space: nowrap; }
+.agentflow-ui .ai-history-usage-table tfoot th, .agentflow-ui .ai-history-usage-table tfoot td { border-top: 2px solid var(--sh-line); background: var(--sh-head); font-weight: 650; }
+.agentflow-ui .ai-history-usage-amount { display: block; white-space: nowrap; }
+.agentflow-ui .ai-history-usage-amount + .ai-history-usage-amount { margin-top: .15rem; }
+.agentflow-ui .ai-history-usage-notes { max-width: 78ch; margin-top: var(--s-4); }
+@media (forced-colors: active) {
+  .agentflow-ui .ai-history-usage-table tfoot th, .agentflow-ui .ai-history-usage-table tfoot td { border-color: CanvasText; }
+}
+
+/* Settings screen: ported controls and review. */
+/* The Settings page (docs/design/ui/settings.md). Tokens only: light and dark share these rules. */
+
+/* Providers and Autonomy are groups of Settings, so their rail entries sit under it. */
+
+/* Find and filter. */
+.agentflow-ui .settings-page .st-tools { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-3) var(--s-5); }
+.agentflow-ui .settings-page .st-search { flex: 1 1 18rem; max-width: 32rem; }
+.agentflow-ui .settings-page .st-check { display: inline-flex; align-items: center; gap: var(--s-2); min-height: 2.35rem; font-weight: 550; }
+.agentflow-ui .settings-page .st-check input, .agentflow-ui .settings-page .st-tick input, .agentflow-ui .settings-page .st-modes input { flex: none; width: 1rem; height: 1rem; margin: 0; accent-color: var(--sh-mark); }
+.agentflow-ui .settings-page .st-summary { margin: var(--s-3) 0 var(--s-4); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+/* A text button: it acts on the page, so it is not a link. */
+.agentflow-ui .settings-page .st-link { padding: .1rem .15rem; border: 0; color: var(--sh-mark); background: none; font-size: inherit; font-weight: 550; text-decoration: underline; text-underline-offset: .15em; }
+.agentflow-ui .settings-page .st-link:hover:enabled { text-decoration-thickness: 2px; }
+
+/* Groups on the left, their fields on the right. */
+.agentflow-ui .settings-page .st-layout { display: grid; grid-template-columns: clamp(11rem, 18vw, 15rem) minmax(0, 1fr); align-items: start; gap: var(--s-5); }
+.agentflow-ui .settings-page .st-nav { position: sticky; top: var(--s-4); display: grid; gap: 2px; max-height: calc(100dvh - 8rem); overflow-y: auto; padding: var(--s-1); }
+.agentflow-ui .settings-page .st-nav a {
+  display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2); min-height: 2.25rem; padding: .45rem var(--s-3);
+  border-inline-start: 3px solid transparent; color: var(--sh-ink); font-size: var(--fs-sm); font-weight: 540; line-height: 1.35; text-decoration: none; overflow-wrap: anywhere;
+}
+.agentflow-ui .settings-page .st-nav a.st-nav-child { padding-inline-start: var(--s-5); color: var(--sh-ink-2); }
+.agentflow-ui .settings-page .st-nav a:hover { background: var(--sh-head); }
+.agentflow-ui .settings-page .st-nav a[aria-current] { border-inline-start-color: var(--sh-mark); color: var(--sh-mark); background: var(--sh-panel); font-weight: 670; }
+.agentflow-ui .settings-page .st-nav-count { flex: none; color: var(--sh-ink-2); font: var(--fs-xs)/1.4 var(--mono); }
+.agentflow-ui .settings-page .st-nav-count[data-state=edited] { padding: 0 .35rem; color: var(--sh-mark); background: var(--ctl-well); font-family: inherit; font-weight: 600; }
+.agentflow-ui .settings-page .st-main { min-width: 0; }
+.agentflow-ui .settings-page .st-groups { display: grid; gap: var(--s-4); }
+.agentflow-ui .settings-page .st-group > .section-heading { margin-bottom: 0; }
+.agentflow-ui .settings-page .st-connections { margin-top: var(--s-4); }
+.agentflow-ui .settings-page .st-connections .section-heading { margin-bottom: var(--s-1); }
+.agentflow-ui .settings-page #settings-empty { padding: var(--s-5) 0; }
+.agentflow-ui .settings-page #settings-error .button { margin-inline-start: var(--s-2); }
+.agentflow-ui .settings-page #settings-problems ul { margin-top: var(--s-2); }
+
+/* One field: what it is on the left, its control and state on the right. */
+.agentflow-ui .settings-page .st-field {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: var(--s-2) var(--s-6);
+  margin-top: var(--s-4); padding: var(--s-4) 0 0 var(--s-4); margin-inline-start: calc(-1 * var(--s-4));
+  border-top: 1px solid var(--sh-line); border-inline-start: 3px solid transparent;
+}
+.agentflow-ui .settings-page .st-field.st-wide { grid-template-columns: minmax(0, 1fr); }
+.agentflow-ui .settings-page .st-wide .st-table-wrap:not(.st-stacked) { max-width: 44rem; }
+.agentflow-ui .settings-page .st-field[data-state=edited] { border-inline-start-color: var(--sh-mark); }
+.agentflow-ui .settings-page .st-field[data-state=conflict] { border-inline-start-color: var(--warn); }
+.agentflow-ui .settings-page .st-field[data-state=error] { border-inline-start-color: var(--bad); }
+.agentflow-ui .settings-page .st-label { display: block; font-size: var(--fs-md); font-weight: 650; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.agentflow-ui .settings-page .st-description { margin-top: .2rem; max-width: 60ch; color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .settings-page .st-facts { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem var(--s-2); margin-top: var(--s-2); color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .settings-page .st-id { color: var(--sh-ink-2); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui .settings-page .st-facts .st-id { flex-basis: 100%; }
+.agentflow-ui .settings-page .st-edit { display: grid; align-content: start; gap: var(--s-2); min-width: 0; }
+.agentflow-ui .settings-page .st-control { min-width: 0; }
+.agentflow-ui .settings-page .st-source, .agentflow-ui .settings-page .st-cap { color: var(--sh-ink-2); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui .settings-page .st-cap { padding-inline-start: var(--s-2); border-inline-start: 3px solid var(--warn); color: var(--sh-ink); }
+.agentflow-ui .settings-page .st-row-state { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem var(--s-3); font-size: var(--fs-xs); }
+.agentflow-ui .settings-page .st-row-state:not(:has(> :not([hidden]))) { display: none; }
+.agentflow-ui .settings-page .st-edited { color: var(--sh-mark); background: var(--ctl-well); border-color: transparent; }
+.agentflow-ui .settings-page .st-conflict { padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--ctl-well); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .settings-page .st-conflict-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-2); }
+
+/* Diagnostics: the mark's shape carries the severity; colour repeats it. */
+.agentflow-ui .settings-page .st-diagnostics { display: grid; gap: .2rem; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.agentflow-ui .settings-page .st-diagnostics li { display: flex; align-items: baseline; gap: .45rem; overflow-wrap: anywhere; }
+.agentflow-ui .settings-page .st-diagnostics .state-mark { align-self: center; }
+.agentflow-ui .settings-page .st-diagnostics [data-severity=error] { color: var(--bad); }
+.agentflow-ui .settings-page .st-diagnostics [data-severity=error] .state-mark { color: var(--bad); background: currentColor; border-radius: 0; }
+.agentflow-ui .settings-page .st-diagnostics [data-severity=warning] .state-mark { color: var(--warn); border-radius: 0; transform: rotate(45deg); }
+.agentflow-ui .settings-page .st-diagnostics [data-severity=info] { color: var(--sh-ink-2); }
+.agentflow-ui .settings-page .st-switch { display: grid; gap: var(--s-1); padding: var(--s-2) var(--s-3); border: 1px solid var(--sh-line); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .settings-page .st-switch[hidden] { display: none; }
+.agentflow-ui .settings-page .st-switch-title, .agentflow-ui .settings-page .st-switch-heading { margin: 0; }
+.agentflow-ui .settings-page .st-switch-heading { font-weight: 600; }
+.agentflow-ui .settings-page .st-switch ul { margin: 0; padding-inline-start: var(--s-4); }
+.agentflow-ui .settings-page .st-switch-heading .state-mark { display: inline-block; margin-inline-end: .45rem; color: var(--warn); border-radius: 0; transform: rotate(45deg); }
+.agentflow-ui .settings-page .st-switch ul.st-switch-removes { padding-block: var(--s-1); border-inline-start: 3px solid var(--warn); background: var(--ctl-well); }
+.agentflow-ui .settings-page .st-switch-note { margin: 0; color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .settings-page .st-dropped { margin: 0; color: var(--warn); font-size: var(--fs-sm); }
+.agentflow-ui .settings-page .st-bar-removes { color: var(--warn); font-weight: 600; }
+.agentflow-ui .settings-page .st-field [aria-invalid=true]:is(input, select) { border-color: var(--bad); }
+
+/* Controls. */
+.agentflow-ui .settings-page .st-hint { display: block; margin-top: .25rem; color: var(--sh-ink-2); font-size: var(--fs-xs); font-weight: 400; }
+.agentflow-ui .settings-page .st-control ::placeholder { font-style: italic; }
+.agentflow-ui .settings-page .st-toggle { display: inline-flex; align-items: center; gap: var(--s-2); min-height: 2.35rem; padding: 0 var(--s-1) 0 0; border: 0; color: var(--sh-ink); background: none; font-size: var(--fs-sm); font-weight: 600; }
+.agentflow-ui .settings-page .st-toggle-track { position: relative; flex: none; width: 2.6rem; height: 1.4rem; border: 1px solid var(--ctl-edge); background: var(--sh-head); transition: background-color 120ms ease-out; }
+.agentflow-ui .settings-page .st-toggle-knob { position: absolute; inset: 2px auto 2px 2px; width: 1rem; background: var(--sh-ink-2); transition: transform 120ms ease-out; }
+.agentflow-ui .settings-page .st-toggle[aria-checked=true] .st-toggle-track { border-color: var(--sh-mark); background: var(--sh-mark); }
+.agentflow-ui .settings-page .st-toggle[aria-checked=true] .st-toggle-knob { background: var(--sh-canvas); transform: translateX(1.2rem); }
+.agentflow-ui .settings-page .st-toggle:disabled { color: var(--text-subtle); background: var(--ctl-off); cursor: not-allowed; }
+.agentflow-ui .settings-page .st-select { max-width: 24rem; }
+.agentflow-ui .settings-page .st-stepper { display: inline-flex; align-items: stretch; max-width: 100%; }
+.agentflow-ui .settings-page .st-stepper input { width: 6.5rem; text-align: center; border-inline: 0; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
+.agentflow-ui .settings-page .st-stepper input::-webkit-inner-spin-button, .agentflow-ui .settings-page .st-duration input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+.agentflow-ui .settings-page .st-step { flex: none; min-width: 2.35rem; min-height: 2.35rem; padding: 0 .5rem; border: 1px solid var(--ctl-edge); color: var(--sh-ink); background: var(--sh-panel); font-size: var(--fs-lg); line-height: 1; }
+.agentflow-ui .settings-page .st-step:hover:enabled { color: var(--sh-mark); border-color: var(--sh-mark); background: var(--sh-head); }
+.agentflow-ui .settings-page .st-duration { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.agentflow-ui .settings-page .st-duration input { width: 6.5rem; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; }
+.agentflow-ui .settings-page .st-duration select { width: auto; }
+.agentflow-ui .settings-page .st-duration .st-hint { flex-basis: 100%; margin: 0; }
+.agentflow-ui .settings-page .st-line input { max-width: 32rem; }
+.agentflow-ui .settings-page .st-variable input, .agentflow-ui .settings-page .st-path input, .agentflow-ui .settings-page .st-branch input { font-family: var(--mono); font-size: var(--fs-sm); }
+.agentflow-ui .settings-page .st-chip-list { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0 0 var(--s-2); padding: 0; list-style: none; }
+.agentflow-ui .settings-page .st-chip { display: inline-flex; align-items: stretch; border: 1px solid var(--sh-line); background: var(--sh-head); font-size: var(--fs-sm); line-height: 1.4; }
+.agentflow-ui .settings-page .st-chip > span { padding: .2rem .15rem .2rem .5rem; overflow-wrap: anywhere; }
+.agentflow-ui .settings-page .st-chip-remove { min-width: 1.75rem; padding: 0 .35rem; border: 0; color: var(--sh-ink-2); background: none; font-size: var(--fs-lg); line-height: 1; }
+.agentflow-ui .settings-page .st-chip-remove:hover:enabled { color: var(--bad); background: var(--ctl-well); }
+.agentflow-ui .settings-page .st-chip-remove:focus-visible, .agentflow-ui .settings-page .st-step:focus-visible { outline-offset: -2px; }
+.agentflow-ui .settings-page .st-chips > .st-hint { margin: 0 0 var(--s-2); }
+.agentflow-ui .settings-page .st-chip-add { display: flex; gap: var(--s-2); max-width: 24rem; }
+.agentflow-ui .settings-page .st-chip-add .button { flex: none; align-self: stretch; }
+.agentflow-ui .settings-page .st-readonly code { display: block; padding: var(--s-2) var(--s-3); border: 1px solid var(--sh-line); background: var(--sh-head); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+/* Tables for maps and lists. A row of many columns stacks into labelled cells. */
+.agentflow-ui .settings-page .st-table-wrap { min-width: 0; }
+.agentflow-ui .settings-page .st-table { width: 100%; margin-bottom: var(--s-2); border-collapse: collapse; }
+.agentflow-ui .settings-page .st-table th { padding: 0 var(--s-2) .3rem 0; color: var(--sh-ink-2); font-size: var(--fs-xs); font-weight: 600; text-align: start; }
+.agentflow-ui .settings-page .st-table td { padding: 0 var(--s-2) var(--s-2) 0; vertical-align: top; }
+.agentflow-ui .settings-page .st-table td:last-child, .agentflow-ui .settings-page .st-table th:last-child { width: 1%; padding-inline-end: 0; white-space: nowrap; }
+.agentflow-ui .settings-page .st-table .st-key input { font-family: var(--mono); font-size: var(--fs-sm); }
+.agentflow-ui .settings-page .st-table .st-select, .agentflow-ui .settings-page .st-table .st-line input { max-width: none; }
+.agentflow-ui .settings-page .st-table .st-hint { display: none; }
+.agentflow-ui .settings-page .st-table .st-table .st-hint, .agentflow-ui .settings-page .st-table .st-chips > .st-hint { display: block; }
+.agentflow-ui .settings-page .st-row-tools { display: flex; gap: .3rem; }
+.agentflow-ui .settings-page .st-row-tools .st-step { min-width: 1.875rem; min-height: 1.875rem; font-size: var(--fs-sm); }
+.agentflow-ui .settings-page .st-table-wrap > .st-hint { margin: 0 0 var(--s-2); }
+.agentflow-ui .settings-page .st-stacked > .st-table > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.agentflow-ui .settings-page .st-stacked > .st-table > tbody > tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: var(--s-2) var(--s-3); margin-bottom: var(--s-3); padding: var(--s-3); border: 1px solid var(--sh-line); background: var(--sh-head); }
+.agentflow-ui .settings-page .st-stacked > .st-table > tbody > tr > td { display: block; width: auto; padding: 0; white-space: normal; }
+.agentflow-ui .settings-page .st-stacked > .st-table > tbody > tr > td[data-label]::before { content: attr(data-label); display: block; margin-bottom: .2rem; color: var(--sh-ink-2); font-size: var(--fs-xs); font-weight: 600; }
+.agentflow-ui .settings-page .st-stacked > .st-table > tbody > tr > td.st-row-tools { grid-column: 1 / -1; justify-content: end; display: flex; }
+
+/* The Save bar stays at the bottom of the window while there is something to save or undo. */
+.agentflow-ui .settings-page .st-bar {
+  position: sticky; bottom: 0; z-index: 2; display: grid; gap: var(--s-2); margin: var(--s-5) calc(-1 * var(--s-4)) calc(-1 * var(--s-8));
+  padding: var(--s-3) var(--s-4); border-top: 3px solid var(--sh-mark); background: var(--sh-panel); box-shadow: 0 calc(-1 * 1px) 0 var(--sh-line);
+}
+.agentflow-ui .settings-page .st-bar:not(:has(#settings-bar-draft:not([hidden]))) { border-top: 1px solid var(--sh-line); box-shadow: none; }
+.agentflow-ui .settings-page .st-bar[data-tone=bad] { border-top-color: var(--bad); }
+.agentflow-ui .settings-page .st-bar[data-tone=warn] { border-top-color: var(--warn); }
+.agentflow-ui .settings-page .st-bar-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); }
+.agentflow-ui .settings-page .st-bar-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem var(--s-4); min-width: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .settings-page .st-bar-facts strong { font-size: var(--fs-md); font-variant-numeric: tabular-nums; }
+.agentflow-ui .settings-page .st-bar-checks { font-weight: 600; }
+.agentflow-ui .settings-page .st-bar-checks[data-tone=bad], .agentflow-ui .settings-page #settings-undo-why[data-tone=bad], .agentflow-ui .settings-page .st-bar-note[data-tone=bad] { color: var(--bad); }
+.agentflow-ui .settings-page .st-bar-checks[data-tone=warn] { color: var(--warn); }
+.agentflow-ui .settings-page .st-bar-checks[data-tone=good] { color: var(--ok); }
+.agentflow-ui .settings-page .st-bar-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-inline-start: auto; }
+.agentflow-ui .settings-page .st-bar-last { color: var(--sh-ink-2); }
+.agentflow-ui .settings-page .st-bar-row + .st-bar-last:not([hidden]) { padding-top: var(--s-2); border-top: 1px solid var(--sh-line); }
+.agentflow-ui .settings-page .st-bar-note { font-size: var(--fs-sm); }
+
+/* The review. */
+.agentflow-ui .settings-page .st-review { width: min(52rem, calc(100% - 2rem)); overflow: auto; }
+.agentflow-ui .settings-page .st-review .section-heading { margin-bottom: var(--s-3); }
+.agentflow-ui .settings-page .st-review h3 { margin: var(--s-5) 0 var(--s-2); }
+.agentflow-ui .settings-page .st-changes { margin: 0; padding: 0; list-style: none; }
+.agentflow-ui .settings-page .st-change { padding: var(--s-3) 0 var(--s-3) var(--s-3); border-top: 1px solid var(--sh-line); border-inline-start: 3px solid transparent; }
+.agentflow-ui .settings-page .st-change[data-loosens] { border-inline-start-color: var(--warn); background: var(--ctl-well); padding-inline-end: var(--s-3); }
+.agentflow-ui .settings-page .st-change-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem var(--s-2); }
+.agentflow-ui .settings-page .st-loosens { color: var(--warn); background: var(--sh-panel); border-color: var(--warn); }
+.agentflow-ui .settings-page .st-change-values { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem; margin-top: var(--s-1); font: var(--fs-sm)/1.5 var(--mono); }
+.agentflow-ui .settings-page .st-change-values > span:not(.st-arrow) { padding: .05rem .4rem; overflow-wrap: anywhere; }
+.agentflow-ui .settings-page .st-change-values .removed { text-decoration: line-through; text-decoration-thickness: 1px; }
+.agentflow-ui .settings-page .st-arrow { color: var(--sh-ink-2); }
+.agentflow-ui .settings-page .st-change-note { margin-top: var(--s-1); color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .settings-page .st-change-values .gone { color: var(--bad); background: var(--ctl-well); }
+.agentflow-ui .settings-page .st-tick { display: flex; align-items: start; gap: var(--s-2); margin-top: var(--s-2); font-weight: 600; }
+.agentflow-ui .settings-page .st-tick input { margin-top: .2rem; }
+.agentflow-ui .settings-page .st-modes { display: grid; gap: var(--s-2); min-width: 0; margin: 0 0 var(--s-4); padding: 0; border: 0; }
+.agentflow-ui .settings-page .st-modes legend { margin-bottom: var(--s-2); padding: 0; font-size: var(--fs-sm); font-weight: 600; }
+.agentflow-ui .settings-page .st-modes label { display: flex; align-items: start; gap: var(--s-2); padding: var(--s-2) var(--s-3); border: 1px solid var(--sh-line); font-weight: 400; }
+.agentflow-ui .settings-page .st-modes label:has(input:checked) { border-color: var(--sh-mark); background: var(--ctl-well); }
+.agentflow-ui .settings-page .st-modes label:has(input:disabled) { color: var(--text-subtle); background: var(--ctl-off); cursor: not-allowed; }
+.agentflow-ui .settings-page .st-modes input { margin-top: .2rem; }
+.agentflow-ui .settings-page .st-modes strong, .agentflow-ui .settings-page .st-modes small { display: block; }
+.agentflow-ui .settings-page .st-modes small { color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .settings-page .st-destination { margin-top: var(--s-3); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .settings-page .st-diff { max-height: 20rem; margin-top: var(--s-2); overflow: auto; white-space: pre; overflow-wrap: normal; }
+.agentflow-ui .settings-page .st-diff span { display: block; }
+.agentflow-ui .settings-page .st-diff [data-line=add] { color: var(--ok); background: var(--ctl-well); }
+.agentflow-ui .settings-page .st-diff [data-line=remove] { color: var(--bad); background: var(--ctl-well); }
+.agentflow-ui .settings-page .st-diff [data-line=hunk], .agentflow-ui .settings-page .st-diff [data-line=file] { color: var(--sh-ink-2); }
+.agentflow-ui .settings-page .st-personal, .agentflow-ui .settings-page .st-review > form > .st-diagnostics { margin-top: var(--s-4); font-size: var(--fs-sm); }
+.agentflow-ui .settings-page .st-confirm { margin-top: var(--s-4); padding: var(--s-3) var(--s-4); border-inline-start: 3px solid var(--warn); background: var(--ctl-well); overflow-wrap: anywhere; }
+.agentflow-ui .settings-page .st-review .actions { padding-top: var(--s-4); border-top: 1px solid var(--sh-line); }
+
+@media (prefers-reduced-motion: reduce) {
+  .agentflow-ui .settings-page .st-toggle-track, .agentflow-ui .settings-page .st-toggle-knob { transition: none; }
+}
+@media (forced-colors: active) {
+  .agentflow-ui .settings-page .st-toggle[aria-checked=true] .st-toggle-track { background: Highlight; }
+  .agentflow-ui .settings-page .st-toggle-knob { background: CanvasText; }
+  .agentflow-ui .settings-page .st-field[data-state], .agentflow-ui .settings-page .st-change[data-loosens], .agentflow-ui .settings-page .st-conflict, .agentflow-ui .settings-page .st-confirm, .agentflow-ui .settings-page .st-switch ul.st-switch-removes { border-inline-start-color: CanvasText; }
+  .agentflow-ui .settings-page .st-nav a[aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .agentflow-ui .settings-page .st-link { color: LinkText; }
+}
+
+
+/* Settings frame and controls. */
+.agentflow-ui .settings-page { padding: var(--s-5); color: var(--sh-ink); }
+.agentflow-ui .settings-page .page-heading { margin-bottom: var(--s-5); }
+.agentflow-ui .settings-page .page-heading h1 { font-size: var(--fs-lg); }
+.agentflow-ui .settings-page .page-heading p, .agentflow-ui .settings-page .muted { color: var(--sh-ink-2); }
+.agentflow-ui .settings-page .section-heading, .agentflow-ui .settings-page .actions { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.agentflow-ui .settings-page .panel, .agentflow-ui .settings-page .notice { padding: var(--s-4); border: 1px solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .settings-page .notice.error { border-color: var(--bad); }
+.agentflow-ui .settings-page .button { min-height: var(--ctl-h); padding: var(--s-1) var(--s-3); border: 1px solid var(--ctl-edge); background: var(--ctl-fill); color: var(--sh-ink); font: inherit; cursor: pointer; }
+.agentflow-ui .settings-page .button:hover:enabled { background: var(--ctl-hover); }
+.agentflow-ui .settings-page .button.primary { border-color: var(--sh-mark); color: var(--sh-ink); }
+.agentflow-ui .settings-page .button:disabled { color: var(--text-subtle); background: var(--ctl-off); cursor: not-allowed; }
+.agentflow-ui .settings-page input:not([type=checkbox]):not([type=radio]), .agentflow-ui .settings-page select { min-height: var(--ctl-h); padding: var(--s-1) var(--s-2); border: 1px solid var(--ctl-edge); background: var(--ctl-well); color: var(--sh-ink); font: inherit; }
+.agentflow-ui .settings-page dialog { border: 1px solid var(--sh-line); background: var(--sh-panel); color: var(--sh-ink); }
+
+/* Plugins screen: original cards and states. */
+/* The Plugins page (docs/design/ui/plugins.md). Tokens only: light and dark share these rules. */
+
+/* The standing warning: what a plugin is, before any card. Amber, because it is a caution and not a fault. */
+.agentflow-ui .live-plugins-page .pg-trust { display: grid; gap: var(--s-1); max-width: 78ch; border-inline-start-color: var(--warn); background: var(--ctl-well); }
+.agentflow-ui .live-plugins-page .pg-trust strong { font-weight: 670; }
+.agentflow-ui .live-plugins-page #plugins-note { margin: 0 0 var(--s-4); }
+.agentflow-ui .live-plugins-page .pg-summary { margin-bottom: var(--s-3); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+/* One card per plugin. The keyline on the left repeats the state tag's tone. */
+.agentflow-ui .live-plugins-page .pg-list { display: grid; gap: var(--s-4); margin: 0 0 var(--s-4); padding: 0; list-style: none; }
+.agentflow-ui .live-plugins-page .pg-card { border-inline-start: 3px solid var(--sh-line); }
+.agentflow-ui .live-plugins-page .pg-card[data-state=running] { border-inline-start-color: var(--ok); }
+.agentflow-ui .live-plugins-page .pg-card[data-state=degraded], .agentflow-ui .live-plugins-page .pg-card[data-state=backoff] { border-inline-start-color: var(--warn); }
+.agentflow-ui .live-plugins-page .pg-card[data-state=failed] { border-inline-start-color: var(--bad); }
+.agentflow-ui .live-plugins-page .pg-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-1) var(--s-3); }
+.agentflow-ui .live-plugins-page .pg-head > .tag { flex: none; white-space: nowrap; }
+.agentflow-ui .live-plugins-page .pg-name { min-width: 0; overflow-wrap: anywhere; }
+.agentflow-ui .live-plugins-page .pg-name .fact { gap: .55rem; }
+.agentflow-ui .live-plugins-page .pg-name .state-mark { width: .6rem; height: .6rem; }
+.agentflow-ui .live-plugins-page .pg-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem var(--s-3); margin-top: var(--s-1); color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .live-plugins-page .pg-facts code { color: var(--sh-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .live-plugins-page .pg-facts [data-fact=tier] { text-decoration: underline dotted; text-underline-offset: .2em; cursor: help; }
+.agentflow-ui .live-plugins-page .pg-description { max-width: 78ch; margin-top: var(--s-2); overflow-wrap: anywhere; }
+.agentflow-ui .live-plugins-page .pg-detail { max-width: 78ch; margin-top: var(--s-2); padding: var(--s-1) var(--s-3); border-inline-start: 3px solid var(--sh-line); background: var(--sh-head); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.agentflow-ui .live-plugins-page .pg-detail[data-tone=warn] { border-inline-start-color: var(--warn); background: var(--ctl-well); }
+.agentflow-ui .live-plugins-page .pg-detail[data-tone=bad] { border-inline-start-color: var(--bad); background: var(--ctl-well); }
+
+/* Enabled or not, and the one way to change it: its Settings group. */
+.agentflow-ui .live-plugins-page .pg-enable { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); margin-top: var(--s-3); }
+.agentflow-ui .live-plugins-page .pg-flags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); font-size: var(--fs-sm); font-weight: 600; }
+.agentflow-ui .live-plugins-page .pg-hint { margin-top: var(--s-2); font-size: var(--fs-xs); }
+.agentflow-ui .live-plugins-page .pg-enable .pg-hint { margin: 0; }
+
+/* A write of the plugin that waits for the person, with the command that approves it. */
+.agentflow-ui .live-plugins-page .pg-approvals { max-width: 78ch; margin-top: var(--s-4); padding: var(--s-3) var(--s-4); border-inline-start: 3px solid var(--warn); background: var(--ctl-well); font-size: var(--fs-sm); }
+.agentflow-ui .live-plugins-page .pg-approval-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); margin: var(--s-3) 0 0; padding: 0; list-style: none; }
+.agentflow-ui .live-plugins-page .pg-approval-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem var(--s-3); }
+.agentflow-ui .live-plugins-page .pg-approval-head time { color: var(--sh-ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.agentflow-ui .live-plugins-page .pg-approvals .pg-command pre { background: var(--sh-panel); }
+.agentflow-ui .live-plugins-page .pg-approval-gone { margin-top: var(--s-1); }
+/* config.yml cannot be read: Agentflow's sentence, then what it reported as data in a box of its own. */
+.agentflow-ui .live-plugins-page .pg-held { display: grid; gap: var(--s-2); }
+.agentflow-ui .live-plugins-page .pg-held-lead { color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .live-plugins-page .pg-held-reason { max-height: 10rem; margin: 0; padding: var(--s-2) var(--s-3); border: 1px dashed var(--sh-ink-2); background: var(--sh-panel); font: var(--fs-xs)/1.5 var(--mono); white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; }
+/* What a person approves is read whole: the command wraps and never scrolls out of sight. */
+.agentflow-ui .live-plugins-page .pg-approvals .pg-command pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The same command on the plugin's request in the Approvals panel. */
+.agentflow-ui .live-plugins-page .approval-plugin { margin-top: var(--s-2); font-size: var(--fs-sm); }
+/* The panel is narrow: the command wraps there, so the whole operation ID shows. */
+.agentflow-ui .live-plugins-page .approval-plugin .pg-command pre code { padding: 0; background: none; font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* What it adds beside what it may do. */
+.agentflow-ui .live-plugins-page .pg-columns { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--s-4) var(--s-6); margin-top: var(--s-4); padding-top: var(--s-4); border-top: 1px solid var(--sh-line); }
+.agentflow-ui .live-plugins-page .pg-card h3 { margin-bottom: var(--s-2); color: var(--sh-ink-2); font: 600 var(--fs-sm)/1.4 inherit; letter-spacing: 0; }
+.agentflow-ui .live-plugins-page .pg-extensions, .agentflow-ui .live-plugins-page .pg-extension-lines, .agentflow-ui .live-plugins-page .pg-letter-list, .agentflow-ui .live-plugins-page .pg-add-notes { margin: 0; padding: 0; list-style: none; }
+.agentflow-ui .live-plugins-page .pg-extensions { display: grid; gap: var(--s-3); }
+.agentflow-ui .live-plugins-page .pg-extension-head { overflow-wrap: anywhere; }
+.agentflow-ui .live-plugins-page .pg-kind { padding: .05rem .4rem; border: 1px solid var(--sh-line); color: var(--sh-ink-2); background: var(--sh-head); font: 550 var(--fs-xs)/1.45 inherit; }
+.agentflow-ui .live-plugins-page .pg-extension-lines { margin-top: var(--s-1); padding-inline-start: var(--s-3); border-inline-start: 1px solid var(--sh-line); color: var(--sh-ink-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .live-plugins-page .pg-extension-lines q { color: var(--sh-ink); }
+.agentflow-ui .live-plugins-page .pg-card code { padding: .05rem .3rem; background: var(--sh-head); color: var(--sh-ink); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui .live-plugins-page .pg-permissions, .agentflow-ui .live-plugins-page .pg-about-facts { display: grid; gap: var(--s-2); }
+.agentflow-ui .live-plugins-page .pg-permissions > div, .agentflow-ui .live-plugins-page .pg-about-facts > div { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: var(--s-1) var(--s-3); align-items: baseline; font-size: var(--fs-sm); }
+.agentflow-ui .live-plugins-page .pg-permissions dt, .agentflow-ui .live-plugins-page .pg-about-facts dt, .agentflow-ui .live-plugins-page .pg-counters dt { color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .live-plugins-page .pg-permissions dd, .agentflow-ui .live-plugins-page .pg-about-facts dd, .agentflow-ui .live-plugins-page .pg-counters dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Counters as of the last plugin event. */
+.agentflow-ui .live-plugins-page .pg-activity { margin-top: var(--s-4); padding-top: var(--s-4); border-top: 1px solid var(--sh-line); }
+.agentflow-ui .live-plugins-page .pg-counters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s-3) var(--s-4); }
+.agentflow-ui .live-plugins-page .pg-counters dd { width: fit-content; margin-top: .1rem; font: var(--fs-4xl)/1.2 var(--mono); font-variant-numeric: tabular-nums; }
+.agentflow-ui .live-plugins-page .pg-counters dd[data-state=bad] { color: var(--bad); }
+.agentflow-ui .live-plugins-page .pg-counters dd[data-state=warn] { color: var(--warn); }
+
+/* Failed deliveries, newest first. */
+.agentflow-ui .live-plugins-page .pg-letters, .agentflow-ui .live-plugins-page .pg-about { margin-top: var(--s-3); }
+.agentflow-ui .live-plugins-page .pg-letters summary, .agentflow-ui .live-plugins-page .pg-about summary { font-size: var(--fs-sm); }
+.agentflow-ui .live-plugins-page .pg-letter-list { margin-top: var(--s-2); }
+.agentflow-ui .live-plugins-page .pg-letter-list > li { padding: var(--s-2) 0; border-top: 1px solid var(--sh-line); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .live-plugins-page .pg-letter-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem var(--s-3); }
+.agentflow-ui .live-plugins-page .pg-letter-head time { color: var(--sh-ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.agentflow-ui .live-plugins-page .pg-letter-code { color: var(--bad); font-weight: 550; }
+.agentflow-ui .live-plugins-page .pg-letter-id { color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .live-plugins-page .pg-about-facts { margin-top: var(--s-3); }
+.agentflow-ui .live-plugins-page .pg-hash { font: var(--fs-xs)/1.5 var(--mono); }
+.agentflow-ui .live-plugins-page .pg-remove { margin-top: var(--s-3); font-size: var(--fs-sm); }
+
+/* A terminal command to copy. It scrolls sideways before it wraps, so what is copied is what is shown. */
+.agentflow-ui .live-plugins-page .pg-command, .agentflow-ui .live-plugins-page #plugins-add-command { display: flex; align-items: stretch; gap: var(--s-2); max-width: 44rem; margin: var(--s-2) 0 0; }
+.agentflow-ui .live-plugins-page .pg-command pre, .agentflow-ui .live-plugins-page pre#plugins-add-command { flex: 1; min-width: 0; margin: 0; padding: .5rem var(--s-3); border: 1px solid var(--sh-line); background: var(--sh-head); overflow-x: auto; }
+.agentflow-ui .live-plugins-page .pg-command pre code, .agentflow-ui .live-plugins-page pre#plugins-add-command code { padding: 0; background: none; font-size: var(--fs-sm); white-space: pre; }
+.agentflow-ui .live-plugins-page .pg-command pre::before, .agentflow-ui .live-plugins-page pre#plugins-add-command::before { content: "$ "; color: var(--sh-ink-2); font-family: var(--mono); font-size: var(--fs-sm); user-select: none; }
+.agentflow-ui .live-plugins-page .pg-command .button, .agentflow-ui .live-plugins-page .pg-command .btn { flex: none; align-self: stretch; min-width: 4.25rem; }
+
+/* The empty state and the way to add a plugin share one panel. */
+.agentflow-ui .live-plugins-page .pg-add p { max-width: 78ch; }
+.agentflow-ui .live-plugins-page .pg-add p + p { margin-top: var(--s-2); }
+.agentflow-ui .live-plugins-page .pg-add code { padding: .05rem .3rem; background: var(--sh-head); font-size: var(--fs-xs); }
+.agentflow-ui .live-plugins-page .pg-add-notes { display: grid; gap: var(--s-1); max-width: 78ch; margin-top: var(--s-3); color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .live-plugins-page .pg-add-notes li { padding-inline-start: var(--s-3); border-inline-start: 1px solid var(--sh-line); }
+.agentflow-ui .live-plugins-page .pg-orphans { margin-bottom: var(--s-4); }
+
+/* The mark's shape carries the state, as in the live panels: filled is running, hollow waits, a square has stopped. */
+.agentflow-ui .live-plugins-page .pg-card [data-state=running] > .state-mark, .agentflow-ui .live-plugins-page .pg-card [data-state=on] > .state-mark { color: var(--ok); background: currentColor; }
+.agentflow-ui .live-plugins-page .pg-card [data-state=starting] > .state-mark, .agentflow-ui .live-plugins-page .pg-card [data-state=stopping] > .state-mark { animation: agentflow-pulse 1.2s ease-in-out infinite alternate; }
+.agentflow-ui .live-plugins-page .pg-card [data-state=degraded] > .state-mark { color: var(--warn); background: linear-gradient(to right, currentColor 50%, transparent 50%); }
+.agentflow-ui .live-plugins-page .pg-card [data-state=backoff] > .state-mark { color: var(--warn); animation: agentflow-pulse 1.2s ease-in-out infinite alternate; }
+.agentflow-ui .live-plugins-page .pg-card [data-state=failed] > .state-mark { color: var(--bad); background: currentColor; border-radius: 0; }
+.agentflow-ui .live-plugins-page .pg-card [data-state=installed] > .state-mark, .agentflow-ui .live-plugins-page .pg-card [data-state=stopped] > .state-mark, .agentflow-ui .live-plugins-page .pg-card [data-state=removed] > .state-mark, .agentflow-ui .live-plugins-page .pg-card [data-state=none] > .state-mark, .agentflow-ui .live-plugins-page .pg-card [data-state=unknown] > .state-mark, .agentflow-ui .live-plugins-page .pg-card [data-state=off] > .state-mark { border-radius: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .agentflow-ui .live-plugins-page .pg-card .state-mark { animation: none !important; }
+}
+@media (forced-colors: active) {
+  .agentflow-ui .live-plugins-page .pg-card, .agentflow-ui .live-plugins-page .pg-detail, .agentflow-ui .live-plugins-page .pg-trust { border-inline-start-color: CanvasText; }
+}
+
+.agentflow-ui .live-plugins-page { padding: var(--s-5); color: var(--sh-ink); }
+.agentflow-ui .live-plugins-page .page-heading { margin-bottom: var(--s-5); }
+.agentflow-ui .live-plugins-page .muted { color: var(--sh-ink-2); }
+.agentflow-ui .live-plugins-page .panel, .agentflow-ui .live-plugins-page .notice { padding: var(--s-4); border: 1px solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .live-plugins-page .button { min-height: var(--ctl-h); padding: var(--s-1) var(--s-3); border: 1px solid var(--ctl-edge); background: var(--ctl-fill); color: var(--sh-ink); font: inherit; }
+.agentflow-ui .live-plugins-page .state-mark { display: inline-block; width: .65rem; height: .65rem; border: 1px solid currentColor; border-radius: 50%; }
+.agentflow-ui .live-plugins-page .section-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+
+/* Harnesses screen: detection, groups and cards. */
+/* The Harnesses page (docs/design/ui/harnesses.md). Tokens only: light and dark share these rules. */
+/* The rail entry: a terminal window with its cursor. */
+.agentflow-ui .live-harnesses-page .ico-harness::after { content: ""; position: absolute; inset: auto auto 2px 2px; width: .34rem; height: 1.5px; background: currentColor; }
+.agentflow-ui .live-harnesses-page #harnesses-note { margin: 0 0 var(--s-4); }
+.agentflow-ui .live-harnesses-page #page-harnesses code { padding: .05rem .3rem; background: var(--sh-head); color: var(--sh-ink); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui .live-harnesses-page #page-harnesses dt { color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .live-harnesses-page #page-harnesses dd { margin: 0; overflow-wrap: anywhere; }
+/* A probe button that waits stays in the tab order and says why (docs/design/ui/harnesses.md, "Probe now"). */
+.agentflow-ui .live-harnesses-page #page-harnesses .button[aria-disabled=true] { opacity: .57; cursor: not-allowed; }
+.agentflow-ui .live-harnesses-page .hn-hint { max-width: 78ch; margin-top: var(--s-2); font-size: var(--fs-xs); }
+
+/* The header: what was checked, the probe button, the registry copy and the settings that steer detection. */
+.agentflow-ui .live-harnesses-page .hn-bar { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: var(--s-3) var(--s-5); }
+.agentflow-ui .live-harnesses-page .hn-summary { margin-top: var(--s-1); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.agentflow-ui .live-harnesses-page .hn-probe { display: flex; flex-direction: row-reverse; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
+.agentflow-ui .live-harnesses-page .hn-probe-status { color: var(--sh-ink-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.agentflow-ui .live-harnesses-page #harnesses-probe-error { margin: var(--s-3) 0 0; font-size: var(--fs-sm); }
+.agentflow-ui .live-harnesses-page .hn-detection, .agentflow-ui .live-harnesses-page .hn-where, .agentflow-ui .live-harnesses-page .hn-about-facts { display: grid; gap: var(--s-2); }
+.agentflow-ui .live-harnesses-page .hn-detection { margin-top: var(--s-4); padding-top: var(--s-4); border-top: 1px solid var(--sh-line); }
+.agentflow-ui .live-harnesses-page .hn-detection > div, .agentflow-ui .live-harnesses-page .hn-where > div, .agentflow-ui .live-harnesses-page .hn-about-facts > div { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: var(--s-1) var(--s-3); align-items: baseline; font-size: var(--fs-sm); }
+.agentflow-ui .live-harnesses-page #harnesses-registry { font-variant-numeric: tabular-nums; }
+.agentflow-ui .live-harnesses-page #harnesses-auto { font-weight: 600; }
+.agentflow-ui .live-harnesses-page .hn-problems, .agentflow-ui .live-harnesses-page .hn-skipped { margin: var(--s-4) 0 0; font-size: var(--fs-sm); }
+.agentflow-ui .live-harnesses-page .hn-problems ul, .agentflow-ui .live-harnesses-page .hn-skipped ul, .agentflow-ui .live-harnesses-page .hn-notes, .agentflow-ui .live-harnesses-page .hn-method-list { margin: var(--s-2) 0 0; padding: 0; list-style: none; }
+.agentflow-ui .live-harnesses-page .hn-problems li, .agentflow-ui .live-harnesses-page .hn-skipped li { padding: var(--s-2) 0; border-top: 1px solid var(--sh-line); overflow-wrap: anywhere; }
+.agentflow-ui .live-harnesses-page .hn-problems code { background: var(--sh-panel); }
+
+/* Two groups: ready, then what needs attention. */
+.agentflow-ui .live-harnesses-page .hn-group { margin-top: var(--s-6); }
+.agentflow-ui .live-harnesses-page .hn-group > h2 { display: flex; align-items: center; gap: var(--s-2); }
+.agentflow-ui .live-harnesses-page .hn-group > p { margin-top: var(--s-2); font-size: var(--fs-sm); }
+.agentflow-ui .live-harnesses-page .hn-count { min-width: 1.5rem; padding: 0 .4rem; border: 1px solid var(--sh-line); color: var(--sh-ink-2); background: var(--sh-head); font: 600 var(--fs-xs)/1.6 inherit; letter-spacing: 0; text-align: center; font-variant-numeric: tabular-nums; }
+.agentflow-ui .live-harnesses-page .hn-count:empty { display: none; }
+.agentflow-ui .live-harnesses-page .hn-list { display: grid; gap: var(--s-4); margin: var(--s-3) 0 0; padding: 0; list-style: none; }
+
+/* One card per harness. The keyline on the left repeats the state tag's tone. */
+.agentflow-ui .live-harnesses-page .hn-card { border-inline-start: 3px solid var(--sh-line); }
+.agentflow-ui .live-harnesses-page .hn-card[data-mark=ready] { border-inline-start-color: var(--ok); }
+.agentflow-ui .live-harnesses-page .hn-card[data-mark=attention] { border-inline-start-color: var(--warn); }
+.agentflow-ui .live-harnesses-page .hn-card[data-mark=bad] { border-inline-start-color: var(--bad); }
+.agentflow-ui .live-harnesses-page .hn-head { display: flex; align-items: center; gap: var(--s-2) var(--s-3); }
+.agentflow-ui .live-harnesses-page .hn-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agentflow-ui .live-harnesses-page .hn-name .fact { gap: .55rem; }
+.agentflow-ui .live-harnesses-page .hn-name .state-mark { width: .6rem; height: .6rem; }
+.agentflow-ui .live-harnesses-page .hn-tags { display: inline-flex; flex: none; flex-wrap: wrap; justify-content: end; gap: var(--s-2); }
+.agentflow-ui .live-harnesses-page .hn-tags .tag { white-space: nowrap; }
+.agentflow-ui .live-harnesses-page .hn-probing { color: var(--sh-mark); background: var(--ctl-well); }
+/* The page's own icon per kind; no registry icon is loaded. Native: a prompt in a terminal. Adapter: a part attached to a program. */
+.agentflow-ui .live-harnesses-page .hn-icon { position: relative; flex: none; width: 1.5rem; height: 1.3rem; border: 1.5px solid currentColor; color: var(--sh-ink-2); }
+.agentflow-ui .live-harnesses-page .hn-icon::before, .agentflow-ui .live-harnesses-page .hn-icon::after { content: ""; position: absolute; }
+.agentflow-ui .live-harnesses-page .hn-card[data-kind=native] .hn-icon::before { inset: .3rem auto auto .22rem; width: .32rem; height: .32rem; border: solid currentColor; border-width: 1.5px 1.5px 0 0; rotate: 45deg; }
+.agentflow-ui .live-harnesses-page .hn-card[data-kind=native] .hn-icon::after { inset: auto .2rem .26rem auto; width: .4rem; height: 1.5px; background: currentColor; }
+.agentflow-ui .live-harnesses-page .hn-card[data-kind=adapter] .hn-icon { width: .95rem; margin-inline-end: .55rem; }
+.agentflow-ui .live-harnesses-page .hn-card[data-kind=adapter] .hn-icon::before { inset: 50% auto auto 100%; width: .22rem; height: 1.5px; translate: 0 -50%; background: currentColor; }
+.agentflow-ui .live-harnesses-page .hn-card[data-kind=adapter] .hn-icon::after { inset: 50% auto auto calc(100% + .22rem); width: .34rem; height: .6rem; translate: 0 -50%; border: 1.5px solid currentColor; }
+.agentflow-ui .live-harnesses-page .hn-card[data-kind=unknown] .hn-icon { border-style: dashed; }
+.agentflow-ui .live-harnesses-page .hn-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem var(--s-3); margin-top: var(--s-2); color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .live-harnesses-page .hn-facts > code { font-size: var(--fs-sm); }
+.agentflow-ui .live-harnesses-page .hn-facts [data-fact=kind] { text-decoration: underline dotted; text-underline-offset: .2em; cursor: help; }
+.agentflow-ui .live-harnesses-page .hn-description { max-width: 78ch; margin-top: var(--s-2); overflow-wrap: anywhere; }
+.agentflow-ui .live-harnesses-page .hn-where { margin-top: var(--s-3); }
+.agentflow-ui .live-harnesses-page .hn-where dd { display: flex; flex-wrap: wrap; gap: .2rem .35rem; }
+.agentflow-ui .live-harnesses-page .hn-path { font: var(--fs-xs)/1.6 var(--mono); }
+
+/* What to do about the state: the text, the command to copy and the link. */
+.agentflow-ui .live-harnesses-page .hn-fix { max-width: 78ch; margin-top: var(--s-3); padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--sh-line); background: var(--sh-head); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .live-harnesses-page .hn-fix[data-tone=warn] { border-inline-start-color: var(--warn); background: var(--ctl-well); }
+.agentflow-ui .live-harnesses-page .hn-fix[data-tone=bad] { border-inline-start-color: var(--bad); background: var(--ctl-well); }
+.agentflow-ui .live-harnesses-page .hn-fix code, .agentflow-ui .live-harnesses-page .hn-fix .hn-command pre { background: var(--sh-panel); }
+.agentflow-ui .live-harnesses-page .hn-fix-link { margin-top: var(--s-2); font-size: var(--fs-xs); }
+.agentflow-ui .live-harnesses-page .hn-launch { flex-basis: 100%; margin: 0; }
+
+/* Sign-in: the verdict, then the ways to sign in. */
+.agentflow-ui .live-harnesses-page .hn-signin { margin-top: var(--s-4); padding-top: var(--s-3); border-top: 1px solid var(--sh-line); }
+.agentflow-ui .live-harnesses-page .hn-card h4 { margin-bottom: var(--s-1); color: var(--sh-ink-2); font: 600 var(--fs-sm)/1.4 inherit; letter-spacing: 0; }
+.agentflow-ui .live-harnesses-page .hn-verdict { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem var(--s-3); max-width: 78ch; font-size: var(--fs-sm); }
+.agentflow-ui .live-harnesses-page .hn-verdict .fact { font-weight: 600; white-space: nowrap; }
+.agentflow-ui .live-harnesses-page .hn-verdict time { color: var(--sh-ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.agentflow-ui .live-harnesses-page .hn-methods summary, .agentflow-ui .live-harnesses-page .hn-about summary, .agentflow-ui .live-harnesses-page .hn-skipped summary { font-size: var(--fs-sm); }
+.agentflow-ui .live-harnesses-page .hn-method-list { display: grid; gap: var(--s-3); font-size: var(--fs-sm); }
+.agentflow-ui .live-harnesses-page .hn-method-list > li { max-width: 78ch; padding-inline-start: var(--s-3); border-inline-start: 1px solid var(--sh-line); overflow-wrap: anywhere; }
+.agentflow-ui .live-harnesses-page .hn-kind { padding: .05rem .4rem; border: 1px solid var(--sh-line); color: var(--sh-ink-2); background: var(--sh-head); font: 550 var(--fs-xs)/1.45 inherit; white-space: nowrap; }
+.agentflow-ui .live-harnesses-page .hn-notes { display: grid; gap: var(--s-1); max-width: 78ch; margin-top: var(--s-3); color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .live-harnesses-page .hn-notes li { padding-inline-start: var(--s-3); border-inline-start: 1px solid var(--sh-line); overflow-wrap: anywhere; }
+.agentflow-ui .live-harnesses-page .hn-about { margin-top: var(--s-3); }
+.agentflow-ui .live-harnesses-page .hn-about-facts { margin-top: var(--s-3); }
+.agentflow-ui .live-harnesses-page .hn-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-4); }
+.agentflow-ui .live-harnesses-page .hn-fix .hn-actions { margin-top: var(--s-2); }
+/* The summary's way down to the group that needs attention: a button that reads as a link. */
+.agentflow-ui .live-harnesses-page .hn-jump { padding: 0; border: 0; color: var(--sh-mark); background: none; font-weight: 600; text-decoration: underline; text-underline-offset: .19em; }
+.agentflow-ui .live-harnesses-page .hn-group > h2:focus-visible { outline-offset: 6px; }
+.agentflow-ui .live-harnesses-page .hn-group > h2 { scroll-margin-top: var(--s-4); }
+.agentflow-ui .live-harnesses-page .hn-off p + p { margin-top: var(--s-1); }
+.agentflow-ui .live-harnesses-page .hn-off .hn-command pre, .agentflow-ui .live-harnesses-page .hn-off code { background: var(--sh-panel); }
+
+/* A terminal command to copy. It scrolls sideways before it wraps, so what is copied is what is shown. */
+.agentflow-ui .live-harnesses-page .hn-command { display: flex; align-items: stretch; gap: var(--s-2); max-width: 44rem; margin: var(--s-2) 0 0; }
+.agentflow-ui .live-harnesses-page .hn-command pre { flex: 1; min-width: 0; margin: 0; padding: .5rem var(--s-3); border: 1px solid var(--sh-line); background: var(--sh-head); overflow-x: auto; }
+.agentflow-ui .live-harnesses-page #page-harnesses .hn-command pre code { padding: 0; background: none; font-size: var(--fs-sm); white-space: pre; overflow-wrap: normal; }
+.agentflow-ui .live-harnesses-page .hn-command pre::before { content: "$ "; color: var(--sh-ink-2); font-family: var(--mono); font-size: var(--fs-sm); user-select: none; }
+.agentflow-ui .live-harnesses-page .hn-command .button, .agentflow-ui .live-harnesses-page .hn-command .btn { flex: none; align-self: stretch; min-width: 4.25rem; }
+.agentflow-ui .live-harnesses-page .hn-empty p { max-width: 78ch; }
+.agentflow-ui .live-harnesses-page .hn-empty .hn-command + p { margin-top: var(--s-4); }
+
+/* The mark's shape carries the state, as in the live panels: filled is fine, half is a warning, a square has stopped, dotted is not known. */
+.agentflow-ui .live-harnesses-page .hn-card [data-state=ready] > .state-mark, .agentflow-ui .live-harnesses-page .hn-card [data-state=in] > .state-mark, .agentflow-ui .live-harnesses-page #harnesses-auto[data-state=on] > .state-mark { color: var(--ok); background: currentColor; }
+.agentflow-ui .live-harnesses-page .hn-card [data-state=attention] > .state-mark { color: var(--warn); background: linear-gradient(to right, currentColor 50%, transparent 50%); }
+.agentflow-ui .live-harnesses-page .hn-card [data-state=bad] > .state-mark { color: var(--bad); background: currentColor; border-radius: 0; }
+.agentflow-ui .live-harnesses-page .hn-card [data-state=out] > .state-mark { color: var(--warn); border-radius: 0; }
+.agentflow-ui .live-harnesses-page .hn-card [data-state=unknown] > .state-mark { border-style: dotted; }
+.agentflow-ui .live-harnesses-page .hn-card [data-state=probing] > .state-mark { color: var(--sh-mark); animation: agentflow-pulse 1.2s ease-in-out infinite alternate; }
+.agentflow-ui .live-harnesses-page #harnesses-auto[data-state=off] > .state-mark { border-radius: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .agentflow-ui .live-harnesses-page .hn-card .state-mark { animation: none !important; }
+}
+@media (forced-colors: active) {
+  /* Preserve the full, half and hollow marks in the system text colour. */
+  .agentflow-ui .live-harnesses-page .state-mark { forced-color-adjust: none; color: CanvasText !important; }
+  .agentflow-ui .live-harnesses-page .hn-card, .agentflow-ui .live-harnesses-page .hn-fix { border-inline-start-color: CanvasText; }
+  /* The harness icon's strokes are backgrounds too. */
+  .agentflow-ui .live-harnesses-page .hn-icon, .agentflow-ui .live-harnesses-page .hn-icon::before, .agentflow-ui .live-harnesses-page .hn-icon::after { forced-color-adjust: none; color: CanvasText; }
+  .agentflow-ui .live-harnesses-page .hn-count { border-color: CanvasText; }
+}
+
+.agentflow-ui .live-harnesses-page { padding: var(--s-5); color: var(--sh-ink); }
+.agentflow-ui .live-harnesses-page .page-heading { margin-bottom: var(--s-5); }
+.agentflow-ui .live-harnesses-page .muted { color: var(--sh-ink-2); }
+.agentflow-ui .live-harnesses-page .panel, .agentflow-ui .live-harnesses-page .notice { padding: var(--s-4); border: 1px solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .live-harnesses-page .button { min-height: var(--ctl-h); padding: var(--s-1) var(--s-3); border: 1px solid var(--ctl-edge); background: var(--ctl-fill); color: var(--sh-ink); font: inherit; }
+.agentflow-ui .live-harnesses-page .state-mark { display: inline-block; width: .65rem; height: .65rem; border: 1px solid currentColor; border-radius: 50%; }
+
+/* Demo only: the example plugin manager with the daemon's plugins below it, in one scrolling page. */
+.agentflow-ui #v-plugins:has(> .pg + .live-plugins-page) { overflow: auto; }
+.agentflow-ui #v-plugins > .pg:has(+ .live-plugins-page) { flex: none; height: auto; }
+
+/* Repository-backed flow files and review. */
+.agentflow-ui .real-file-field { display: grid; gap: var(--s-2); margin: var(--s-2) 0; padding-left: var(--s-3); border-left: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .real-file-field textarea { width: 100%; min-height: 6rem; padding: var(--s-2); color: var(--sh-ink); background: var(--ctl-well); border: var(--keyline) solid var(--ctl-edge); font-family: var(--mono); }
+.agentflow-ui .real-save { display: grid; gap: var(--s-3); }
+.agentflow-ui .real-save label { display: grid; gap: var(--s-1); }
+.agentflow-ui .real-save input, .agentflow-ui .real-save select { padding: var(--s-2); color: var(--sh-ink); background: var(--ctl-well); border: var(--keyline) solid var(--ctl-edge); font: inherit; }
+.agentflow-ui .real-save pre, .agentflow-ui .fyaml pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); }
+
+/* Tap targets: every control is at least 24 CSS pixels high and wide. Buttons that read as links,
+   disclosure summaries and links that stand on a line of their own were 15 to 21 pixels high. */
+.agentflow-ui details summary { min-height: 24px; padding-block: .2rem; }
+.agentflow-ui .settings-page .st-link, .agentflow-ui .live-harnesses-page .hn-jump, .agentflow-ui .ai-delegate-jump-link { min-height: 24px; }
+.agentflow-ui .ov-head > a, .agentflow-ui .ai-draft-settings, .agentflow-ui tr.route td a, .agentflow-ui .timeline-annotations a { display: inline-block; padding-block: .25rem; }
+.agentflow-ui a.row-title { display: inline-block; padding-block: .15rem; }
+.agentflow-ui .af-field .sw, .agentflow-ui .real-file-field input { min-height: 24px; }
+/* A lane label is drawn at the canvas zoom (--dg-zoom, set by the diagram): it stays a 24px target down to 50%. */
+.agentflow-ui .af-diagram .lanelab { min-height: min(calc(24px / var(--dg-zoom, 1)), 48px); }
+.agentflow-ui .af-field .fp button { min-width: 24px; }
+.agentflow-ui .af-diagram .lanelab { align-items: center; }
+.agentflow-ui .react-flow__attribution a { display: inline-block; white-space: nowrap; padding: 8px 4px; color: var(--sh-ink-2); }
+.agentflow-ui .live-harnesses-page .hn-fix-link a { display: inline-block; padding-block: .3rem; }
+/* Small labels in the inspector: the faintest ink is under 4.5 to 1 on the light panel. */
+.agentflow-ui .insp .sec h3 .eyebrow, .agentflow-ui .af-field .fp { color: var(--sh-ink-2); }
+/* Why a navigation sent to this tab was refused: one line under the top bar, on every page and at every width. */
+.agentflow-ui .nav-note { position: fixed; z-index: 12; top: calc(var(--topbar-h) + var(--s-2)); left: 16px; right: 16px; display: flex; align-items: center; gap: var(--s-3); max-width: 720px; margin-inline: auto; border: var(--keyline) solid var(--sh-line); border-left: 2px solid var(--warn); background: var(--sh-panel); box-shadow: 0 4px 12px var(--ctl-shade); }
+.agentflow-ui .nav-note p { flex: 1; min-width: 0; }

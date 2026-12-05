@@ -17,7 +17,6 @@ const fieldsLine = (fs: Record<string, FieldSpec> | undefined) => Object.entries
 function PartsTab() {
   const sdk = useSdk(), ui = usePart<UiApi>('ui');
   const parts = useParts();
-  const ro = useStore(usePart<ConsoleApi>('console').store, (s) => s.ro);
   return (
     <div className="rows">
       <Note>The console is the SDK core plus these parts. Each part announces its events, commands and seams. Turn one off and what it added leaves at once; parts that need it stop too.</Note>
@@ -33,7 +32,7 @@ function PartsTab() {
               <td className="act">
                 <Flag tone={p.state === 'started' ? 'ok' : p.state === 'stopped' ? 'neutral' : 'bad'} title={p.reason}>{p.state}</Flag>
                 {p.fixed ? <span className="su" data-tip="The console cannot run without it">fixed</span> : (
-                  <Toggle label={`Turn ${p.id} on or off`} checked={p.state === 'started'} disabled={ro}
+                  <Toggle label={`Turn ${p.id} on or off`} checked={p.state === 'started'}
                     onChange={(on) => { const out = on ? sdk.startPart(p.id) : sdk.stopPart(p.id); if (!out.ok) ui.toast({ text: out.reason || 'Not possible.' }); }} />
                 )}
               </td>
@@ -235,7 +234,7 @@ export function SdkPage() {
   return (
     <div className="pg">
       <div className="ph">
-        <h1>SDK</h1>
+        <h1 tabIndex={-1}>SDK</h1>
         <SegSwitch label="SDK section" value={cur} onChange={(v) => con.put({ sdkTab: v })} options={tabs} />
         <span className="su">@agentflow/sdk {sdk.parts().length} parts. Eventing, typed contracts, replay and queues are in the core.</span>
       </div>

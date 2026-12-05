@@ -9,7 +9,6 @@ import type { ConsoleApi } from '../part';
 
 function Proposal({ m }: { m: Extract<Msg, { kind: 'proposal' }> }) {
   const as = usePart<AssistantApi>('assistant'), con = usePart<ConsoleApi>('console');
-  const ro = useStore(con.store, (s) => s.ro);
   return (
     <div className={cx('prop', m.state)}>
       <div className="ph2"><span>Proposed change</span><span className="grow" />{m.p.loose ? <Flag tone="warn">Loosens policy</Flag> : null}</div>
@@ -19,9 +18,8 @@ function Proposal({ m }: { m: Extract<Msg, { kind: 'proposal' }> }) {
       <div className="pa">
         {m.state === 'open' ? (
           <>
-            <Button size="sm" variant="primary" disabled={ro} onClick={() => as.apply({ id: m.id })}>Apply to draft</Button>
+            <Button size="sm" variant="primary" onClick={() => as.apply({ id: m.id })}>Apply to draft</Button>
             <Button size="sm" onClick={() => as.dismiss({ id: m.id })}>Dismiss</Button>
-            {ro ? <span className="su">Editing needs a tablet or larger.</span> : null}
           </>
         ) : m.state === 'applied' ? (
           <>
@@ -51,7 +49,7 @@ export function AssistantPanel() {
       <div className="hd">
         <div className="rowc">
           <OptionSelect small label="Harness" value={st.harness} options={as.harnesses().map((x) => ({ v: x.id, l: x.name }))} onChange={(v) => as.setHarness({ harness: v })} />
-          <OptionSelect small label="Model" value={st.model} options={h.models} onChange={(v) => as.setHarness({ harness: st.harness, model: v })} />
+          <OptionSelect small label="Model" value={st.model} options={h ? h.models : []} onChange={(v) => as.setHarness({ harness: st.harness, model: v })} />
         </div>
         <div className="ctx">Reads repository settings and your effective autonomy. Never your personal file.</div>
       </div>

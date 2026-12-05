@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePart, useStore } from '../../sdk/core';
-import { STRATS, clone, dot, eq, fieldErr, fileOf, fmt, type ConfigApi, type FieldDef } from '../../sdk/config';
+import { STRATS, clone, dot, eq, fieldErr, fileOf, fmt, schemaAt, type ConfigApi, type FieldDef } from '../../sdk/config';
 import { ChipsInput, Field, Flag, NumberStepper, OptionSelect, SuggestInput, Toggle, type UiApi } from '../../sdk/ui';
 import type { ConsoleApi } from '../part';
+import { Button } from '@agentflow/design-components/atoms';
 
 /** Where a value lives when it is not a plain key: inside a branch, a job, a list. */
 export interface FieldAccess {
@@ -14,6 +15,28 @@ export interface FieldAccess {
   path?: string;
   file?: string;
   extra?: ReactNode;
+  disabled?: boolean;
+}
+
+function JsonControl({ value, label, disabled, apply }: { value: unknown; label: string; disabled: boolean; apply: (v: unknown) => void }) {
+  const [text, setText] = useState(() => JSON.stringify(value ?? null, null, 2));
+  const [error, setError] = useState('');
+  return <div><textarea aria-label={label} value={text} disabled={disabled} onChange={(e) => setText(e.target.value)} /><Button size="sm" disabled={disabled} onClick={() => { try { apply(JSON.parse(text)); setError(''); } catch { setError('Enter valid JSON.'); } }}>Stage value</Button>{error ? <p role="alert">{error}</p> : null}</div>;
+}
+
+/** Keep typing responsive while the daemon composes a file asynchronously. */
+function RealTextControl({ value, label, disabled, placeholder, invalid, apply }: { value: string; label: string; disabled: boolean; placeholder?: string; invalid: boolean; apply: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  const current = useRef(value), timer = useRef<ReturnType<typeof setTimeout> | null>(null), dirty = useRef(false), send = useRef(apply);
+  send.current = apply;
+  useEffect(() => { if (!dirty.current) { current.current = value; setText(value); } }, [value]);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); if (dirty.current) send.current(current.current); }, []);
+  const change = (next: string) => {
+    current.current = next; dirty.current = true; setText(next);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => { timer.current = null; dirty.current = false; send.current(current.current); }, 250);
+  };
+  return <SuggestInput value={text} onChange={change} label={label} placeholder={placeholder} disabled={disabled} invalid={invalid} />;
 }
 
 /**
@@ -24,7 +47,7 @@ export interface FieldAccess {
 export function ConfigField({ f, o }: { f: FieldDef; o?: FieldAccess }) {
   const cfg = usePart<ConfigApi>('config'), con = usePart<ConsoleApi>('console'), ui = usePart<UiApi>('ui');
   const st = useStore(cfg.store);
-  const ro = useStore(con.store, (s) => s.ro);
+  const ro = !!o?.disabled || (!!cfg.real() && !o?.file && !schemaAt(st.schemas || {}, f.p));
   const flash = useStore(con.store, (s) => s.flash);
   const m = cfg.model();
 
@@ -42,6 +65,9 @@ export function ConfigField({ f, o }: { f: FieldDef; o?: FieldAccess }) {
 
   let control: ReactNode = null, inline: ReactNode = null;
   switch (f.w) {
+    case 'json':
+      control = <JsonControl key={JSON.stringify(read)} value={read} label={label} disabled={ro} apply={apply} />;
+      break;
     case 'toggle':
       inline = <Toggle checked={!!read} onChange={(v) => apply(v)} label={label} disabled={ro} />;
       break;
@@ -50,7 +76,7 @@ export function ConfigField({ f, o }: { f: FieldDef; o?: FieldAccess }) {
     case 'strategy': {
       const opts = f.w === 'branch'
         ? m.branches().filter((b) => b.role === 'default' || b.role === 'integration').map((b) => ({ v: b.name, l: `${b.name}, ${b.role}` }))
-        : f.w === 'strategy' ? Object.keys(STRATS).map((k) => ({ v: k, l: STRATS[k].name }))
+        : f.w === 'strategy' ? Object.entries(STRATS).filter(([k]) => !cfg.real() || k === 'trunk' || k === 'gitflow').map(([k, s]) => ({ v: k, l: s.name }))
           : (f.opts || []).map((x) => (typeof x === 'string' ? { v: x, l: x } : x as { v: string; l: string }));
       const v = read == null ? '' : String(read);
       const list = v !== '' && !opts.some((x) => x.v === v) ? [{ v, l: v + ' (not valid here)' }, ...opts] : opts;
@@ -64,7 +90,7 @@ export function ConfigField({ f, o }: { f: FieldDef; o?: FieldAccess }) {
       control = <ChipsInput value={(read as string[]) || []} onChange={(l) => apply(l)} label={label} disabled={ro} suggestions={f.sug ? () => f.sug as string[] : undefined} />;
       break;
     default:
-      control = (
+      control = cfg.real() ? <RealTextControl value={read == null ? '' : String(read)} apply={(x) => apply(x === '' && !o?.file ? undefined : x)} label={label} placeholder={f.ph} disabled={ro} invalid={!!err} /> : (
         <SuggestInput value={read == null ? '' : String(read)} onChange={(x) => apply(x === '' ? undefined : x)} label={label} placeholder={f.ph} disabled={ro} invalid={!!err}
           suggestions={f.sug ? () => f.sug as string[] : undefined} />
       );
@@ -99,9 +125,8 @@ export function ConfigField({ f, o }: { f: FieldDef; o?: FieldAccess }) {
 
 /** Offers every optional property not shown yet. Anything a node can use can be added, and shows at once. */
 export function AddProperty({ items, onPick, label }: { items: Array<{ label: string; path: string; desc?: string; key: string }>; onPick: (key: string) => void; label: string }) {
-  const ro = useStore(usePart<ConsoleApi>('console').store, (s) => s.ro);
   const [q, setQ] = useState('');
-  if (!items.length || ro) return null;
+  if (!items.length) return null;
   return (
     <div className="addprop">
       <SuggestInput value={q} onChange={setQ} clearOnPick label={label} placeholder={label}

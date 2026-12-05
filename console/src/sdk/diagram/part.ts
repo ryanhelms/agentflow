@@ -31,8 +31,6 @@ export const lensSeam = seam<LensItem>('diagram.lens', {
 export interface DiagramState {
   lens: string;
   orient: 'auto' | 'h' | 'v';
-  /** Phone: show the whole graph, not only the lanes the work runs through. */
-  wide: boolean;
   zoom: number;
   selected: NodeRef | null;
   /** The latest pulse sent to each node. */
@@ -56,15 +54,15 @@ const clock = () => { const d = new Date(); return [d.getHours(), d.getMinutes()
 
 function setup(ctx: PartContext) {
   const { port } = ctx;
-  const store = createStore<DiagramState>({ lens: 'rules', orient: 'auto', wide: false, zoom: 1, selected: null, pulses: {}, activity: {} });
+  const store = createStore<DiagramState>({ lens: 'rules', orient: 'auto', zoom: 1, selected: null, pulses: {}, activity: {} });
   let view: DiagramView | null = null;
   let pulses = 0;
 
   const lenses = (): LensItem[] => port.contributions(lensSeam).map((c) => c.item);
   // a lens that leaves (its plugin was turned off) must not stay chosen
   const off = ctx.sdk.catalog.subscribe(() => {
-    const list = lenses();
-    if (list.length && !list.some((l) => l.id === store.get().lens)) store.patch({ lens: list[0].id });
+    const list = lenses(), first = list[0];
+    if (first && !list.some((l) => l.id === store.get().lens)) store.patch({ lens: first.id });
   });
   ctx.onStop(off);
 
@@ -94,7 +92,6 @@ function setup(ctx: PartContext) {
       },
     }),
     fit: command<void, void>({ title: 'Fit the diagram to the screen', run() { view?.fit(); } }),
-    toggleWide: command<void, void>({ title: 'Show the whole graph, or the working lanes', run() { store.set((s) => ({ ...s, wide: !s.wide })); view?.fit(); } }),
     zoom: command<{ factor: number }, void>({ title: 'Zoom in or out', fields: { factor: t.number }, run({ factor }) { view?.zoomBy(factor); } }),
     turn: command<void, 'h' | 'v'>({
       title: 'Turn the diagram', desc: 'Switches between left to right and top to bottom.',

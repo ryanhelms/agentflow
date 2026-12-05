@@ -10,6 +10,8 @@ import react from '@vitejs/plugin-react';
 export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [react()],
+  // the event stream's SharedWorker: one classic script with a fixed name, same-origin like the rest
+  worker: { format: 'iife', rollupOptions: { output: { entryFileNames: 'assets/event-worker.js' } } },
   build: {
     outDir: mode === 'demo' ? 'dist' : '../internal/webui/next',
     emptyOutDir: true,

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { usePart, useStore, useCatalog } from '../../sdk/core';
 import { STEPS, type ConfigApi } from '../../sdk/config';
 import { Diagram, DiagramControls, LensSwitch, type DiagramApi } from '../../sdk/diagram';
@@ -32,23 +33,25 @@ export function FlowCanvas() {
   useCatalog();
   const lens = useStore(dg.store, (s) => s.lens);
   useStore(dg.store, (s) => s.activity);
-  const mode = useStore(con.store, (s) => s.mode), ro = useStore(con.store, (s) => s.ro);
+  const open = useStore(con.store, (s) => s.view === 'flow');
+  useEffect(() => { if (open) cfg.real()?.activate(); }, [open, cfg]);
   const walking = useStore(con.store, (s) => !!s.walk);
   const item = dg.lenses().find((l) => l.id === lens);
   const model = graphOf(cfg.model(), cfg.diags(), (id) => (item ? item.line(id) : null));
-  const phone = mode === 'phone';
   return (
     <div className="canvas flowcv">
-      <div className="canvas-stage">
-        <Diagram id="cv" label="Delivery flow" model={model} readOnly={ro} phone={phone} walking={walking} />
-      </div>
+      <h1 className="sr-only" tabIndex={-1}>Flow</h1>
+      {/* Before the canvas, so focus reaches these top-left controls before the diagram below them. */}
       <div className="hud tl">
-        <LensSwitch narrow={mode !== 'desk'} />
+        <LensSwitch />
         <Button size="sm" className={cx('walkbtn', walking && 'on')} data-tip="Walk one task through the draft. Nothing runs" data-key="R" onClick={() => con.walk()}>
           <Glyph name={walking ? 'stop' : 'play'} size={12} />{walking ? 'Stop' : 'Walk through'}
         </Button>
       </div>
-      <div className="hud br"><DiagramControls phone={phone} /></div>
+      <div className="canvas-stage">
+        <Diagram id="cv" label="Delivery flow" model={model} walking={walking} />
+      </div>
+      <div className="hud br"><DiagramControls /></div>
       <WalkCard />
     </div>
   );

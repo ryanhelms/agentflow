@@ -60,12 +60,13 @@ export function computeLayout(g: GraphModel, vert: boolean, st = 1, sm = 1): Lay
 export function mixLayout(A: Layout, B: Layout, t: number): Layout {
   const m = (a: number, b: number) => a + (b - a) * t;
   const L: Layout = { ...B, lanes: {}, nodes: {}, socks: {} };
-  for (const k in B.nodes) { const a = A.nodes[k] || B.nodes[k], b = B.nodes[k]; L.nodes[k] = { x: m(a.x, b.x), y: m(a.y, b.y) }; }
-  for (const k in B.socks) { const a = A.socks[k] || B.socks[k], b = B.socks[k]; L.socks[k] = { x: m(a.x, b.x), y: m(a.y, b.y) }; }
+  for (const [k, b] of Object.entries(B.nodes)) { const a = A.nodes[k] || b; L.nodes[k] = { x: m(a.x, b.x), y: m(a.y, b.y) }; }
+  for (const [k, b] of Object.entries(B.socks)) { const a = A.socks[k] || b; L.socks[k] = { x: m(a.x, b.x), y: m(a.y, b.y) }; }
   if (A.vert !== B.vert) { L.lanes = B.lanes; return L; }
   for (const k of new Set([...Object.keys(A.lanes), ...Object.keys(B.lanes)])) {
-    const a = A.lanes[k], b = B.lanes[k];
-    L.lanes[k] = a && b ? { c: m(a.c, b.c), c0: m(a.c0, b.c0), c1: m(a.c1, b.c1), a: 1 } : b ? { ...b, a: t } : { ...a, a: 1 - t };
+    const a = A.lanes[k], b = B.lanes[k], one = b || a;
+    if (!one) continue;
+    L.lanes[k] = a && b ? { c: m(a.c, b.c), c0: m(a.c0, b.c0), c1: m(a.c1, b.c1), a: 1 } : { ...one, a: b ? t : 1 - t };
   }
   L.end = m(A.end, B.end); L.bus = m(A.bus, B.bus); L.m1 = m(A.m1, B.m1); L.fork = m(A.fork, B.fork);
   return L;
@@ -80,7 +81,9 @@ export function geo(L: Layout) {
 
 /** The path from one node to the next. It turns once, with a small corner, when the two sit on different lanes. */
 export function segPath(L: Layout, a: string, b: string): string {
-  const { mc, pt } = geo(L), A = mc(L.nodes[a]), B = mc(L.nodes[b]), nm = L.nm, nc = L.nc;
+  const na = L.nodes[a], nb = L.nodes[b];
+  if (!na || !nb) return '';
+  const { mc, pt } = geo(L), A = mc(na), B = mc(nb), nm = L.nm, nc = L.nc;
   if (Math.abs(A.c - B.c) < 1) return `M${pt(A.m + nm / 2, A.c)}L${pt(B.m - nm / 2, B.c)}`;
   const d = Math.sign(B.c - A.c), r = 10;
   return `M${pt(A.m, A.c + (d * nc) / 2)}L${pt(A.m, B.c - d * r)}Q${pt(A.m, B.c)} ${pt(A.m + r, B.c)}L${pt(B.m - nm / 2, B.c)}`;
@@ -88,14 +91,18 @@ export function segPath(L: Layout, a: string, b: string): string {
 
 /** The path from the base lane into the first node. */
 export function forkPath(L: Layout, first: string): string {
-  const { mc, pt } = geo(L), S0 = mc(L.nodes[first]), bc = (L.lanes[L.base] || { c: S0.c }).c, d = Math.sign(S0.c - bc) || 1, r = 10;
+  const n0 = L.nodes[first];
+  if (!n0) return '';
+  const { mc, pt } = geo(L), S0 = mc(n0), bc = (L.lanes[L.base] || { c: S0.c }).c, d = Math.sign(S0.c - bc) || 1, r = 10;
   if (Math.abs(S0.c - bc) < 1) return `M${pt(L.fork, bc)}L${pt(S0.m - L.nm / 2, S0.c)}`;
   return `M${pt(L.fork, bc)}L${pt(L.fork, S0.c - d * r)}Q${pt(L.fork, S0.c)} ${pt(L.fork + r, S0.c)}L${pt(S0.m - L.nm / 2, S0.c)}`;
 }
 
 /** A wire from a socket up to a node, along the bus line. `index` and `count` spread parallel wires apart. */
 export function wirePath(L: Layout, sock: string, node: string, index: number, count: number): string {
-  const { mc, pt } = geo(L), S0 = mc(L.socks[sock]), N = mc(L.nodes[node]), off = (index - (count - 1) / 2) * 6;
+  const s0 = L.socks[sock], n0 = L.nodes[node];
+  if (!s0 || !n0) return '';
+  const { mc, pt } = geo(L), S0 = mc(s0), N = mc(n0), off = (index - (count - 1) / 2) * 6;
   return `M${pt(S0.m + off, S0.c - (L.vert ? NW / 2 : SH / 2))}L${pt(S0.m + off, L.bus)}L${pt(N.m + off, L.bus)}L${pt(N.m + off, N.c + L.nc / 2)}`;
 }
 
@@ -111,25 +118,21 @@ export function pickVert(g: GraphModel, orient: 'auto' | 'h' | 'v', w: number, h
 }
 
 /** Lanes spread to use the free space across the flow, so the graph fills the canvas at any size. */
-export function stretchFor(g: GraphModel, vert: boolean, w: number, h: number, phone: boolean): [number, number] {
-  if (w < 50 || h < 50 || phone) return [1, 1];
+export function stretchFor(g: GraphModel, vert: boolean, w: number, h: number): [number, number] {
+  if (w < 50 || h < 50) return [1, 1];
   const L = computeLayout(g, vert, 1, 1), bw = L.box.x1 - L.box.x0, bh = L.box.y1 - L.box.y0, aw = w - 32, ah = h - 98, k = Math.min(aw / bw, ah / bh, 1.25);
   const fc = vert ? aw / k - bw : ah / k - bh, fm = vert ? ah / k - bh : aw / k - bw, lanes = L.end - (vert ? 0 : 6), q = (x: number) => Math.round(x * 50) / 50;
   return [q(Math.max(1, Math.min(1.8, 1 + (fc * 0.8) / lanes))), q(Math.max(1, Math.min(vert ? 1.45 : 1.12, 1 + (fm * 0.8) / (Math.max(L.span, 1) * L.pitch))))];
 }
 
-/** The viewport that shows the whole graph, or on a phone the lanes the work runs through at a readable size. */
-export function viewFor(L: Layout, w: number, h: number, phone: boolean, wide: boolean): { x: number; y: number; k: number } {
-  if (phone && L.vert && !wide && L.lanes[L.base]) {
-    const x0 = L.lanes[L.base].c0 - 10, hh = L.box.y1 - L.box.y0, k = Math.max(0.2, Math.min((w - 16) / (L.box.x1 - x0), (h - 98) / hh, 1.15));
-    return { k, x: 8 - x0 * k, y: 50 + Math.max(0, (h - 98 - hh * k) / 2) - L.box.y0 * k };
-  }
+/** The viewport that shows the whole graph. */
+export function viewFor(L: Layout, w: number, h: number): { x: number; y: number; k: number } {
   const k = Math.max(0.2, fitScale(L, w, h)), bw = (L.box.x1 - L.box.x0) * k, bh = (L.box.y1 - L.box.y0) * k;
   return { k, x: (w - bw) / 2 - L.box.x0 * k, y: 50 + Math.max(0, (h - 98 - bh) / 2) - L.box.y0 * k };
 }
 
 /** The lane under a point across the lanes. */
 export function laneAt(L: Layout, c: number): string | null {
-  for (const k in L.lanes) { const ln = L.lanes[k]; if (c >= ln.c0 && c < ln.c1) return k; }
+  for (const [k, ln] of Object.entries(L.lanes)) { if (c >= ln.c0 && c < ln.c1) return k; }
   return null;
 }

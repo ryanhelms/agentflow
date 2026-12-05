@@ -26,7 +26,6 @@ function useShow() {
 export function ChangesPanel() {
   const cfg = usePart<ConfigApi>('config'), con = usePart<ConsoleApi>('console');
   useStore(cfg.store);
-  const ro = useStore(con.store, (s) => s.ro);
   const show = useShow();
   const ch = cfg.model().changes();
   if (!ch.length) return <Empty>No changes yet. Every edit lands here first. Nothing reaches the repository until you review and save.</Empty>;
@@ -36,7 +35,7 @@ export function ChangesPanel() {
         <div key={f.id} className="grp">
           <ListHead right={f.dest === 'local' ? 'saved on this machine' : 'goes into a draft pull request'}><span className="mono">{f.path}</span></ListHead>
           {ch.filter((c) => c.file === f).map((c, i) => (
-            <ChangeRow key={c.p + c.label + i} c={c} onShow={() => show(c.sel, c.p, c.file.id)} onRevert={ro ? undefined : () => cfg.revert({ spec: c.revert })} />
+            <ChangeRow key={c.p + c.label + i} c={c} onShow={() => show(c.sel, c.p, c.file.id)} onRevert={() => cfg.revert({ spec: c.revert })} />
           ))}
         </div>
       ))}
@@ -54,6 +53,7 @@ export function YamlPanel() {
   const ch = cfg.model().changes();
   const fs = FILES.filter((f) => !f.example);
   const f = fs.find((x) => x.id === yfile) || fs[0];
+  if (!f) return null;
   const cnt = (id: string) => ch.filter((c) => c.file.id === id).length;
   const draft = yamlLines(f.id, st.V, st.saved);
   return (
@@ -78,7 +78,6 @@ const ORD = { bad: 0, warn: 1, info: 2 } as const;
 export function ChecksPanel() {
   const cfg = usePart<ConfigApi>('config'), con = usePart<ConsoleApi>('console');
   useStore(cfg.store);
-  const ro = useStore(con.store, (s) => s.ro);
   const show = useShow();
   const dg = cfg.diags();
   if (!dg.length) return <Empty>All checks pass. Save would accept this draft.</Empty>;
@@ -88,7 +87,7 @@ export function ChecksPanel() {
         <ListRow key={i}
           lead={<Flag tone={d.lvl === 'info' ? 'info' : d.lvl}>{d.lvl === 'bad' ? 'Blocks save' : d.lvl === 'warn' ? 'Warning' : 'Note'}</Flag>}
           actions={<>
-            {d.fix && !ro ? <Button size="sm" onClick={() => con.run(d.fix!.command, d.fix!.input)}>{d.fix.label}</Button> : null}
+            {d.fix ? <Button size="sm" onClick={() => con.run(d.fix!.command, d.fix!.input)}>{d.fix.label}</Button> : null}
             {d.sel || d.view ? <IconButton small icon="right" label="Show in the editor" onClick={() => show(d.sel, d.p, undefined, d.view)} /> : null}
           </>}>
           {d.msg}
@@ -123,7 +122,6 @@ export function EventsPanel() {
 export function HistoryPanel() {
   const cfg = usePart<ConfigApi>('config'), con = usePart<ConsoleApi>('console');
   const st = useStore(cfg.store);
-  const ro = useStore(con.store, (s) => s.ro);
   const n = cfg.model().changes().length;
   return (
     <div className="rows">
@@ -132,7 +130,7 @@ export function HistoryPanel() {
       </ListRow>
       {st.history.map((v, i) => (
         <ListRow key={v.id} lead={<Flag tone={i === 0 ? 'ok' : 'neutral'}>{v.id}</Flag>}
-          actions={i > 0 && !ro ? <Button size="sm" data-tip="Load this version into the draft" onClick={() => cfg.restoreVersion({ id: v.id })}>Restore</Button> : null}>
+          actions={i > 0 ? <Button size="sm" data-tip="Load this version into the draft" onClick={() => cfg.restoreVersion({ id: v.id })}>Restore</Button> : null}>
           <b>{v.sum}</b><span className="su">  {v.when}, {v.who}{v.pr ? `, ${v.pr}` : ''}</span>
         </ListRow>
       ))}

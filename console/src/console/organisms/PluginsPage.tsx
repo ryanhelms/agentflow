@@ -11,7 +11,7 @@ const KIND_TIP = { code: 'Runs its own code in the console', process: 'Runs as a
 export function PluginsPage() {
   const pl = usePart<PluginsApi>('plugins'), con = usePart<ConsoleApi>('console');
   const ps = useStore(pl.store);
-  const tab = useStore(con.store, (s) => s.plugTab), ro = useStore(con.store, (s) => s.ro);
+  const tab = useStore(con.store, (s) => s.plugTab);
   const inst = tab === 'installed';
   const installed = pl.installedList(), market = pl.marketList();
   const toggle = (p: Manifest & { on: boolean }) => {
@@ -23,12 +23,12 @@ export function PluginsPage() {
   return (
     <div className="pg">
       <div className="ph">
-        <h1>Plugins</h1>
+        <h1 tabIndex={-1}>Plugins</h1>
         <SegSwitch label="Plugin list" value={tab} onChange={(v) => con.put({ plugTab: v })}
           options={[{ value: 'installed', label: `Installed ${installed.length}` }, { value: 'market', label: `Marketplace ${market.length}` }]} />
         <span className="su">{inst ? 'Plugins belong to you. A repository can only turn one off.' : 'From ryanhelms/agentflow-marketplace. Example listing.'}</span>
         <div className="r">
-          <Toggle label="Safe mode" checked={ps.safe} disabled={ro} onChange={(on) => pl.safeMode({ on })} />
+          <Toggle label="Safe mode" checked={ps.safe} onChange={(on) => pl.safeMode({ on })} />
           <span className="su" data-tip="Turn every plugin off for this session">Safe mode</span>
         </div>
       </div>
@@ -48,11 +48,11 @@ export function PluginsPage() {
                   {inst ? (
                     <>
                       <span className="su">{ps.safe ? 'safe mode' : p.on ? 'on' : 'off'}</span>
-                      <Toggle label={`Turn ${p.id} on or off`} checked={!!p.on && !ps.safe} disabled={ps.safe || ro} onChange={() => toggle(p as Manifest & { on: boolean })} />
-                      {!ro ? <IconButton small icon="trash" label={'Remove ' + p.id} onClick={() => pl.remove({ id: p.id })} /> : null}
+                      <Toggle label={`Turn ${p.id} on or off`} checked={!!p.on && !ps.safe} disabled={ps.safe} onChange={() => toggle(p as Manifest & { on: boolean })} />
+                      <IconButton small icon="trash" label={'Remove ' + p.id} onClick={() => pl.remove({ id: p.id })} />
                     </>
                   ) : (
-                    <Button size="sm" disabled={ro} onClick={() => con.open({ dialog: 'install', arg: p.id })}><Glyph name="dl" size={12} />Install</Button>
+                    <Button size="sm" onClick={() => con.open({ dialog: 'install', arg: p.id })}><Glyph name="dl" size={12} />Install</Button>
                   )}
                 </td>
               </tr>

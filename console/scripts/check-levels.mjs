@@ -2,7 +2,8 @@
 //
 // The level of a file comes from its folder: atoms 1, molecules 2, organisms 3, templates 4,
 // pages 5. A part's own files (part.ts, index.ts and helpers beside them) count as organisms.
-// Pure data and logic (sdk/config model, yaml, types, data; ui/cx, ui/overlay) are level 0.
+// Pure data and logic (sdk/config model, yaml, types, data; ui/cx, ui/overlay; the Settings
+// screen's model) are level 0.
 // The SDK core is infrastructure: organisms and up may use it; atoms and molecules may only
 // import its types. Imports go to the same level or lower.
 //
@@ -14,7 +15,9 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const src = join(root, 'src');
 const NAMES = ['base', 'atoms', 'molecules', 'organisms', 'templates', 'pages'];
-const BASE = ['sdk/config/model.ts', 'sdk/config/yaml.ts', 'sdk/config/types.ts', 'sdk/config/data.ts', 'sdk/ui/cx.ts', 'sdk/ui/overlay.ts', 'levels.gen.ts'];
+const BASE = ['sdk/config/model.ts', 'sdk/config/yaml.ts', 'sdk/config/types.ts', 'sdk/config/data.ts', 'sdk/ui/cx.ts', 'sdk/ui/overlay.ts', 'console/screens/settings/model.ts', 'console/text/untrusted.ts', 'console/live/announce.ts',
+  'console/screens/observed.ts', 'console/screens/ai/model.ts', 'console/screens/ai/written.ts', 'console/screens/ai/draft-model.ts', 'console/screens/ai/delegate-model.ts',
+  'console/screens/ai/compare-model.ts', 'console/screens/ai/history-model.ts', 'console/screens/ai/history.ts', 'console/screens/ai/report.ts', 'console/screens/ai/cancel.ts', 'console/screens/ai/compare.ts', 'console/screens/ai/delegate.ts', 'console/screens/ai/draft.ts', 'console/screens/ai/sessions.ts', 'console/screens/ai/stream.ts', 'levels.gen.ts'];
 
 const files = [];
 (function walk(d) {
@@ -28,7 +31,7 @@ const files = [];
 function levelOf(f) {
   if (BASE.includes(f)) return 0;
   if (f.startsWith('sdk/core/')) return 'core';
-  if (f === 'main.tsx') return 5;
+  if (f === 'main.tsx' || f === 'picker.tsx') return 5;
   const parts = f.split('/');
   for (let i = parts.length - 2; i >= 0; i--) {
     const k = NAMES.indexOf(parts[i]);
@@ -39,7 +42,8 @@ function levelOf(f) {
 
 function resolveImport(from, spec) {
   if (!spec.startsWith('.')) return null;
-  const base = join(dirname(join(src, from)), spec);
+  // a Vite query such as `?worker&url` is not part of the file name
+  const base = join(dirname(join(src, from)), spec.replace(/\?.*$/, ''));
   for (const c of [base + '.ts', base + '.tsx', join(base, 'index.ts'), join(base, 'index.tsx'), base]) {
     if (existsSync(c) && statSync(c).isFile()) return relative(src, c);
   }

@@ -428,6 +428,12 @@ func TestBareCloneWorktreePickerRequiresBrowserGrant(t *testing.T) {
 	if code, _ := daemonBrowser(t, &cloneURL, "GET", "_agentflow/worktrees", "", ""); code != 401 {
 		t.Fatal("disclosed picker list without browser grant")
 	}
+	// The React picker is served beside the original one, from the embedded React build.
+	for path, want := range map[string]int{"_agentflow/next/": 200, "_agentflow/next/assets/picker.js": 200, "_agentflow/next/assets/index.css": 200, "_agentflow/next/index.html": 404, "_agentflow/next/assets/picker.html": 404, "_agentflow/next/assets/%2e%2e/index.html": 404} {
+		if code, _ := daemonBrowser(t, &cloneURL, "GET", path, "", ""); code != want {
+			t.Fatalf("%s answered %d, want %d", path, code, want)
+		}
+	}
 	prefix, err := daemonPrefix(registry)
 	if err != nil {
 		t.Fatal(err)

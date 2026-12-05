@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { Background, BackgroundVariant, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type Node, type NodeChange } from '@xyflow/react';
+import { Background, BackgroundVariant, ReactFlow, ReactFlowProvider, useOnViewportChange, useReactFlow, type Edge, type Node, type NodeChange } from '@xyflow/react';
 import { usePart, useStore } from '../../core';
 import { reducedMotion } from '../atoms/retrigger';
 import { NH, NW, SH, computeLayout, forkPath, geo, laneAt, mixLayout, pickVert, segPath, stretchFor, viewFor, wirePath, type Layout, type Pt } from '../layout';
@@ -20,7 +20,6 @@ export interface DiagramProps {
   model: GraphModel;
   /** Nothing can be moved. */
   readOnly?: boolean;
-  phone?: boolean;
   /** A walk-through is running: the path is dashed and moving. */
   walking?: boolean;
   id?: string;
@@ -64,7 +63,7 @@ function useLayoutTween(target: Layout, key: string, ready: boolean) {
   return { ...frame, restartFrom: (from: Layout) => run(from, to.current) };
 }
 
-function Flow({ model, readOnly, phone, walking, id, label }: DiagramProps) {
+function Flow({ model, readOnly, walking, id, label }: DiagramProps) {
   const api = usePart<DiagramApi>('diagram');
   const orient = useStore(api.store, (s) => s.orient);
   const selected = useStore(api.store, (s) => s.selected);
@@ -95,7 +94,7 @@ function Flow({ model, readOnly, phone, walking, id, label }: DiagramProps) {
 
   const ready = size.w >= 50 && size.h >= 50;
   const vert = pickVert(model, orient, size.w, size.h);
-  if (fitOn.current) stretch.current = stretchFor(model, vert, size.w, size.h, !!phone);
+  if (fitOn.current) stretch.current = stretchFor(model, vert, size.w, size.h);
   const shape = [model.lanes.map((l) => l.id).join(','), model.nodes.map((n) => n.id + '@' + n.lane).join(','), model.sockets.map((s) => s.id).join(','), model.base, model.work].join('|');
   const key = `${shape}|${vert ? 'v' : 'h'}|${stretch.current[0]}|${stretch.current[1]}`;
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -104,14 +103,14 @@ function Flow({ model, readOnly, phone, walking, id, label }: DiagramProps) {
   const L: Layout = drag ? { ...tween.layout, nodes: { ...tween.layout.nodes, [drag.node]: drag.pos } } : tween.layout;
   model.lanes.forEach((l) => lastLanes.current.set(l.id, l));
 
-  const live = useRef({ model, target, size, phone: !!phone, L, drag });
-  live.current = { model, target, size, phone: !!phone, L, drag };
+  const live = useRef({ model, target, size, L, drag });
+  live.current = { model, target, size, L, drag };
 
   const fit = useCallback((anim: boolean) => {
-    const { target: t, size: s, phone: ph } = live.current;
+    const { target: t, size: s } = live.current;
     if (s.w < 50 || s.h < 50) return;
     if (!fitOn.current) { fitOn.current = true; bump(); }
-    const v = viewFor(t, s.w, s.h, ph, api.store.get().wide);
+    const v = viewFor(t, s.w, s.h);
     rf.setViewport({ x: v.x, y: v.y, zoom: v.k }, { duration: anim && !reducedMotion() ? 240 : 0 });
     api.zoomed(v.k);
   }, [api, rf]);
@@ -140,7 +139,9 @@ function Flow({ model, readOnly, phone, walking, id, label }: DiagramProps) {
   const seen = useRef<Record<string, number>>({});
   useEffect(() => {
     for (const node in pulses) {
-      const n = pulses[node].n;
+      const pulse = pulses[node];
+      if (!pulse) continue;
+      const n = pulse.n;
       if (seen.current[node] === n) continue;
       const first = seen.current[node] === undefined && !fitted.current;
       seen.current[node] = n;
@@ -176,7 +177,7 @@ function Flow({ model, readOnly, phone, walking, id, label }: DiagramProps) {
   const nodes: Node[] = [];
   for (const laneId in L.lanes) {
     const ln = L.lanes[laneId], info = lastLanes.current.get(laneId);
-    if (!info) continue;
+    if (!info || !ln) continue;
     const gone = !model.lanes.some((l) => l.id === laneId);
     const w = L.vert ? ln.c1 - ln.c0 : L.m1, h = L.vert ? L.m1 : ln.c1 - ln.c0;
     const lab = L.vert ? { x: ln.c - 46 - ln.c0, y: -56 } : { x: 0, y: (laneId === L.work ? ln.c + 33 : ln.c - 21) - ln.c0 };
@@ -212,17 +213,17 @@ function Flow({ model, readOnly, phone, walking, id, label }: DiagramProps) {
 
   const edges: Edge[] = [];
   const pulseOf = (node: string) => (drawing ? pulses[node] || null : null);
-  const first = model.nodes[0];
-  if (first && L.lanes[L.base] && L.nodes[first.id] && !tween.swap) {
-    edges.push({ id: 'fork', type: 'path', source: 'lane:' + L.base, target: first.id, ...QUIET, data: { d: forkPath(L, first.id), dot: P(L.fork, L.lanes[L.base].c), sim: walking, pulse: pulseOf(first.id), onArrive: () => land(first.id) } });
+  const first = model.nodes[0], baseLane = L.lanes[L.base];
+  if (first && baseLane && L.nodes[first.id] && !tween.swap) {
+    edges.push({ id: 'fork', type: 'path', source: 'lane:' + L.base, target: first.id, ...QUIET, data: { d: forkPath(L, first.id), dot: P(L.fork, baseLane.c), sim: walking, pulse: pulseOf(first.id), onArrive: () => land(first.id) } });
   }
   if (!tween.swap) {
     for (let i = 0; i < model.nodes.length - 1; i++) {
-      const a = model.nodes[i], b = model.nodes[i + 1];
-      if (!L.nodes[a.id] || !L.nodes[b.id]) continue;
+      const a = model.nodes[i], b = model.nodes[i + 1], pa = a && L.nodes[a.id];
+      if (!a || !b || !pa || !L.nodes[b.id]) continue;
       let ways: { x: number; y: number; text: string; end?: boolean }[] | undefined;
       if (!tween.tweening && !drag && a.lane !== b.lane) {
-        const ia = L.order.indexOf(a.lane), ib = L.order.indexOf(b.lane), M = mc(L.nodes[a.id]);
+        const ia = L.order.indexOf(a.lane), ib = L.order.indexOf(b.lane), M = mc(pa);
         ways = [];
         for (let k = Math.min(ia, ib) + 1; k < Math.max(ia, ib); k++) {
           const lane = model.lanes[k], ln = lane && L.lanes[lane.id];
@@ -274,6 +275,9 @@ function Flow({ model, readOnly, phone, walking, id, label }: DiagramProps) {
     else if (e.key === (v ? 'ArrowLeft' : 'ArrowUp') && !isNode) n = el('node', model.sockets.find((s) => s.id === t.dataset.id)?.nodes[0]);
     if (n && n !== t) { e.preventDefault(); n.focus(); n.click(); }
   };
+
+  // The zoom as a custom property, so a style can keep a label on the canvas large enough to tap.
+  useOnViewportChange({ onChange: (vp) => { wrap.current?.style.setProperty('--dg-zoom', String(vp.zoom)); } });
 
   return (
     <div ref={wrap} className="af-diagram" onKeyDown={onKeyDown} onDoubleClick={(e) => { if ((e.target as Element).classList.contains('react-flow__pane')) fit(true); }}>

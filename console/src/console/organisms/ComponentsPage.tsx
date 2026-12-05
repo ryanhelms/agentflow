@@ -51,7 +51,7 @@ export function ComponentsPage() {
   return (
     <div className="pg">
       <div className="ph">
-        <h1>Components</h1>
+        <h1 tabIndex={-1}>Components</h1>
         <SegSwitch label="Level" value={String(lvl)} onChange={(v) => setLvl(Number(v) as 1)} options={LEVELS.map((l) => ({ value: String(l.k), label: `${l.name} ${LEVEL_INDEX[l.k].reduce((n, e) => n + e.names.length, 0)}` }))} />
         <span className="su">Imports only go to the same level or lower. A check in the build refuses anything else.</span>
       </div>

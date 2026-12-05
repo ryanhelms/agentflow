@@ -9,6 +9,7 @@ import { Button } from '@agentflow/design-components/atoms';
 import { Note, YamlView } from '../molecules';
 import type { ConsoleApi } from '../part';
 import { ConfigField } from './ConfigField';
+import { RealFilesPage } from './RealFilesPage';
 import { JOB_ON, TransField, useBranchAccess, useJobAccess } from './Inspector';
 
 function Head({ f }: { f: FileDef }) {
@@ -30,7 +31,7 @@ function ConfigForm() {
   useStore(cfg.store);
   const m = cfg.model();
   const top: Record<string, FieldDef[]> = {};
-  for (const s of STEPS) for (const x of s.f) { if (x.p[0] === '@') continue; const k = x.p.split('/')[0]; (top[k] = top[k] || []).push(x); }
+  for (const s of STEPS) for (const x of s.f) { if (x.p[0] === '@') continue; const k = x.p.split('/')[0] ?? ''; (top[k] = top[k] || []).push(x); }
   for (const x of POLICY_FIELDS) (top.policy = top.policy || []).push(x);
   return (
     <>
@@ -45,9 +46,9 @@ function ConfigForm() {
           </Section>
         );
       })}
-      {Object.keys(top).map((k) => (
+      {Object.entries(top).map(([k, list]) => (
         <Section key={k} title={cap(k)} right={<span className="mono">{k}</span>}>
-          {top[k].map((x) => <ConfigField key={x.p} f={x} />)}
+          {list.map((x) => <ConfigField key={x.p} f={x} />)}
         </Section>
       ))}
     </>
@@ -76,7 +77,7 @@ function FlowmapForm() {
   const cfg = usePart<ConfigApi>('config');
   useStore(cfg.store);
   const m = cfg.model(), k = m.transKind();
-  if (!k || !TRANS[k].map) {
+  if (!k || !TRANS[k]?.map) {
     return <Section><Note>{k ? `${m.provDef('task_management').name} keeps its status moves in config.yml. flow-map.yml is used by Jira, Asana and Linear.` : 'Tasks is off, so no event moves a task.'}</Note></Section>;
   }
   return (
@@ -134,6 +135,12 @@ const FORMS: Record<string, () => ReactNode> = {
 
 /** Every configuration file, each with the same form, checks and save path as the flow and the pipeline. */
 export function FilesPage() {
+  const cfg = usePart<ConfigApi>('config');
+  const real = cfg.real();
+  return real ? <RealFilesPage real={real} /> : <ExampleFilesPage />;
+}
+
+function ExampleFilesPage() {
   const cfg = usePart<ConfigApi>('config'), con = usePart<ConsoleApi>('console');
   const st = useStore(cfg.store);
   const file = useStore(con.store, (s) => s.file);

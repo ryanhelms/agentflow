@@ -1,0 +1,3 @@
+C9 | `host.ts` `setCommander`, `live/tabs.ts` `consoleTabs.refresh` | `TestNextTabsBrowser`, `TestNextTabsFlowBrowser`, `TestNextReplyBrowser` | passed in coordinator browser run.
+S6 | `host.ts` tab navigation, `live/tabs.ts` `consoleTabs.receive` and `registerSettingsNavigationState` | `TestNextTabsBrowser`, `TestNextTabsFlowBrowser` | Settings must register its state at merge; until then the hook defaults to no unsaved draft and no save in progress. Unsaved drafts block cross-worktree navigation with `storage`; saves block with `publishing`.
+S7 | `host.ts` `onHide` and `onShow`, `live/tabs.ts` `consoleTabs.stop` | `TestNextTabsBrowser`, `TestNextTabsFlowBrowser` | passed in coordinator browser run.

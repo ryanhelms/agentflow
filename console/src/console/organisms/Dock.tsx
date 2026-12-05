@@ -34,15 +34,15 @@ function Resizer({ side }: { side: Side }) {
 function DockFrame({ side, label, tabs, tab, onTab, children, flush }: { side: Side; label: string; tabs: TabItem[]; tab: string; onTab: (id: string) => void; children: ReactNode; flush?: boolean }) {
   const con = usePart<ConsoleApi>('console');
   const cs = useStore(con.store);
-  const d = cs[side], phone = cs.mode === 'phone';
+  const d = cs[side];
   const open = d.open && !cs.focus;
   return (
-    <section className={cx('dock', side === 'right' ? 'r' : 'b', open && 'open', (!d.pin || phone) && 'float')} id={side === 'right' ? 'dockr' : 'dockb'} aria-label={label} aria-hidden={!open} {...inertIf(!open)}>
+    <section className={cx('dock', side === 'right' ? 'r' : 'b', open && 'open', !d.pin && 'float')} id={side === 'right' ? 'dockr' : 'dockb'} aria-label={label} aria-hidden={!open} {...inertIf(!open)}>
       <Resizer side={side} />
       <div className="dh">
         <TabBar id={side === 'right' ? 'rtabs' : 'btabs'} label={label} items={tabs} value={tab} onChange={onTab} />
         <div className="acts">
-          {!phone ? <IconButton small icon="pin" label="Pin or float this panel" tip={d.pin ? 'Pinned. Click to let it float' : 'Floating. Click to pin'} pressed={d.pin} onClick={() => con.pin({ side })} /> : null}
+          <IconButton small icon="pin" label="Pin or float this panel" tip={d.pin ? 'Pinned. Click to let it float' : 'Floating. Click to pin'} pressed={d.pin} onClick={() => con.pin({ side })} />
           <IconButton small icon="x" label="Collapse" hotkey={side === 'right' ? 'I' : 'B'} onClick={() => con.toggleDock({ side })} />
         </div>
       </div>

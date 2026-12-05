@@ -19,7 +19,6 @@ export interface ConsoleRegions {
 }
 
 export interface ConsoleFrame {
-  mode: 'desk' | 'tablet' | 'phone';
   focus: boolean;
   /** Width of the side panel and height of the bottom panel, and how much of each the page gives up. */
   rw: number;
@@ -31,18 +30,18 @@ export interface ConsoleFrame {
 /**
  * The console's layout, and nothing else: top bar, rail, the stage with its pages and two docks,
  * and the status bar. Regions only: the page fills them and owns state and shortcuts.
- * A phone moves the rail to the bottom as a tab bar; focus mode folds everything but the page.
+ * Focus mode folds everything but the page. The console is desktop only: 1280 pixels is its smallest window.
  */
 export function ConsoleTemplate({ top, rail, status, pages, current, right, bottom, overlays, exit, frame }: ConsoleRegions & { frame: ConsoleFrame }) {
   const vars = { '--rw': frame.rw + 'px', '--bh': frame.bh + 'px', '--ir': frame.ir + 'px', '--ib': frame.ib + 'px' } as CSSProperties;
   return (
-    <div className={cx('app', frame.focus && 'focus')} id="app" data-mode={frame.mode}>
+    <div className={cx('app', frame.focus && 'focus')} id="app">
       {top}
       {rail}
       <main className="stage" id="stage" style={vars}>
         <div className="center" id="center">
           {pages.map((p) => (
-            <section key={p.id} className={cx('view', p.id === current && 'on')} id={'v-' + p.id} aria-label={p.label} aria-hidden={p.id !== current} {...inertIf(p.id !== current)}>
+            <section key={p.id} className={cx('view', p.id === current && 'on')} id={'v-' + p.id} tabIndex={-1} aria-label={p.label} aria-hidden={p.id !== current} {...inertIf(p.id !== current)}>
               {p.node}
             </section>
           ))}
