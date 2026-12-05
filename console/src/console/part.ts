@@ -28,8 +28,6 @@ export type BuiltInView = 'overview' | 'settings' | 'plugins' | 'harnesses' | 'a
 export type View = string;
 export interface ViewItem {
   id: View;
-  /** Shown on desk screens only. */
-  desk?: boolean;
   name: string;
   icon: 'flow' | 'pipeline' | 'files' | 'plugin' | 'seam' | 'layers' | 'layout' | 'sliders' | 'term' | 'bolt';
   /** The first page of the flow editor: the rail draws a rule before it. */
@@ -49,8 +47,8 @@ const DEMO_VIEWS: [ViewItem, ...ViewItem[]] = [
   { id: 'pipeline', name: 'Pipeline', icon: 'pipeline' },
   { id: 'files', name: 'Files', icon: 'files' },
   { id: 'plugins', name: 'Plugins', icon: 'plugin' },
-  { id: 'sdk', name: 'SDK', icon: 'seam', desk: true },
-  { id: 'components', name: 'Components', icon: 'layers', desk: true },
+  { id: 'sdk', name: 'SDK', icon: 'seam' },
+  { id: 'components', name: 'Components', icon: 'layers' },
   // the screens of the real build, on example data
   { id: 'overview', name: 'Overview', icon: 'layout', group: true },
   { id: 'ai', name: 'AI sessions', icon: 'bolt' },
@@ -71,7 +69,6 @@ const REAL_VIEWS: [ViewItem, ...ViewItem[]] = [
 export const VIEWS: [ViewItem, ...ViewItem[]] = EXAMPLES ? DEMO_VIEWS : REAL_VIEWS;
 /** The page a console opens on when the address names none. */
 export const HOME: View = VIEWS[0].id;
-export type Mode = 'desk' | 'tablet' | 'phone';
 export type Side = 'right' | 'bottom';
 
 export interface DockState { open: boolean; pin: boolean; tab: string; size: number }
@@ -82,14 +79,11 @@ export interface Walk { i: number; title: string; facts: string[]; done: boolean
 export interface ConsoleState {
   view: View;
   sel: Sel | null;
-  mode: Mode;
-  /** Phone: view and review only. */
-  ro: boolean;
   focus: boolean;
   layout: string;
   right: DockState;
   bottom: DockState;
-  /** The side opened last. On a phone only one panel is open at a time. */
+  /** The side opened last. */
   last: Side;
   dialog: { id: string; arg?: unknown } | null;
   palette: boolean;
@@ -176,7 +170,7 @@ function setup(ctx: PartContext) {
   const initialHash = location.hash.slice(1).split('?')[0];
   const start = initialHash === 'providers' || initialHash === 'autonomy' ? 'settings' : (initialHash || HOME);
   const store = createStore<ConsoleState>({
-    view: builtIn(start) ? start : HOME, sel: null, mode: 'desk', ro: false, focus: false, layout: 'Edit',
+    view: builtIn(start) ? start : HOME, sel: null, focus: false, layout: 'Edit',
     right: RIGHT, bottom: BOTTOM, last: 'right', dialog: null, palette: false, flash: null,
     shared: SHARED, mine: readMine(), cli: [], walk: null,
     file: 'config', yfile: 'config', ydiff: false, evf: 'all', plugTab: 'installed', sdkTab: 'parts',
@@ -227,7 +221,6 @@ function setup(ctx: PartContext) {
   });
   port.subscribe(nodeMoved, (e) => {
     const { lane } = e.payload;
-    if (s().ro) return;
     if (cfg.real()) { cfg.setBase({ name: lane, label: 'Merge work into ' + lane }); return; }
     if (cfg.setBase({ name: lane, label: 'Merge work into ' + lane })) notify(`Work now merges into ${lane}.`, { action: { label: 'Undo', command: 'config.undo' } });
   });
@@ -246,21 +239,14 @@ function setup(ctx: PartContext) {
   }));
 
   /* docks */
-  function syncPhone(side: Side) {
-    // on a phone one sheet at a time
-    if (s().mode !== 'phone') return;
-    const other: Side = side === 'right' ? 'bottom' : 'right';
-    if (s()[other].open) put({ [other]: { ...s()[other], open: false } } as Partial<ConsoleState>);
-  }
   function openDock(side: Side, tab?: string) {
-    syncPhone(side);
     put({ [side]: { ...s()[side], open: true, tab: tab || s()[side].tab }, focus: false, last: side } as Partial<ConsoleState>);
   }
   function hideFloating(): boolean {
     let changed = false;
     (['right', 'bottom'] as Side[]).forEach((k) => {
       const d = s()[k];
-      if (d.open && (!d.pin || s().mode === 'phone')) { put({ [k]: { ...d, open: false } } as Partial<ConsoleState>); changed = true; }
+      if (d.open && !d.pin) { put({ [k]: { ...d, open: false } } as Partial<ConsoleState>); changed = true; }
     });
     return changed;
   }
@@ -303,7 +289,6 @@ function setup(ctx: PartContext) {
       title: 'Open a page of the console', fields: { view: t.string },
       run({ view }) {
         if (!builtIn(view) && !port.contributions(screenSeam).some((c) => c.item.id === view)) return false;
-        if (s().mode !== 'desk' && s().view !== view) hideFloating(); // a floating sheet would cover the new page
         if (s().view === view) return true;
         if (view !== 'flow') stopWalk();
         put({ view });
@@ -434,14 +419,6 @@ function setup(ctx: PartContext) {
         put({ walk: { i: -1, title: 'Starting', facts: [], done: false } });
         walkNext(0);
         return true;
-      },
-    }),
-    setMode: command<{ mode: Mode }, void>({
-      title: 'Set the screen size class', desc: 'Desk edits with pinned panels. Tablet edits with floating panels. Phone views and reviews.',
-      fields: { mode: t.enum('desk', 'tablet', 'phone') },
-      run({ mode }) {
-        if (mode === 'desk') put({ mode, ro: false, right: { ...s().right, open: true, pin: true }, bottom: { ...s().bottom, open: true, pin: true }, layout: 'Edit' });
-        else put({ mode, ro: mode === 'phone', right: { ...s().right, open: false, pin: false }, bottom: { ...s().bottom, open: false, pin: false }, layout: mode === 'tablet' ? 'Tablet' : 'Phone' });
       },
     }),
   });

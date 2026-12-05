@@ -6,6 +6,7 @@
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V3 · weakest: V, the shell keeps its rail, bars and docks because the wiring and the browser tests read them; the change is in surfaces, edges and control states */
 /* Hallmark · waive 39b · default controls stand 32px; the 24px ones sit in 30px list rows, the 36px panel header and the 26px status bar, and lane labels on the canvas follow the diagram zoom · the console is a dense desktop tool and a phone gets a 50px tab bar instead */
 /* Hallmark · waive 72 · the boxes are step cards on the flow canvas, drawn by the diagram part at the canvas zoom · their padding is part of the lane geometry that the diagram and its browser tests measure, outside this shell redesign */
+/* Hallmark · dropped onClick={() => api.toggleWide()}, onRevert={ro ? undefined : () => cfg.revert({ spec: c.revert })} · the console is desktop only by Ryan's decision of 2026-12-05: the phone's graph toggle is gone, and Revert no longer has a read-only case */
 /* Hallmark · dropped ../, preview · the base branch renamed the top bar link to id classic with href ../#overview while this redesign was in progress; the redesign itself changed no link */
 /*
  * The console: shell, docks, pages and dialogs. Scoped under .agentflow-ui.
@@ -16,8 +17,8 @@
  *   [data-theme='name'] { --sh-rail: ...; --ctl-edge: ...; }
  * Motion uses the design system's keyframes (agentflow-rise, -pop, -fade, -page-in, -ticker, -pulse, -blink)
  * and adds no entrance of its own. Only transform, opacity and colour move.
- * Screen size classes are media queries (phone to 720px, tablet to 1100px), so the layout follows the
- * window at once and never waits for a script. [data-mode] on .app says the same to the components.
+ * The console is desktop only (Ryan's decision of 2026-12-05): 1280 pixels is its smallest window, and
+ * no rule here lays the page out for a narrower one.
  */
 
 /* ── shell tokens: dark, the default. The console root always carries data-theme. ── */
@@ -135,6 +136,8 @@
 
 /* views rail: one mark on the current view */
 .agentflow-ui .rail { grid-row: 2; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-height: 0; overflow: hidden;
+/* The name of a page is in its button for tests and tools that read text; the icon is what shows. */
+.agentflow-ui .rail .lbl { display: none; }
   padding: var(--s-2) 0 var(--s-2) env(safe-area-inset-left, 0px); background: var(--sh-rail); border-right: var(--keyline) solid var(--sh-line); }
 .agentflow-ui .rail button { position: relative; width: 100%; height: 40px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--sh-ink-2); cursor: pointer; transition: color var(--t-fast), background var(--t-fast); }
 .agentflow-ui .rail button:hover { color: var(--sh-ink); background: var(--ctl-fill); }
@@ -143,7 +146,6 @@
 .agentflow-ui .rail button[aria-current='page'] { color: var(--sh-ink); background: var(--ctl-fill); }
 .agentflow-ui .rail button[aria-pressed='true'] { color: var(--sh-mark); background: var(--ctl-well); box-shadow: var(--ctl-sink); }
 .agentflow-ui .rail button[aria-current='page']::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--sh-mark); animation: agentflow-pop var(--t-med) var(--ease-out); }
-.agentflow-ui .rail .lbl { display: none; }
 .agentflow-ui .rail .sp { flex: 1; }
 .agentflow-ui .rail .rule { flex: none; height: var(--keyline); margin: var(--s-2) var(--s-2); background: var(--sh-line); }
 .agentflow-ui .rail .cnt { position: absolute; top: 4px; right: 8px; font: 500 var(--fs-2xs)/1 var(--mono); color: var(--warn); animation: agentflow-pop var(--t-med) var(--ease-out); }
@@ -445,51 +447,7 @@
 .agentflow-ui .pal .gh { padding: var(--s-2) var(--s-3) 2px; font-size: var(--fs-xs); color: var(--text-subtle); }
 .agentflow-ui .pal .ft { display: flex; gap: var(--s-4); padding: var(--s-2) var(--s-3); border-top: var(--keyline) solid var(--border); font-size: var(--fs-xs); color: var(--text-subtle); }
 
-/* ── tablet: panels float over the page ── */
-@media (max-width: 1100px) {
-  .agentflow-ui .find .kbd { display: none; }
-  .agentflow-ui .crumb .repo { display: none; }
-}
 
-/* ── phone: view, review and approve. The rail becomes a tab bar at the bottom. ── */
-@media (max-width: 720px) {
-  .agentflow-ui .app[data-mode] { grid-template: var(--topbar-h) minmax(0, 1fr) auto / minmax(0, 1fr); }
-  .agentflow-ui .app[data-mode].focus { grid-template: 0 minmax(0, 1fr) 0 / minmax(0, 1fr); }
-  .agentflow-ui .app[data-mode] .status { display: none; }
-  .agentflow-ui .app[data-mode] .rail { position: sticky; bottom: 0; grid-row: 3; grid-column: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); border-right: 0; border-top: var(--keyline) solid var(--sh-line);
-    padding: 0 max(16px, env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(16px, env(safe-area-inset-left, 0px)); }
-  .agentflow-ui .app[data-mode] .rail .sp, .agentflow-ui .app[data-mode] .rail .rule, .agentflow-ui .app[data-mode] .rail .desk { display: none; }
-  .agentflow-ui .app[data-mode] .rail button { min-width: 0; width: auto; height: 46px; grid-auto-flow: row; align-content: center; gap: 1px; }
-  .agentflow-ui .app[data-mode] .rail .lbl { display: block; max-width: 100%; overflow: hidden; font-size: var(--fs-2xs); text-overflow: ellipsis; white-space: nowrap; }
-  .agentflow-ui .app[data-mode] .rail button[aria-current='page']::before { left: 25%; right: 25%; top: 0; bottom: auto; width: auto; height: 2px; }
-  .agentflow-ui .app[data-mode] .stage { grid-column: 1; }
-  .agentflow-ui .app[data-mode] .find .grow { display: none; }
-  .agentflow-ui .app[data-mode] .find { flex: 0 0 auto; margin-inline: auto 0; padding: 0 var(--s-2); border-color: transparent; background: none; box-shadow: none; }
-  .agentflow-ui .app[data-mode] .dock.r, .agentflow-ui .app[data-mode] .dock.b { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: 74%; border: 0; border-top: var(--keyline) solid var(--accent); transform: translateY(100%); }
-  .agentflow-ui .app[data-mode] .dock.open { transform: none; }
-  .agentflow-ui .app[data-mode] .rz { display: none; }
-  .agentflow-ui .app[data-mode] .top .btn-sm { height: var(--ctl-h); }
-  .agentflow-ui .app[data-mode] .split { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .agentflow-ui .app[data-mode] .flist { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: var(--keyline) solid var(--border); }
-  .agentflow-ui .app[data-mode] .flist button { flex: none; border-bottom: 0; border-right: var(--keyline) solid var(--border); }
-  .agentflow-ui .app[data-mode] .flist .fd { display: none; }
-  .agentflow-ui .app[data-mode] .fed { grid-template-columns: minmax(0, 1fr); }
-  .agentflow-ui .app[data-mode] .fyaml { display: none; }
-  .agentflow-ui .app[data-mode] .ycols { grid-template-columns: minmax(0, 1fr); }
-  .agentflow-ui .app[data-mode] .evr { grid-template-columns: 44px minmax(90px, 130px) minmax(0, 1fr); }
-  .agentflow-ui .app[data-mode] .evr .tm, .agentflow-ui .app[data-mode] .evr .src { display: none; }
-  .agentflow-ui .app[data-mode] .tbl .opt { display: none; }
-  .agentflow-ui .app[data-mode] .creator { grid-template-columns: minmax(0, 1fr); }
-  .agentflow-ui .app[data-mode] .ph .su { display: none; }
-}
-@media (max-width: 720px) {
-  .agentflow-ui .two, .agentflow-ui .two.rev { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-  .agentflow-ui .two > .col.side { border-left: 0; border-top: var(--keyline) solid var(--border); max-height: 40vh; }
-  .agentflow-ui .cf3 button { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-}
-@media (min-width: 720.01px) and (max-width: 1100px) {
-  .agentflow-ui .app[data-mode] .tbl .opt:nth-of-type(5) { display: none; }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .agentflow-ui *, .agentflow-ui *::before, .agentflow-ui *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
@@ -577,9 +535,6 @@
 .agentflow-ui .stream-state[data-state='live'] .stream-mark { border-color: var(--ok); background: var(--ok); }
 .agentflow-ui .stream-state[data-state='offline'] .stream-mark { border-color: var(--bad); background: var(--bad); transform: rotate(45deg); }
 .agentflow-ui .stream-state[data-state='reconnecting'] .stream-mark, .agentflow-ui .stream-state[data-state='resyncing'] .stream-mark { border-color: var(--warn); }
-@media (max-width: 720px) {
-  .agentflow-ui .app[data-mode] .top .stream-state span:last-child { display: none; }
-}
 
 /* Approvals and Activity (organisms/ApprovalsPanel.tsx and ActivityPanel.tsx draw the rows). A mark's shape carries the state; colour repeats it:
    circle fine or neutral, hollow waiting, square stopped. */
@@ -629,7 +584,6 @@
 .agentflow-ui .reply-form textarea { width: 100%; min-height: 56px; padding: var(--s-2); border: var(--keyline) solid var(--ctl-edge); background: var(--ctl-well); color: var(--sh-ink); font: inherit; resize: vertical; box-shadow: var(--ctl-sink); }
 .agentflow-ui .reply-status { color: var(--sh-ink-2); font-size: var(--fs-sm); }
 .agentflow-ui .reply-status:empty { display: none; }
-@media (max-width: 1040px) { .agentflow-ui .activity-columns { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .agentflow-ui .state-mark { animation: none !important; } }
 
 /* The operation timeline (organisms/Timeline.tsx). Marks as in the other live panels:
@@ -679,12 +633,6 @@
 .agentflow-ui .timeline-annotations > li[data-level=warning] { border-left-color: var(--warn); }
 .agentflow-ui .timeline-annotation-from { color: var(--sh-ink-2); font-size: var(--fs-xs); font-weight: 600; }
 .agentflow-ui .timeline-annotations time { color: var(--sh-ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
-@media (max-width: 608px) {
-  .agentflow-ui .timeline-filters label { flex: 1 1 100%; }
-  .agentflow-ui .timeline-row .row-head { flex-wrap: wrap; }
-  .agentflow-ui .timeline-steps { flex-direction: column; align-items: start; }
-  .agentflow-ui .timeline-steps > li + li::before { display: none; }
-}
 
 /* AI sessions page: classic panel */
 .agentflow-ui .ai-page { min-height: 0; height: 100%; overflow: auto; padding: var(--s-5); color: var(--sh-ink); }
@@ -888,21 +836,6 @@
 .agentflow-ui .ai-start p { max-width: 78ch; }
 .agentflow-ui .ai-start p + p, .agentflow-ui .ai-start .ai-command + p { margin-top: var(--s-3); }
 
-@media (max-width: 65rem) {
-  .agentflow-ui .ai-layout { grid-template-columns: minmax(0, 1fr); }
-  .agentflow-ui .ai-sessions { position: static; }
-  .agentflow-ui .ai-session-list { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
-}
-@media (max-width: 38rem) {
-  .agentflow-ui .ai-facts > div, .agentflow-ui .ai-ask-facts > div { grid-template-columns: minmax(0, 1fr); }
-  .agentflow-ui .ai-plan-row { grid-template-columns: minmax(0, 1fr); }
-  .agentflow-ui .ai-asks { padding: var(--s-3); }
-  .agentflow-ui .ai-ask { padding: var(--s-3); }
-  .agentflow-ui .ai-ask-actions { flex-direction: column; gap: var(--s-7); }
-  .agentflow-ui .ai-ask-actions .button { align-self: stretch; }
-  .agentflow-ui .ai-command { flex-wrap: wrap; }
-  .agentflow-ui .ai-stream { max-height: 60vh; }
-}
 @media (forced-colors: active) {
   .agentflow-ui .ai-asks, .agentflow-ui .ai-ask, .agentflow-ui .ai-ask-facts, .agentflow-ui .ai-mark, .agentflow-ui .ai-ask-leads { border-color: CanvasText; }
   .agentflow-ui .ai-row[aria-current=true] { outline: 2px solid Highlight; outline-offset: -2px; }
@@ -1002,13 +935,6 @@
 .agentflow-ui .ai-draft-use .ai-ask-label { margin: 0; }
 .agentflow-ui .ai-draft-again { justify-self: start; }
 .agentflow-ui .ai-draft-sent > summary { margin-bottom: var(--s-2); }
-@media (max-width: 38rem) {
-  .agentflow-ui .ai-draft-compose, .agentflow-ui .ai-draft-confirm, .agentflow-ui .ai-draft-manifest, .agentflow-ui .ai-draft-candidate { padding: var(--s-3); }
-  .agentflow-ui .ai-draft-parts th, .agentflow-ui .ai-draft-parts td { padding: var(--s-1) var(--s-2); }
-  .agentflow-ui .ai-draft-excluded > li { grid-template-columns: minmax(0, 1fr); }
-  /* On a narrow screen the list is part of the page, not a scroll box inside it. */
-  .agentflow-ui .ai-draft-excluded { max-height: none; overflow-y: visible; }
-}
 @media (forced-colors: active) {
   .agentflow-ui .ai-draft-feature, .agentflow-ui .ai-draft-compose, .agentflow-ui .ai-draft-confirm, .agentflow-ui .ai-draft-manifest, .agentflow-ui .ai-draft-candidate, .agentflow-ui .ai-draft-parts th, .agentflow-ui .ai-draft-parts td { border-color: CanvasText; }
 }
@@ -1143,11 +1069,6 @@
 .agentflow-ui .ai-compare-run-tags { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-1) var(--s-2); }
 .agentflow-ui .ai-compare-unasked { color: var(--warn); font-weight: 600; }
 .agentflow-ui .ai-compare-id { color: var(--sh-ink-2); font-size: var(--fs-sm); font-weight: 400; letter-spacing: 0; overflow-wrap: anywhere; }
-@media (max-width: 38rem) {
-  .agentflow-ui .ai-compare-tests, .agentflow-ui .ai-compare-run { padding: var(--s-3); }
-  .agentflow-ui .ai-compare-table th, .agentflow-ui .ai-compare-table td { padding: var(--s-1) var(--s-2); }
-  .agentflow-ui .ai-compare-run-facts > div { grid-template-columns: minmax(0, 1fr); }
-}
 @media (forced-colors: active) {
   .agentflow-ui .ai-compare-tests, .agentflow-ui .ai-compare-run, .agentflow-ui .ai-compare-table th, .agentflow-ui .ai-compare-table td, .agentflow-ui .ai-compare-files { border-color: CanvasText; }
 }
@@ -1186,9 +1107,6 @@
 .agentflow-ui .ai-history-usage-amount { display: block; white-space: nowrap; }
 .agentflow-ui .ai-history-usage-amount + .ai-history-usage-amount { margin-top: .15rem; }
 .agentflow-ui .ai-history-usage-notes { max-width: 78ch; margin-top: var(--s-4); }
-@media (max-width: 38rem) {
-  .agentflow-ui .ai-history-filters label, .agentflow-ui .ai-history-filters .ai-history-find { flex-basis: 100%; max-width: none; }
-}
 @media (forced-colors: active) {
   .agentflow-ui .ai-history-usage-table tfoot th, .agentflow-ui .ai-history-usage-table tfoot td { border-color: CanvasText; }
 }
@@ -1381,15 +1299,6 @@
 .agentflow-ui .settings-page .st-confirm { margin-top: var(--s-4); padding: var(--s-3) var(--s-4); border-inline-start: 3px solid var(--warn); background: var(--ctl-well); overflow-wrap: anywhere; }
 .agentflow-ui .settings-page .st-review .actions { padding-top: var(--s-4); border-top: 1px solid var(--sh-line); }
 
-@media (max-width: 65rem) {
-  .agentflow-ui .settings-page .st-layout { grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
-  .agentflow-ui .settings-page .st-nav { position: static; display: flex; flex-wrap: wrap; max-height: none; }
-  .agentflow-ui .settings-page .st-nav a, .agentflow-ui .settings-page .st-nav a.st-nav-child { padding: .35rem var(--s-3); border: 1px solid var(--sh-line); border-inline-start-width: 3px; }
-}
-@media (max-width: 48rem) {
-  .agentflow-ui .settings-page .st-field { grid-template-columns: minmax(0, 1fr); }
-  .agentflow-ui .settings-page .st-bar { margin-bottom: calc(-1 * var(--s-8)); }
-}
 @media (prefers-reduced-motion: reduce) {
   .agentflow-ui .settings-page .st-toggle-track, .agentflow-ui .settings-page .st-toggle-knob { transition: none; }
 }
@@ -1527,15 +1436,6 @@
 .agentflow-ui .live-plugins-page .pg-card [data-state=failed] > .state-mark { color: var(--bad); background: currentColor; border-radius: 0; }
 .agentflow-ui .live-plugins-page .pg-card [data-state=installed] > .state-mark, .agentflow-ui .live-plugins-page .pg-card [data-state=stopped] > .state-mark, .agentflow-ui .live-plugins-page .pg-card [data-state=removed] > .state-mark, .agentflow-ui .live-plugins-page .pg-card [data-state=none] > .state-mark, .agentflow-ui .live-plugins-page .pg-card [data-state=unknown] > .state-mark, .agentflow-ui .live-plugins-page .pg-card [data-state=off] > .state-mark { border-radius: 0; }
 
-@media (max-width: 65rem) {
-  .agentflow-ui .live-plugins-page .pg-columns { grid-template-columns: minmax(0, 1fr); }
-  .agentflow-ui .live-plugins-page .pg-counters { grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
-}
-@media (max-width: 38rem) {
-  .agentflow-ui .live-plugins-page .pg-head { flex-wrap: wrap; }
-  .agentflow-ui .live-plugins-page .pg-permissions > div, .agentflow-ui .live-plugins-page .pg-about-facts > div { grid-template-columns: minmax(0, 1fr); }
-  .agentflow-ui .live-plugins-page .pg-command, .agentflow-ui .live-plugins-page #plugins-add-command { flex-wrap: wrap; }
-}
 @media (prefers-reduced-motion: reduce) {
   .agentflow-ui .live-plugins-page .pg-card .state-mark { animation: none !important; }
 }
@@ -1665,13 +1565,6 @@
 .agentflow-ui .live-harnesses-page .hn-card [data-state=probing] > .state-mark { color: var(--sh-mark); animation: agentflow-pulse 1.2s ease-in-out infinite alternate; }
 .agentflow-ui .live-harnesses-page #harnesses-auto[data-state=off] > .state-mark { border-radius: 0; }
 
-@media (max-width: 38rem) {
-  .agentflow-ui .live-harnesses-page .hn-head { flex-wrap: wrap; }
-  .agentflow-ui .live-harnesses-page .hn-tags { justify-content: start; }
-  .agentflow-ui .live-harnesses-page .hn-probe { flex-direction: row; }
-  .agentflow-ui .live-harnesses-page .hn-detection > div, .agentflow-ui .live-harnesses-page .hn-where > div, .agentflow-ui .live-harnesses-page .hn-about-facts > div { grid-template-columns: minmax(0, 1fr); }
-  .agentflow-ui .live-harnesses-page .hn-command { flex-wrap: wrap; }
-}
 @media (prefers-reduced-motion: reduce) {
   .agentflow-ui .live-harnesses-page .hn-card .state-mark { animation: none !important; }
 }
@@ -1714,7 +1607,7 @@
 .agentflow-ui .af-diagram .lanelab { min-height: min(calc(24px / var(--dg-zoom, 1)), 48px); }
 .agentflow-ui .af-field .fp button { min-width: 24px; }
 .agentflow-ui .af-diagram .lanelab { align-items: center; }
-.agentflow-ui .react-flow__attribution a { display: inline-block; padding: 8px 4px; color: var(--sh-ink-2); }
+.agentflow-ui .react-flow__attribution a { display: inline-block; white-space: nowrap; padding: 8px 4px; color: var(--sh-ink-2); }
 .agentflow-ui .live-harnesses-page .hn-fix-link a { display: inline-block; padding-block: .3rem; }
 /* Small labels in the inspector: the faintest ink is under 4.5 to 1 on the light panel. */
 .agentflow-ui .insp .sec h3 .eyebrow, .agentflow-ui .af-field .fp { color: var(--sh-ink-2); }

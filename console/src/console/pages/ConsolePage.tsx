@@ -14,10 +14,9 @@ import { NavigationNote } from '../organisms/NavigationNote';
 import { Rail } from '../organisms/Rail';
 import { StatusBar } from '../organisms/StatusBar';
 import { TopBar } from '../organisms/TopBar';
-import { HOME, type ConsoleApi, type Mode, type ScreenItem } from '../part';
+import { HOME, type ConsoleApi, type ScreenItem } from '../part';
 import type { HostApi } from '../host';
 
-const modeOf = (w: number): Mode => (w <= 720 ? 'phone' : w <= 1100 ? 'tablet' : 'desk');
 const typingIn = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
@@ -26,7 +25,7 @@ const typingIn = (t: EventTarget | null) => {
 /** A page that is still in the classic console links there; every other page is its own organism. */
 const pageOf = (v: ScreenItem): ReactNode => (v.classic ? <ClassicPage view={v} /> : <v.Page />);
 
-/** The console: the template filled with organisms, plus the shortcuts, the screen size and the address. */
+/** The console: the template filled with organisms, plus the shortcuts and the address. */
 export function ConsolePage() {
   const sdk = useSdk();
   const con = usePart<ConsoleApi>('console'), cfg = usePart<ConfigApi>('config'), ui = usePart<UiApi>('ui');
@@ -34,14 +33,6 @@ export function ConsolePage() {
   const host = usePart<HostApi>('daemon');
   const phase = useStore(host.store, state => state.phase);
 
-  // screen size class, now and on resize
-  useEffect(() => {
-    const apply = () => { const m = modeOf(innerWidth); if (m !== con.store.get().mode) con.setMode({ mode: m }); };
-    apply();
-    if (con.store.get().mode === 'phone') ui.toast({ text: 'On a phone you can view and review. Editing needs a tablet or larger.', ms: 5200 });
-    addEventListener('resize', apply);
-    return () => removeEventListener('resize', apply);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the address names the page (#overview, #flow, ...); back and forward move between pages
   useEffect(() => {
@@ -91,7 +82,7 @@ export function ConsolePage() {
       const s = con.store.get();
       if (mod && k.toLowerCase() === 'k') { e.preventDefault(); con.palette({}); return; }
       if (mod && k.toLowerCase() === 's') { e.preventDefault(); if (!s.dialog) con.open({ dialog: 'save' }); return; }
-      if (mod && k.toLowerCase() === 'z' && !typing && !s.dialog && !s.ro) { e.preventDefault(); const real = cfg.real(); if (real) void (e.shiftKey ? real.redo() : real.undo()); else if (e.shiftKey) cfg.redo(); else cfg.undo(); return; }
+      if (mod && k.toLowerCase() === 'z' && !typing && !s.dialog) { e.preventDefault(); const real = cfg.real(); if (real) void (e.shiftKey ? real.redo() : real.undo()); else if (e.shiftKey) cfg.redo(); else cfg.undo(); return; }
       if (k === 'Escape') {
         if (s.palette) { con.palette({ open: false }); return; }
         if (s.dialog) return; // the dialog closes itself
@@ -126,7 +117,7 @@ export function ConsolePage() {
     return () => document.removeEventListener('keydown', keys);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const pinned = (d: typeof cs.right) => d.open && d.pin && !cs.focus && cs.mode === 'desk';
+  const pinned = (d: typeof cs.right) => d.open && d.pin && !cs.focus;
   // The AI session's permission cards and side-by-side comparisons need the full page width.
   const aiPage = cs.view === 'ai';
   // The pages are what the console.screen seam holds; the catalog redraws this when one is added or taken away.
@@ -138,7 +129,7 @@ export function ConsolePage() {
   return (
     <>
       <ConsoleTemplate
-        frame={{ mode: cs.mode, focus: cs.focus, rw: cs.right.size, bh: cs.bottom.size, ir: !aiPage && pinned(cs.right) ? cs.right.size : 0, ib: !aiPage && pinned(cs.bottom) ? cs.bottom.size : 0 }}
+        frame={{ focus: cs.focus, rw: cs.right.size, bh: cs.bottom.size, ir: !aiPage && pinned(cs.right) ? cs.right.size : 0, ib: !aiPage && pinned(cs.bottom) ? cs.bottom.size : 0 }}
         top={<TopBar />}
         rail={<Rail />}
         status={<StatusBar />}

@@ -10,6 +10,10 @@ moved here yet, and each console links to the other.
 [Repository console](../docs/repository-console.md#the-new-console) describes what a user
 sees.
 
+The console is desktop only. Ryan decided this on 2026-12-05: it runs on a developer's
+machine, where the repository is cloned. The smallest supported window is 1280 pixels
+wide. There is no phone or tablet layout, and the tests run at 1280 and 1440 pixels.
+
 The hand-over is one line in the current console (`connect` in
 `internal/webui/static/app.js`): after a launch link for the overview has given the tab a
 session, it opens `next/`. A launch for any other screen stays in the current console.
@@ -70,7 +74,7 @@ index.html              the page: one root element, one script
 vite.config.ts          the two builds
 scripts/
   check-levels.mjs      enforces the atomic levels and writes src/levels.gen.ts
-  browser-tests.cjs     41 tests in Chromium at desktop, tablet and phone size
+  browser-tests.cjs     30 tests in Chromium at desktop size (1440 pixels wide)
 src/
   main.tsx              starts the SDK with its parts and draws the page
   base.css              fonts and the page background

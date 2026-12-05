@@ -15,7 +15,7 @@ function useParts() {
   const cfg = usePart<ConfigApi>('config'), con = usePart<ConsoleApi>('console');
   const st = useStore(cfg.store);
   const cs = useStore(con.store);
-  return { cfg, con, st, cs, m: cfg.model(), ro: cs.ro };
+  return { cfg, con, st, cs, m: cfg.model() };
 }
 
 function Head({ k, title, children }: { k: ReactNode; title: string; children?: ReactNode }) {
@@ -30,7 +30,7 @@ function Head({ k, title, children }: { k: ReactNode; title: string; children?: 
 
 /* ── the flow as a whole ── */
 function FlowSubject() {
-  const { cfg, con, m, ro } = useParts();
+  const { cfg, con, m } = useParts();
   const [name, setName] = useState('');
   const [role, setRole] = useState('integration');
   const st = STRATS[m.get('@releases/strategy')] || STRATS.custom;
@@ -48,17 +48,15 @@ function FlowSubject() {
       <Section title="Strategy">
         <ConfigField f={{ ...strat, desc: st?.desc }} />
         <ConfigField f={base} />
-        {!ro ? <Button size="sm" onClick={() => con.open({ dialog: 'presets' })}><Glyph name="box" size={14} />Load a preset</Button> : null}
+        <Button size="sm" onClick={() => con.open({ dialog: 'presets' })}><Glyph name="box" size={14} />Load a preset</Button>
       </Section>
       <Section title="Branches">
         <UsesList label="Branches" items={m.branches().map((b) => ({ key: b.name, a: laneName(b), b: b.role, onClick: () => con.select({ kind: 'branch', id: b.name }) }))} />
-        {!ro ? (
-          <form className="addrow" onSubmit={(e) => { e.preventDefault(); add(); }}>
-            <Input mono value={name} onChange={(e) => setName(e.target.value)} placeholder="New branch, such as staging" aria-label="New branch name" spellCheck={false} autoComplete="off" />
-            <OptionSelect value={role} options={BRANCH_ROLES.filter((r) => r !== 'default')} onChange={setRole} label="Role" small />
-            <IconButton icon="plus" label="Add branch" type="submit" />
-          </form>
-        ) : null}
+        <form className="addrow" onSubmit={(e) => { e.preventDefault(); add(); }}>
+          <Input mono value={name} onChange={(e) => setName(e.target.value)} placeholder="New branch, such as staging" aria-label="New branch name" spellCheck={false} autoComplete="off" />
+          <OptionSelect value={role} options={BRANCH_ROLES.filter((r) => r !== 'default')} onChange={setRole} label="Role" small />
+          <IconButton icon="plus" label="Add branch" type="submit" />
+        </form>
       </Section>
       <Section title="Providers">
         <UsesList label="Providers" items={m.roles.map((r) => ({ key: r.id, a: r.name, b: m.provDef(r.id).name, onClick: () => con.select({ kind: 'role', id: r.id }) }))} />
@@ -98,7 +96,7 @@ function Autonomy({ s }: { s: StepDef }) {
 }
 
 function StepSubject({ s }: { s: StepDef }) {
-  const { cfg, con, st, m, ro } = useParts();
+  const { cfg, con, st, m } = useParts();
   const dg = usePart<DiagramApi>('diagram');
   const lens = useStore(dg.store, (x) => x.lens);
   const unavailable = m.real && m.prov('task_management') === 'unavailable';
@@ -146,7 +144,7 @@ function StepSubject({ s }: { s: StepDef }) {
 }
 
 function RoleSubject({ r }: { r: RoleDef }) {
-  const { cfg, con, st, m, ro } = useParts();
+  const { cfg, con, st, m } = useParts();
   const cur = m.prov(r.id), pd = m.provDef(r.id), note = st.notes[r.id];
   const fs = m.roleFields(r.id), shown = m.shownFields(fs, st.added), hidden = fs.filter((f) => !shown.includes(f));
   const k = r.id === 'task_management' && cur !== 'unavailable' ? m.transKind() : null;
@@ -159,7 +157,7 @@ function RoleSubject({ r }: { r: RoleDef }) {
       <Section title="Provider">
         <div className="radio" role="radiogroup" aria-label={r.name + ' provider'}>
           {Object.entries(r.prov).map(([id, pv]) => (
-            <button key={id} type="button" role="radio" aria-checked={id === cur} disabled={ro} onClick={() => { if (id !== cur) cfg.switchProvider({ role: r.id, to: id }); }}>
+            <button key={id} type="button" role="radio" aria-checked={id === cur} onClick={() => { if (id !== cur) cfg.switchProvider({ role: r.id, to: id }); }}>
               <span className="grow">{pv.name}</span>
               {pv.plug ? <Flag tone="info" title={'From plugin ' + pv.plug}>Plugin</Flag> : null}
               {id === r.def ? <span className="su">default</span> : null}
@@ -174,7 +172,7 @@ function RoleSubject({ r }: { r: RoleDef }) {
             {note.removed.length ? `Removed: ${note.removed.join(', ')}. ` : ''}
             {!note.kept.length && !note.removed.length ? 'No settings were affected. ' : ''}
             {need.length ? `Now required: ${need.join(', ')}. ` : ''}
-            {!ro ? <Button variant="link" onClick={() => { cfg.clearNote({ role: r.id }); cfg.undo(); }}>Undo</Button> : null}
+            <Button variant="link" onClick={() => { cfg.clearNote({ role: r.id }); cfg.undo(); }}>Undo</Button>
           </Note>
         ) : null}
       </Section>
@@ -249,7 +247,7 @@ function Protection({ name }: { name: string }) {
 }
 
 function BranchSubject({ name }: { name: string }) {
-  const { cfg, con, st, m, ro } = useParts();
+  const { cfg, con, st, m } = useParts();
   const access = useBranchAccess();
   const b = m.branches().find((x) => x.name === name);
   if (!b) return <FlowSubject />;
@@ -291,14 +289,14 @@ function BranchSubject({ name }: { name: string }) {
             f={{ p: `@releases/branches#${name}.rules.${r.k}`, label: r.label, w: r.w, opts: r.opts, min: r.min, max: r.max, desc: r.desc, def: r.k === 'approvals' ? 0 : r.def,
               loose: r.k === 'required_checks' ? (a: string[], c: string[]) => (a || []).some((y) => !(c || []).includes(y)) : r.loose,
               sug: r.k === 'required_checks' ? m.jobs().map((j) => j.check) : r.sug }}
-            o={access(name, 'rules.' + r.k, r.label, { extra: !ro ? <IconButton small icon="x" label="Remove this rule" onClick={() => cfg.branchSet({ name, key: 'rules.' + r.k, value: undefined, label: `${name}: remove ${r.label}`, hard: true })} /> : null })} />
+            o={access(name, 'rules.' + r.k, r.label, { extra: <IconButton small icon="x" label="Remove this rule" onClick={() => cfg.branchSet({ name, key: 'rules.' + r.k, value: undefined, label: `${name}: remove ${r.label}`, hard: true })} /> })} />
         ))}
         <AddProperty label="Add rule" items={unset.map((r) => ({ key: r.k, label: r.label, path: 'rules.' + r.k, desc: r.desc }))}
           onPick={(k) => { const r = RULES.find((x) => x.k === k); if (!r) return; cfg.branchSet({ name, key: 'rules.' + k, value: r.w === 'chips' ? [] : r.def, label: `${name}: add ${r.label}`, hard: true }); con.flash({ path: `@releases/branches#${name}.rules.${k}` }); }} />
       </Section>
       <Section title="GitHub branch protection"><Protection name={name} /></Section>
       {stepsHere}
-      {!ro && b.role !== 'default' ? (
+      {b.role !== 'default' ? (
         <Section><Button size="sm" onClick={() => { if (cfg.removeBranch({ name }).ok) con.select({}); }}><Glyph name="trash" size={14} />Remove branch</Button></Section>
       ) : null}
     </>
@@ -321,7 +319,7 @@ export function useJobAccess(name: string) {
 
 export const JOB_ON = ['pr.opened', 'pr.merged', 'deploy.staging', 'deploy.production', 'tag'];
 function JobSubject({ name }: { name: string }) {
-  const { cfg, con, st, m, ro } = useParts();
+  const { cfg, con, st, m } = useParts();
   const j = m.jobs().find((x) => x.name === name);
   if (!j) return <FlowSubject />;
   const acc = useJobAccess(name);
@@ -347,7 +345,7 @@ function JobSubject({ name }: { name: string }) {
           o={{ path: `branches[${m.defaultBranch().name}].rules.required_checks`, file: '.agentflow/releases.yml', isSet: () => true, get: () => m.isRequired(j),
             saved: () => ((savedDefault?.rules || {}).required_checks || []).includes(j.check), apply: (v) => { cfg.setRequired({ job: name, on: !!v }); }, revert: () => { cfg.setRequired({ job: name, on: !m.isRequired(j) }); } }} />
       </Section>
-      {!ro ? <Section><Button size="sm" onClick={() => { if (cfg.removeJob({ name }).ok) con.select({}); }}><Glyph name="trash" size={14} />Remove job</Button></Section> : null}
+      <Section><Button size="sm" onClick={() => { if (cfg.removeJob({ name }).ok) con.select({}); }}><Glyph name="trash" size={14} />Remove job</Button></Section>
     </>
   );
 }

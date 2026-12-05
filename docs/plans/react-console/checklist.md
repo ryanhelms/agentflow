@@ -61,7 +61,7 @@ Status values: `todo`, `built` (code exists, evidence missing), `done` (all evid
 | G11 | Keyboard use, heading focus, labels on every control | `live-stream.md` Accessibility | `pages/ConsolePage.tsx` `ConsolePage`; `OverviewPage.tsx` `ReplyForm` | `TestNextConsoleBrowser` (heading focus); `TestNextReplyBrowser` (reply label); `TestNextOverviewBrowser` (Resync focus); `TestNextConsoleBrowser` (every rail entry has a name and moves the focus to its page's heading, all eight pages); `TestNextUIReviewBrowser` (rules `name` and `order` of the audit: every control has a name and focus follows reading order, on every page state) | no picture | done |
 | G12 | Empty, loading and error states for every panel | `live-stream.md` Empty and error states | `OverviewPage.tsx` `OverviewPage`, `Attention`; `ApprovalsPanel.tsx`, `ActivityPanel.tsx`, `Timeline.tsx`; `screens/overview/live.ts` `streamNote` | `TestNextPanelsBrowser`, `TestNextTimelineBrowser` (waiting, offline and empty); `TestNextPluginsBrowser`, `TestNextHarnessesBrowser`, `TestNextAIFullPanel`, `TestNextAIFullDraft`, `TestNextAIDelegate`, `TestNextAICompare` (waiting, empty and offline of each page or view); `TestNextAIHistory`, `TestNextAIReport` (waiting and empty; these views have no stream note of their own, the AI page's note above them covers offline); `TestNextSettingsFullBrowser` (waiting, offline with the last values kept, recovery) | no picture | done |
 | G13 | Copy buttons report success or failure | `app.js` `copyText`; `timeline.js` `copyID` | `ConnectionScreen.tsx` `copyText`; `organisms/Timeline.tsx` `copyID`; `molecules/LiveRows.tsx`; `molecules/ai/parts.tsx` | `TestNextConsoleBrowser` (next-test.js: command copy feedback); `TestNextTimelineBrowser` (Copy ID copied and refused); `TestNextPluginsBrowser` and `TestNextHarnessesBrowser` (command copy, refused copy explained); `TestNextAIFullDraft`, `TestNextAIDelegate` (AI copy buttons). These cover the four places that copy: `ConnectionScreen.tsx`, `Timeline.tsx`, `molecules/LiveRows.tsx`, `molecules/ai/parts.tsx` | no picture | done |
-| G14 | The UI review audit passes on every screen. The same rules (`testdata/review/audit.js`) and the same page states as the original, in light, dark and forced colours at 1280 and 1440 pixels. The console is desktop only by Ryan's decision of 2026-12-05, so phone and tablet widths are out of scope. The original's Configuration scene is the Files and Flow pages here; its handoff scene is dropped with the Handoff screen (see Handoff below). | `ui_review_browser_test.go` | `console.css` tap targets, light `--text-subtle`, phone rail; `organisms/Rail.tsx` `--rail-h`; `sdk/diagram/organisms/Diagram.tsx` `--dg-zoom` | `TestNextUIReviewBrowser` (`testdata/next/review-matrix.js`), no findings | no picture | done |
+| G14 | The UI review audit passes on every screen. The same rules (`testdata/review/audit.js`) and the same page states as the original, in light, dark and forced colours at 1280 and 1440 pixels. The console is desktop only by Ryan's decision of 2026-12-05, so phone and tablet widths are out of scope. The original's Configuration scene is the Files and Flow pages here; its handoff scene is dropped with the Handoff screen (see Handoff below). | `ui_review_browser_test.go` | `console.css` tap targets, light `--text-subtle`; `sdk/diagram/organisms/Diagram.tsx` `--dg-zoom` | `TestNextUIReviewBrowser` (`testdata/next/review-matrix.js`), no findings | no picture | done |
 
 ## Example pages
 
@@ -208,6 +208,34 @@ what the original did for a reader: change a real file, preview it and publish i
 
 Ryan decided on 2026-12-04 to drop the Handoff screen and its repository brief with the
 Copy brief button. They are not rebuilt, and their code goes when the original is removed.
+
+## Desktop only
+
+Ryan decided on 2026-12-05 that the React console is desktop only. It runs on a
+developer's machine, where the repository is cloned. The smallest supported window is
+1280 pixels wide. Tests and the UI review audit run at 1280 and 1440 pixels.
+
+Removed with that decision: the phone and tablet layouts (every `max-width` media query
+in `console.css` and `ui.css`), the size modes and the phone's read-only mode in the
+shell, the phone tab bar, and the phone variants of the diagram controls and the lens
+switch. The original console's own tests are unchanged.
+
+Checks removed, because they tested only a phone or tablet layout:
+
+| Check | Where it was |
+| --- | --- |
+| Tablet suite at 900 pixels: "Tablet: full editing, panels float over the graph" and "Tablet: edit a setting, then undo", plus its repeats of the desktop tests `load`, `trunk`, `gitflow`, `cidry`, `job`, `theme` | `console/scripts/browser-tests.cjs` |
+| Phone suite at 390 pixels: "Phone: view and review only, nothing scrolls sideways", "Phone: tap a step, its settings open read-only in a sheet", "Phone: the bottom navigation switches to the pipeline" | `console/scripts/browser-tests.cjs` |
+| P9.5, second half: four compare runs wrap at 768 pixels. The check that they stand in one row at 1440 stays | `testdata/next/ai-compare-test.js` |
+| P8.5: at 360 pixels the list of files left out is not a scroll box | `testdata/next/ai-full-draft-test.js` |
+| UI review audit at 360 and 768 pixels | `testdata/next/review-matrix.js` |
+
+Checks moved from 360 to 1280 pixels: R.4, the command a person approves wraps
+(`screens-plugins.js`), and B.11, the plan's rows (`ai-phase11-test.js`).
+
+The check that Allow once waits again when a change stops fitting its box
+(`ai-phase11-test.js`) now narrows the card, not the window. No test uses a window
+narrower than 1280 pixels.
 
 ## Removal
 

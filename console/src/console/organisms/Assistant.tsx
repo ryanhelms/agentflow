@@ -9,7 +9,6 @@ import type { ConsoleApi } from '../part';
 
 function Proposal({ m }: { m: Extract<Msg, { kind: 'proposal' }> }) {
   const as = usePart<AssistantApi>('assistant'), con = usePart<ConsoleApi>('console');
-  const ro = useStore(con.store, (s) => s.ro);
   return (
     <div className={cx('prop', m.state)}>
       <div className="ph2"><span>Proposed change</span><span className="grow" />{m.p.loose ? <Flag tone="warn">Loosens policy</Flag> : null}</div>
@@ -19,9 +18,8 @@ function Proposal({ m }: { m: Extract<Msg, { kind: 'proposal' }> }) {
       <div className="pa">
         {m.state === 'open' ? (
           <>
-            <Button size="sm" variant="primary" disabled={ro} onClick={() => as.apply({ id: m.id })}>Apply to draft</Button>
+            <Button size="sm" variant="primary" onClick={() => as.apply({ id: m.id })}>Apply to draft</Button>
             <Button size="sm" onClick={() => as.dismiss({ id: m.id })}>Dismiss</Button>
-            {ro ? <span className="su">Editing needs a tablet or larger.</span> : null}
           </>
         ) : m.state === 'applied' ? (
           <>

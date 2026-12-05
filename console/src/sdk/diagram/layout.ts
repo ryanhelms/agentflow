@@ -118,20 +118,15 @@ export function pickVert(g: GraphModel, orient: 'auto' | 'h' | 'v', w: number, h
 }
 
 /** Lanes spread to use the free space across the flow, so the graph fills the canvas at any size. */
-export function stretchFor(g: GraphModel, vert: boolean, w: number, h: number, phone: boolean): [number, number] {
-  if (w < 50 || h < 50 || phone) return [1, 1];
+export function stretchFor(g: GraphModel, vert: boolean, w: number, h: number): [number, number] {
+  if (w < 50 || h < 50) return [1, 1];
   const L = computeLayout(g, vert, 1, 1), bw = L.box.x1 - L.box.x0, bh = L.box.y1 - L.box.y0, aw = w - 32, ah = h - 98, k = Math.min(aw / bw, ah / bh, 1.25);
   const fc = vert ? aw / k - bw : ah / k - bh, fm = vert ? ah / k - bh : aw / k - bw, lanes = L.end - (vert ? 0 : 6), q = (x: number) => Math.round(x * 50) / 50;
   return [q(Math.max(1, Math.min(1.8, 1 + (fc * 0.8) / lanes))), q(Math.max(1, Math.min(vert ? 1.45 : 1.12, 1 + (fm * 0.8) / (Math.max(L.span, 1) * L.pitch))))];
 }
 
-/** The viewport that shows the whole graph, or on a phone the lanes the work runs through at a readable size. */
-export function viewFor(L: Layout, w: number, h: number, phone: boolean, wide: boolean): { x: number; y: number; k: number } {
-  const baseLane = L.lanes[L.base];
-  if (phone && L.vert && !wide && baseLane) {
-    const x0 = baseLane.c0 - 10, hh = L.box.y1 - L.box.y0, k = Math.max(0.2, Math.min((w - 16) / (L.box.x1 - x0), (h - 98) / hh, 1.15));
-    return { k, x: 8 - x0 * k, y: 50 + Math.max(0, (h - 98 - hh * k) / 2) - L.box.y0 * k };
-  }
+/** The viewport that shows the whole graph. */
+export function viewFor(L: Layout, w: number, h: number): { x: number; y: number; k: number } {
   const k = Math.max(0.2, fitScale(L, w, h)), bw = (L.box.x1 - L.box.x0) * k, bh = (L.box.y1 - L.box.y0) * k;
   return { k, x: (w - bw) / 2 - L.box.x0 * k, y: 50 + Math.max(0, (h - 98 - bh) / 2) - L.box.y0 * k };
 }

@@ -10,7 +10,6 @@ import type { ConsoleApi } from '../part';
 export function ConnectionsTab() {
   const gw = usePart<GatewayApi>('gateway'), ui = usePart<UiApi>('ui');
   const g = useStore(gw.store);
-  const ro = useStore(usePart<ConsoleApi>('console').store, (s) => s.ro);
   const [asking, setAsking] = useState(false);
   const [draft, setDraft] = useState<{ name: string; where: Where; scopes: Scope[]; days: number }>({ name: '', where: 'local', scopes: ['events:read'], days: 30 });
   const [shown, setShown] = useState<string | null>(null);
@@ -23,7 +22,7 @@ export function ConnectionsTab() {
           <span className="nm">Local socket</span><span className="su">  Apps on this computer. Nothing listens on the network.</span>
         </ListRow>
         <ListRow lead={<Flag tone={g.network.on ? 'warn' : 'neutral'}>{g.network.on ? 'on' : 'off'}</Flag>}
-          actions={<Toggle label="Turn network access on or off" checked={g.network.on || asking} disabled={ro} onChange={(on) => (on ? setAsking(true) : (setAsking(false), gw.network({ on: false })))} />}>
+          actions={<Toggle label="Turn network access on or off" checked={g.network.on || asking} onChange={(on) => (on ? setAsking(true) : (setAsking(false), gw.network({ on: false })))} />}>
           <span className="nm">Network</span><span className="su">  {g.network.on ? `Listening on ${g.network.addr}, TLS ${g.network.tls}.` : 'Off by default. Apps on other machines cannot connect.'}</span>
         </ListRow>
         {asking && !g.network.on ? (
@@ -63,7 +62,7 @@ export function ConnectionsTab() {
                 <td><div className="nm">{k.name}</div><div className="su mono">{k.id}, {k.where}</div></td>
                 <td className="su">{k.scopes.map((sc) => SCOPES.find((x) => x.id === sc)?.label).join(', ')}</td>
                 <td className="opt su">in {k.days} days</td>
-                <td className="act"><Button size="sm" disabled={ro} onClick={() => gw.tokenRevoke({ id: k.id })}>Revoke</Button></td>
+                <td className="act"><Button size="sm" onClick={() => gw.tokenRevoke({ id: k.id })}>Revoke</Button></td>
               </tr>
             ))}
           </tbody>
@@ -79,7 +78,7 @@ export function ConnectionsTab() {
           </div>
           <OptionSelect small fit label="Expires" value={String(draft.days)} onChange={(v) => setDraft((d) => ({ ...d, days: Number(v) }))}
             options={[7, 30, 90, ...(draft.where === 'local' ? [365] : [])].map((n) => ({ v: String(n), l: `in ${n} days` }))} />
-          <Button size="sm" disabled={ro} onClick={create}><Glyph name="plus" size={12} />Create token</Button>
+          <Button size="sm" onClick={create}><Glyph name="plus" size={12} />Create token</Button>
         </div>
         {shown ? (
           <Note tone="ok"><b>{shown} created. </b>In the product the secret shows here once, for you to copy into the app. The demo has no real secrets.</Note>

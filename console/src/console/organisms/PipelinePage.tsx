@@ -36,7 +36,6 @@ function JobCard({ j }: { j: Job }) {
 export function PipelinePage() {
   const cfg = usePart<ConfigApi>('config'), con = usePart<ConsoleApi>('console');
   const st = useStore(cfg.store);
-  const ro = useStore(con.store, (s) => s.ro);
   const m = cfg.model();
   const js = m.jobs(), stages = [...new Set(js.map((j) => j.stage))].sort((a, b) => a - b);
   const changed = !eq(st.saved['@pipeline/jobs'], st.V['@pipeline/jobs']);
@@ -62,7 +61,7 @@ export function PipelinePage() {
           <SegSwitch label="Dry run level" value={st.dryLevel} onChange={(v) => cfg.setDryLevel({ level: v })}
             options={[{ value: 'static', label: 'Static', title: 'Checks the files only' }, { value: 'local', label: 'Local', title: 'Runs the jobs on this machine' }, { value: 'branch', label: 'Branch', title: 'Pushes a throwaway branch and watches its checks' }]} />
           <Button size="sm" disabled={running} data-tip="Validate the pipeline before save" onClick={() => { void cfg.dryRun(); }}><Glyph name="play" size={12} />Dry run</Button>
-          {!ro ? <MenuButton small right items={addItems} glyph="plus" label="Add job">Add job</MenuButton> : null}
+          <MenuButton small right items={addItems} glyph="plus" label="Add job">Add job</MenuButton>
           <IconButton icon="sync" label="Read the workflow files again" onClick={() => cfg.reimport()} />
         </div>
       </div>

@@ -179,13 +179,13 @@
     await until(() => !asks.hidden,"the plugin's approval did not reach its card");
     await picture("plugins-approval","#plugins-list [data-key=timeline-notes] [data-part=approvals]");
     check(asks.querySelector("code").textContent === "agentflow plugin approve " + opID && asks.querySelector("strong").textContent === "Notify" && asks.querySelector("time").dateTime && asks.textContent.includes("only after it is approved with the command below") && card("ci-notify").querySelector("[data-part=approvals]").hidden,"the card does not show the approve command: " + asks.textContent);
-    // R.4: at 360 pixels the command a person approves wraps. It is read whole and never scrolls out of sight.
-    await fetch("/fixture/emulate?width=360&scheme=light&forced=0",{method:"POST"});
-    await until(() => innerWidth === 360,"the window is not 360 pixels wide");
+    // R.4: at 1280 pixels, the smallest window, the command a person approves wraps. It is read whole and never scrolls out of sight.
+    await fetch("/fixture/emulate?width=1280&scheme=light&forced=0",{method:"POST"});
+    await until(() => innerWidth === 1280,"the window is not 1280 pixels wide");
     const approveLine = asks.querySelector(".pg-command pre");
-    check(approveLine.scrollWidth <= approveLine.clientWidth + 1 && document.documentElement.scrollWidth <= 360 && getComputedStyle(asks.querySelector(".pg-command code")).whiteSpace === "pre-wrap","the approval command scrolls sideways at 360 pixels: " + approveLine.scrollWidth + " in " + approveLine.clientWidth);
+    check(approveLine.scrollWidth <= approveLine.clientWidth + 1 && document.documentElement.scrollWidth <= 1280 && getComputedStyle(asks.querySelector(".pg-command code")).whiteSpace === "pre-wrap","the approval command scrolls sideways at 360 pixels: " + approveLine.scrollWidth + " in " + approveLine.clientWidth);
     await fetch("/fixture/emulate?width=0&scheme=light&forced=0",{method:"POST"});
-    await until(() => innerWidth !== 360,"the window did not go back");
+    await until(() => innerWidth !== 1280,"the window did not go back");
     // P9.3: a plugin's name is isolated with its own direction.
     check(card("timeline-notes").querySelector(".pg-name .fact-text").dir === "auto" && !card("timeline-notes").querySelector(".pg-name").hasAttribute("dir"),"a plugin's name is not isolated, or its heading takes the name's direction");
     const approveButtons = [...asks.querySelectorAll("button")];

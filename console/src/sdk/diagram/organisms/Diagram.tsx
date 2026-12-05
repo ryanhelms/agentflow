@@ -20,7 +20,6 @@ export interface DiagramProps {
   model: GraphModel;
   /** Nothing can be moved. */
   readOnly?: boolean;
-  phone?: boolean;
   /** A walk-through is running: the path is dashed and moving. */
   walking?: boolean;
   id?: string;
@@ -64,7 +63,7 @@ function useLayoutTween(target: Layout, key: string, ready: boolean) {
   return { ...frame, restartFrom: (from: Layout) => run(from, to.current) };
 }
 
-function Flow({ model, readOnly, phone, walking, id, label }: DiagramProps) {
+function Flow({ model, readOnly, walking, id, label }: DiagramProps) {
   const api = usePart<DiagramApi>('diagram');
   const orient = useStore(api.store, (s) => s.orient);
   const selected = useStore(api.store, (s) => s.selected);
@@ -95,7 +94,7 @@ function Flow({ model, readOnly, phone, walking, id, label }: DiagramProps) {
 
   const ready = size.w >= 50 && size.h >= 50;
   const vert = pickVert(model, orient, size.w, size.h);
-  if (fitOn.current) stretch.current = stretchFor(model, vert, size.w, size.h, !!phone);
+  if (fitOn.current) stretch.current = stretchFor(model, vert, size.w, size.h);
   const shape = [model.lanes.map((l) => l.id).join(','), model.nodes.map((n) => n.id + '@' + n.lane).join(','), model.sockets.map((s) => s.id).join(','), model.base, model.work].join('|');
   const key = `${shape}|${vert ? 'v' : 'h'}|${stretch.current[0]}|${stretch.current[1]}`;
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -104,14 +103,14 @@ function Flow({ model, readOnly, phone, walking, id, label }: DiagramProps) {
   const L: Layout = drag ? { ...tween.layout, nodes: { ...tween.layout.nodes, [drag.node]: drag.pos } } : tween.layout;
   model.lanes.forEach((l) => lastLanes.current.set(l.id, l));
 
-  const live = useRef({ model, target, size, phone: !!phone, L, drag });
-  live.current = { model, target, size, phone: !!phone, L, drag };
+  const live = useRef({ model, target, size, L, drag });
+  live.current = { model, target, size, L, drag };
 
   const fit = useCallback((anim: boolean) => {
-    const { target: t, size: s, phone: ph } = live.current;
+    const { target: t, size: s } = live.current;
     if (s.w < 50 || s.h < 50) return;
     if (!fitOn.current) { fitOn.current = true; bump(); }
-    const v = viewFor(t, s.w, s.h, ph, api.store.get().wide);
+    const v = viewFor(t, s.w, s.h);
     rf.setViewport({ x: v.x, y: v.y, zoom: v.k }, { duration: anim && !reducedMotion() ? 240 : 0 });
     api.zoomed(v.k);
   }, [api, rf]);

@@ -183,14 +183,11 @@
     await until(() => cards().length === 4,"the four runs did not show");
     check(left.querySelector(".ai-compare-diff") === kept && byID("ai-compare-item-name").textContent === "Compare of 4 harnesses","an update rebuilt a diff that did not change");
     const [, second, third, fourth] = cards();
-    // P9.5: at 1440 pixels four runs stand in one row; at 768 they wrap, and nothing makes the page scroll sideways.
+    // P9.5: at 1440 pixels four runs stand in one row, and nothing makes the page scroll sideways.
     const tops = () => new Set(cards().map(card => Math.round(card.getBoundingClientRect().top))).size;
     await fetch("/fixture/emulate?width=1440&scheme=light&forced=0",{method:"POST"});
     await until(() => innerWidth === 1440,"the window is not 1440 pixels wide");
     check(tops() === 1 && byID("ai-compare").querySelector(".ai-compare-runs").dataset.count === "4" && document.documentElement.scrollWidth <= 1440,"four runs wrap at 1440 pixels: " + tops() + " rows");
-    await fetch("/fixture/emulate?width=768&scheme=light&forced=0",{method:"POST"});
-    await until(() => innerWidth === 768,"the window is not 768 pixels wide");
-    check(tops() > 1 && document.documentElement.scrollWidth <= 768,"four runs do not wrap at 768 pixels");
     await fetch("/fixture/emulate?width=0&scheme=light&forced=0",{method:"POST"});
     // A compare with a run that kept no diff does not read as a green success.
     check(byID("ai-compare-item-state").dataset.tone === "warn" && detail().includes("1 run kept no diff or did not end well: its card says why."),"a compare with a run that kept no diff reads as a success: " + detail());

@@ -3,30 +3,19 @@
  * a route that starts a session, that session's plan. The paths, task titles and review text
  * they name are untrusted: always text, with each hidden character drawn as a mark.
  */
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment } from 'react';
 import { number, plural } from '../../text/untrusted';
 import { duration, maxSent, size, targetNames, type Manifest, type ManifestPart, type Plan, type Route, type RouteTarget } from '../../screens/ai/draft-model';
 import { Term, TextBox } from './parts';
 import { Exactly } from './stream';
 
-/** A list of files left out scrolls at 38 rem and wider. Only then is it a stop for the Tab key. */
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 38rem)').matches);
-  useEffect(() => {
-    const query = matchMedia('(max-width: 38rem)'), update = (): void => setNarrow(query.matches);
-    update();
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
-  return narrow;
-}
-
 export const Label = ({ children }: { children: string }) => <p className="ai-ask-label">{children}</p>;
 
 /** The files left out of a part, in a row of their own, as wide as the table. */
-function LeftOut({ part, narrow }: { part: ManifestPart; narrow: boolean }) {
+/** A long list of files left out scrolls, so it is a stop for the Tab key. */
+function LeftOut({ part }: { part: ManifestPart }) {
   // The list takes focus where it scrolls, so the keyboard can scroll it: with more than five files, and not below 38 rem.
-  const long = part.excluded.length > 5, name = 'Files left out of ' + part.label, stop = long && !narrow;
+  const long = part.excluded.length > 5, name = 'Files left out of ' + part.label, stop = long;
   return (
     <tr>
       <td colSpan={3} className="ai-draft-part-left">
@@ -42,7 +31,6 @@ function LeftOut({ part, narrow }: { part: ManifestPart; narrow: boolean }) {
 
 /** The manifest. asking is true before the reader decides, false for a draft that was sent. */
 export function ManifestView({ manifest: m, asking }: { manifest: Manifest | null; asking: boolean }) {
-  const narrow = useNarrow();
   if (!m) return <p className="ai-ask-fixed">{asking ? 'Agentflow did not say what this draft would send.' : 'Agentflow did not keep the list of what this draft sent.'}</p>;
   // What was held back comes before the list, so it is read first.
   const excluded = m.parts.reduce((sum, part) => sum + part.excluded.length + part.more, 0);
@@ -81,7 +69,7 @@ export function ManifestView({ manifest: m, asking }: { manifest: Manifest | nul
                 <td>{part.source}</td>
                 <td className="ai-draft-size">{size(part.bytes)}</td>
               </tr>
-              {part.excluded.length ? <LeftOut part={part} narrow={narrow} /> : null}
+              {part.excluded.length ? <LeftOut part={part} /> : null}
             </Fragment>
           ))}
         </tbody>

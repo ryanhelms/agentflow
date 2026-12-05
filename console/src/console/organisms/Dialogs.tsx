@@ -348,7 +348,7 @@ function Palette() {
     C('Focus mode', '.', () => con.focus({}));
     C('Switch light and dark', '', () => ui.toggleTheme());
     C('Resolve CI conflicts', 'agentflow ci resolve', () => con.open({ dialog: 'conflicts' }));
-    if (!cs.ro) C('Load a preset', 'agentflow config preset', () => con.open({ dialog: 'presets' }));
+    C('Load a preset', 'agentflow config preset', () => con.open({ dialog: 'presets' }));
     if (sdk.has('assistant')) C('Open the assistant', 'A', () => con.openDock({ side: 'right', tab: 'assistant' }));
     C('Save this panel layout', '', () => con.open({ dialog: 'layout' }));
     C('Keyboard shortcuts', '?', () => con.open({ dialog: 'help' }));
@@ -358,12 +358,12 @@ function Palette() {
     m.roles.forEach((r) => it.push({ g: 'Providers', label: r.name, d: m.provDef(r.id).name, kw: Object.values(r.prov).map((p) => p.name).join(' '), run: () => { con.go({ view: 'flow' }); con.select({ kind: 'role', id: r.id }); } }));
     m.branches().forEach((b) => it.push({ g: 'Branches', label: laneName(b), d: b.role, run: () => { con.go({ view: 'flow' }); con.select({ kind: 'branch', id: b.name }); } }));
     m.allFields().forEach((f) => it.push({ g: 'Settings', label: (f.ownName ? f.ownName + ': ' : '') + f.label, d: dot(f.p), kw: f.p + ' ' + (f.desc || ''), run: () => con.jump({ path: f.p }) }));
-    if (!cs.ro) Object.entries(STRATS).forEach(([k, s]) => it.push({ g: 'Strategies', label: 'Use ' + s.name, d: 'agentflow release strategy ' + k, run: () => { cfg.setStrategy({ key: k }); con.go({ view: 'flow' }); } }));
+    Object.entries(STRATS).forEach(([k, s]) => it.push({ g: 'Strategies', label: 'Use ' + s.name, d: 'agentflow release strategy ' + k, run: () => { cfg.setStrategy({ key: k }); con.go({ view: 'flow' }); } }));
     con.layouts().forEach((l) => it.push({ g: 'Layouts', label: 'Layout: ' + l.name, d: l.scope, run: () => con.applyLayout({ name: l.name }) }));
     if (con.screens().some((v) => v.id === 'sdk')) sdk.catalog.commands().filter((c) => c.cli).forEach((c) => it.push({ g: 'SDK commands', label: c.title, d: c.cli, kw: c.name + ' ' + c.owner, run: () => { con.put({ sdkTab: 'contracts' }); con.go({ view: 'sdk' }); } }));
     FILES.forEach((f) => it.push({ g: 'Files', label: f.path, d: f.desc, run: () => { con.put({ file: f.id }); con.go({ view: 'files' }); } }));
     return it;
-  }, [cs.ro]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = items.filter((i) => {
     if (!words.length) return ['Commands', 'Views', 'Steps', 'Providers', 'Layouts'].includes(i.g);

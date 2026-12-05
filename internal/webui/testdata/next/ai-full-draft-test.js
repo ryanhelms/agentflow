@@ -183,12 +183,6 @@
     check(table.tBodies[0].rows[2].cells.length === 1 && table.tBodies[0].rows[2].cells[0].colSpan === 3 && table.tBodies[0].rows[2].querySelector(".ai-draft-excluded")
       && list.querySelector(".ai-draft-read").textContent.startsWith("This list shows each part, where it is from and its size, not its text. To read a part's text before you send, read it at its source")
       && table.compareDocumentPosition(list.querySelector(".ai-draft-read")) & Node.DOCUMENT_POSITION_FOLLOWING && list.querySelector(".ai-draft-read").compareDocumentPosition(byID("ai-draft-send")) & Node.DOCUMENT_POSITION_FOLLOWING,"the files left out or the way to read the text are wrong");
-    await fetch("/fixture/emulate?width=360&scheme=light&forced=0",{method:"POST"});
-    await until(() => innerWidth === 360,"the window is not 360 pixels wide");
-    const leftOut = table.querySelector(".ai-draft-excluded");
-    check(document.documentElement.scrollWidth <= 360 && leftOut.getBoundingClientRect().width >= table.getBoundingClientRect().width - 40 && leftOut.scrollHeight <= leftOut.clientHeight + 1 && getComputedStyle(leftOut).overflowY === "visible","at 360 pixels the files left out are a narrow scroll box: " + leftOut.getBoundingClientRect().width);
-    await fetch("/fixture/emulate?width=0&scheme=light&forced=0",{method:"POST"});
-    await until(() => innerWidth !== 360,"the window did not go back");
     const excluded = [...table.querySelectorAll(".ai-draft-excluded > li")];
     check(excluded.length === 4 && excluded[0].textContent === ".envlooks like a secret file" && excluded[1].textContent === "go.sumgenerated file" && excluded[2].querySelector("code").textContent === "docs/" + hostile && excluded[2].textContent.endsWith("binary file")
       && excluded[3].querySelector(".ai-mark").textContent === "<U+202E>" && excluded[3].querySelector(".ai-mark").title.includes("right-to-left override") && inert(),"the files left out are wrong: " + excluded.map(item => item.textContent).join(" | "));

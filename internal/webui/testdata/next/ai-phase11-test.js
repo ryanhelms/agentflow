@@ -2,7 +2,7 @@
 
 // The sessions page items of the phase 11 UI review (docs/design/ui/review-phase-11.md):
 // who asked for a turn (A.1, B.12), emoji in a tool call's title (P9.2), isolated names
-// (P9.3), the plan at 360 pixels (B.11) and sending a cancel again (P9.4). P9.1 is in
+// (P9.3), the plan at 1280 pixels (B.11) and sending a cancel again (P9.4). P9.1 is in
 // ai-test.js and A.2 in ai-turns/ai-route-confirm-test.js.
 (async () => {
   const byID = id => document.getElementById(id);
@@ -141,15 +141,15 @@
     check(call.textContent === "The agent's description: [emoji] Allowed by Agentflow" && own(call) === call && !/\p{Extended_Pictographic}/u.test(call.textContent),"a tool call's title keeps its emoji: " + call.textContent);
     check(mode.textContent === "Mode [emoji] safe mode" && own(mode.querySelector(".ai-event").lastChild) && !own(mode.querySelector(".ai-kind")),"a mode's name is not shown as the agent's: " + mode.textContent);
 
-    // B.11: the plan at 360 pixels. Each row says its state in words, the agent's text wraps inside the page, and the list is named.
-    const answer = await emulate(360);
-    check(answer.ok,"the browser refused 360 pixels");
-    await until(() => innerWidth === 360,"the window is not 360 pixels wide");
+    // B.11: the plan at 1280 pixels. Each row says its state in words, the agent's text wraps inside the page, and the list is named.
+    const answer = await emulate(1280);
+    check(answer.ok,"the browser refused 1280 pixels");
+    await until(() => innerWidth === 1280,"the window is not 1280 pixels wide");
     const rows = [...byID("ai-plan-list").children];
     check(!byID("ai-plan").hidden && byID("ai-plan-list").localName === "ol" && byID("ai-plan-list").getAttribute("aria-labelledby") === "ai-plan-title" && byID("ai-plan-count").textContent === "1 of 3 done","the plan is not a named list with a count");
     check(rows.map(node => node.querySelector(".ai-plan-state").textContent).join() === "Done,In progress,Not started" && rows[0].querySelector(".tag").textContent === "High priority"
       && rows.every(node => own(node.querySelector(".ai-plan-text")) && node.querySelector(".state-mark").getAttribute("aria-hidden") === "true"),"a plan row does not say its state in words: " + rows.map(node => node.textContent).join(" | "));
-    check(document.documentElement.scrollWidth <= 360 && rows.every(node => node.getBoundingClientRect().right <= 360 && node.scrollWidth <= node.clientWidth + 1),"the plan is wider than a 360 pixel window: " + document.documentElement.scrollWidth);
+    check(document.documentElement.scrollWidth <= 1280 && rows.every(node => node.getBoundingClientRect().right <= 1280 && node.scrollWidth <= node.clientWidth + 1),"the plan is wider than a 1280 pixel window: " + document.documentElement.scrollWidth);
     await emulate(1440);
     await until(() => innerWidth === 1440,"the window did not go back to 1440 pixels");
 
@@ -198,24 +198,23 @@
     check(more.hidden && !allow(longCard).hasAttribute("aria-disabled"),"scrolling back took Allow once away");
     await post("emit",delta(32,"ai.session.output",[entry(state([session()]))]));
     await until(() => byID("ai-ask-list").children.length === 0,"the requests did not go away");
-    // A change that fits its box at 1440 pixels and scrolls at 360: "it fits" is not remembered. After the resize Allow
-    // once waits again, until the reader scrolled to the end.
+    // A change that fits its box and then stops fitting, because its card got narrower: "it fits" is not remembered.
+    // Allow once waits again, until the reader scrolled to the end. The card is narrowed here, not the window, since
+    // the console is desktop only.
     const narrowing = {...long,id:"ask_" + "3".repeat(16),title:"Add twelve lines",diff:{path:"notes.md",old_text:"",new_text:Array.from({length:12},(_, n) => "line " + n + " " + "word ".repeat(12)).join("\n")},fingerprint:"c".repeat(64)};
     await post("emit",delta(34,"ai.session.ask",[entry(state([session({state:"waiting",asks:[narrowing]})]))]));
     await until(() => byID("ai-ask-list").children.length === 1,"the third request did not show");
     const fitCard = byID("ai-ask-list").children[0], fitBox = fitCard.querySelector(".ai-ask-diff");
     await until(() => !allow(fitCard).hasAttribute("aria-disabled"),"a change that fits does not let Allow once work");
     check(fitBox.scrollHeight <= fitBox.clientHeight + 3 && fitCard.querySelector(".ai-ask-more").hidden,"the change does not fit at 1440 pixels: " + fitBox.scrollHeight + " in " + fitBox.clientHeight);
-    await emulate(360);
-    await until(() => innerWidth === 360,"the window is not 360 pixels wide");
-    await until(() => fitBox.scrollHeight > fitBox.clientHeight + 3,"the change does not scroll at 360 pixels");
-    await until(() => allow(fitCard).getAttribute("aria-disabled") === "true" && !fitCard.querySelector(".ai-ask-more").hidden,"after the window got narrow, Allow once works with part of the change never shown");
+    fitCard.style.width = "16rem";
+    await until(() => fitBox.scrollHeight > fitBox.clientHeight + 3,"the change does not scroll in a narrow card");
+    await until(() => allow(fitCard).getAttribute("aria-disabled") === "true" && !fitCard.querySelector(".ai-ask-more").hidden,"after the card got narrow, Allow once works with part of the change never shown");
     allow(fitCard).click();
     check((await sent()).filter(request => request.route === "respond").length === 0,"Allow once was sent with part of the change never shown");
     fitBox.scrollTop = fitBox.scrollHeight;
-    await until(() => !allow(fitCard).hasAttribute("aria-disabled") && fitCard.querySelector(".ai-ask-more").hidden,"Allow once does not work after the change was scrolled to its end at 360 pixels");
-    await emulate(1440);
-    await until(() => innerWidth === 1440,"the window did not go back to 1440 pixels");
+    await until(() => !allow(fitCard).hasAttribute("aria-disabled") && fitCard.querySelector(".ai-ask-more").hidden,"Allow once does not work after the change was scrolled to its end in a narrow card");
+    fitCard.style.width = "";
     await post("emit",delta(35,"ai.session.output",[entry(state([session()]))]));
     await until(() => byID("ai-ask-list").children.length === 0,"the third request did not go away");
 

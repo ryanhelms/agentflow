@@ -180,7 +180,3 @@
 /* ── organisms: notices ── */
 .agentflow-ui .af-toasts { bottom: calc(var(--statusbar-h) + var(--s-3) + env(safe-area-inset-bottom, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); max-width: calc(100vw - 32px); }
 .agentflow-ui .af-toast .toast-timer { animation-duration: var(--af-toast-ms, 4200ms); }
-@media (max-width: 720px) {
-  .agentflow-ui .af-toasts { bottom: calc(var(--rail-h, calc(50px + env(safe-area-inset-bottom, 0px))) + 14px); }
-  .agentflow-ui .af-toast .toast { min-width: 0; }
-}

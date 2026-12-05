@@ -31,10 +31,10 @@ function RealBranch() {
 
 const LOOKS: Record<Appearance, string> = { system: 'System', light: 'Light', dark: 'Dark' };
 
-function RealActions({ real, con, ro }: { real: RealConfig; con: ConsoleApi; ro: boolean }) {
+function RealActions({ real, con }: { real: RealConfig; con: ConsoleApi }) {
   const state = useStore(real.store), count = Object.keys(state.drafts).length;
-  return <><IconButton id="undo" icon="undo" label="Undo" tip="Undo the last draft edit" hotkey={MOD + 'Z'} disabled={ro || state.busy || !state.undo.length} onClick={() => void real.undo()} />
-    <IconButton id="redo" icon="redo" label="Redo" tip="Redo the last draft edit" hotkey={'⇧' + MOD + 'Z'} disabled={ro || state.busy || !state.redo.length} onClick={() => void real.redo()} />
+  return <><IconButton id="undo" icon="undo" label="Undo" tip="Undo the last draft edit" hotkey={MOD + 'Z'} disabled={state.busy || !state.undo.length} onClick={() => void real.undo()} />
+    <IconButton id="redo" icon="redo" label="Redo" tip="Redo the last draft edit" hotkey={'⇧' + MOD + 'Z'} disabled={state.busy || !state.redo.length} onClick={() => void real.redo()} />
     <Button id="save" variant="primary" size="sm" disabled={!count || state.busy} data-tip="Review repository file changes" data-key={MOD + 'S'} onClick={() => con.open({ dialog: 'save' })}>Save<Count n={count} className="savec" /></Button></>;
 }
 
@@ -43,7 +43,6 @@ export function TopBar() {
   const cfg = usePart<ConfigApi>('config'), con = usePart<ConsoleApi>('console'), stream = usePart<StreamApi>('stream');
   const host = useStore(usePart<DaemonApi>('daemon').store);
   const st = useStore(cfg.store);
-  const ro = useStore(con.store, (s) => s.ro);
   const on = useStore(stream.store, (s) => s.on), last = useStore(stream.store, (s) => s.last?.id);
   const ui = usePart<UiApi>('ui');
   const look = useStore(ui.store, (x) => x.appearance);
@@ -70,8 +69,8 @@ export function TopBar() {
         </button>
         <StreamState />
         <MenuButton small right items={looks} glyph="theme" tip="Appearance" label={'Appearance: ' + LOOKS[look]} className="look" id="appearance">{LOOKS[look]}</MenuButton>
-        {cfg.real() ? <RealActions real={cfg.real()!} con={con} ro={ro} /> : <><IconButton id="undo" icon="undo" label="Undo" tip={u ? 'Undo: ' + u.label : 'Nothing to undo'} hotkey={MOD + 'Z'} disabled={!u || ro} onClick={() => cfg.undo()} />
-        <IconButton id="redo" icon="redo" label="Redo" tip={r ? 'Redo: ' + r.label : 'Nothing to redo'} hotkey={'⇧' + MOD + 'Z'} disabled={!r || ro} onClick={() => cfg.redo()} />
+        {cfg.real() ? <RealActions real={cfg.real()!} con={con} /> : <><IconButton id="undo" icon="undo" label="Undo" tip={u ? 'Undo: ' + u.label : 'Nothing to undo'} hotkey={MOD + 'Z'} disabled={!u} onClick={() => cfg.undo()} />
+        <IconButton id="redo" icon="redo" label="Redo" tip={r ? 'Redo: ' + r.label : 'Nothing to redo'} hotkey={'⇧' + MOD + 'Z'} disabled={!r} onClick={() => cfg.redo()} />
         <Button id="save" variant="primary" size="sm" disabled={!ch} data-tip={host.real ? 'Saving is not connected here yet. Use the current console' : !ch ? 'Nothing to save' : nb ? `${nb} check${nb > 1 ? 's' : ''} would refuse this save` : 'Review and save'} data-key={MOD + 'S'}
           onClick={() => con.open({ dialog: 'save' })}>
           Save<Count n={ch} className="savec" />

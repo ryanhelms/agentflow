@@ -59,7 +59,7 @@ const T = {
   }],
   trunk: ['Switch the strategy to trunk: the lanes redraw', async (p) => {
     await p.click('.pane, .react-flow__pane', { position: { x: 30, y: 30 } }).catch(() => {});
-    // nothing selected: the inspector shows the flow; on a tablet it is a sheet that has to be opened
+    // nothing selected: the inspector shows the flow
     await S(p, () => { const c = window.__sdk.use('console'); c.select({}); c.openDock({ side: 'right', tab: 'inspector' }); });
     await wait(400);
     await p.selectOption('#rbody select[aria-label="Branching strategy"]', 'trunk'); await wait(1400);
@@ -250,32 +250,10 @@ const T = {
       current: document.querySelector('#ai-draft-list .ai-row')?.getAttribute('aria-current'), focus: document.activeElement?.id }));
     return (r.rows === 3 && r.own === 'keep it short' && r.closed && r.current === 'true') || JSON.stringify(r);
   }],
-  tabOpen: ['Tablet: full editing, panels float over the graph', async (p) => { await wait(300); await p.click('.node[data-id="pr"]'); await wait(900); }, async (p) => {
-    const t = await p.textContent('#rbody .ih h2').catch(() => ''), r = await p.locator('#dockr').boundingBox(), c = await con(p);
-    return (await fits(p) && t === 'Pull request' && r.width > 200 && !c.ro && c.mode === 'tablet') || `inspector "${t}", mode ${c.mode}, ro ${c.ro}, fits ${await fits(p)}`;
-  }],
-  tabEdit: ['Tablet: edit a setting, then undo', async (p) => { await p.locator('#rbody button[role="switch"]').first().click(); await wait(800); }, async (p) => {
-    const n = await changes(p); return n === 1 || `changes ${n}`;
-  }, async (p) => { await p.click('#undo'); await wait(600); }],
-  phLoad: ['Phone: view and review only, nothing scrolls sideways', async () => { await wait(400); }, async (p) => {
-    const c = await con(p), n = await vis(p, '.node').count();
-    return (c.ro && n === 8 && await fits(p)) || `ro ${c.ro}, steps ${n}, fits ${await fits(p)}`;
-  }],
-  phSheet: ['Phone: tap a step, its settings open read-only in a sheet', async (p) => { await p.click('.node[data-id="merge"]'); await wait(1100); }, async (p) => {
-    const t = await p.textContent('#rbody .ih h2').catch(() => '');
-    const en = await p.$$eval('#rbody input, #rbody select, #rbody button[role="switch"]', (x) => x.filter((e) => !e.disabled && !e.readOnly).length);
-    return (t === 'Merge' && en === 0) || `sheet "${t}", enabled controls ${en}`;
-  }],
-  phNav: ['Phone: the bottom navigation switches to the pipeline', async (p) => { await p.click('#rail button[data-view="pipeline"]'); await wait(1000); }, async (p) => {
-    const c = await con(p), j = await p.locator('#v-pipeline .job').count();
-    return (c.view === 'pipeline' && j >= 5 && !c.right.open && await fits(p)) || `view ${c.view}, jobs ${j}, sheet open ${c.right.open}`;
-  }],
 };
 
 const SUITES = [
   { name: 'desk', w: 1440, h: 900, list: ['load', 'select', 'edit', 'undo', 'trunk', 'gitflow', 'drag', 'jira', 'site', 'dry', 'search', 'propose', 'apply', 'save', 'history', 'cidry', 'job', 'conflicts', 'files', 'plugin', 'install', 'focus', 'theme', 'sdkParts', 'creator', 'reach', 'screen', 'packages', 'components', 'draft'] },
-  { name: 'tablet', w: 900, h: 1180, list: ['load', 'tabOpen', 'tabEdit', 'trunk', 'gitflow', 'cidry', 'job', 'theme'] },
-  { name: 'phone', w: 390, h: 844, touch: true, list: ['phLoad', 'phSheet', 'phNav'] },
 ];
 
 (async () => {
@@ -288,7 +266,7 @@ const SUITES = [
   let pass = 0, fail = 0;
   for (const suite of SUITES) {
     if (only && !only.includes(suite.name)) continue;
-    const ctx = await b.newContext({ viewport: { width: suite.w, height: suite.h }, deviceScaleFactor: 1, colorScheme: 'dark', hasTouch: !!suite.touch });
+    const ctx = await b.newContext({ viewport: { width: suite.w, height: suite.h }, deviceScaleFactor: 1, colorScheme: 'dark' });
     const p = await ctx.newPage();
     const errs = [];
     p.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
@@ -296,10 +274,6 @@ const SUITES = [
     p.on('response', (r) => { if (r.status() >= 400) errs.push('HTTP ' + r.status() + ' ' + r.url()); });
     p.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|ERR_|Failed to load resource/.test(m.text())) errs.push('CONSOLE ' + m.text().slice(0, 300)); });
     await p.goto(PAGE); await wait(1600);
-    if (suite.name === 'tablet' || suite.name === 'phone') {
-      // the inspector is a floating sheet here: tests open it by selecting
-      await p.evaluate(() => window.__sdk.use('console').select({}));
-    }
     let n = 0;
     for (const id of suite.list) {
       const [name, run, check, after] = T[id];

@@ -47,7 +47,7 @@ function RealTextControl({ value, label, disabled, placeholder, invalid, apply }
 export function ConfigField({ f, o }: { f: FieldDef; o?: FieldAccess }) {
   const cfg = usePart<ConfigApi>('config'), con = usePart<ConsoleApi>('console'), ui = usePart<UiApi>('ui');
   const st = useStore(cfg.store);
-  const ro = useStore(con.store, (s) => s.ro) || !!o?.disabled || (!!cfg.real() && !o?.file && !schemaAt(st.schemas || {}, f.p));
+  const ro = !!o?.disabled || (!!cfg.real() && !o?.file && !schemaAt(st.schemas || {}, f.p));
   const flash = useStore(con.store, (s) => s.flash);
   const m = cfg.model();
 
@@ -125,9 +125,8 @@ export function ConfigField({ f, o }: { f: FieldDef; o?: FieldAccess }) {
 
 /** Offers every optional property not shown yet. Anything a node can use can be added, and shows at once. */
 export function AddProperty({ items, onPick, label }: { items: Array<{ label: string; path: string; desc?: string; key: string }>; onPick: (key: string) => void; label: string }) {
-  const ro = useStore(usePart<ConsoleApi>('console').store, (s) => s.ro);
   const [q, setQ] = useState('');
-  if (!items.length || ro) return null;
+  if (!items.length) return null;
   return (
     <div className="addprop">
       <SuggestInput value={q} onChange={setQ} clearOnPick label={label} placeholder={label}
