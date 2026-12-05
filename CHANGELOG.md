@@ -5,6 +5,29 @@ Conventional Commit messages by `scripts/changelog.sh`; do not edit it by hand.
 Features, fixes, performance changes, reverts and breaking changes are listed;
 docs, tests, CI and chores are not.
 
+## [0.70.0](https://github.com/ryanhelms/agentflow/compare/v0.69.0...v0.70.0) - 2026-12-05
+
+### Features
+
+- allow approved agent promotion requests (#240) ([7c9455e](https://github.com/ryanhelms/agentflow/commit/7c9455e7ce2b771bafef149fb2f64f28e93c887e))
+- let agent sessions add, remove and approve plugins (#314) ([3c18c83](https://github.com/ryanhelms/agentflow/commit/3c18c837d4248317c8f58240d2eff65e0f2a3e21))
+
+### Fixes
+
+- avoid claiming unattended task approval prompts (#310) ([a0dada1](https://github.com/ryanhelms/agentflow/commit/a0dada1828d48d3750cd035e69a6f0719ef73f46))
+- preserve empty settings in release locks (#312) ([7b7509d](https://github.com/ryanhelms/agentflow/commit/7b7509dd8b916bd9c3f91f12b6e9659fe54e8e5c))
+
+## [0.69.0](https://github.com/ryanhelms/agentflow/compare/v0.68.0...v0.69.0) - 2026-12-02
+
+### Features
+
+- add --json to agentflow start (#307) ([a768602](https://github.com/ryanhelms/agentflow/commit/a768602543ec7b9bdb0c3ad3ee71aeb651d1898d))
+- support opt-in automatic GitHub issue creation (#259) ([314cc5b](https://github.com/ryanhelms/agentflow/commit/314cc5be0db3c3a80ac2ff21fc6d054caa259f70))
+
+### Fixes
+
+- mark the rows a long permission request wraps onto (#308) ([e372391](https://github.com/ryanhelms/agentflow/commit/e37239162ac6becb8663736878b491b06bf72557))
+
 ## [0.68.0](https://github.com/ryanhelms/agentflow/compare/v0.67.0...v0.68.0) - 2026-11-30
 
 ### Features
