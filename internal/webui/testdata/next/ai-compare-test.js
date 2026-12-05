@@ -199,7 +199,7 @@
       && third.textContent.includes("and 50 more files that this page does not list.") && fourth.textContent.includes("Agentflow found no file that differs from the base commit.") && fourth.textContent.includes("Nothing to show: Agentflow found no changed file.") && second.textContent.includes("Not listed: Agentflow ran no git command") && cells()[1][3] === "Not listed"
       && cells()[2][4] === "+5,999 −0, in the part shown" && cells()[1][4] === "No diff" && /[\d.]+ KiB of [\d.]+ KiB shown/.test(third.textContent) && !/ of [\d.]+ (?:KiB|bytes) shown/.test(left.textContent),"what is cut or left out is not said: " + JSON.stringify(cells()));
     const link = body.querySelector(".ai-compare-tests a");
-    check(tests().includes("no test command is set") && tests().includes("never from the repository") && tests().includes("ai.compare.test_command") && link.getAttribute("href") === "../#settings?group=ai" && commands(body.querySelector(".ai-compare-tests"))[0] === "agentflow ai compare test " + aic(1),"a missing test command is not explained: " + tests());
+    check(tests().includes("no test command is set") && tests().includes("never from the repository") && tests().includes("ai.compare.test_command") && link.getAttribute("href") === "#settings?group=ai" && commands(body.querySelector(".ai-compare-tests"))[0] === "agentflow ai compare test " + aic(1),"a missing test command is not explained: " + tests());
 
     // Testing, then done: each result sits beside its diff.
     await post("emit",delta(7,"ai.compare.changed",[entry(state([record(1,"testing",[{...finished()[0],test_code:"passed",test_output:"ok a\n"},finished()[1]],{ended_at:at(0),tests:"testing"})]))]));

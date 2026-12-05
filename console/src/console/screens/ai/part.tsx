@@ -61,8 +61,6 @@ const jumpTo = (title: string, section: string) => () => {
   document.getElementById(section)?.scrollIntoView({ block: 'start' });
 };
 
-/** What the views ask of the page. */
-export interface PageLinks { settingsRoute(group: string): string }
 /** What the views ask of each other. */
 export interface ViewLinks extends CompareLinks, DraftLinks, ReportLinks {}
 
@@ -152,8 +150,6 @@ function setup(ctx: PartContext) {
   const delegations = new DelegateController({ focus, holds, reveal, announce, visible, send });
   const usage = new UsageController();
   const sessions = new SessionsController({ focus, holds, reveal, announce, visible, respond: async (answer) => { await commands.respond(answer); }, cancel: send });
-  // The page says where the settings are when it opens.
-  const target: { current: PageLinks | null } = { current: null };
   const field = (id: string): string => {
     const input = document.getElementById(id);
     return input instanceof HTMLTextAreaElement || input instanceof HTMLInputElement ? input.value : '';
@@ -173,7 +169,7 @@ function setup(ctx: PartContext) {
     showSession: (id) => sessions.open(id),
     showDraft: (key) => { drafts.select(key, true); reveal('ai-draft-item'); },
     windows: () => drafts.windows,
-    settingsRoute: (group) => target.current?.settingsRoute(group) ?? '#settings?group=' + encodeURIComponent(group),
+    settingsRoute: (group) => '#settings?group=' + encodeURIComponent(group),
   };
   port.contribute(aiViewSeam, 'drafts', { id: 'drafts', order: 100, View: DraftPanel });
   port.contribute(aiViewSeam, 'sessions', { id: 'sessions', order: 200, View: SessionsPanel });
@@ -204,8 +200,6 @@ function setup(ctx: PartContext) {
     askBody: (kind: string): ComponentType<AskBodyProps> => port.contributions(aiAskSeam).map((c) => c.item).filter((each) => each.kind === kind).pop()?.Body ?? ResolvedBody,
     /** The views of the page, in order. */
     views: (): AiView[] => port.contributions(aiViewSeam).map((c) => c.item).sort((a, b) => a.order - b.order),
-    /** The page says where the settings are. */
-    connect(next: PageLinks | null): void { target.current = next; },
     /** Show the ai state of the stream. React starts this, so the views draw with its next pass. */
     show(raw: unknown, flash = false): void {
       sessions.quiet(() => { sessions.show(raw, flash); });

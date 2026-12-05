@@ -42,7 +42,7 @@ A row is checked when all of these are filled in:
 3. **Screenshot**: a picture or a browser test for anything a reader sees or clicks.
    Rows marked "no picture" need only code and a test.
 
-Status values: `todo`, `built` (code exists, evidence missing), `done` (all evidence).
+Status values: `todo`, `built` (code exists, evidence missing), `done` (all evidence). `not applicable` marks a row whose behaviour belongs to the original console only; the row says why, and it counts as `done`.
 
 ## Rules that apply to every screen
 
@@ -54,7 +54,7 @@ Status values: `todo`, `built` (code exists, evidence missing), `done` (all evid
 | G4 | Connecting, live, reconnecting, resyncing and offline | `live-stream.md`, `app.js` `renderStream` | `events/stream.ts` `setStatus`; `host.ts` `onStatus`; `organisms/StreamState.tsx` `StreamState` | `TestNextOverviewBrowser` (overview-test.js: live, resync, reconnect, offline and recovery) | see test `TestNextOverviewBrowser` | built |
 | G5 | Live change marked and announced | `app.js` `showFact`, `announce` | `molecules/LiveFact.tsx` `LiveFact`; `live/announce.ts` `announce` | `TestNextOverviewBrowser` (branch highlight and polite announcement) | see test `TestNextOverviewBrowser` | built |
 | G6 | Untrusted text displayed as text **Gap:** coverage is representative, not every source. | `app.js` `element`; `timeline.js` `element` | `OverviewPage.tsx` `Attention`; `organisms/Timeline.tsx` (React text nodes) | `TestNextReplyBrowser` (hostile worker text); `TestNextTimelineBrowser` (hostile subject) | no picture | built |
-| G7 | Hidden characters in untrusted text show as marks | `ai-panel.js` | | | | todo |
+| G7 | Hidden characters in untrusted text show as marks: one rule for every screen | `ai-panel.js` | `text/untrusted.ts` `visible`; `atoms/Marked.tsx` `Untrusted` (text as it arrived) and `Marked` (text a reader cleaned); `molecules/LiveRows.tsx` `Fact` `untrusted`; used in `Timeline.tsx`, `ActivityPanel.tsx`, `OverviewPage.tsx`, `HarnessesScreen.tsx`, `InstalledPlugins.tsx` and the AI views | `TestNextPanelsBrowser` (panels-test.js: a title with a written-out and a raw hidden character); `TestNextAIFullPanel`, `TestNextAIDelegate` (marks in cards) | [picture](evidence/overview-hidden-characters.webp) | done |
 | G8 | Works under the daemon's content security policy (same-origin files only), the stream's worker file included | `server.go` | `console/vite.config.ts` | `TestNextConsoleBrowser` | no picture | built |
 | G9 | System, light and dark appearance remembered and applied before paint | `appearance.js` | `console/public/assets/appearance.js`; `sdk/ui/part.ts` `storedAppearance`, `choose`; `TopBar.tsx` `TopBar` | `TestNextConsoleBrowser` (next-test.js: menu, storage, before paint) | see test `TestNextConsoleBrowser` | built |
 | G10 | Page address selects screen; back and forward | `app.js` navigation | `pages/ConsolePage.tsx` `fromHash`; `part.ts` `go` | `TestNextConsoleBrowser` (next-test.js: rail, back and forward) | see test `TestNextConsoleBrowser` | built |
@@ -82,7 +82,7 @@ back when the row it belongs to is built on real data.
 | C4 | Session renewal and expiry returns to opening screen | `app.js` `renewSession`, `expireSession` | `host.ts` `renew`, `expire`; `ConnectionScreen.tsx` `ConnectionScreen` | `TestNextConsoleBrowser` (next-test.js: renewal, expiry, focus) | see test `TestNextConsoleBrowser` | built |
 | C5 | Reconnect help: prompt, command and copy feedback | `app.js` `copyText`; `#copy-prompt`, `#copy-command` | `ConnectionScreen.tsx` `ConnectionScreen`, `copyText` | `TestNextConsoleBrowser` (next-test.js: both copies and feedback) | see test `TestNextConsoleBrowser` | built |
 | C6 | Retry button after a load failure | `app.js` `loadState`; `#connection-retry` | `ConnectionScreen.tsx` `ConnectionScreen`; `host.ts` `retry` | `TestNextConsoleBrowser` (next-test.js: failed load and retry) | see test `TestNextConsoleBrowser` | built |
-| C7 | Staged edits listed on opening screen **Gap:** not built. | `app.js` `restoreDrafts`; `#reconnect-drafts` |  |  |  | todo |
+| C7 | Staged edits listed on the opening screen, each with a download of its text; the terminal command says it resumes them | `app.js` `restoreDrafts`; `#reconnect-drafts` | `organisms/ConnectionScreen.tsx` `StagedEdits`, `Instructions`, `downloadText` | `TestNextFlowFieldsBrowser` (flow-fields-test.js: the session ends with a staged edit) | [picture](evidence/connection-staged-edits.webp) | done |
 | C8 | Workspace picker: list worktrees and open one | `workspace-picker.html`, `workspace-picker.js` | | | | todo |
 | C9 | Commander capability kept per tab and sent on activity and reply | `app.js` `setCommanderContext`, `request` | `host.ts` `setCommander`, `request` | `TestNextReplyBrowser` (reply-test.js: tab storage, headers, no stray requests) | no picture | built |
 
@@ -92,7 +92,7 @@ back when the row it belongs to is built on real data.
 | --- | --- | --- | --- | --- | --- | --- |
 | S1 | Rail with carried-over screens **Gap:** attention counts are not built; unmigrated screens link to classic. | `index.html` nav | `part.ts` `REAL_VIEWS`; `Rail.tsx` `Rail`; `ClassicPage.tsx` `ClassicPage` | `TestNextConsoleBrowser` (next-test.js: rail and classic links) | see test `TestNextConsoleBrowser` | built |
 | S2 | Repository and branch in header | `app.js` `renderRepository` | `TopBar.tsx` `TopBar`, `RealBranch` | `TestNextConsoleBrowser` (repository); `TestNextOverviewBrowser` (live branch) | see test `TestNextOverviewBrowser` | built |
-| S3 | "Next" link to the item that needs attention | `#nav-next` | | | | todo |
+| S3 | The "New console" link of the original shell. `#nav-next` is the original console's link to the React console (`next/`), not a link to an item that needs attention, as this row said before. The React console is the page that link opens, so it has nothing to build; the link goes away with the original console. | `index.html` `#nav-next` | not applicable | none needed | no picture | not applicable |
 | S4 | Appearance menu with System, Light and Dark | `index.html` `#appearance`; `appearance.js` | `TopBar.tsx` `TopBar`; `sdk/ui/part.ts` `choose` | `TestNextConsoleBrowser` (next-test.js: choices and storage) | see test `TestNextConsoleBrowser` | built |
 | S5 | Resync reloads checkout and stream | `app.js` `loadState`; `#refresh` | `StreamState.tsx` `StreamState`; `host.ts` `resync` | `TestNextOverviewBrowser` (overview-test.js: fresh cursor and live recovery) | see test `TestNextOverviewBrowser` | built |
 | S6 | Tab control: the tab attaches, acknowledges and follows a navigation sent to it The block on a Settings save in progress and on drafts the browser could not store is a navigation guard that the Settings screen registers while it is open. | `tab-navigation.js`; `app.js` `navigateTab` | `navigation/tabs.ts` `consoleTabs`; `navigation/guard.ts` `navigationBlock`, `settingsGuard`; `host.ts` `navigate` | `TestNextTabsFlowBrowser` (tabs-test.js, after tab-flow-test.js), `TestNextTabsBrowser` | no picture | built |
@@ -185,7 +185,7 @@ Approvals, activity and timeline are typed React panels (`organisms/ApprovalsPan
 | A16 | History: filters, list, selected entry, "more", resume commands **Gap:** The separate classic Timeline assertions are omitted. | `ai-history.js` | `organisms/ai/HistoryView.tsx`; `screens/ai/history.ts` `HistoryController`; `screens/ai/history-model.ts` | `TestNextAIHistory` | [picture](evidence/ai-history.webp) | done |
 | A17 | Usage **Gap:** The separate classic Timeline assertions are omitted. | `ai-history.js` | `organisms/ai/UsageView.tsx`; `screens/ai/history.ts` `UsageController`, `totals` | `TestNextAIHistory` | [picture](evidence/ai-usage.webp) | done |
 | A18 | Jump buttons between the views | `#ai-*-jump` | `screens/ai/part.tsx`: each view's `Jump` in the `console.ai.view` seam; `AiPage.tsx` draws them | `TestNextAIHistory`, `TestNextAIReport`, `TestNextAIDelegate`, `TestNextAICompare`; `TestNextExtensionPointsBrowser` (a registered view and its jump) | [picture](evidence/ai-jumps.webp) | done |
-| A19 | A link to a Settings group opens that group **Gap:** the links of the draft and compare views lead to `../#settings?group=ai`, the original console's Settings, from when Settings was not built in React. They should open the React Settings page at that group. | `ai-draft.js`, `ai-compare.js` `settingsRoute` | `organisms/AiPage.tsx` `connect`; `screens/ai/part.tsx` `links.settingsRoute` | `TestNextAIFullDraft`, `TestNextAICompare` (check the address as it is today) | no picture | todo |
+| A19 | A link to a Settings group opens that group in the React Settings page | `ai-draft.js`, `ai-compare.js` `settingsRoute` | `screens/ai/part.tsx` `links.settingsRoute` | `TestNextAIFullDraft`, `TestNextAICompare` (the address `#settings?group=ai`) | no picture | built |
 
 ## Configuration
 
@@ -202,7 +202,7 @@ what the original did for a reader: change a real file, preview it and publish i
 | F5 | Commit title, task reference and delivery choice | `#commit-title`, `#task-ref`, `#delivery` | `organisms/RealSaveDialog.tsx` `RealSaveDialog` | `TestNextFlowBrowser`, `TestNextFlowFailureBrowser` | no picture yet | built |
 | F6 | Preview: readiness, patch, source diff, download the patch | `POST api/preview`, `#download-patch` | `organisms/RealSaveDialog.tsx` `preview` | `TestNextFlowBrowser`, `TestNextFlowFailureBrowser` | no picture yet | built |
 | F7 | Publish, or go back to edit **Gap:** No engine journal exists for undoing a file publication; `api/settings/undo` targets a different journal. | `POST api/publish` | `organisms/RealSaveDialog.tsx` `publish` | `TestNextFlowBrowser`, `TestNextFlowFailureBrowser` | no picture yet | built |
-| F8 | Autonomy: show the rule that applies and inspect it **Gap:** Inspection opens the original autonomy settings screen. | `autonomy.go` | `organisms/RealSaveDialog.tsx` `approvalExplanation` | `TestNextFlowBrowser` | no picture yet | built |
+| F8 | Autonomy: show the rule that applies and inspect it. Inspection opens the React Settings page at Autonomy. | `autonomy.go` | `organisms/RealSaveDialog.tsx` `approvalExplanation` | `TestNextFlowBrowser` (the link `#autonomy`) | no picture yet | built |
 
 ## Handoff
 

@@ -136,7 +136,7 @@
     await until(() => byID("ai-draft-features").children.length === 5,"the features did not show");
     check(byID("ai-draft-none").hidden && open("commit") && open("pr") && open("reply") && !open("ticket") && !open("ac"),"a feature that is off or not ready can be asked for");
     check(card("commit").textContent.includes("Ready") && card("commit").textContent.includes("Its harness is Claude Agent.") && open("commit").getAttribute("aria-label") === "Draft: Commit message" && open("commit").getAttribute("aria-expanded") === "false","the ready feature is wrong: " + card("commit").textContent);
-    check(card("ticket").textContent.includes("Off") && card("ticket").textContent.includes("nothing can be sent for it") && card("ticket").textContent.includes("ai.features.ticket.harness") && card("ticket").querySelector("a").getAttribute("href") === "../#settings?group=ai"
+    check(card("ticket").textContent.includes("Off") && card("ticket").textContent.includes("nothing can be sent for it") && card("ticket").textContent.includes("ai.features.ticket.harness") && card("ticket").querySelector("a").getAttribute("href") === "#settings?group=ai"
       && card("ac").textContent.includes("Not ready") && card("ac").textContent.includes("The harness codex-acp is not ready.") && card("ac").textContent.includes("Check the harness on the Settings page."),"an unavailable feature does not say why: " + card("ticket").textContent + " | " + card("ac").textContent);
     check(card("pr").textContent.includes("<img src=x") && inert(),"a harness name was read as markup");
     check(byID("ai-draft-compose").hidden && byID("ai-draft-confirm").hidden && !byID("ai-draft-empty").hidden && !said(),"the view asks or announces before the reader does anything");

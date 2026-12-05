@@ -34,7 +34,6 @@ function LiveAiPage() {
   const sessions = ai.sessions;
   const seen = useRef<unknown>(null);
   useEffect(() => {
-    ai.connect({ settingsRoute: (group) => '../#settings?group=' + encodeURIComponent(group) });
     // The local browser fixture installs this script; expose the readers and the views only to that fixture.
     if (document.querySelector('script[src="/fixture/checks.js"]')) {
       const page = { drafts: ai.drafts, history: ai.history, usage: ai.usage, reports: ai.reports, compares: ai.compares, delegations: ai.delegations, get selected() { return sessions.selected; }, get state() { return sessions.state; } };
@@ -45,7 +44,6 @@ function LiveAiPage() {
         AgentflowAIReport: { read: (_kit: unknown, raw: unknown) => readWritten(raw), parts: (result: Written | null) => (wrote(result) ? [result] : []), said, severities },
         AgentflowAICompare: { diffRows, stateView: compareView, runView, reader: () => compareReaders } });
     }
-    return () => { ai.connect(null); };
   }, [ai, sessions]);
   useEffect(() => {
     ai.show(hs.live.ai, !!seen.current && !!hs.live.ai);

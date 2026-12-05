@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Untrusted } from '../atoms/Marked';
 import { useCatalog, usePart, useStore } from '../../sdk/core';
 import { LiveFact } from '../molecules';
 import type { AttentionItem, HostApi } from '../host';
@@ -136,10 +137,10 @@ function Attention() {
           return (
             <li key={(entry.request_id || entry.title) + i}>
               <div className="attention-item">
-                <strong>{entry.title}</strong>
+                <strong><Untrusted text={entry.title} /></strong>
                 {href ? <a href={href} target="_blank" rel="noopener noreferrer">Open</a> : null}
               </div>
-              {entry.detail ? <p className="attention-detail">{entry.detail}</p> : null}
+              {entry.detail ? <p className="attention-detail"><Untrusted text={entry.detail} /></p> : null}
               {entry.run_id && entry.request_id ? <ReplyForm entry={entry} /> : null}
             </li>
           );
@@ -155,14 +156,14 @@ function Roles() {
   const roles = hs.loaded?.config?.providers?.roles || [];
   return (
     <section className="ov-sec roles-panel" aria-labelledby="routing-title">
-      <div className="ov-head"><h2 id="routing-title">Provider roles</h2><a href="../#providers">Manage</a></div>
+      <div className="ov-head"><h2 id="routing-title">Provider roles</h2><a href="#providers">Manage</a></div>
       {roles.length ? (
         <table className="tbl" id="routing-list">
           <thead><tr><th scope="col">Role</th><th scope="col">Provider</th></tr></thead>
           <tbody>
             {roles.map((item) => (
               <tr key={item.role} className="route">
-                <td><a href={'../#providers?role=' + encodeURIComponent(item.role)}>{ROLE_NAMES[item.role] || item.role}</a></td>
+                <td><a href={'#providers?role=' + encodeURIComponent(item.role)}>{ROLE_NAMES[item.role] || item.role}</a></td>
                 <td><code>{item.selected || 'Unconfigured'}</code></td>
               </tr>
             ))}

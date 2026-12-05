@@ -75,7 +75,7 @@ export function RealSaveDialog({ real, close }: { real: RealConfig; close: () =>
       {review ? <section id="review"><h2 id="review-title" tabIndex={-1} ref={reviewTitle}>Review change</h2><p>{review.intent.path} · {review.intent.title}{review.intent.task_ref ? ' · ' + review.intent.task_ref : ''}{review.data.destination ? ' · ' + review.data.destination : ''}</p>
         {[review.data.note, review.data.ci, review.data.warning, approvalExplanation(review.data), review.data.plan?.warning].filter(Boolean).map((v, i) => <p key={i}>{v}</p>)}
         {!reviewCurrent ? <p role="alert">The draft or checkout changed. Preview it again.</p> : null}
-        {review.data.policy ? <p><a href="../#autonomy">Inspect autonomy settings</a></p> : null}
+        {review.data.policy ? <p><a href="#autonomy">Inspect autonomy settings</a></p> : null}
         <h3>Effective setting changes</h3><div id="change-list">{(review.data.changes || review.data.plan?.changes || []).map((change, index) => <p key={index}><strong>{[change.role, change.path].filter(Boolean).join(' / ')}</strong> Current · {JSON.stringify(change.before) ?? 'Unset'} Proposed · {JSON.stringify(change.after) ?? 'Unset'}</p>)}</div>
         {patch ? <details open><summary>Source patch</summary><pre id="patch-text">{patch}</pre><button id="download-patch" type="button" onClick={download}>Download patch</button></details> : null}
         <details><summary>Compare source</summary><h3>Current</h3><pre id="before">{review.data.before ?? file?.content ?? ''}</pre><h3>Proposed</h3><pre id="after">{review.data.after ?? review.intent.content}</pre></details>

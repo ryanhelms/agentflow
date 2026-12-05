@@ -48,7 +48,7 @@
     const loadedHead = field("revision").textContent;
     // Provider roles are a table; each role links to its settings in the classic console.
     const routes = [...byID("routing-list").querySelectorAll("tr.route")];
-    check(byID("routing-list").tagName === "TABLE" && routes.length > 0 && routes.every(row => row.querySelector("a").getAttribute("href").startsWith("../#providers?role=") && row.querySelector("code").textContent),"the provider roles are not listed");
+    check(byID("routing-list").tagName === "TABLE" && routes.length > 0 && routes.every(row => row.querySelector("a").getAttribute("href").startsWith("#providers?role=") && row.querySelector("code").textContent),"the provider roles are not listed");
     check(document.querySelector("#v-overview h1").textContent === "Overview","the Overview has no heading");
     await picture("overview-roles","#routing-list");
 

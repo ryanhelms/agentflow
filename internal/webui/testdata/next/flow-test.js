@@ -22,7 +22,7 @@
     id('preview').click();
     await until(() => id('review') && !id('publish').disabled, 'review not ready');
     check(id('patch-text').textContent.includes('+subject_max: 73'), 'patch missing');
-    check(id('review').textContent.includes('console.publish requires confirm') && id('review').querySelector('a[href="../#autonomy"]'), 'autonomy rule missing');
+    check(id('review').textContent.includes('console.publish requires confirm') && id('review').querySelector('a[href="#autonomy"]'), 'autonomy rule missing');
     id('publish').click();
     await until(() => id('published')?.textContent.includes('Published'), 'publication missing');
   } catch (error) { result = error.stack || error.message; }
