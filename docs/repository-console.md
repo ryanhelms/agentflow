@@ -525,11 +525,12 @@ A tab that is already open in the current console stays there when you run
 | Sign-in | The same session and remembered browser as the current console. |
 | Repository name and branch | Those of the worktree. |
 | Live events | Real. They arrive over the same event stream as in the current console. |
+| AI sessions | Real. The page follows sessions, drafts, reports, delegations, compares, history and usage, and sends the reader's answers and cancellations. |
 | Settings, pipeline, files and plugins | Examples. They are not read from your repository yet. |
 | Save | Off. Change settings in the current console. |
 
-Use the current console for Overview, Settings, Providers, Autonomy, Plugins, Harnesses,
-AI sessions, Configuration and Handoff until each has moved.
+Use the current console for Settings, Providers, Autonomy, Plugins, Harnesses,
+Configuration and Handoff until each has moved. AI sessions can also be opened from the new console's navigation.
 
 The new console loads every file, fonts included, from the local daemon. It sends nothing
 to another host.

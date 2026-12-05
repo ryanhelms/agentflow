@@ -142,24 +142,24 @@ Approvals, activity and timeline rows use line-for-line ports of the original co
 
 | ID | Feature | Original | React code | Test | Screenshot | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| A1 | Session list with states | `ai-panel.js` | | | | todo |
-| A2 | Selected session: prompt, plan, live message stream, commands, changed files, totals | `ai-panel.js` | | | | todo |
-| A3 | Turns, the queue and the ceiling | `ai-panel.md` | | | | todo |
-| A4 | Permission cards: write shows its change, command shows what it starts, link shows where it leads | `ai-panel.js` | | | | todo |
-| A5 | Permission cards: why it asks, whole request, no answer by accident | `ai-panel.md` | | | | todo |
-| A6 | Answer a request | `POST api/ai/respond` | | | | todo |
-| A7 | Cancel a session with confirmation | `#ai-cancel-open`, `POST api/ai/cancel` | | | | todo |
-| A8 | "Latest" button and scroll that follows new output | `#ai-latest` | | | | todo |
-| A9 | Whose text it is: person, console or agent | `ai-panel.md` phase 11 | | | | todo |
-| A10 | Start a session in a terminal: commands with copy | `#ai-start-title` | | | | todo |
-| A11 | Draft with AI: features, compose, list of what would be sent, send, discard | `ai-draft.js` | | | | todo |
-| A12 | Drafts list, a draft that starts a session, candidates, cancel | `ai-draft.js` | | | | todo |
-| A13 | Delegated sessions: list, selected one, waiting requests, commands, cancel | `ai-delegate.js` | | | | todo |
-| A14 | Compares: list, runs side by side, diffs, test results, cancel | `ai-compare.js` | | | | todo |
-| A15 | Reports: standup, end of day, CI triage; request and show | `ai-report.js` | | | | todo |
-| A16 | History: filters, list, selected entry, "more", resume commands | `ai-history.js` | | | | todo |
-| A17 | Usage | `ai-history.js` | | | | todo |
-| A18 | Jump buttons between the views | `#ai-*-jump` | | | | todo |
+| A1 | Session list with states **Gap:** React rail has no visible waiting-request badge. | `ai-panel.js` | `ai-panel.ts`: `createAI` | `TestNextAIFullPanel` | no picture yet | built |
+| A2 | Selected session: prompt, plan, live message stream, commands, changed files, totals | `ai-panel.js` | `ai-panel.ts`: `createAI` | `TestNextAIFullPanel` | no picture yet | built |
+| A3 | Turns, the queue and the ceiling | `ai-panel.md` | `ai-panel.ts`: `createAI` | `TestNextAITurns` | no picture yet | built |
+| A4 | Permission cards: write shows its change, command shows what it starts, link shows where it leads | `ai-panel.js` | `ai-panel.ts`: `createAI` | `TestNextAIFullPanel`, `TestNextAIPhase11` | no picture yet | built |
+| A5 | Permission cards: why it asks, whole request, no answer by accident | `ai-panel.md` | `ai-panel.ts`: `createAI` | `TestNextAIFullPanel`, `TestNextAIPhase11` | no picture yet | built |
+| A6 | Answer a request | `POST api/ai/respond` | `ai-panel.ts`: `createAI` | `TestNextAIFullPanel` | no picture yet | built |
+| A7 | Cancel a session with confirmation | `#ai-cancel-open`, `POST api/ai/cancel` | `ai-panel.ts`: `createAI` | `TestNextAIFullPanel`, `TestNextAIPhase11` | no picture yet | built |
+| A8 | "Latest" button and scroll that follows new output | `#ai-latest` | `ai-panel.ts`: `createAI` | `TestNextAIFullPanel` | no picture yet | built |
+| A9 | Whose text it is: person, console or agent | `ai-panel.md` phase 11 | `ai-panel.ts`: `createAI` | `TestNextAIPhase11` | no picture yet | built |
+| A10 | Start a session in a terminal: commands with copy | `#ai-start-title` | `ai-panel.ts`: `createAI` | `TestNextAIFullPanel` | no picture yet | built |
+| A11 | Draft with AI: features, compose, list of what would be sent, send, discard **Gap:** Demo requests return a simulated-daemon error. | `ai-draft.js` | `ai-draft.ts`: `createDraft` | `TestNextAIFullDraft`, `TestNextAIRouteConfirm` | no picture yet | built |
+| A12 | Drafts list, a draft that starts a session, candidates, cancel **Gap:** Demo requests return a simulated-daemon error. | `ai-draft.js` | `ai-draft.ts`: `createDraft` | `TestNextAIFullDraft`, `TestNextAIRouteConfirm` | no picture yet | built |
+| A13 | Delegated sessions: list, selected one, waiting requests, commands, cancel | `ai-delegate.js` | `ai-delegate.ts`: `createDelegate` | `TestNextAIDelegate` | no picture yet | built |
+| A14 | Compares: list, runs side by side, diffs, test results, cancel | `ai-compare.js` | `ai-compare.ts`: `createCompare` | `TestNextAICompare` | no picture yet | built |
+| A15 | Reports: standup, end of day, CI triage; request and show | `ai-report.js` | `ai-report.ts`: `createReport` | `TestNextAIReport` | no picture yet | built |
+| A16 | History: filters, list, selected entry, "more", resume commands **Gap:** The separate classic Timeline assertions are omitted. | `ai-history.js` | `ai-history.ts`: `createHistory` | `TestNextAIHistory` | no picture yet | built |
+| A17 | Usage **Gap:** The separate classic Timeline assertions are omitted. | `ai-history.js` | `ai-history.ts`: `createUsage` | `TestNextAIHistory` | no picture yet | built |
+| A18 | Jump buttons between the views | `#ai-*-jump` | `AiPage.tsx`: `AiPage` | `TestNextAIHistory`, `TestNextAIReport`, `TestNextAIDelegate`, `TestNextAICompare` | no picture yet | built |
 
 ## Configuration
 

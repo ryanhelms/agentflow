@@ -47,13 +47,14 @@ const DEMO_VIEWS: ViewItem[] = [
   { id: 'components', name: 'Components', icon: 'layers' },
   // the screens of the real build, on example data
   { id: 'overview', name: 'Overview', icon: 'layout', group: true },
+  { id: 'ai', name: 'AI sessions', icon: 'bolt' },
 ];
 const REAL_VIEWS: ViewItem[] = [
   { id: 'overview', name: 'Overview', icon: 'layout' },
   { id: 'settings', name: 'Settings', icon: 'sliders', classic: 'settings' },
   { id: 'plugins', name: 'Plugins', icon: 'plugin', classic: 'plugins' },
   { id: 'harnesses', name: 'Harnesses', icon: 'term', classic: 'harnesses' },
-  { id: 'ai', name: 'AI sessions', icon: 'bolt', classic: 'ai' },
+  { id: 'ai', name: 'AI sessions', icon: 'bolt' },
   { id: 'flow', name: 'Flow', icon: 'flow', group: true },
   { id: 'pipeline', name: 'Pipeline', icon: 'pipeline' },
   { id: 'files', name: 'Files', icon: 'files' },

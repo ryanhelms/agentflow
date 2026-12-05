@@ -114,8 +114,8 @@ export interface LoadedState {
 }
 
 /** The states the stream delivers, as received. `null` until the stream has one. */
-export interface LiveStates { overview: unknown; activity: unknown; approvals: unknown; timeline: unknown; tabs: unknown }
-const NO_STATES: LiveStates = { overview: null, activity: null, approvals: null, timeline: null, tabs: null };
+export interface LiveStates { overview: unknown; activity: unknown; approvals: unknown; timeline: unknown; tabs: unknown; ai: unknown }
+const NO_STATES: LiveStates = { overview: null, activity: null, approvals: null, timeline: null, tabs: null, ai: null };
 
 export interface HostState extends DaemonState {
   phase: Phase;
@@ -351,6 +351,8 @@ function setup(ctx: PartContext) {
   const repo = (name: string) => (e: StateEntry) => e.projection === name && !e.worktree;
   const FINDERS: Array<[keyof LiveStates, (e: StateEntry) => boolean]> = [
     ['overview', own('overview')], ['activity', repo('activity')], ['approvals', repo('approvals')], ['timeline', repo('timeline')], ['tabs', ownTabs],
+    // The AI projection covers the whole repository.
+    ['ai', repo('ai')],
   ];
   function crumb(o: unknown) {
     const v = o as Overview | null;
@@ -379,7 +381,9 @@ function setup(ctx: PartContext) {
       credential: () => session,
       topics: () => [`*/${worktree}/git.**`, `*/${worktree}/config.**`, '*/*/gh.**', '*/*/commit.created', '*/*/hook.ran', '*/*/git.head.changed', '*/*/git.worktrees.changed', '*/*/approval.**', '*/*/op.**', '*/*/ui.**',
         // A plugin's note on an operation is not an op.* event.
-        '*/*/plugin.annotation.added'],
+        '*/*/plugin.annotation.added',
+        // AI sessions, delegations, compares and drafts update the repository AI projection.
+        '*/*/ai.session.**', '*/*/ai.delegate.**', '*/*/ai.compare.**', '*/*/ai.draft.**'],
       unauthorized: renew,
       onStatus(status) {
         const link = status.state === 'live' ? 'live' : status.state === 'offline' ? 'offline' : status.state === 'reconnecting' ? 'reconnecting' : 'connecting';

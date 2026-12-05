@@ -268,6 +268,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/organisms/AiPage.tsx",
+   "names": [
+    "AiPage"
+   ]
+  },
+  {
    "file": "src/console/organisms/Assistant.tsx",
    "names": [
     "AssistantPanel"

@@ -666,3 +666,510 @@
   .agentflow-ui .timeline-steps { flex-direction: column; align-items: start; }
   .agentflow-ui .timeline-steps > li + li::before { display: none; }
 }
+
+/* AI sessions page: classic panel */
+.agentflow-ui .ai-page { min-height: 0; height: 100%; overflow: auto; padding: var(--s-5); color: var(--sh-ink); }
+.agentflow-ui .ai-page [hidden] { display: none !important; }
+.agentflow-ui .ai-page .panel { padding: var(--s-4); border: var(--keyline) solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-page .page-heading { margin-bottom: var(--s-4); }
+.agentflow-ui .ai-page .button { min-height: var(--ctl-h); padding: var(--s-1) var(--s-3); border: var(--keyline) solid var(--ctl-edge); color: var(--sh-ink); background: var(--ctl-fill); cursor: pointer; }
+.agentflow-ui .ai-page .button:hover:enabled { background: var(--ctl-hover); }
+.agentflow-ui .ai-page code, .agentflow-ui .ai-page .ai-row-path, .agentflow-ui .ai-page .ai-row-branch { unicode-bidi: isolate; }
+/* The AI sessions page (docs/design/ui/ai-panel.md). Tokens only: light and dark share these rules. */
+.agentflow-ui .ico-ai::after { content: ""; position: absolute; inset: 1.5px; background: currentColor; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+/* The stream note keeps its room, so the page does not move when it comes or goes. */
+.agentflow-ui .ai-note-slot { min-height: 3.5rem; }
+.agentflow-ui #ai-note { margin: 0 0 var(--s-3); }
+.agentflow-ui #page-ai code { font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui #page-ai dt { color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui #page-ai dd { margin: 0; overflow-wrap: anywhere; }
+.agentflow-ui .ai-summary { margin-bottom: var(--s-4); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.agentflow-ui .ai-hint { max-width: 78ch; font-size: var(--fs-xs); }
+.agentflow-ui .ai-part > .ai-hint { margin-bottom: var(--s-2); }
+.agentflow-ui .ai-count { color: var(--sh-ink-2); font: 500 var(--fs-xs)/1.4 var(--mono); letter-spacing: 0; font-variant-numeric: tabular-nums; }
+
+/* The session list beside the selected session. The list stays in view while the session scrolls. */
+.agentflow-ui .ai-layout { display: grid; grid-template-columns: minmax(13rem, 18rem) minmax(0, 1fr); align-items: start; gap: var(--s-4); }
+.agentflow-ui .ai-sessions { position: sticky; top: var(--s-4); min-width: 0; }
+.agentflow-ui .ai-sessions > h2 { margin-bottom: var(--s-2); font-size: var(--fs-lg); letter-spacing: -.02em; }
+.agentflow-ui .ai-session-list { display: grid; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-row { display: grid; gap: .15rem; width: 100%; padding: var(--s-3); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--sh-line); color: var(--sh-ink); background: var(--sh-panel); text-align: start; }
+.agentflow-ui .ai-row:hover { border-color: var(--sh-mark); }
+.agentflow-ui .ai-row[aria-current=true] { border-inline-start-color: var(--sh-mark); background: var(--sh-head); }
+.agentflow-ui .ai-row-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+.agentflow-ui .ai-row-name { min-width: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
+.agentflow-ui .ai-row-asks { color: var(--warn); font-size: var(--fs-xs); font-weight: 650; }
+.agentflow-ui .ai-row-start, .agentflow-ui .ai-row-path, .agentflow-ui .ai-row-turns { color: var(--sh-ink-2); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui .ai-row-branch { justify-self: start; max-width: 100%; padding: .05rem .3rem; border: var(--keyline) solid var(--sh-line); background: var(--sh-head); }
+.agentflow-ui .ai-row[aria-current=true] .ai-row-branch { background: var(--sh-panel); }
+
+/* A state tag. The label carries the state; the tone and the mark's shape repeat it. */
+.agentflow-ui .ai-state { white-space: nowrap; }
+.agentflow-ui .ai-state > .state-mark { color: currentColor; }
+.agentflow-ui .ai-state[data-tone=ok] { color: var(--ok); background: var(--ok-bg); }
+.agentflow-ui .ai-state[data-tone=ok] > .state-mark { background: currentColor; }
+.agentflow-ui .ai-state[data-tone=info] { color: var(--info); background: var(--info-bg); }
+.agentflow-ui .ai-state[data-tone=info] > .state-mark { animation: stream-pulse 1.2s var(--ease-in-out) infinite alternate; }
+.agentflow-ui .ai-state[data-tone=warn] { color: var(--warn); background: var(--warn-bg); }
+.agentflow-ui .ai-state[data-tone=warn] > .state-mark { background: linear-gradient(to right, currentColor 50%, transparent 50%); }
+.agentflow-ui .ai-state[data-tone=bad] { color: var(--bad); background: var(--bad-bg); }
+.agentflow-ui .ai-state[data-tone=bad] > .state-mark { border-radius: 0; background: currentColor; }
+/* Between turns (phase 10A): alive but doing nothing, so a dashed ring that does not pulse. */
+.agentflow-ui .ai-state[data-tone=idle] { color: var(--sh-ink); background: var(--sh-head); }
+.agentflow-ui .ai-state[data-tone=idle] > .state-mark { border-style: dashed; }
+
+/* The selected session. */
+.agentflow-ui .ai-session-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
+.agentflow-ui .ai-session-head h2 { min-width: 0; overflow-wrap: anywhere; }
+.agentflow-ui .ai-session-head h2:focus-visible, .agentflow-ui .ai-asks > h3:focus-visible, .agentflow-ui .ai-ask-title:focus-visible { outline-offset: 2px; }
+/* Focus rings stay inside their own box, so none is cut by a scrolling box or covers a neighbour. */
+.agentflow-ui .ai-row:focus-visible, .agentflow-ui .ai-stream:focus-visible, .agentflow-ui .ai-text:focus-visible, .agentflow-ui .ai-command pre:focus-visible, .agentflow-ui .ai-more > summary:focus-visible { outline-offset: -2px; }
+.agentflow-ui .ai-session-detail { max-width: 78ch; margin-top: var(--s-1); color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .ai-facts { display: grid; gap: var(--s-2); margin-top: var(--s-3); }
+.agentflow-ui .ai-facts > div, .agentflow-ui .ai-ask-facts > div { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: var(--s-1) var(--s-3); align-items: baseline; font-size: var(--fs-sm); }
+.agentflow-ui .ai-part { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .ai-part > h3 { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-2); margin-bottom: var(--s-2); }
+.agentflow-ui .ai-part > .ai-facts { margin-top: 0; }
+.agentflow-ui .ai-session-more { margin-top: var(--s-3); }
+.agentflow-ui .ai-paths { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-changed-list { max-height: 16rem; overflow-y: auto; margin-top: var(--s-2); }
+
+/* Cancel asks once more, and focus lands on the choice that changes nothing. */
+.agentflow-ui .ai-cancel { margin-top: var(--s-4); }
+.agentflow-ui .ai-cancel-confirm { max-width: 62ch; padding: var(--s-3); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--bad); background: var(--sh-head); font-size: var(--fs-sm); }
+.agentflow-ui .ai-cancel-actions { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); margin-top: var(--s-3); }
+.agentflow-ui .ai-cancel-queued { margin-top: var(--s-2); font-weight: 600; }
+.agentflow-ui .button.secondary.ai-danger { border-color: var(--bad); color: var(--bad); }
+.agentflow-ui .button.secondary.ai-danger:hover:enabled { border-color: var(--bad); color: var(--bad); background: var(--bad-bg); }
+.agentflow-ui .ai-cancel-status { margin-top: var(--s-2); color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .ai-cancel-status[data-state=bad], .agentflow-ui .ai-ask-status[data-state=bad] { color: var(--bad); }
+
+/* Permission cards. The agent's words come first, in a dashed box: a full-contrast label over a muted,
+   clamped quote. What Agentflow checked sits below it in a solid box, next to the buttons. Reject and
+   Allow once have the same weight, sit at opposite ends, and wait after a card appears or moves. */
+.agentflow-ui .ai-asks { margin-top: var(--s-5); padding: var(--s-4); border: 2px solid var(--warn); background: var(--warn-bg); }
+.agentflow-ui .ai-asks-lead { max-width: 78ch; margin-top: var(--s-1); font-size: var(--fs-sm); }
+.agentflow-ui .ai-ask-list { display: grid; gap: var(--s-4); margin: var(--s-3) 0 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-ask { min-width: 0; padding: var(--s-4); border: var(--keyline) solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-ask-title { font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.agentflow-ui .ai-ask-warn { max-width: 78ch; margin-top: var(--s-3); padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); font-size: var(--fs-sm); font-weight: 600; }
+.agentflow-ui .ai-ask-resolved { margin-top: var(--s-3); }
+.agentflow-ui .ai-ask-label, .agentflow-ui .ai-said-label { color: var(--sh-ink); font-size: var(--fs-sm); font-weight: 700; line-height: 1.4; }
+.agentflow-ui .ai-ask-facts { display: grid; gap: var(--s-2); margin-top: var(--s-1); padding: var(--s-3); border: var(--keyline) solid var(--sh-line); background: var(--sh-head); }
+.agentflow-ui .ai-ask-facts .muted { margin-top: var(--s-1); font-size: var(--fs-xs); }
+.agentflow-ui .ai-ask-about { margin-top: var(--s-3); }
+/* A path or a command line in full: it wraps, keeps its spaces and never scrolls out of view. */
+.agentflow-ui #page-ai .ai-exact { display: block; padding: .2rem .4rem; border: var(--keyline) solid var(--sh-line); color: var(--sh-ink); background: var(--sh-panel); font: var(--fs-sm)/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A request's values are shown whole, however long: the card grows, and nothing in a value is clipped or scrolls on its own. */
+.agentflow-ui #page-ai .ai-ask .ai-exact { max-height: none; overflow: visible; }
+.agentflow-ui .ai-ask-count { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+/* What is still below the edge of a change's box, under the box. */
+.agentflow-ui .ai-ask-more { margin-top: var(--s-1); padding: var(--s-1) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* A hidden character the session host wrote out as <U+XXXX>: a mark, never ordinary text. It does not break across lines. */
+.agentflow-ui .ai-mark { display: inline-block; margin: 0 .1em; padding: 0 .3em; border: var(--keyline) solid var(--warn); border-radius: 2px; color: var(--sh-ink); background: var(--warn-bg); font: 700 .86em/1.35 var(--mono); white-space: nowrap; text-decoration: underline wavy var(--warn); text-underline-offset: .2em; }
+.agentflow-ui .ai-ask-odd .ai-mark { text-decoration: none; }
+/* Where a link leads: joined to its path, in the warning tone, so the two are read together. */
+.agentflow-ui .ai-ask-leads { margin-top: var(--s-1); padding: var(--s-2) var(--s-3); border: 2px solid var(--warn); border-inline-start-width: 6px; background: var(--warn-bg); }
+.agentflow-ui .ai-ask-leads-label { margin-bottom: var(--s-1); color: var(--sh-ink); font-size: var(--fs-sm); font-weight: 700; }
+.agentflow-ui .ai-ask-set { max-width: 78ch; font-size: var(--fs-sm); font-weight: 600; }
+.agentflow-ui .ai-env { display: grid; gap: var(--s-3); margin: var(--s-2) 0 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-env > li { min-width: 0; }
+.agentflow-ui .ai-env-name { font-size: var(--fs-sm); }
+.agentflow-ui #page-ai .ai-env-key { display: inline; padding: .1rem .3rem; font-weight: 700; }
+.agentflow-ui #page-ai .ai-env-value { margin-top: var(--s-1); }
+.agentflow-ui .ai-ask-diff { max-height: 16rem; margin-top: var(--s-1); }
+.agentflow-ui .ai-ask-odd { max-width: 78ch; margin-top: var(--s-2); padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .ai-ask-effect { max-width: 78ch; margin-top: var(--s-2); font-size: var(--fs-sm); }
+/* Emoji in the agent's words draw as text glyphs, so none can pass for a status mark of the console. */
+.agentflow-ui .ai-said { margin-top: var(--s-3); padding: var(--s-2) var(--s-3); border: var(--keyline) dashed var(--sh-ink-2); border-inline-start-width: 3px; font-size: var(--fs-sm); font-variant-emoji: text; }
+.agentflow-ui .ai-said .ai-claims { border-style: dashed; border-color: var(--sh-ink-2); background: none; padding: var(--s-2) 0 0; border-width: var(--keyline) 0 0; margin-top: var(--s-2); color: var(--sh-ink-2); }
+.agentflow-ui .ai-quote { margin: var(--s-1) 0 0; color: var(--sh-ink-2); font-style: italic; overflow-wrap: anywhere; }
+.agentflow-ui .ai-quote::before { content: "“"; }
+.agentflow-ui .ai-quote::after { content: "”"; }
+.agentflow-ui .ai-said-note { margin-top: var(--s-2); color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .ai-choices { margin: var(--s-1) 0 0; padding-inline-start: 1.1rem; color: var(--sh-ink-2); overflow-wrap: anywhere; }
+.agentflow-ui .ai-choices q { font-style: italic; }
+.agentflow-ui .ai-ask-fixed { max-width: 78ch; margin-top: var(--s-3); padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--sh-line); background: var(--sh-head); font-size: var(--fs-sm); }
+.agentflow-ui .ai-ask-time { margin-top: var(--s-3); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.agentflow-ui .ai-ask-time[data-state=soon], .agentflow-ui .ai-ask-time[data-state=over] { color: var(--warn); font-weight: 650; }
+.agentflow-ui .ai-ask-offline { margin-top: var(--s-2); padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); font-size: var(--fs-sm); }
+.agentflow-ui .ai-ask-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--s-7) var(--s-6); margin-top: var(--s-3); }
+.agentflow-ui .ai-ask-actions .button { min-width: 8.5rem; min-height: 2.75rem; }
+.agentflow-ui .ai-ask-actions .button[aria-disabled=true] { opacity: .57; cursor: not-allowed; }
+/* The status line keeps its room when empty, so answering one card does not move the next. */
+.agentflow-ui .ai-ask-status { min-height: 1.5em; margin-top: var(--s-2); font-size: var(--fs-sm); line-height: 1.5; }
+
+/* The plan. */
+.agentflow-ui .ai-plan-list { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-plan-row { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) auto; gap: var(--s-1) var(--s-3); align-items: baseline; font-size: var(--fs-sm); }
+.agentflow-ui .ai-plan-state { display: inline-flex; align-items: center; gap: .4rem; color: var(--sh-ink-2); font-size: var(--fs-xs); white-space: nowrap; }
+.agentflow-ui .ai-plan-text { overflow-wrap: anywhere; }
+.agentflow-ui .ai-plan-row[data-state=completed] .state-mark { color: var(--ok); background: currentColor; }
+.agentflow-ui .ai-plan-row[data-state=completed] .ai-plan-text { color: var(--sh-ink-2); }
+.agentflow-ui .ai-plan-row[data-state=in_progress] .state-mark { color: var(--info); background: linear-gradient(to right, currentColor 50%, transparent 50%); }
+.agentflow-ui .ai-plan-row[data-state=in_progress] .ai-plan-text { font-weight: 600; }
+
+/* What the agent did: a box that scrolls by itself, so the request cards and Cancel above it stay in reach. */
+.agentflow-ui .ai-stream { position: relative; min-height: 5rem; max-height: min(70vh, 44rem); overflow-y: auto; overscroll-behavior: contain; padding: var(--s-3); border: var(--keyline) solid var(--sh-line); background: var(--sh-head); }
+.agentflow-ui .ai-items { display: grid; gap: var(--s-3); margin: 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-item { min-width: 0; font-size: var(--fs-sm); }
+.agentflow-ui .ai-message { max-width: 86ch; font-size: var(--fs-md); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agentflow-ui .ai-thought { margin-top: var(--s-1); padding-inline-start: var(--s-3); border-inline-start: var(--keyline) solid var(--sh-line); color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .ai-item[data-kind=tool] { padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-item[data-kind=tool][data-tone=ok] { border-inline-start-color: var(--ok); }
+.agentflow-ui .ai-item[data-kind=tool][data-tone=info] { border-inline-start-color: var(--info); }
+.agentflow-ui .ai-item[data-kind=tool][data-tone=warn] { border-inline-start-color: var(--warn); }
+.agentflow-ui .ai-item[data-kind=tool][data-tone=bad] { border-inline-start-color: var(--bad); }
+.agentflow-ui .ai-tool-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+.agentflow-ui .ai-kind { color: var(--sh-ink); font: 650 var(--fs-xs)/1.45 var(--mono); }
+/* The agent's own words in the stream and the plan (docs/design/ui/ai-panel.md, "Whose text it is"): a dashed line
+   at the start, as on a permission card. No note of Agentflow has one. */
+.agentflow-ui .ai-agent-data { padding-inline-start: var(--s-3); border-inline-start: 3px dashed var(--sh-ink-2); font-variant-emoji: text; }
+.agentflow-ui div.ai-agent-data { display: grid; gap: var(--s-1); }
+.agentflow-ui span.ai-agent-data { display: inline-block; max-width: 100%; vertical-align: top; overflow-wrap: anywhere; }
+.agentflow-ui .ai-prompt-box { display: grid; gap: var(--s-1); }
+.agentflow-ui .ai-prompt-by { color: var(--sh-ink-2); font: 650 var(--fs-xs)/1.45 var(--mono); }
+.agentflow-ui .ai-agent-by { color: var(--sh-ink-2); font: 650 var(--fs-xs)/1.45 var(--mono); font-style: normal; }
+.agentflow-ui .ai-agent-data .ai-thought { margin-top: 0; padding-inline-start: 0; border-inline-start: 0; }
+.agentflow-ui .ai-agent-line { margin-top: var(--s-1); font-style: italic; overflow-wrap: anywhere; }
+.agentflow-ui .ai-said-inline { color: var(--sh-ink-2); font-size: var(--fs-xs); font-style: normal; }
+.agentflow-ui .ai-warn { max-width: 78ch; margin-top: var(--s-2); padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); }
+.agentflow-ui .ai-item .ai-paths, .agentflow-ui .ai-term-line { margin-top: var(--s-1); }
+.agentflow-ui .ai-event { color: var(--sh-ink-2); overflow-wrap: anywhere; }
+.agentflow-ui .ai-item[data-tone=warn] > .ai-event { color: var(--warn); }
+.agentflow-ui .ai-item[data-tone=bad] > .ai-event { color: var(--bad); }
+/* A turn's start (phase 10A): a rule across the stream and a heading, so turns read apart without colour. */
+.agentflow-ui .ai-item[data-kind=turn] { padding-top: var(--s-3); border-top: 2px solid var(--sh-line); }
+.agentflow-ui .ai-items > .ai-item[data-kind=turn]:first-child { padding-top: 0; border-top: 0; }
+.agentflow-ui .ai-item[data-kind=turn][data-tone=warn] { padding-inline-start: var(--s-3); border-inline-start: 3px solid var(--warn); }
+.agentflow-ui .ai-turn-title { color: var(--sh-ink); font: 700 var(--fs-sm)/1.45 var(--mono); letter-spacing: 0; }
+.agentflow-ui .ai-turn-note { max-width: 78ch; margin-top: var(--s-1); }
+.agentflow-ui .ai-item[data-kind=ceiling] > .ai-event { padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--warn); color: var(--sh-ink); background: var(--warn-bg); }
+.agentflow-ui .ai-more { margin-top: var(--s-1); }
+.agentflow-ui .ai-more > summary { font-size: var(--fs-xs); }
+.agentflow-ui .ai-text { max-height: 22rem; overflow: auto; margin: var(--s-2) 0 0; padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--sh-line); color: var(--sh-ink); background: var(--sh-panel); font-size: var(--fs-xs); line-height: 1.55; tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agentflow-ui .ai-prompt-text { max-height: 12rem; margin-top: 0; font-family: var(--mono); font-size: var(--fs-sm); }
+.agentflow-ui .ai-diff { padding-inline: 0; }
+.agentflow-ui .ai-diff-row { display: flex; gap: var(--s-2); padding: 0 var(--s-3); }
+.agentflow-ui .ai-diff-op { flex: none; width: 1ch; font-weight: 700; user-select: none; }
+.agentflow-ui .ai-diff-row[data-op=add] { color: var(--ok); background: var(--ok-bg); }
+.agentflow-ui .ai-diff-row[data-op=remove] { color: var(--bad); background: var(--bad-bg); }
+.agentflow-ui .ai-diff-row[data-op=skip] { color: var(--sh-ink-2); font-style: italic; }
+.agentflow-ui .ai-latest { margin-top: var(--s-2); }
+.agentflow-ui .ai-truncated { margin-bottom: var(--s-3); font-size: var(--fs-sm); }
+.agentflow-ui .ai-command-list { display: grid; gap: var(--s-3); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+
+/* A terminal command to copy. */
+.agentflow-ui .ai-command { display: flex; align-items: stretch; gap: var(--s-2); max-width: 44rem; margin: var(--s-2) 0 0; }
+.agentflow-ui .ai-command pre { flex: 1; min-width: 0; margin: 0; padding: .5rem var(--s-3); border: var(--keyline) solid var(--sh-line); background: var(--sh-head); overflow-x: auto; }
+.agentflow-ui #page-ai .ai-command pre code { font-size: var(--fs-sm); white-space: pre; overflow-wrap: normal; }
+.agentflow-ui .ai-command pre::before { content: "$ "; color: var(--sh-ink-2); font-family: var(--mono); font-size: var(--fs-sm); user-select: none; }
+.agentflow-ui .ai-command .button { flex: none; align-self: stretch; min-width: 4.25rem; }
+.agentflow-ui .ai-start { margin-top: var(--s-5); }
+.agentflow-ui .ai-start p { max-width: 78ch; }
+.agentflow-ui .ai-start p + p, .agentflow-ui .ai-start .ai-command + p { margin-top: var(--s-3); }
+
+@media (max-width: 65rem) {
+  .agentflow-ui .ai-layout { grid-template-columns: minmax(0, 1fr); }
+  .agentflow-ui .ai-sessions { position: static; }
+  .agentflow-ui .ai-session-list { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
+}
+@media (max-width: 38rem) {
+  .agentflow-ui .ai-facts > div, .agentflow-ui .ai-ask-facts > div { grid-template-columns: minmax(0, 1fr); }
+  .agentflow-ui .ai-plan-row { grid-template-columns: minmax(0, 1fr); }
+  .agentflow-ui .ai-asks { padding: var(--s-3); }
+  .agentflow-ui .ai-ask { padding: var(--s-3); }
+  .agentflow-ui .ai-ask-actions { flex-direction: column; gap: var(--s-7); }
+  .agentflow-ui .ai-ask-actions .button { align-self: stretch; }
+  .agentflow-ui .ai-command { flex-wrap: wrap; }
+  .agentflow-ui .ai-stream { max-height: 60vh; }
+}
+@media (forced-colors: active) {
+  .agentflow-ui .ai-asks, .agentflow-ui .ai-ask, .agentflow-ui .ai-ask-facts, .agentflow-ui .ai-mark, .agentflow-ui .ai-ask-leads { border-color: CanvasText; }
+  .agentflow-ui .ai-row[aria-current=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .agentflow-ui .ai-state > .state-mark { color: CanvasText; }
+  .agentflow-ui .ai-item[data-kind=turn], .agentflow-ui .ai-item[data-kind=ceiling] > .ai-event, .agentflow-ui .ai-draft-route { border-color: CanvasText; }
+  .agentflow-ui .ai-agent-data { border-inline-start-color: CanvasText; }
+}
+
+
+
+/* AI sessions page: draft */
+/* The draft view on the AI sessions page (docs/design/ui/ai-draft.md). Tokens only: light and dark share these rules. */
+.agentflow-ui .ai-draft { margin-bottom: var(--s-5); }
+.agentflow-ui .ai-draft-lead { max-width: 78ch; }
+.agentflow-ui .ai-draft-features { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); gap: var(--s-3); margin: var(--s-4) 0 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-draft-feature { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; padding: var(--s-3); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-draft-feature:has(.ai-draft-open[aria-expanded=true]) { border-inline-start-color: var(--sh-mark); background: var(--sh-head); }
+.agentflow-ui .ai-draft-feature > :last-child { align-self: start; margin-top: auto; }
+.agentflow-ui .ai-draft-feature-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+.agentflow-ui .ai-draft-feature-name { font-size: var(--fs-md); letter-spacing: 0; }
+.agentflow-ui .ai-draft-feature-what, .agentflow-ui .ai-draft-feature-why { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.agentflow-ui .ai-draft-feature .button, .agentflow-ui .ai-draft-settings { margin-block-start: var(--s-2); }
+.agentflow-ui .ai-draft-settings { font-size: var(--fs-sm); font-weight: 600; }
+.agentflow-ui .ai-draft-open[aria-expanded=true] { border-color: var(--sh-mark); color: var(--sh-mark); }
+
+/* Asking: the request, then the list of what would be sent. The list is the one place where the reader lets data leave the computer. */
+.agentflow-ui .ai-draft-compose { max-width: 46rem; margin-top: var(--s-4); padding: var(--s-4); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--sh-mark); background: var(--sh-head); }
+.agentflow-ui .ai-draft-compose h3:focus-visible, .agentflow-ui .ai-draft-confirm h3:focus-visible, .agentflow-ui .ai-draft-item h3:focus-visible, .agentflow-ui #ai-draft-title:focus-visible { outline-offset: 2px; }
+.agentflow-ui .ai-draft-inputs { display: grid; gap: var(--s-2); margin: var(--s-3) 0; }
+.agentflow-ui .ai-draft-inputs textarea { min-height: 3.2rem; resize: vertical; }
+.agentflow-ui .ai-draft-count { color: var(--sh-ink-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.agentflow-ui .ai-draft-count[data-state=bad], .agentflow-ui .ai-draft-status[data-state=bad] { color: var(--bad); font-weight: 600; }
+.agentflow-ui .ai-draft-actions { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); margin-top: var(--s-3); }
+.agentflow-ui .ai-draft-status { max-width: 78ch; min-height: 1.5em; margin-top: var(--s-3); font-size: var(--fs-sm); line-height: 1.5; }
+.agentflow-ui .ai-draft-confirm { margin-top: var(--s-4); padding: var(--s-4); border: 2px solid var(--warn); background: var(--warn-bg); }
+.agentflow-ui .ai-draft-confirm-lead { max-width: 78ch; margin-top: var(--s-1); font-size: var(--fs-sm); font-weight: 600; }
+.agentflow-ui .ai-draft-manifest { min-width: 0; margin-top: var(--s-3); padding: var(--s-4); border: var(--keyline) solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-draft-manifest .ai-ask-label, .agentflow-ui .ai-draft-sent .ai-ask-label { margin-top: var(--s-3); }
+.agentflow-ui .ai-draft-manifest .ai-ask-label:first-child { margin-top: 0; }
+.agentflow-ui .ai-draft-held { max-width: 78ch; margin-top: var(--s-3); font-size: var(--fs-sm); }
+/* Where a draft ran (phase 10A): its own box above the facts. */
+.agentflow-ui .ai-draft-route { max-width: 52rem; margin-top: var(--s-4); padding: var(--s-3); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-draft-route[data-target=session], .agentflow-ui .ai-draft-route[data-target=new] { border-inline-start-color: var(--sh-mark); }
+.agentflow-ui .ai-draft-route > .ai-facts { margin-top: 0; }
+.agentflow-ui .ai-draft-route-open { margin-top: var(--s-3); }
+/* The session a New route starts: its plan, under the route's facts. */
+.agentflow-ui .ai-draft-start-title { margin: var(--s-4) 0 var(--s-2); font-size: var(--fs-md); font-weight: 650; }
+.agentflow-ui .ai-draft-route > .ai-draft-start { margin-top: var(--s-3); }
+.agentflow-ui .ai-draft-start-files > p { margin: 0 0 var(--s-2); }
+.agentflow-ui .ai-draft-start-list { max-height: 9rem; overflow-y: auto; }
+.agentflow-ui .ai-draft-start-list:focus-visible { outline-offset: -2px; }
+.agentflow-ui .ai-draft-parts { width: 100%; margin-top: var(--s-3); border-collapse: collapse; font-size: var(--fs-sm); }
+.agentflow-ui .ai-draft-parts caption { padding-bottom: var(--s-1); color: var(--sh-ink); font-weight: 700; text-align: start; }
+.agentflow-ui .ai-draft-parts th, .agentflow-ui .ai-draft-parts td { padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--sh-line); font-weight: 400; text-align: start; vertical-align: top; }
+.agentflow-ui .ai-draft-parts thead th { color: var(--sh-ink-2); background: var(--sh-head); font-size: var(--fs-xs); font-weight: 650; }
+.agentflow-ui .ai-draft-part { min-width: 0; }
+.agentflow-ui .ai-draft-part-name { font-weight: 650; }
+/* The files left out of a part: a row of their own under the part, as wide as the table. */
+.agentflow-ui .ai-draft-parts .ai-draft-part-left { border-top: 0; padding-top: 0; }
+/* The model's words inside a command: a dashed underline, as the dashed box marks the model's text. */
+.agentflow-ui .ai-draft-model { text-decoration: underline dashed; text-decoration-thickness: 1px; text-underline-offset: .22em; }
+.agentflow-ui .ai-draft-part-note { margin-top: var(--s-1); font-size: var(--fs-xs); }
+.agentflow-ui .ai-draft-parts .ai-draft-size { white-space: nowrap; text-align: end; font-variant-numeric: tabular-nums; }
+.agentflow-ui .ai-draft-excluded { display: grid; gap: var(--s-1); max-height: 13rem; margin: var(--s-1) 0 0; padding: 0; overflow-y: auto; list-style: none; }
+.agentflow-ui .ai-draft-excluded > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: .1rem var(--s-3); min-width: 0; }
+.agentflow-ui .ai-draft-reason { display: block; color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .ai-draft-target-list { display: grid; gap: var(--s-2); margin: var(--s-2) 0 0; padding-inline-start: 1.6rem; }
+.agentflow-ui .ai-draft-never-list { margin: var(--s-1) 0 0; padding-inline-start: 1.1rem; color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui #page-ai .ai-draft-own { max-height: 10rem; margin-top: var(--s-1); font-family: var(--mono); font-size: var(--fs-sm); }
+.agentflow-ui #page-ai .ai-draft-own-long { max-height: 24rem; }
+.agentflow-ui .ai-draft-excluded:focus-visible, .agentflow-ui .ai-draft-command pre:focus-visible { outline-offset: -2px; }
+
+/* The drafts. The model's words sit in a dashed box of their own, over Agentflow's findings and the command. */
+.agentflow-ui .ai-draft-results { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .ai-draft-results .ai-sessions > h3 { margin-bottom: var(--s-2); }
+.agentflow-ui .ai-draft-item { min-width: 0; }
+.agentflow-ui .ai-draft-item-body { display: grid; gap: var(--s-3); margin-top: var(--s-3); }
+.agentflow-ui .ai-draft-item-body > * { min-width: 0; margin-top: 0; }
+.agentflow-ui .ai-draft-part-title { font-size: var(--fs-md); }
+.agentflow-ui .ai-draft-candidates { display: grid; gap: var(--s-4); margin: 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-draft-candidate { min-width: 0; padding: var(--s-4); border: var(--keyline) solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-draft-candidate-title { margin: 0; font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.agentflow-ui .ai-draft-candidate > .ai-ask-label { margin-top: var(--s-3); }
+.agentflow-ui .ai-draft-about { margin-top: var(--s-2); font-size: var(--fs-sm); }
+.agentflow-ui .ai-draft-about-label { display: block; margin-bottom: var(--s-1); color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .ai-draft-field-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin-top: var(--s-3); }
+.agentflow-ui .ai-draft-field-name { font-size: var(--fs-sm); font-weight: 650; }
+.agentflow-ui .ai-draft-field-head .ai-draft-copy { margin-inline-start: auto; }
+.agentflow-ui .ai-draft-field-gone { margin-top: var(--s-1); font-size: var(--fs-sm); }
+.agentflow-ui #page-ai .ai-draft-value { max-height: 20rem; margin-top: var(--s-1); border-style: dashed; border-color: var(--sh-ink-2); font-size: var(--fs-sm); }
+.agentflow-ui .ai-draft-notes { display: grid; gap: var(--s-1); margin: var(--s-1) 0 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.agentflow-ui .ai-draft-notes > li { max-width: 78ch; padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--warn); background: var(--warn-bg); overflow-wrap: anywhere; }
+.agentflow-ui .ai-draft-issues > li { border-inline-start-color: var(--bad); background: var(--bad-bg); }
+.agentflow-ui .ai-draft-command { max-width: none; margin-top: var(--s-1); }
+.agentflow-ui .ai-draft-command pre { max-height: 14rem; overflow: auto; }
+.agentflow-ui #page-ai .ai-draft-command pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.agentflow-ui .ai-draft-use .ai-ask-label { margin: 0; }
+.agentflow-ui .ai-draft-again { justify-self: start; }
+.agentflow-ui .ai-draft-sent > summary { margin-bottom: var(--s-2); }
+@media (max-width: 38rem) {
+  .agentflow-ui .ai-draft-compose, .agentflow-ui .ai-draft-confirm, .agentflow-ui .ai-draft-manifest, .agentflow-ui .ai-draft-candidate { padding: var(--s-3); }
+  .agentflow-ui .ai-draft-parts th, .agentflow-ui .ai-draft-parts td { padding: var(--s-1) var(--s-2); }
+  .agentflow-ui .ai-draft-excluded > li { grid-template-columns: minmax(0, 1fr); }
+  /* On a narrow screen the list is part of the page, not a scroll box inside it. */
+  .agentflow-ui .ai-draft-excluded { max-height: none; overflow-y: visible; }
+}
+@media (forced-colors: active) {
+  .agentflow-ui .ai-draft-feature, .agentflow-ui .ai-draft-compose, .agentflow-ui .ai-draft-confirm, .agentflow-ui .ai-draft-manifest, .agentflow-ui .ai-draft-candidate, .agentflow-ui .ai-draft-parts th, .agentflow-ui .ai-draft-parts td { border-color: CanvasText; }
+}
+
+
+
+/* AI sessions page: reports */
+/* The Reports view of the AI sessions page, and a report in the draft view (docs/design/ui/ai-report.md). Tokens only: light and dark share these rules. */
+.agentflow-ui .ai-report-lead { max-width: 78ch; }
+.agentflow-ui .ai-report > .muted, .agentflow-ui .ai-report > .ai-summary { margin-top: var(--s-3); }
+.agentflow-ui .ai-report-results .ai-sessions > h3 { margin-bottom: var(--s-2); }
+.agentflow-ui .ai-report-item { min-width: 0; }
+.agentflow-ui .ai-report-item h3:focus-visible, .agentflow-ui #ai-report-title:focus-visible { outline-offset: 2px; }
+.agentflow-ui .ai-report-notice > .ai-delegate-step:first-child { margin-top: var(--s-3); }
+.agentflow-ui .ai-report-part-title { margin-bottom: var(--s-2); font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.agentflow-ui .ai-report-wrote > .ai-report-part-title { margin-top: var(--s-5); }
+.agentflow-ui .ai-report-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin-top: var(--s-3); }
+.agentflow-ui .ai-report-head .ai-draft-copy { margin-inline-start: auto; }
+.agentflow-ui .ai-report-name { color: var(--sh-ink); font-size: var(--fs-sm); font-weight: 650; }
+.agentflow-ui .ai-report-count { margin-top: var(--s-4); }
+/* A report is prose: it wraps, and reads in the page's own face rather than as code. */
+.agentflow-ui .ai-report-text, .agentflow-ui .ai-report-detail { max-height: 26rem; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agentflow-ui .ai-report-note { max-height: 8rem; }
+.agentflow-ui .ai-report-findings { display: grid; gap: var(--s-3); margin: var(--s-2) 0 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-report-finding { padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--sh-line); }
+.agentflow-ui .ai-report-finding[data-severity=high] { border-inline-start-color: var(--bad); }
+.agentflow-ui .ai-report-finding[data-severity=medium] { border-inline-start-color: var(--warn); }
+.agentflow-ui .ai-report-finding[data-severity=low] { border-inline-start-color: var(--info); }
+.agentflow-ui .ai-report-finding-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+.agentflow-ui .ai-report-finding-title { min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
+.agentflow-ui .ai-report-place { margin-top: .15rem; color: var(--sh-ink-2); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui .ai-report-detail { max-height: 12rem; border-style: dashed; }
+.agentflow-ui .ai-report-command { max-width: none; }
+.agentflow-ui .ai-report-command .ai-draft-copy { align-self: stretch; }
+.agentflow-ui .ai-report-route .ai-report-open { margin-top: var(--s-3); }
+.agentflow-ui .ai-report-where > .ai-facts { margin-top: 0; }
+.agentflow-ui .ai-report-files-title { margin: var(--s-4) 0 0; font-size: var(--fs-md); font-weight: 650; }
+.agentflow-ui .ai-report-wrote > .ai-ask-label { margin-top: var(--s-4); }
+.agentflow-ui .ai-report-notice:empty + .ai-report-wrote > .ai-said:first-child { margin-top: var(--s-3); }
+.agentflow-ui .ai-report-files-title + .ai-delegate-step, .agentflow-ui .ai-report-files-title + .muted { margin-top: var(--s-1); }
+.agentflow-ui .ai-report-facts { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .ai-report-more { margin-top: var(--s-4); }
+@media (forced-colors: active) {
+  .agentflow-ui .ai-report-finding { border-color: CanvasText; }
+}
+
+
+/* AI sessions page: delegations, compares, history and usage */
+/* The delegated-session and compare views on the AI sessions page (docs/design/ui/ai-delegate.md, ai-compare.md). Tokens only: light and dark share these rules. */
+/* The way down to the two views, which sit below the sessions: buttons that read as links. The line shows once a view has a state. */
+.agentflow-ui .ai-delegate-jumps { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin: 0 0 var(--s-3); font-size: var(--fs-sm); }
+.agentflow-ui .ai-delegate-jumps:not(:has(button:not([hidden]))) { display: none; }
+.agentflow-ui .ai-delegate-jumps-label { color: var(--sh-ink-2); }
+.agentflow-ui .ai-delegate-jump-link { padding: 0; border: 0; color: var(--sh-mark); background: none; font-size: var(--fs-sm); font-weight: 600; text-decoration: underline; text-underline-offset: .19em; font-variant-numeric: tabular-nums; }
+/* Every panel of the AI page keeps the same distance from the one before it (Reports, History and Usage touched). */
+.agentflow-ui .ai-delegate, .agentflow-ui .ai-compare, .agentflow-ui .ai-report, .agentflow-ui .ai-history, .agentflow-ui .ai-history-usage { margin-top: var(--s-5); }
+.agentflow-ui .ai-delegate-lead, .agentflow-ui .ai-compare-lead { max-width: 78ch; }
+.agentflow-ui .ai-delegate > .ai-summary, .agentflow-ui .ai-compare > .ai-summary { margin: var(--s-3) 0 0; }
+.agentflow-ui .ai-delegate-results, .agentflow-ui .ai-compare-results { margin-top: var(--s-4); padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .ai-delegate-results .ai-sessions > h3, .agentflow-ui .ai-compare-list > h3 { margin-bottom: var(--s-2); }
+.agentflow-ui .ai-delegate-item, .agentflow-ui .ai-compare-item { min-width: 0; }
+.agentflow-ui .ai-delegate-item h3:focus-visible, .agentflow-ui .ai-compare-item h3:focus-visible, .agentflow-ui #ai-delegate-title:focus-visible, .agentflow-ui #ai-compare-title:focus-visible { outline-offset: 2px; }
+.agentflow-ui .ai-delegate-item-body > .ai-ask-offline, .agentflow-ui .ai-compare-item-body > .ai-ask-offline { max-width: 78ch; margin-top: var(--s-3); }
+.agentflow-ui .ai-delegate-item-body .ai-part > h4, .agentflow-ui .ai-compare-item-body .ai-part > h4 { margin-bottom: var(--s-2); font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.agentflow-ui .ai-delegate-item-body > .ai-hint { margin-top: var(--s-3); }
+/* One step of what to do in a terminal, above its command. */
+.agentflow-ui .ai-delegate-step { max-width: 78ch; margin-top: var(--s-3); font-size: var(--fs-sm); }
+.agentflow-ui .ai-delegate-step + .ai-hint, .agentflow-ui .ai-command + .ai-hint { margin-top: var(--s-1); }
+.agentflow-ui .ai-delegate-step .ai-exact { margin-top: var(--s-1); }
+/* A command in these views wraps, so its last word (--allow or --reject) is never out of sight. What is copied is the command's text, without the line breaks of the box. */
+.agentflow-ui .ai-delegate .ai-command, .agentflow-ui .ai-compare .ai-command { max-width: 52rem; }
+.agentflow-ui #page-ai .ai-delegate .ai-command pre code, .agentflow-ui #page-ai .ai-compare .ai-command pre code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.agentflow-ui .ai-delegate-start, .agentflow-ui .ai-compare-start { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .ai-delegate-start > h3, .agentflow-ui .ai-compare-start > h3 { margin-bottom: var(--s-2); }
+.agentflow-ui .ai-delegate-start p, .agentflow-ui .ai-compare-start p { max-width: 78ch; }
+.agentflow-ui .ai-delegate-start p + p, .agentflow-ui .ai-compare-start p + p, .agentflow-ui .ai-delegate-start .ai-command + p, .agentflow-ui .ai-compare-start .ai-command + p { margin-top: var(--s-3); }
+
+/* Requests a delegated session waits on. The box has the warning tone of the permission cards, and no answer button: each card ends with the commands that answer it in the other repository. */
+.agentflow-ui .ai-delegate-asks > h4 { font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.agentflow-ui .ai-delegate-ask .ai-ask-title { margin: 0; }
+.agentflow-ui .ai-delegate-ask .ai-quote { font-style: italic; }
+/* A card that moved waits a moment before its Copy buttons copy, so a click aimed at one request's command cannot copy another's. */
+.agentflow-ui .ai-delegate-ask .ai-command .button[aria-disabled=true] { opacity: .57; cursor: not-allowed; }
+
+/* A compare. The list sits above the compare, so the runs get the whole width. */
+.agentflow-ui .ai-compare-list .ai-session-list { grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); }
+.agentflow-ui .ai-compare-item { margin-top: var(--s-5); }
+.agentflow-ui .ai-compare-tests { max-width: 62rem; margin-top: var(--s-4); padding: var(--s-3) var(--s-4); border: var(--keyline) solid var(--sh-line); border-inline-start: 3px solid var(--sh-line); background: var(--sh-head); }
+.agentflow-ui .ai-compare-tests > h4 { font-size: var(--fs-md); font-weight: 650; }
+.agentflow-ui .ai-compare-tests > .ai-delegate-step { margin-top: var(--s-1); }
+.agentflow-ui .ai-compare-glance { margin-top: var(--s-4); overflow-x: auto; }
+.agentflow-ui .ai-compare-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.agentflow-ui .ai-compare-table caption { padding-bottom: var(--s-1); color: var(--sh-ink); font-weight: 700; text-align: start; }
+.agentflow-ui .ai-compare-table th, .agentflow-ui .ai-compare-table td { padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--sh-line); font-weight: 400; text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+.agentflow-ui .ai-compare-table thead th { color: var(--sh-ink-2); background: var(--sh-head); font-size: var(--fs-xs); font-weight: 650; overflow-wrap: normal; }
+.agentflow-ui .ai-compare-table td { overflow-wrap: normal; }
+.agentflow-ui .ai-compare-table tbody th { font-weight: 650; }
+/* The runs side by side. Each run is five parts in the same rows (name, where it ran, files, diff, tests), so a part starts at the same height in every run. */
+.agentflow-ui .ai-compare-runs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); gap: 0 var(--s-4); margin: var(--s-3) 0 0; padding: 0; list-style: none; }
+.agentflow-ui .ai-compare-run { display: grid; grid-row: span 5; grid-template-rows: subgrid; row-gap: 0; min-width: 0; margin-bottom: var(--s-4); padding: var(--s-3) var(--s-4) var(--s-4); border: var(--keyline) solid var(--sh-line); border-block-start: 3px solid var(--sh-line); background: var(--sh-panel); }
+.agentflow-ui .ai-compare-run[data-tone=ok] { border-block-start-color: var(--ok); }
+.agentflow-ui .ai-compare-run[data-tone=info] { border-block-start-color: var(--info); }
+.agentflow-ui .ai-compare-run[data-tone=warn] { border-block-start-color: var(--warn); }
+.agentflow-ui .ai-compare-run[data-tone=bad] { border-block-start-color: var(--bad); }
+.agentflow-ui .ai-compare-run > div { min-width: 0; padding-top: var(--s-3); }
+.agentflow-ui .ai-compare-run > .ai-compare-run-head { padding-top: 0; }
+.agentflow-ui .ai-compare-run > div > .ai-command:first-child, .agentflow-ui .ai-compare-run > div > .ai-facts:first-child { margin-top: 0; }
+.agentflow-ui .ai-compare-run-head > header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+.agentflow-ui .ai-compare-run-name { min-width: 0; margin: 0; font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.agentflow-ui .ai-compare-run-id { margin-top: .1rem; color: var(--sh-ink-2); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.agentflow-ui .ai-compare-run-facts > div { grid-template-columns: 5rem minmax(0, 1fr); }
+.agentflow-ui .ai-compare-run code { overflow-wrap: anywhere; }
+.agentflow-ui .ai-compare-files { max-height: 9rem; margin-top: var(--s-1); padding: var(--s-2) var(--s-3); overflow-y: auto; border: var(--keyline) solid var(--sh-line); font-size: var(--fs-sm); }
+.agentflow-ui #page-ai .ai-compare-stat { max-height: 8rem; margin-top: var(--s-1); }
+.agentflow-ui .ai-compare-cut { margin-top: var(--s-2); font-weight: 400; }
+.agentflow-ui .ai-compare-diff { max-height: min(70vh, 40rem); }
+/* A diff line keeps its first character (+, - or a space), so the colour only repeats it. */
+.agentflow-ui .ai-compare-diff .ai-diff-row { display: block; min-height: 1.55em; }
+.agentflow-ui .ai-compare-diff .ai-diff-row[data-op=meta] { color: var(--sh-ink-2); font-weight: 650; }
+.agentflow-ui .ai-compare-diff .ai-diff-row[data-op=hunk] { color: var(--info); background: var(--info-bg); }
+.agentflow-ui .ai-compare-test { margin-top: var(--s-1); }
+.agentflow-ui #page-ai .ai-compare-output { max-height: 16rem; }
+.agentflow-ui .ai-compare-files:focus-visible, .agentflow-ui .ai-compare-glance:focus-visible { outline-offset: -2px; }
+.agentflow-ui .ai-compare-waits { margin-top: var(--s-3); }
+/* The compare's ID beside its title: quiet, and it wraps under the title when there is no room. */
+/* Three or four runs stand in one row on a wide screen (review P9.5): at 1440 pixels four runs no longer wrap two by two. */
+@media (min-width: 85rem) {
+  .agentflow-ui .ai-compare-runs[data-count="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .agentflow-ui .ai-compare-runs[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 var(--s-3); }
+  .agentflow-ui .ai-compare-runs[data-count="4"] > .ai-compare-run { padding-inline: var(--s-3); }
+}
+.agentflow-ui .ai-compare-run-tags { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-1) var(--s-2); }
+.agentflow-ui .ai-compare-unasked { color: var(--warn); font-weight: 600; }
+.agentflow-ui .ai-compare-id { color: var(--sh-ink-2); font-size: var(--fs-sm); font-weight: 400; letter-spacing: 0; overflow-wrap: anywhere; }
+@media (max-width: 38rem) {
+  .agentflow-ui .ai-compare-tests, .agentflow-ui .ai-compare-run { padding: var(--s-3); }
+  .agentflow-ui .ai-compare-table th, .agentflow-ui .ai-compare-table td { padding: var(--s-1) var(--s-2); }
+  .agentflow-ui .ai-compare-run-facts > div { grid-template-columns: minmax(0, 1fr); }
+}
+@media (forced-colors: active) {
+  .agentflow-ui .ai-compare-tests, .agentflow-ui .ai-compare-run, .agentflow-ui .ai-compare-table th, .agentflow-ui .ai-compare-table td, .agentflow-ui .ai-compare-files { border-color: CanvasText; }
+}
+
+/* The History and Usage views of the AI sessions page (docs/design/ui/ai-history.md). Tokens only: light and dark share these rules. */
+.agentflow-ui .ai-history-lead { max-width: 78ch; }
+.agentflow-ui .ai-history > .muted, .agentflow-ui .ai-history-usage > .ai-summary { margin-top: var(--s-3); }
+.agentflow-ui .ai-history-filters { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2) var(--s-3); margin-top: var(--s-4); }
+.agentflow-ui .ai-history-filters label { flex: 0 1 12rem; min-width: min(100%, 9rem); color: var(--sh-ink-2); font-size: var(--fs-xs); }
+.agentflow-ui .ai-history-filters .ai-history-find { flex: 1 1 14rem; max-width: 24rem; }
+.agentflow-ui .ai-history-filters select, .agentflow-ui .ai-history-filters input { height: 2.15rem; padding: .34rem .5rem; color: var(--sh-ink); font-size: var(--fs-sm); }
+.agentflow-ui .ai-history-filters + .ai-hint { margin-top: var(--s-2); }
+.agentflow-ui .ai-history .ai-summary { margin: var(--s-3) 0; }
+.agentflow-ui .ai-history-results .ai-sessions > h3 { margin-bottom: var(--s-2); }
+.agentflow-ui .ai-history-results .ai-sessions { position: static; }
+.agentflow-ui #ai-history-more { margin-top: var(--s-3); }
+/* The start of a prompt in a row: one line, cut by the row's width. */
+.agentflow-ui .ai-history-row-prompt { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.agentflow-ui .ai-history-item { min-width: 0; }
+.agentflow-ui .ai-history-item h3:focus-visible, .agentflow-ui #ai-history-title:focus-visible, .agentflow-ui #ai-history-usage-title:focus-visible { outline-offset: 2px; }
+.agentflow-ui .ai-history-item-body .ai-part > h4 { margin-bottom: var(--s-2); font-size: var(--fs-lg); font-weight: 650; letter-spacing: -.02em; }
+.agentflow-ui .ai-history-item-body .ai-part > .ai-delegate-step:first-of-type, .agentflow-ui .ai-history-item-body .ai-part > .ai-ask-fixed:first-of-type { margin-top: 0; }
+.agentflow-ui .ai-history-show { margin-top: var(--s-2); }
+.agentflow-ui .ai-history-prompt-text { max-height: 9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agentflow-ui .ai-history-facts { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .ai-history-facts code, .agentflow-ui .ai-history-item-body .ai-delegate-step code { overflow-wrap: anywhere; }
+.agentflow-ui .ai-history-search { margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .ai-history-search > h3 { margin-bottom: var(--s-2); }
+.agentflow-ui .ai-history-search p { max-width: 78ch; }
+.agentflow-ui .ai-history-search .ai-command + p { margin-top: var(--s-3); }
+.agentflow-ui .ai-history-usage-body { margin-top: var(--s-3); overflow-x: auto; }
+.agentflow-ui .ai-history-usage-body:focus-visible { outline-offset: -2px; }
+/* Figures line up on the right, so a column of counts can be compared at a glance. */
+.agentflow-ui .ai-history-usage-table .ai-history-usage-figure { text-align: end; white-space: nowrap; }
+.agentflow-ui .ai-history-usage-table tfoot th, .agentflow-ui .ai-history-usage-table tfoot td { border-top: 2px solid var(--sh-line); background: var(--sh-head); font-weight: 650; }
+.agentflow-ui .ai-history-usage-amount { display: block; white-space: nowrap; }
+.agentflow-ui .ai-history-usage-amount + .ai-history-usage-amount { margin-top: .15rem; }
+.agentflow-ui .ai-history-usage-notes { max-width: 78ch; margin-top: var(--s-4); }
+@media (max-width: 38rem) {
+  .agentflow-ui .ai-history-filters label, .agentflow-ui .ai-history-filters .ai-history-find { flex-basis: 100%; max-width: none; }
+}
+@media (forced-colors: active) {
+  .agentflow-ui .ai-history-usage-table tfoot th, .agentflow-ui .ai-history-usage-table tfoot td { border-color: CanvasText; }
+}

@@ -56,8 +56,7 @@
     check(!document.querySelector(".live-changed") && !byID("live-announcer").textContent,"the first live values were announced as changes");
     let calls = await requests();
     check(calls.length === 1 && calls[0].path === "/api/events" && !calls[0].query.includes("Bearer") && calls[0].authorization.startsWith("Bearer "),"the stream request is wrong");
-    // The AI topics come with the AI sessions screen, which has not moved here yet.
-    check(new URLSearchParams(calls[0].query).getAll("topic").join() === "*/*/approval.**,*/*/commit.created,*/*/gh.**,*/*/git.head.changed,*/*/git.worktrees.changed,*/*/hook.ran,*/*/op.**,*/*/plugin.annotation.added,*/*/ui.**,*/first/config.**,*/first/git.**","the console topics are wrong");
+    check(new URLSearchParams(calls[0].query).getAll("topic").join() === "*/*/ai.compare.**,*/*/ai.delegate.**,*/*/ai.draft.**,*/*/ai.session.**,*/*/approval.**,*/*/commit.created,*/*/gh.**,*/*/git.head.changed,*/*/git.worktrees.changed,*/*/hook.ran,*/*/op.**,*/*/plugin.annotation.added,*/*/ui.**,*/first/config.**,*/first/git.**","the console topics are wrong");
     check(!calls[0].query.includes(sessionStorage.getItem("agentflow.session:/w/first/")),"the session reached the address");
 
     // A branch switch arrives live, is highlighted and announced.

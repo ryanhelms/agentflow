@@ -7,6 +7,7 @@ import { Button } from '@agentflow/design-components/atoms';
 import { ConsoleTemplate } from '../templates';
 import { BottomDock, RightDock } from '../organisms/Dock';
 import { ClassicPage } from '../organisms/ClassicPage';
+import { AiPage } from '../organisms/AiPage';
 import { ComponentsPage } from '../organisms/ComponentsPage';
 import { ConnectionScreen } from '../organisms/ConnectionScreen';
 import { Dialogs } from '../organisms/Dialogs';
@@ -28,6 +29,7 @@ const typingIn = (t: EventTarget | null) => {
 };
 
 const PAGES: Record<string, () => ReactNode> = {
+  ai: () => <AiPage />,
   overview: () => <OverviewPage />, flow: () => <FlowCanvas />, pipeline: () => <PipelinePage />, files: () => <FilesPage />, plugins: () => <PluginsPage />, sdk: () => <SdkPage />, components: () => <ComponentsPage />,
 };
 /** A page that is still in the classic console links there; every other page is its own organism. */
@@ -109,18 +111,20 @@ export function ConsolePage() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pinned = (d: typeof cs.right) => d.open && d.pin && !cs.focus && cs.mode === 'desk';
+  // The AI session's permission cards and side-by-side comparisons need the full page width.
+  const aiPage = cs.view === 'ai';
   const views = VIEWS.filter((v) => (v.id === 'plugins' ? sdk.has('plugins') : true));
   return (
     <>
       <ConsoleTemplate
-        frame={{ mode: cs.mode, focus: cs.focus, rw: cs.right.size, bh: cs.bottom.size, ir: pinned(cs.right) ? cs.right.size : 0, ib: pinned(cs.bottom) ? cs.bottom.size : 0 }}
+        frame={{ mode: cs.mode, focus: cs.focus, rw: cs.right.size, bh: cs.bottom.size, ir: !aiPage && pinned(cs.right) ? cs.right.size : 0, ib: !aiPage && pinned(cs.bottom) ? cs.bottom.size : 0 }}
         top={<TopBar />}
         rail={<Rail />}
         status={<StatusBar />}
         current={cs.view}
         pages={views.map((v) => ({ id: v.id, label: v.name, node: pageOf(v) }))}
-        right={<RightDock />}
-        bottom={<BottomDock />}
+        right={aiPage ? null : <RightDock />}
+        bottom={aiPage ? null : <BottomDock />}
         exit={cs.focus ? <div className="exitfocus"><Button size="sm" onClick={() => con.focus({ on: false })}><Glyph name="shrink" size={12} />Leave focus mode</Button></div> : null}
         overlays={<Dialogs />}
       />

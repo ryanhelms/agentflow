@@ -85,5 +85,24 @@ export const EXAMPLE_REQUESTS = [{ title: 'Worker asks: which base branch?', det
 
 /** The stream states at step `n` of the example. */
 export function exampleStates(n: number): LiveStates {
-  return { overview: OVERVIEW[n % OVERVIEW.length], activity: activity(n), approvals: approvals(n), timeline: timeline(n), tabs: null };
+  return { overview: OVERVIEW[n % OVERVIEW.length], activity: activity(n), approvals: approvals(n), timeline: timeline(n), tabs: null, ai: exampleAI(n) };
+}
+
+/** Example AI projection, delivered through the same store field as the live stream. */
+function exampleAI(n: number) {
+  return { running: 1, max_running: 2,
+    features: [{ id: 'commit', label: 'Commit message', harness: 'example', harness_name: 'Example agent', available: true }, { id: 'standup', label: 'Standup summary', harness: 'example', available: true }],
+    drafts: [{ session: 'ais_' + '2'.repeat(32), feature: 'commit', harness: 'example', state: 'ready', started_by: 'person', created_at: at(-1200000), draft: { session: 'ais_' + '2'.repeat(32), feature: 'commit', state: 'ready', candidates: [{ operation: 'commit.prepare', cli: ['agentflow', 'commit', '--prepare', '-m', 'feat: improve greeting'], fields: [{ name: 'message', label: 'Message', value: 'feat: improve greeting' }] }] } }, { session: 'ais_' + '5'.repeat(32), feature: 'standup', harness: 'example', state: 'ready', started_by: 'person', created_at: at(-1800000), draft: { session: 'ais_' + '5'.repeat(32), feature: 'standup', state: 'ready', report: 'Yesterday: reviewed the greeting.\nToday: run the tests.\nBlocked: nothing.' } }],
+    delegations: [{ id: 'aid_' + '1'.repeat(16), target: 'example-service', harness: 'example', harness_name: 'Example agent', state: n % 2 ? 'running' : 'creating', started_by: 'person', created_at: at(-90000), asks: 0 }],
+    compares: [{ id: 'aic_' + '1'.repeat(16), branch: 'feat/example', base: 'abc1234', state: 'running', started_by: 'person', created_at: at(-120000), tests: 'not_run: needs_person', runs: [{ harness: 'example', harness_name: 'Example agent', session: 'ais_' + '3'.repeat(32), state: 'running', asks: 0, files: [] }] }],
+    history: [{ session: 'ais_' + '4'.repeat(32), harness: 'example', harness_name: 'Example agent', branch: 'feat/example', code: 'end_turn', started_by: 'person', created_at: at(-3600000), ended_at: at(-3500000), prompt: 'Review the greeting.', transcript: true, resumable: true }],
+    usage: { since: at(-86400000), sessions: 3, rows: [{ feature: 'run', harness: 'example', harness_name: 'Example agent', sessions: 3, duration_ms: 180000, failed: 0 }] },
+    sessions: [{
+    id: 'ais_' + '1'.repeat(32), harness: 'example', harness_name: 'Example agent',
+    state: 'running', started_by: 'person', client: 'cli', branch: 'feat/example',
+    created_at: at(-600000), prompt: 'Improve the greeting and run the tests.',
+    plan: [{ content: 'Read the greeting', status: 'completed' }, { content: 'Run the tests', status: 'in_progress' }],
+    items: [{ seq: 1, kind: 'message', text: n % 2 ? 'The tests are running.' : 'I am reviewing the greeting.' }],
+    tool_calls: [], terminals: [], asks: [], counters: {},
+  }] };
 }
