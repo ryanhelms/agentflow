@@ -1,6 +1,7 @@
 // @ts-nocheck
 // Port of the classic AI report controller.
 import { scope } from "./ai-scope";
+import { reportFeatures, titles, severities, written, maxText, maxFindings, maxFiles, size, inSentence, readWritten, said } from "../screens/ai/written";
 
 // The Reports view on the AI sessions page (docs/design/ui/ai-report.md).
 // It shows the drafts of the three report features in the repository's
@@ -19,43 +20,8 @@ import { scope } from "./ai-scope";
 // model read can steer. They are always set as text, never as markup, in a
 // box that names the model, and no address in them is a link.
 
-  const reportFeatures = ["standup", "eod", "ci"];
-  const titles = {standup: "Standup summary", eod: "End-of-day notes", ci: "CI failure triage"};
-  const severities = {high: ["High", "bad"], medium: ["Medium", "warn"], low: ["Low", "info"], note: ["Note", "neutral"], unknown: ["Unknown severity", "neutral"]};
-  const written = "Written by the model. Agentflow checked its form, not whether it is right or true.";
-  // ai.MaxReport and ai.MaxSummary are 4 KiB, a finding's detail 4 KiB and its title 200 bytes; the page bounds each again.
-  const maxText = 16384, maxFindings = 50, maxFiles = 200;
-  const size = n => n < 1024 ? n + (n === 1 ? " byte" : " bytes") : (n / 1024).toFixed(1) + " KiB";
-
-  // A report feature's name inside a sentence: "the standup summary", "the CI failure triage".
-  const inSentence = name => name.replace(/^[A-Z](?=[a-z])/, first => first.toLowerCase());
-  // The start of a text that is longer than the page shows, never ending in half a character.
-  const bounded = value => value.length <= maxText ? value : value.slice(0, /[\ud800-\udbff]/.test(value[maxText - 1]) ? maxText - 1 : maxText);
-
-  // What a report feature wrote, from ai.Draft: the report, the summary and
-  // the findings. k is the kit of ai-panel.js. cut names each text the page
-  // shows only the start of; more counts the findings it leaves out, and an
-  // entry that is no finding counts as none.
-  function read(k, raw) {
-    raw = k.record(raw);
-    if (!raw) return null;
-    const findings = [];
-    let valid = 0;
-    for (const each of k.list(raw.findings).map(k.record)) {
-      const title = k.shown(each?.title, 300);
-      if (!each || !title) continue;
-      valid++;
-      if (findings.length >= maxFindings) continue;
-      const target = k.record(each.target), detail = k.text(each.detail);
-      findings.push({
-        severity: k.pick(each.severity, Object.keys(severities), "unknown"), title, detail: bounded(detail), cut: detail.length > maxText,
-        // A finding without a file is about the change as a whole.
-        file: target ? k.exact(k.text(target.label) || k.text(target.id), 1024) : "", line: k.count(each.line)
-      });
-    }
-    const report = k.text(raw.report), summary = k.text(raw.summary);
-    return {report: bounded(report), summary: bounded(summary), cut: {report: report.length > maxText, summary: summary.length > maxText}, findings, more: valid - findings.length};
-  }
+  // The reader and the words are typed in screens/ai/written.ts. The first argument is kept for the callers that pass their kit.
+  const read = (_kit, raw) => readWritten(raw);
 
   // The nodes that show it. draw: {k, textBox, copyButton}, the parts of the
   // view that asks; what names the report in the labels a screen reader
@@ -103,7 +69,6 @@ import { scope } from "./ai-scope";
   }
 
   // What a ready draft wrote, for an announcement: "a report", "3 findings", or "" when it wrote neither.
-  const said = result => !result ? "" : result.findings.length ? result.findings.length + (result.findings.length === 1 ? " finding" : " findings") : result.report || result.summary ? "a report" : "";
 
   // Where the work went (aiwork.Route), in Agentflow's words.
   const routes = {
