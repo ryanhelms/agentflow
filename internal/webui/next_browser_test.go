@@ -1,12 +1,14 @@
 package webui
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -319,4 +321,145 @@ func TestNextPickerBrowser(t *testing.T) {
 			_, _ = io.WriteString(w, strings.Replace(rec.Body.String(), "</head>", `<script src="/fixture/checks.js" defer></script></head>`, 1))
 		})
 	})
+}
+
+// reactDemo adapts a demo script of the original console to the React console: the two
+// elements it waits on to know whether a session is open, the console it asks a launch for,
+// and the Settings page's element. Everything else in a demo is stream frames.
+func reactDemo(demo []byte) []byte {
+	// A session is open once the checkout is on the page.
+	const closed = `(Boolean(document.getElementById("connection")) || !document.getElementById("repo-metadata"))`
+	for _, pair := range [][2]string{
+		{`byID("connection-options").hidden`, `!document.getElementById("connection-options")`},
+		{`document.getElementById("connection-options").hidden`, `!document.getElementById("connection-options")`},
+		{`byID("console-shell").hidden`, closed},
+		{`document.getElementById("console-shell").hidden`, closed},
+		{`, console: "classic"`, ``},
+		{`const list = document.getElementById("worktrees"), message`, "while (!document.getElementById(\"worktrees\")) await wait(20);\n  const list = document.getElementById(\"worktrees\"), message"},
+		{`#page-settings `, `#v-settings `},
+		// React reads a field's value through the element's own setter.
+		{`field.value = "review-demo";`, `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "review-demo");`},
+		{`byID("ai-compare").hidden`, `(byID("ai-compare")?.hidden ?? true)`},
+	} {
+		demo = bytes.ReplaceAll(demo, []byte(pair[0]), []byte(pair[1]))
+	}
+	return demo
+}
+
+// TestNextUIReviewBrowser runs the UI review audit (testdata/review/audit.js) on every screen
+// of the React console: the pages of TestUIReviewBrowser, filled by the same demo scripts, at
+// 360, 768 and 1440 pixels, in light, dark and forced colours.
+// reactScenes names the React pages that stand for the original console's scenes. Configuration is
+// the Files and Flow pages; the handoff brief has no React page yet (checklist row O6).
+func reactScenes(scenes string) string {
+	var out []string
+	for _, scene := range strings.Split(scenes, ",") {
+		switch scene {
+		case "":
+		case "handoff":
+		case "configuration":
+			out = append(out, "files", "flow")
+		default:
+			out = append(out, scene)
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+func TestNextUIReviewBrowser(t *testing.T) {
+	audit, err := os.ReadFile("testdata/review/audit.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	matrix, err := os.ReadFile("testdata/next/review-matrix.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, page := range reviewPages {
+		t.Run(page.name, func(t *testing.T) {
+			demo, err := os.ReadFile(page.demo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			checks := filepath.Join(t.TempDir(), "checks.js")
+			if err := os.WriteFile(checks, bytes.Join([][]byte{reactDemo(demo), audit, matrix}, []byte("\n;\n")), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var mu sync.Mutex
+			var report struct {
+				Failure  string          `json:"failure"`
+				Findings []reviewFinding `json:"findings"`
+			}
+			reported := false
+			query := "?review=" + page.name + "&scenes=" + reactScenes(page.scenes)
+			if page.query != "" {
+				query += "&" + page.query
+			}
+			path := "/w/first/next/"
+			if page.path != "" {
+				path = "/_agentflow/next/"
+			}
+			runBrowserFixtureWithin(t, 90*time.Second, path+query, func(mux *http.ServeMux, origin string) {
+				page.fixture(t, mux, origin, checks)
+				// The React pages, with the checks added as each fixture adds them to the original page.
+				withChecks := func(page []byte) []byte {
+					return bytes.Replace(page, []byte("</head>"), []byte(`<script src="/fixture/checks.js" defer></script></head>`), 1)
+				}
+				mux.HandleFunc("GET /_agentflow/next/{$}", func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Security-Policy", nextPickerPolicy)
+					w.Header().Set("Content-Type", "text/html; charset=utf-8")
+					w.Header().Set("X-Content-Type-Options", "nosniff")
+					_, _ = w.Write(withChecks(nextPickerFiles()[""].body))
+				})
+				mux.HandleFunc("GET /_agentflow/next/assets/", func(w http.ResponseWriter, r *http.Request) {
+					if !nextPicker(w, r.URL.Path) {
+						http.NotFound(w, r)
+					}
+				})
+				mux.HandleFunc("GET /w/first/next/{$}", func(w http.ResponseWriter, r *http.Request) {
+					// The page's headers are the ones the worktree's console sends with every file.
+					probe, err := http.Get(origin + "/w/first/next/assets/appearance.js")
+					if err != nil {
+						http.Error(w, err.Error(), http.StatusBadGateway)
+						return
+					}
+					_ = probe.Body.Close()
+					for name, values := range probe.Header {
+						if name != "Content-Length" && name != "Content-Type" && name != "Last-Modified" && name != "Accept-Ranges" && name != "Etag" {
+							w.Header()[name] = values
+						}
+					}
+					page, err := nextAssets.ReadFile("next/index.html")
+					if err != nil {
+						http.NotFound(w, r)
+						return
+					}
+					w.Header().Set("Content-Type", "text/html; charset=utf-8")
+					_, _ = w.Write(withChecks(page))
+				})
+				mux.HandleFunc("POST /fixture/review/report", func(w http.ResponseWriter, r *http.Request) {
+					body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<20))
+					mu.Lock()
+					defer mu.Unlock()
+					if err != nil || json.Unmarshal(body, &report) != nil {
+						http.Error(w, "invalid review report", http.StatusBadRequest)
+						return
+					}
+					reported = true
+					w.WriteHeader(http.StatusNoContent)
+				})
+			})
+			mu.Lock()
+			defer mu.Unlock()
+			if !reported {
+				t.Fatal("the page sent no review report")
+			}
+			if report.Failure != "" {
+				t.Fatalf("the review matrix stopped: %s", report.Failure)
+			}
+			for _, line := range reviewLines(report.Findings) {
+				t.Error(line)
+			}
+		})
+	}
 }
