@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const src = join(root, 'src');
 const NAMES = ['base', 'atoms', 'molecules', 'organisms', 'templates', 'pages'];
-const BASE = ['sdk/config/model.ts', 'sdk/config/yaml.ts', 'sdk/config/types.ts', 'sdk/config/data.ts', 'sdk/ui/cx.ts', 'sdk/ui/overlay.ts', 'console/screens/settings/model.ts', 'levels.gen.ts'];
+const BASE = ['sdk/config/model.ts', 'sdk/config/yaml.ts', 'sdk/config/types.ts', 'sdk/config/data.ts', 'sdk/ui/cx.ts', 'sdk/ui/overlay.ts', 'console/screens/settings/model.ts', 'console/text/untrusted.ts', 'levels.gen.ts'];
 
 const files = [];
 (function walk(d) {
