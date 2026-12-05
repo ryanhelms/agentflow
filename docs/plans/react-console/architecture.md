@@ -40,7 +40,7 @@ part calls `host.request`, which sends it to `api/` with the session in a header
    (`ctx.commands`), so the bus, the catalog and taps see it, and the page calls a typed
    function.
 6. **A screen is added by registering it.** The shell lists what the `console.screen`
-   seam holds. A panel, a timeline row kind, a settings widget and an AI permission-card
+   seam holds (`screens/part.tsx` registers the built-in pages). A panel, a timeline row kind, a settings widget and an AI permission-card
    kind each have a seam of their own. Core files have no `switch` to edit.
 7. **Strict TypeScript.** `strict` is on. New code has no `any` and no unchecked cast:
    `unknown` goes through a decoder at every boundary (stream, `api/` answers, storage,
@@ -65,7 +65,9 @@ In use today:
 | Adapter | `sdk/config/real.ts` | The flow editor reads repository files through the same interface as examples |
 | Composite | atomic levels in `console/src/**/{atoms,molecules,organisms,templates,pages}` | Larger components are made of smaller ones, with checked imports |
 | Mediator | `console/part.ts` diagram events to configuration | The diagram reports; the console part decides what it means |
-| Extension seam (contribution registry) | `sdk/core/catalog.ts` `contribute`; `console.panel`, `console.overview.panel`, diagram lens seams | Items are added by registering them; the Overview draws the panels its seam holds, in their order |
+| Extension seam (contribution registry) | `sdk/core/catalog.ts` `contribute`; `console.screen`, `console.panel`, `console.overview.panel`, diagram lens seams | Items are added by registering them; the rail and the page area draw the pages `console.screen` holds, and the Overview draws the panels its seam holds, in their order |
+| Idempotent Receiver | `navigation/tabs.ts` `once`, `receive` | A snapshot may repeat a navigation; the tab acts on each navigation ID once |
+| Chain of Responsibility | `navigation/guard.ts` `addNavigationGuard`, `navigationBlock` | Each registered guard may refuse a navigation; the first reason is reported. Settings registers its own |
 | Strategy by table | `screens/overview/timeline-model.ts` `STATE_VIEWS`, `LINK_NAMES`; `panels-model.ts` `CI_LABELS`; `screens/plugins/model.ts` `STATE_VIEWS`, `DETAILS`, `TIER_VIEWS`; `screens/harnesses/model.ts` `KIND_VIEWS`, `STATE_NAMES` | One entry per operation state, link kind and check result says how it is drawn; no `switch` in a component |
 | Command Message between parts | `screens/overview/part.tsx` `showApproval` | The timeline asks for an approval to be shown; the Approvals panel answers, and neither imports the other |
 
@@ -73,10 +75,8 @@ Added by the conversion, each named in this table only when its code lands:
 
 | Step | Pattern it brings |
 | --- | --- |
-| Screens registered through `console.screen` | Plug-in registration for pages and rail entries, with their attention counts |
 | Settings | Strategy and Factory Method: one widget per field kind, chosen from a registry; State for the draft lifecycle; Command with undo for edits |
 | AI sessions | State for the session and turn lifecycle; Strategy for permission-card kinds |
-| Tab navigation | Idempotent Receiver: a navigation is acted on once, by its ID |
 
 ## Order of work
 

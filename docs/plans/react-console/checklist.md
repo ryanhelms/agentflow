@@ -20,7 +20,8 @@ kept current.
 | Overview: checkout facts, needs attention, provider roles, reply form | React components |
 | Flow editor: diagram, inspector, Files, save dialog | React components |
 | Overview: approvals, activity and timeline panels | Typed React components, each registered through the `console.overview.panel` seam (converted 2026-12-05; the ported controllers are deleted) |
-| Tab navigation | Port (`live/tabs.ts`), called by the host part |
+| Tab navigation | Typed receiver (`navigation/tabs.ts`) over the generated `TabsState` contract, called by the host part; converted 2026-12-05, the port is deleted |
+| Pages and rail entries | Each page is registered through the `console.screen` seam (`screens/part.tsx`) with its rail count; the rail, the page area, the number keys and the palette draw what the seam holds |
 | Settings | Port (`live/settings.ts`, `live/settings-widgets.ts`), mounted in React |
 | Plugins | Typed React components (`organisms/InstalledPlugins.tsx`) over a pure model (`screens/plugins/model.ts`); converted 2026-12-05, the ported controller is deleted |
 | Harnesses | Typed React components (`organisms/HarnessesScreen.tsx`) over a pure model (`screens/harnesses/model.ts`); its two requests are commands of the `harnesses` part; converted 2026-12-05, the ported controller is deleted |
@@ -93,8 +94,8 @@ back when the row it belongs to is built on real data.
 | S3 | "Next" link to the item that needs attention | `#nav-next` | | | | todo |
 | S4 | Appearance menu with System, Light and Dark | `index.html` `#appearance`; `appearance.js` | `TopBar.tsx` `TopBar`; `sdk/ui/part.ts` `choose` | `TestNextConsoleBrowser` (next-test.js: choices and storage) | see test `TestNextConsoleBrowser` | built |
 | S5 | Resync reloads checkout and stream | `app.js` `loadState`; `#refresh` | `StreamState.tsx` `StreamState`; `host.ts` `resync` | `TestNextOverviewBrowser` (overview-test.js: fresh cursor and live recovery) | see test `TestNextOverviewBrowser` | built |
-| S6 | Tab control: the tab attaches, acknowledges and follows a navigation sent to it **Gap:** the block on unsaved Settings drafts and on a save in progress is a hook that waits for the Settings screen; a provider role opens the Settings placeholder. | `tab-navigation.js`; `app.js` `navigateTab` | `live/tabs.ts` `consoleTabs`, `settingsNavigationBlock`; `host.ts` `navigate` | `TestNextTabsFlowBrowser` (tabs-test.js, after tab-flow-test.js), `TestNextTabsBrowser` | no picture | built |
-| S7 | A tab that leaves tells the console | `tab-navigation.js`, `POST api/tabs/leave` | `live/tabs.ts` `stop`; `host.ts` `onHide`, `showConnection` | `TestNextTabsFlowBrowser` (leave with keepalive, reattach) | no picture | built |
+| S6 | Tab control: the tab attaches, acknowledges and follows a navigation sent to it The block on a Settings save in progress and on drafts the browser could not store is a navigation guard that the Settings screen registers while it is open. | `tab-navigation.js`; `app.js` `navigateTab` | `navigation/tabs.ts` `consoleTabs`; `navigation/guard.ts` `navigationBlock`, `settingsGuard`; `host.ts` `navigate` | `TestNextTabsFlowBrowser` (tabs-test.js, after tab-flow-test.js), `TestNextTabsBrowser` | no picture | built |
+| S7 | A tab that leaves tells the console | `tab-navigation.js`, `POST api/tabs/leave` | `navigation/tabs.ts` `stop`; `host.ts` `onHide`, `showConnection` | `TestNextTabsFlowBrowser` (leave with keepalive, reattach) | no picture | built |
 | S8 | Configuration changed on disk **Gap:** no notice for pending edits; automatic reload is untested. | `app.js` `configChangedOnDisk` | `host.ts` `onDelta` | No matching React browser check found |  | built |
 
 ## Overview

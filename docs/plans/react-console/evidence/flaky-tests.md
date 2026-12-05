@@ -39,6 +39,23 @@ cards. The test saw the cards, emptied the announcer and sent the next update, a
 earlier announcement then landed in the emptied announcer. The React test now waits for
 that announcement before it empties the announcer. The original test is not changed.
 
+## A timing fault that CI found, now fixed
+
+CI failed on `3d70e295` in `TestNextTimelineBrowser` and `TestNextPluginsBrowser` with
+`a requested resync highlighted or announced values`. With the page slowed ten times
+(`AGENTFLOW_TEST_CPU_SLOWDOWN=10`, a new option of the browser test harness) the two tests
+failed 3 of 16 runs at `3d70e295` and 7 of 24 at `a24ec8a6`, which CI had passed. The
+Harnesses conversion did not cause it.
+
+Cause: Resync makes the page forget the stream's states and asks the hub for a fresh
+snapshot. The hub kept its stored states. The page then read the checkout and said hello
+to the hub again, and the hub answered with the stored states. When that answer came
+before the fresh snapshot, the page showed the old values and then took the fresh
+snapshot as a change. The hub now sends no stored states between a requested resync and
+the fresh snapshot, and the page drops stream messages queued before the hub confirmed
+the resync (`console/src/console/events/stream.ts`). After the fix: 0 of 24 slowed runs
+failed. The tests are not changed.
+
 ## Seen once, cause not found
 
 `TestNextHarnessesBrowser` failed 1 of 180 runs after the Harnesses conversion with
