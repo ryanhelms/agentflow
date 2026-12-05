@@ -92,3 +92,13 @@ test fails the same way on `origin/develop`.
 `Copy did not copy the fix command`. 160 further runs with a print of what the step saw
 all passed, so the cause is not known. It is open: the next failure should record the
 copied text, the announcement and the button label.
+
+## A run where Chrome did not start
+
+On 2026-12-05 the full `go test ./internal/webui/` run on a clean copy of `49f295b9`
+failed in `TestAIPhase11Browser`, a test of the original console, with `Chromium did not
+open a tab on its local debugging port within 1m30s: no debugging port yet`. Chrome
+never opened a page, so no code of either console ran. The Mac's load average was 98 at
+the time, from other work on it. The test passed when it ran again alone on the same
+copy. `TestHarnessesBrowser` failed in the same run with the text in the table above and
+also passed alone.
