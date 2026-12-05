@@ -52,6 +52,8 @@
   const entry = settings => ({projection:"settings",repo,worktree:"first",state:settings});
   const change = (values, id, layer, effective, source = layer.set ? id.split(":")[0] : "default") => values.map(item => item.id === id ? {...item,layer,effective,source} : item);
 
+  // A picture for the checklist, taken only when AGENTFLOW_TEST_SCREENSHOTS names a folder: dark, 1440 wide, one region.
+  const picture = (name, clip) => fetch("/fixture/shot?" + new URLSearchParams({name,width:"1440",scheme:"dark",clip}),{method:"POST"});
   const row = key => [...document.querySelectorAll(".st-field")].find(node => node.dataset.key === key);
   const control = (key, query) => row(key)?.querySelector(".st-control " + query);
   const input = (node, text) => { node.value = text; node.dispatchEvent(new Event("input",{bubbles:true})); };
@@ -77,6 +79,7 @@
       await until(() => !byID("settings-bar").hidden && shownText("settings-bar-count") === "2 unsaved changes" && row("repo:policy.test_cmd|"),"the draft did not survive the reload: " + shownText("settings-bar-count"));
       check(control("repo:policy.test_cmd|","input").value === "make check" && row("repo:policy.test_cmd|").dataset.state === "edited","a reloaded edit is not in its control");
       check(control("personal:autonomy.remote|","select").value === "v:suggest" && shownText("settings-bar-where") === "1 to your personal file · 1 to a draft pull request","the reloaded draft lost an edit or its destination: " + shownText("settings-bar-where"));
+      await picture("settings-reloaded-draft","#settings-bar");
       byID("settings-discard").click();
       await until(() => byID("settings-bar").hidden && !localStorage.getItem("agentflow.settings:/w/first/"),"Discard did not clear the draft and its storage");
       check(control("repo:policy.test_cmd|","input").value === "make all" && document.activeElement === byID("settings-title"),"Discard did not restore the saved value or move focus");
@@ -216,6 +219,7 @@
     check(remote.value === "" && remote.options[0].textContent === "Inherit (confirm)" && row("personal:autonomy.remote|").querySelector(".st-source").textContent === "Not set here. Uses the default: confirm.","an unset field does not show what it inherits");
     const limit = control("repo:task_management.settings.search.limit|github-issues","input");
     check(limit.value === "" && limit.placeholder === "20","an inherited number is not a placeholder");
+    await picture("settings-controls",".st-group"); await picture("settings-row",'.st-field[data-key="personal:autonomy.local|"]');
 
     // The first edit shows the Save bar; live checks are debounced into one preview request.
     await answer("preview",previewOf([{id:"repo:policy.test_cmd",edit:0,applies:"next-run",before:set("make test"),after:set("make check")}],{
@@ -233,6 +237,7 @@
     check(edited.dataset.state === "edited" && edited.querySelector(".st-edited").textContent === "Edited · Saves as a draft pull request" && edited.querySelector(".st-diagnostics li").dataset.severity === "warning" && edited.querySelector(".st-diagnostics").textContent.includes("was not found") && byID("settings-bar").dataset.tone === "warn","the edit, where it goes or its diagnostic is not shown");
     check(shownText("settings-bar-where") === "1 to a draft pull request" && document.activeElement === command && command.value === "make check","the bar does not say where the change goes, or typing lost focus");
     await until(() => said().includes("Checked: 1 warning."),"the check was not announced: " + said());
+    await picture("settings-edit-warning",'.st-field[data-state="edited"]'); await picture("settings-bar","#settings-bar");
 
     // Nothing polls: a quiet page sends no request.
     const quiet = (await sent()).length;
@@ -248,6 +253,7 @@
     const clash = edited.querySelector(".st-conflict");
     check(!clash.hidden && edited.dataset.state === "conflict" && clash.textContent.includes("it is now make ci") && clash.textContent.includes("sets make check") && command.value === "make check","the conflict is not shown, or the edit was overwritten");
     await until(() => said().includes("Test command changed outside this page") && said().includes("Subject length changed to 80"),"the outside edits were not announced: " + said());
+    await picture("settings-conflict",'.st-field[data-state="conflict"]');
     check(shownText("settings-bar-checks").startsWith("1 conflict") || shownText("settings-bar-checks") === "Checking…","the bar does not count the conflict: " + shownText("settings-bar-checks"));
     const before = (await sent("preview")).length;
     clash.querySelector("button").click(); // Keep my edit
@@ -270,6 +276,7 @@
     const modified = [...document.querySelectorAll(".st-field")].map(node => node.dataset.key);
     check(modified.includes("repo:policy.test_cmd|") && modified.includes("repo:notifications.settings.destination|webhook") && !modified.includes("personal:autonomy.remote|") && modified.length === 13,"the modified filter does not show the set fields: " + modified.length);
     await until(() => said().includes("Showing 13 of"),"the filter result was not announced: " + said());
+    await picture("settings-filters","#settings-tools");
     byID("settings-clear").click();
     check(!byID("settings-modified").checked && document.activeElement === byID("settings-search"),"Clear filters did not reset the filters");
     const autonomyLink = [...byID("settings-groups").querySelectorAll("a")].find(link => link.getAttribute("href") === "#autonomy");
@@ -302,6 +309,7 @@
     check(shownText("settings-bar-removes") === "removes 1 stored setting" && panel.textContent.includes("Personal settings stay") && panel.querySelector(".st-switch-heading .state-mark"),"the bar or the panel does not say what is removed: " + shownText("settings-bar-removes"));
     check(picker.getAttribute("aria-describedby").split(" ").includes(panel.id) && !panel.hasAttribute("aria-label") && byID(panel.getAttribute("aria-labelledby")),"the panel does not describe the picker");
     await until(() => said().includes("Switching Task management from github-issues to jira. Saving removes 1 stored setting. jira needs " + siteLabel + ". Checked: 1 error."),"the switch was not announced: " + said());
+    await picture("settings-provider-switch",'.st-field[data-key="repo:task_management.provider|"]');
     panel.querySelector(".st-switch-needs button").click();
     check(document.activeElement === control("repo:task_management.settings.site|jira","input"),"the needed setting is not linked");
     await answer("preview",previewOf([picked("jira"),{id:"repo:task_management.settings.site",provider:"jira",edit:1,applies:"next-run",before:unset,after:set("https://acme.atlassian.net")},gone],{switches,repo:{mode:"draft",title:"chore: change the task provider",destination:"acme/widgets@main"}}));
@@ -312,6 +320,7 @@
     const removals = byID("settings-review-removals");
     check(byID("settings-review-changes").children.length === 2 && removals.children.length === 1 && shownText("settings-review-removals-title") === "Removed with this save (1)" && removals.querySelector(".gone").textContent === "removed" && !removals.querySelector(".added") && !removals.textContent.includes("Applies to"),"the removals are wrong: " + removals.textContent);
     check(byID("settings-review-count").textContent === "2 changes, 1 removed" && byID("settings-save").textContent === "Save 2 changes, remove 1","the review does not count the removals: " + byID("settings-save").textContent);
+    await picture("settings-review","#settings-review");
     const note = () => shownText("settings-review-removes");
     check(note().includes("from the repository file, .agentflow/config.yml. Personal settings stay.") && note().includes("While the pull request is open, Undo cannot restore it") && byID("settings-save").getAttribute("aria-describedby") === "settings-review-removes","the review does not say where the removal happens: " + note());
     document.querySelector('input[name="settings-mode"][value="worktree"]').click();
@@ -357,7 +366,8 @@
       repo:{mode:"draft",title:"chore: change the test command",destination:"acme/widgets@main",ci:"This change does not start CI."}});
     await answer("preview",loosening);
     choose(control("personal:autonomy.remote|","select"),"v:auto");
-    input(command,"make check");
+    // The control on the page now: a search took the first one away, and a control that left the page no longer edits the draft.
+    input(control("repo:policy.test_cmd|","input"),"make check");
     await until(() => shownText("settings-bar-count") === "2 unsaved changes" && shownText("settings-bar-checks") === "No problems found","two edits are not in the bar: " + shownText("settings-bar-checks"));
     byID("settings-review-open").click();
     const dialog = byID("settings-review");
@@ -406,6 +416,7 @@
     await until(() => shownText("settings-last-text").startsWith("Last save: 2 settings") && !byID("settings-undo").hidden,"last_save did not reach the bar: " + shownText("settings-last-text"));
     const link = byID("settings-last-link").querySelector("a");
     check(shownText("settings-last-text").includes("from this console") && link.textContent === "Draft pull request #12" && link.href.endsWith("/pull/12") && link.rel === "noopener noreferrer" && byID("settings-undo").textContent === "Undo" && !byID("settings-undo").disabled,"the last save, its link or Undo is wrong");
+    await picture("settings-last-save","#settings-bar");
     check(control("personal:autonomy.remote|","select").value === "v:auto" && !said().includes("Remote actions changed to"),"the saved value is not shown, or it was announced as an outside edit");
 
     // Undo asks, shows what it puts back, and saves with its token.
@@ -487,7 +498,7 @@
 
     // Leave a draft, then reload.
     await answer("preview",previewOf([]));
-    input(command,"make check");
+    input(control("repo:policy.test_cmd|","input"),"make check");
     choose(control("personal:autonomy.remote|","select"),"v:suggest");
     await until(() => shownText("settings-bar-count") === "2 unsaved changes","the draft for the reload is not in the bar");
     sessionStorage.setItem("fixture.phase","reloaded");

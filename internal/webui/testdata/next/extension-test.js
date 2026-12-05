@@ -51,6 +51,24 @@
     removeScreen();
     await until(() => !rail().includes("deploys") && byID("rail").querySelector("button[data-view=overview]").getAttribute("aria-current") === "page","a page taken out of the seam stays, or the console did not go back to its first page");
     check(rail().join() === builtIn && !document.body.innerText.includes("Deploys page from a plugin"),"taking one page away changed another");
+
+    // A Settings control: registered in the console.settings.widget seam, a field that names its kind gets it, and it reports edits like every control; gone when taken away.
+    const W = window.AgentflowSettingsWidgets;
+    const colour = {schema:{type:"string"},meta:{widget:"colour"}};
+    const kinds = W.kinds.join();
+    check(W.kindOf(colour) === "text","an unknown kind does not fall back to the control its schema implies");
+    let edit = null;
+    const removeWidget = sdk.port("settings").contribute("console.settings.widget","colour",{kind:"colour",Control:props => { edit = props.onChange; return "Colour control from a plugin: " + props.value; }});
+    check(W.kindOf(colour) === "colour" && W.kinds.join() === kinds + ",colour","a registered control is not chosen for its kind: " + W.kinds.join());
+    const seen = [];
+    const made = W.create(colour,{id:"colour-bench",label:"Colour",suggest:() => [],change:next => seen.push(next)});
+    made.set("teal");
+    check(made.kind === "colour" && made.node.textContent === "Colour control from a plugin: teal","the registered control is not drawn with its value: " + made.node.textContent);
+    edit({value:"plum"});
+    check(seen.length === 1 && seen[0].value === "plum" && made.get() === "plum" && made.node.textContent.endsWith("plum"),"the registered control's edit did not reach the page");
+    made.node.remove();
+    removeWidget();
+    check(W.kindOf(colour) === "text" && W.kinds.join() === kinds,"a control taken out of the seam is still chosen");
   } catch (error) {
     result = error.stack || error.message;
   }

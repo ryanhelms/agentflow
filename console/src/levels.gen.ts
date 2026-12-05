@@ -142,6 +142,29 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/molecules/settings/TableControl.tsx",
+   "names": [
+    "MapControl",
+    "ListControl"
+   ]
+  },
+  {
+   "file": "src/console/molecules/settings/controls.tsx",
+   "names": [
+    "ToggleControl",
+    "SelectControl",
+    "ProviderControl",
+    "StepperControl",
+    "DurationControl",
+    "TextControl",
+    "FileControl",
+    "CredentialControl",
+    "ChipsControl",
+    "BranchControl",
+    "ReadonlyControl"
+   ]
+  },
+  {
    "file": "src/sdk/diagram/molecules/BayNode.tsx",
    "names": [
     "BayNode"
@@ -287,12 +310,6 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
     "STREAM_LABELS",
     "OFFLINE_NOTES",
     "ACTION_NAMES"
-   ]
-  },
-  {
-   "file": "src/console/live/settings-example.ts",
-   "names": [
-    "SETTINGS_CATALOG"
    ]
   },
   {
@@ -484,6 +501,31 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/organisms/settings/SettingsBar.tsx",
+   "names": [
+    "SettingsBar"
+   ]
+  },
+  {
+   "file": "src/console/organisms/settings/SettingsFields.tsx",
+   "names": [
+    "SettingsFields"
+   ]
+  },
+  {
+   "file": "src/console/organisms/settings/SettingsReview.tsx",
+   "names": [
+    "SettingsReview"
+   ]
+  },
+  {
+   "file": "src/console/organisms/settings/use.tsx",
+   "names": [
+    "Diagnostics",
+    "Said"
+   ]
+  },
+  {
    "file": "src/console/part.ts",
    "names": [
     "EXAMPLES",
@@ -527,16 +569,9 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
-   "file": "src/console/screens/settings/model.ts",
+   "file": "src/console/screens/settings/example.ts",
    "names": [
-    "UNITS",
-    "UNIT_NAMES",
-    "SOURCE_NAMES",
-    "LAYER_NAMES",
-    "LAYER_FILES",
-    "APPLIES_TEXT",
-    "MODE_TEXT",
-    "SEVERITY_NAMES"
+    "SETTINGS_CATALOG"
    ]
   },
   {

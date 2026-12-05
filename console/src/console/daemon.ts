@@ -7,7 +7,7 @@ import { createStore, definePart, event, t, type PartContext, type Store } from 
 import type { ConfigApi } from '../sdk/config';
 import type { HostState } from './host';
 import { EXAMPLE_LOADED, EXAMPLE_REQUESTS, exampleStates } from './live/example';
-import { createSettingsDemo } from './live/settings-demo';
+import { createSettingsDemo } from './screens/settings/demo';
 
 /** How the console is connected to the daemon. `example` is the simulated daemon of the demo build. */
 export type Link = 'example' | 'connecting' | 'live' | 'reconnecting' | 'offline' | 'signed-out';

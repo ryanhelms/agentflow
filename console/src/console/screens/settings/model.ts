@@ -5,6 +5,7 @@
  * (POST api/settings/preview, save, undo). The shapes follow internal/settings/types.go and
  * internal/config/field_meta.go. Nothing here touches the page.
  */
+import type { ComponentType } from 'react';
 
 type Json = unknown;
 type Raw = Readonly<Record<string, unknown>>;
@@ -392,3 +393,63 @@ export const MODE_TEXT: Readonly<Record<Mode, { readonly short: string; readonly
   direct: { short: 'the default branch', tag: 'Default branch', save: 'Saves to the default branch' },
 };
 export const SEVERITY_NAMES: Readonly<Record<Severity, string>> = { error: 'Error', warning: 'Warning', info: 'Note' };
+
+// ---- controls -------------------------------------------------------------
+
+/** What a control reports on every edit: a value, "remove it from the layer", or why the input is not a value yet. */
+export type ControlChange = { readonly value: Json } | { readonly inherit: true } | { readonly incomplete: string };
+/** The names a control may offer. */
+export type SuggestKind = 'branches' | 'files' | 'variables';
+/** What a control needs of a field: a catalog field, or one cell of a table. */
+export interface WidgetField { readonly schema: Raw; readonly meta: Raw; readonly columns?: Raw }
+
+/**
+ * The properties of every control of the Settings page. A control shows `value` and reports each
+ * edit; it never keeps a value the page did not give it, except the reader's own unfinished input.
+ */
+export interface WidgetProps {
+  readonly field: WidgetField;
+  /** The ID a `<label for>` points at. */
+  readonly id?: string;
+  readonly label: string;
+  /** The ID of the visible label, when there is one. */
+  readonly labelledBy?: string;
+  readonly value: Json;
+  /** The inherited value, shown as a placeholder while the control holds none. */
+  readonly ghost?: Json;
+  /** The words of the "inherit" choice. Without it the control cannot inherit. */
+  readonly inherit?: string;
+  /** The reader's input is not a value yet: the control keeps it as typed. */
+  readonly hold?: boolean;
+  readonly disabled?: boolean;
+  readonly describedBy?: string;
+  readonly invalid?: boolean;
+  readonly required?: boolean;
+  suggest(kind: SuggestKind): readonly string[];
+  onChange(next: ControlChange): void;
+  /** Receives the element that takes focus when the page moves focus to the control. */
+  readonly focusRef?: (node: HTMLElement | null) => void;
+  /** Draws the control of one table cell, chosen by the cell's own schema. */
+  readonly Cell: ComponentType<WidgetProps>;
+}
+
+/** The kind of control a field gets: the one its metadata names, if `known`, else the one its schema implies. */
+export function kindOf(field: WidgetField, known: (kind: string) => boolean): string {
+  const wanted = text(field.meta['widget']);
+  return known(wanted) ? wanted : derive(field.schema);
+}
+
+// ---- the connection check ---------------------------------------------------
+
+/** One provider check of POST api/readiness. */
+export interface Requirement { readonly role: string; readonly provider: string; readonly detail: string; readonly ready: boolean; readonly verifyInClient: boolean }
+export interface Readiness { readonly ready: boolean; readonly requirements: readonly Requirement[] }
+export function readReadiness(value: unknown): Readiness {
+  const raw = record(value) ?? {};
+  return {
+    ready: raw['ready'] === true,
+    requirements: list(raw['requirements']).map(record).filter(present).map((item) => ({
+      role: text(item['role']), provider: text(item['provider']), detail: text(item['detail']), ready: item['ready'] === true, verifyInClient: item['verify_in_client'] === true,
+    })),
+  };
+}

@@ -17,6 +17,8 @@ export interface LiveUpdate {
 const QUIET: LiveUpdate = { version: null, flash: false, drawn: { done: true } };
 const Update = createContext<LiveUpdate>(QUIET);
 export const LiveUpdateProvider = Update.Provider;
+/** The update a part of the page is drawn from. */
+export const useUpdate = (): LiveUpdate => useContext(Update);
 
 /**
  * Follow a value from the stream: `flash` is true for an update that replaces an earlier one,
