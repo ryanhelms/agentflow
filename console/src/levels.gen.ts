@@ -238,6 +238,18 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
  ],
  "3": [
   {
+   "file": "src/console/contracts/states.ts",
+   "names": [
+    "STATE_NAMES"
+   ]
+  },
+  {
+   "file": "src/console/contracts/wire.gen.ts",
+   "names": [
+    "WIRE_DECODERS"
+   ]
+  },
+  {
    "file": "src/console/daemon.ts",
    "names": [
     "DAEMON_EVENTS",
