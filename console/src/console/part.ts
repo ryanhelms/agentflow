@@ -17,8 +17,6 @@ import type { StreamApi } from '../sdk/stream';
 import type { DaemonApi } from './daemon';
 import { activityLine, autonomyLine, rulesLine } from './graph';
 import { stepFacts } from './walk';
-import { configResponder } from './brain';
-import { responderSeam } from '../sdk/assistant';
 import { BUILT_IN_PANELS } from './organisms/panels';
 import { addNavigationGuard, draftGuard } from './navigation/guard';
 
@@ -146,7 +144,7 @@ export const BUILT_IN: Layout[] = [
   { name: 'Focus', scope: 'built-in', focus: true },
 ];
 const SHARED: Layout[] = [
-  { name: 'Release day', scope: 'shared', right: { open: true, pin: true, tab: 'assistant', size: 340 }, bottom: { open: true, pin: true, tab: 'events', size: 260 } },
+  { name: 'Release day', scope: 'shared', right: { open: true, pin: true, tab: 'inspector', size: 340 }, bottom: { open: true, pin: true, tab: 'events', size: 260 } },
 ];
 
 const KEY = 'af.layouts';
@@ -189,16 +187,6 @@ function setup(ctx: PartContext) {
   port.contribute(lensSeam, 'rules', { id: 'rules', name: 'Rules', from: 'console', line: (id: string) => rulesLine(cfg.model(), id) });
   port.contribute(lensSeam, 'activity', { id: 'activity', name: 'Activity', from: 'console', line: (id: string) => activityLine(dg.store.get().activity[id]) });
   port.contribute(lensSeam, 'autonomy', { id: 'autonomy', name: 'Autonomy', from: 'console', line: (id: string) => autonomyLine(cfg.model(), id) });
-
-  /* the assistant is optional: when it runs, the console teaches it about configuration */
-  let taught = false;
-  const teach = () => {
-    const on = sdk.has('assistant');
-    if (on && !taught) { taught = true; port.contribute(responderSeam, 'configuration', configResponder(cfg, () => ({ sel: s().sel, view: s().view }))); }
-    if (!on) taught = false;
-  };
-  ctx.onStop(sdk.subscribe(teach));
-  teach();
 
   /* the console's own panels go into the same seam plugins use */
   BUILT_IN_PANELS.forEach((p) => port.contribute(panelSeam, p.id, p));

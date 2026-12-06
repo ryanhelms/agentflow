@@ -390,12 +390,6 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
-   "file": "src/console/organisms/Assistant.tsx",
-   "names": [
-    "AssistantPanel"
-   ]
-  },
-  {
    "file": "src/console/organisms/ComponentsPage.tsx",
    "names": [
     "ComponentsPage"
@@ -698,12 +692,6 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "file": "src/plugins/releaseCalendar.tsx",
    "names": [
     "CalendarPanel"
-   ]
-  },
-  {
-   "file": "src/sdk/assistant/part.ts",
-   "names": [
-    "HARNESSES"
    ]
   },
   {

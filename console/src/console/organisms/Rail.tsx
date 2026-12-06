@@ -23,24 +23,17 @@ function RailEntry({ screen: v, index, current }: { screen: ScreenItem; index: n
   );
 }
 
-/** The pages, then the assistant, theme and help. Icons only: the name of each is its label and its tip. */
+/** The pages, then theme and help. Icons only: the name of each is its label and its tip. */
 export function Rail() {
   const con = usePart<ConsoleApi>('console'), ui = usePart<UiApi>('ui');
   // The entries are what the console.screen seam holds.
   useCatalog();
   const view = useStore(con.store, (s) => s.view);
   const right = useStore(con.store, (s) => s.right), focus = useStore(con.store, (s) => s.focus);
-  const assistant = useHasPart('assistant');
-  const chat = right.open && right.tab === 'assistant' && !focus;
   return (
     <nav className="rail" id="rail" aria-label="Pages">
       {con.screens().map((v, i) => <RailEntry key={v.id} screen={v} index={i} current={view === v.id} />)}
       <span className="sp" />
-      {assistant ? (
-        <button type="button" id="railchat" aria-label="Assistant" data-tip="Assistant" data-key="A" aria-pressed={chat} onClick={() => con.toggleTab({ side: 'right', tab: 'assistant' })}>
-          <Glyph name="chat" size={18} /><span className="lbl">Assistant</span>
-        </button>
-      ) : null}
       <button type="button" aria-label="Switch light and dark" data-tip="Switch light and dark" onClick={() => ui.toggleTheme()}><Glyph name="theme" size={18} /></button>
       <button type="button" aria-label="Keyboard and pointer help" data-tip="Help" data-key="?" onClick={() => con.open({ dialog: 'help' })}><Glyph name="help" size={18} /></button>
     </nav>
