@@ -810,6 +810,7 @@ export interface HarnessesState {
   readonly problems: readonly Problem[];
   readonly checked_at: string;
   readonly probing: readonly string[];
+  readonly icons: readonly string[];
   readonly fix?: HarnessFixState;
 }
 
@@ -824,6 +825,7 @@ export function decodeHarnessesState(raw: unknown): HarnessesState {
     problems: rows(decodeProblem)(o["problems"]),
     checked_at: text(o["checked_at"]),
     probing: list(text)(o["probing"]),
+    icons: list(text)(o["icons"]),
     fix: part(decodeHarnessFixState)(o["fix"]),
   };
 }
