@@ -5,6 +5,13 @@ Conventional Commit messages by `scripts/changelog.sh`; do not edit it by hand.
 Features, fixes, performance changes, reverts and breaking changes are listed;
 docs, tests, CI and chores are not.
 
+## [0.72.0](https://github.com/ryanhelms/agentflow/compare/v0.71.0...v0.72.0) - 2026-12-06
+
+### Features
+
+- **console:** finish moving the original console to react (#323) ([d3324ab](https://github.com/ryanhelms/agentflow/commit/d3324abef11d18e4da4451ca2455446dfe550083))
+- **console:** serve the react console alone (#324) ([92ff916](https://github.com/ryanhelms/agentflow/commit/92ff916de0db998977c0711615a1101a5d6e4e30))
+
 ## [0.71.0](https://github.com/ryanhelms/agentflow/compare/v0.70.0...v0.71.0) - 2026-12-05
 
 ### Features
