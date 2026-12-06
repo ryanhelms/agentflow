@@ -89,8 +89,9 @@ Like an IDE's tool-window strips.
 - **Strip tab clicks.** A tab of a closed dock opens it on that panel (pinned or as a
   flyout, by its mode). The selected tab of an open dock closes it. Another tab switches.
 - **Keys.** `I` Inspector, `B` bottom panel, `A` Assistant, as before; they open by the
-  dock's mode. Opening a flyout from a strip or a key moves the focus to the panel (the chat
-  field for `A`); closing it while the focus is inside returns the focus to its strip tab.
+  dock's mode. Opening a flyout moves the focus to the panel (the chat field for `A`),
+  whatever opened it: a strip tab, a key, the rail, the status bar or the palette. Closing it
+  while the focus is inside returns the focus to its strip tab.
   A selection on the diagram opens the Inspector without taking the focus, so arrow keys keep
   moving on the diagram.
 - **ARIA.** Strips are `role="tablist"` with `aria-orientation` vertical (right) or
@@ -100,36 +101,43 @@ Like an IDE's tool-window strips.
   current tab. Arrow keys along the strip, `Home` and `End` move the focus; `Enter` or
   `Space` acts (manual activation, because a tab opens a panel). Pin and hide are announced in
   the console's polite live region.
-- **Resize.** The edge handle is a focusable `role="separator"` with its value, minimum and
-  maximum. Drag it, or focus it and use the arrow keys (16 px, `Shift` 64 px), `Home` and
-  `End`; double-click or `Enter` resets the default size. Sizes are clamped to 280 to 620 px
+- **Resize.** The 5 px inner edge is for the pointer: drag it, double-click it for the
+  default size. It stays thin so it covers no scroll bar or button beside it. The keyboard
+  control is a 24 px grip at the start of the panel's header, a focusable `role="separator"`
+  with its value, minimum and maximum: the arrow keys (16 px, `Shift` 64 px), `Home`, `End`,
+  and `Enter` for the default size. It drags and double-clicks too. Sizes are clamped to 280 to 620 px
   (side, never more than the stage less 200 px) and 120 px to the stage less 120 px (bottom),
   on load and when the window changes.
 - **Space.** The bottom dock and its flyout end at the side panel or its strip; nothing
   overlaps another dock.
 - **Persistence.** `localStorage` key `af.docks` keeps `{ right, bottom, layout }` with pin,
-  open, tab and size. An open flyout is stored as closed: a reload never opens one. A stored
+  open, tab and size. An open flyout is stored as closed: a reload never opens one. Focus mode
+  is not stored, nor the name of the layout that turned it on. A stored
   tab that no longer exists falls back to the first panel. Saved layouts store the same
   shape.
 - **Focus mode.** Docks and strips are hidden and inert; the page takes the whole window.
 - **AI sessions page.** No docks and no strips, as before (the page needs the full width).
-  `I`, `B` and `A` do nothing there, and the status-bar panel buttons are disabled.
+  `I`, `B` and `A` do nothing there, and the status-bar panel buttons and the rail's
+  Assistant button are disabled.
 - **Motion.** A flyout slides in from its edge in `--t-fast`; `prefers-reduced-motion`
   turns it off (the console's global rule).
 
 ## What the change fixed
 
-Issues 1 to 14 above are fixed by the design: the strips (1, 14 scroll in their strip),
+Issues 1 to 13 above are fixed by the design: the strips (1),
 flyouts that close on a press outside, `Esc` or a focus move (2), a page that never moves
 under a flyout (3), `af.docks` (4), a bottom dock and flyout that end at the side panel (5),
-the strip ARIA and keys (6), the separator (7), focus into a flyout and back to its tab (8),
+the strip ARIA and keys (6), the grip (7), focus into a flyout and back to its tab (8),
 no dock keys on the AI sessions page (9), constant **Pin** and **Hide** names with tips
 that say what a press does (10), `openDock` and `toggleTab` marking a pinned dock's change
-as Custom (11), the announcements (12) and no `I` hint on the side-panel button (13).
+as Custom (11), the announcements (12) and no `I` hint on the side-panel button (13). Issue
+14 is unchanged: the bottom strip scrolls sideways when its tabs do not fit, with no marker,
+and the arrow keys bring the focused tab into view.
 
 The browser tests' `docks` suite (`console/scripts/browser-tests.cjs`) covers the strips and
-their ARIA, unpin, the flyout and an outside click, `I` and `Esc` with the focus, a step
-selected under a flyout, pin, strip keys, the bottom flyout's edge, the separator, focus
+their ARIA, unpin, the flyout and an outside click, `I` and `Esc` with the focus, a flyout
+opened from the status bar, a step selected under a flyout, pin, strip keys, the bottom
+flyout's edge, the grip, focus
 mode, the AI sessions page and a reload, at 1280 x 800.
 
 ## Found on the way

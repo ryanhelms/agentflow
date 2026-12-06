@@ -547,8 +547,9 @@ adds). Each keeps a strip of tabs on its edge.
   too.
 - Keys: `I` the Inspector, `B` the bottom panel, `A` the Assistant. On a strip, the arrow
   keys, `Home` and `End` move between tabs, and `Enter` or `Space` opens one.
-- Drag a panel's inner edge to resize it, or focus the edge and use the arrow keys (`Shift`
-  for bigger steps), `Home` and `End`. A double-click or `Enter` gives the default size back.
+- Drag a panel's inner edge to resize it; double-click it for the default size. From the
+  keyboard, focus the grip at the start of the panel's header and use the arrow keys
+  (`Shift` for bigger steps), `Home` and `End`; `Enter` gives the default size back.
 - The panels' pin, tab and size are kept in this browser across reloads. An unpinned panel
   comes back closed.
 - Focus mode (`.`) hides the panels and their strips. The **AI sessions** page has no panels.
