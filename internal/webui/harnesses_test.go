@@ -110,7 +110,7 @@ func setHarnessClock(t *testing.T, at *time.Time) {
 func TestHarnessEndpointsKeepTheConsoleChecks(t *testing.T) {
 	harnesstest.PATH(t)
 	s := testServer(t)
-	for _, path := range []string{"/api/harnesses/check", "/api/harnesses/probe"} {
+	for _, path := range []string{"/api/harnesses/check", "/api/harnesses/probe", "/api/harnesses/fix", "/api/harnesses/fix/cancel", "/api/harnesses/fix/dismiss"} {
 		if w := harnessRequest(t, s, path, "{}", map[string]string{"Origin": ""}); w.Code != 403 {
 			t.Errorf("%s without Origin: %d", path, w.Code)
 		}

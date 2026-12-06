@@ -26,8 +26,9 @@ polls. The page sends two requests, and neither answer carries harness data:
 | `POST api/harnesses/check` | the window gets focus or becomes visible again while the page is open, at most once every 10 s | `{}` |
 
 The page edits nothing. Automatic probes, the sign-in check and harness overrides are on the
-Settings page, group `ai`; the header links there (`#settings?group=ai`). The page never
-installs a harness and never runs a command: fix and sign-in commands are shown to copy.
+Settings page, group `ai`; the header links there (`#settings?group=ai`). The page runs
+one kind of command, and only when the reader asks: the install of a harness ("Installing
+from the page"). Every other fix command and each sign-in command is shown to copy.
 
 ## The header
 
@@ -62,7 +63,7 @@ highlights survive.
 | Facts | the ID, the kind (its meaning is the tooltip), "Version 0.71.1" or "Version not reported", and "Registry lists 0.72.0" when it differs |
 | Description | the registry's description |
 | Runs, Found at, Base CLI | the command and its arguments, the path (`~/…`), and for an adapter its base CLI and where it is |
-| Fix | Agentflow's text for the state, the command with **Copy**, and the link. A ready harness has none. For a harness that was never started, see "A harness that was not probed" |
+| Fix | Agentflow's text for the state, then **Install** or **Update** with the command it runs when the report offers an install (`fix.runs`, see "Installing from the page"), otherwise the command with **Copy**, and the link. A ready harness has none. For a harness that was never started, see "A harness that was not probed" |
 | Sign-in | the verdict, when it was checked, and **How to sign in** with each method |
 | Notes | `registry_env_ignored`; "The ACP registry has quarantined this agent", with `quarantine_reason` after a colon when the report sends one; or a note's own text |
 | Detection details | the state and its code, the probe result and time, the layers that define the harness, the ACP protocol version and agent, what it supports and what it does not |
@@ -147,6 +148,38 @@ The countdown follows "Countdowns" in `live-stream.md`: one timer, once a second
 while it counts and the page is open. When the console refuses a probe, its message shows
 as text under the button and the buttons work again.
 
+## Installing from the page
+
+When the report offers an install (`fix.runs`), the fix box has **Install**, or **Update**
+for a harness that is too old, with the line "Runs `<command>`" under it in place of the
+command box and **Copy**. The reader never copies an install command.
+
+The button opens a native modal `<dialog>` in the middle of the page (`#harness-install`),
+named "Install <name>". It holds one sentence on what happens, a terminal-like log
+(`<pre role="log">`, focusable, monospace) that starts with `$ <command>`, a state tag, and
+the controls:
+
+| State | Tag | Controls |
+| --- | --- | --- |
+| Opened | Not started | **Run**, **Cancel**. Nothing has run and nothing was sent |
+| Asked or running | Running · 12 s | **Stop**, **Hide**, and "The install keeps running when you hide this." The log follows the output and keeps its place when the reader scrolled up |
+| Ended | Installed, Did not install or Stopped | the result sentence, the exit code and time in the log, **Close**, and **Run again** unless it installed |
+
+**Run** sends `POST api/harnesses/fix` with the harness ID and the command that was shown.
+Everything after that comes from the stream: the `harnesses` state carries `fix` with the
+status, the newest 400 lines, how many earlier lines were dropped ("… 516 earlier lines not
+shown") and the result. **Stop** sends `fix/cancel`. Closing an ended install sends
+`fix/dismiss`, which forgets it. Hiding a running one sends nothing, and the card's button
+then reads **Installing… Show progress**; after a failure it reads **Show result**.
+
+One install runs at a time. While it does, the other cards' Install buttons have
+`aria-disabled`, say "Another install is running." beside them, and announce that when
+pressed. A refused request shows "The install did not start." with the console's message
+in the dialog, which stays ready. The end of an install is announced once.
+
+Output is text: the page sets it as text content, so markup in it is shown, not drawn, and
+spacing is kept. The log's cursor blinks only while it runs and not with reduced motion.
+
 ## State text is text
 
 Names, descriptions, fix text, sign-in methods, paths, notes, problems and skipped folders
@@ -210,6 +243,12 @@ scripted stream and fake endpoints. It covers the reader, both groups, every sta
 sign-in verdict, the fix and sign-in commands and **Copy**, the probe and check requests
 and their limits, a card that moves and keeps focus, hostile state text, every page state,
 and that nothing is sent while the page only shows. No test starts a harness.
+
+`go test ./internal/webui -run TestNextHarnessInstallBrowser` runs
+`testdata/next/harness-install-test.js` the same way: the Install button in place of the
+command, the dialog before, during and after an install, the one request **Run** sends,
+output as text, hiding and reopening, **Stop**, a refused request, a failed install and
+**Run again**. The package manager is never started: the fixture's endpoints only record.
 
 `testdata/harnesses/demo.js` writes the frames and answers **Probe now** for the review
 matrix (`TestNextUIReviewBrowser`), which audits the filled page, `view=empty` for nothing

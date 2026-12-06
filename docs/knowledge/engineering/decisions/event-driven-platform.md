@@ -2526,7 +2526,7 @@ type Fix struct {
 | probe `failed`, `launch` | "agentflow could not start `<path>`. Check that the file is executable." | | |
 | probe `refused`, `needs_person` | "Automatic probes are off. Probe it yourself, or turn them on." | `agentflow ai harnesses --probe` | |
 | probe `refused`, `shim` | "`<file>` is a Windows command script, which agentflow does not start. Point the override at the program's `.exe`." | | |
-| `adapter_available`, `base_only`, registry `npx` | "<base name> is installed, but its ACP adapter is not. Install the adapter yourself; agentflow never installs it." | `npm install -g <package@version>` | registry `repository` |
+| `adapter_available`, `base_only`, registry `npx` | "<base name> is installed, but its ACP adapter is not. agentflow installs it when you ask: press Install on the Harnesses page, or run `agentflow ai harnesses fix <id>` in your own terminal." (where no install is offered: "… Install it yourself; agentflow cannot install it on this computer.") | `npm install -g <package@version>` | registry `repository` |
 | same, `uvx` | same text | `uv tool install <package==version>` | registry `repository` |
 | same, `binary` for this platform | "… Download it, check its SHA-256, and put `<cmd base name>` on your PATH." | none (shown: archive URL, `sha256`) | the archive URL |
 | same, no distribution (an override) | "<base name> is installed, but `<command>` is not on your PATH." | | |
@@ -3164,10 +3164,22 @@ A lane changes only the files it owns. A lane that needs another lane's file, or
 ### Phase 6 consequences
 
 - `ai harnesses`, `ai doctor`, their MCP tools and the Harnesses page show the same report, from one `Detector`.
-- A person sees each installed harness's state and an exact fix, and agentflow never installs anything.
+- A person sees each installed harness's state and an exact fix. Detection and probes never install anything; "Harness fixes a person runs" below adds the one install a person may ask for.
 - A repository cannot choose a binary for agentflow to run. Agents can ask for probes while `auto_probe` is on, the default, and the person can turn that off.
 - `needs_auth` is real for the harnesses with a verified status command; for the others agentflow says it does not know.
 - Phase 7 builds on `internal/acp`, `acptest`, the harness definitions, the launch profile and `Store.MarkAuthRequired`. The ACP "Agent Authentication State Query" RFD (`auth/status`, which `codex-acp` already implements) is a possible later source of sign-in state, once it is in the stable schema. Phase 9's `delegate` reads its agents from the same registry, and phase 10's `harness add` adds a layer.
+
+### Harness fixes a person runs
+
+*Amendment (owner decision, December 2026).* Phase 6 decided that agentflow never installs a harness. The owner reversed that for one case: **a person may ask agentflow to install or update a harness from the pinned registry**, so that the Harnesses page never leaves them copying a command into a terminal. Everything else in phase 6 stands: detection, probes, agents and the daemon acting by itself install nothing.
+
+- **What runs.** Only a plan agentflow builds itself (`harness.InstallPlan`): `npm install -g --prefix <home>/tools/npm <package@version>` or `uv tool install <package==version>` with `UV_TOOL_BIN_DIR` and `UV_TOOL_DIR` under `<home>/tools/uv`. Package and exact version come from the embedded registry copy; an unpinned package, a binary-only distribution, an override, a plugin's harness and Windows get no plan. No shell is involved and no text from a request becomes an argument.
+- **Where it goes.** The agentflow home's `tools` folder, never the person's global packages. `harness.ToolDirs` puts its `bin` folders first on the PATH detection searches. For npm the runner links the person's checked `node` into that folder, because a probe's PATH is the found folder plus the system PATH.
+- **Who.** A person only. The operation is `App.HarnessFix` behind the command `ai.harnesses.fix` (`agentflow ai harnesses fix ID`), modelled on `ai.discard`: no MCP tool, refused with `needs_person` for an agent or the daemon, and on the never-list for an agent's shell (`installs_harness`). The console's `POST /api/harnesses/fix` runs the same command for the person at the console, with the console's request checks. This is the one command without an MCP tool by design: parity runs from MCP to the CLI, and an agent must not have it.
+- **Shown first, then run.** The report carries the plan's display form as `fix.runs`. The caller sends it back; a plan that no longer matches is refused (`plan_changed`). The CLI asks `Install? [y/N]`; the page's dialog shows the command and waits for **Run**.
+- **The run.** A scrubbed environment built from an allowlist (home, locale, proxy, `npm_config_*`, `UV_*`; no credentials, no `AGENTFLOW_*`), a temporary working folder, its own process group, a 10 minute limit, one install at a time, output cleaned of control sequences and cut at 256 KiB. Cancelling kills the group. Afterwards the harness is probed as the person.
+- **Events (Observer, Event Message).** `harness.fix.changed` (stored, global) announces `running`, `installed`, `failed`, `cancelled` and `dismissed` with the harness ID and a code. `harness.fix.output` (transient, not stored) says only that output arrived. Neither carries the command or any output; the page reads both from the `harnesses` projection's `fix` state, which keeps the newest 400 lines in memory. So every update of the dialog arrives over the event stream.
+- **Not yet.** Signing in from the page, binary downloads, and installs of harnesses not yet found on the page's lists.
 
 ## Phase 7
 

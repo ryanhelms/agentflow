@@ -649,6 +649,7 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
     "PROBE_EVERY",
     "CHECK_EVERY",
     "ASKED_FOR",
+    "INSTALL_LINES",
     "STATE_NAMES",
     "KIND_VIEWS"
    ]

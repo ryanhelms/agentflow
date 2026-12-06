@@ -59,6 +59,12 @@ func TestNextHarnessesBrowser(t *testing.T) {
 	nextLiveFixture(t, "testdata/next/screens-harnesses.js", installHarnessesEndpoints)
 }
 
+// TestNextHarnessInstallBrowser covers installing a harness from its card:
+// the dialog, the request, the streamed output and how it ends.
+func TestNextHarnessInstallBrowser(t *testing.T) {
+	nextLiveFixture(t, "testdata/next/harness-install-test.js", installHarnessesEndpoints)
+}
+
 // TestNextSettingsConnectionsAndRetryBrowser covers catalog recovery and readiness.
 func TestNextSettingsConnectionsAndRetryBrowser(t *testing.T) {
 	nextLiveFixture(t, "testdata/next/screens-settings-connections.js", func(_ *http.ServeMux, worktree *http.ServeMux, s *server) {

@@ -138,6 +138,14 @@ func (d *detector) Detect(ctx context.Context, o DetectOptions) (Report, error) 
 		return Report{}, err
 	}
 	st, problems := d.settings()
+	if st.homeOK {
+		// What a person installed through agentflow is found first.
+		dirs := ToolDirs(st.home)
+		if pathValue != "" {
+			dirs = append(dirs, pathValue)
+		}
+		pathValue = strings.Join(dirs, string(filepath.ListSeparator))
+	}
 	layers := Layers{Catalog: cat, Overlay: overlay, Platform: d.o.Platform}
 	if st.homeOK && st.user != nil {
 		layers.Personal = st.user.AI.Harnesses.Overrides
@@ -304,7 +312,11 @@ func (d *detector) harness(ctx context.Context, st settings, def Layered, f foun
 		Ambiguous: rec != nil && amb.refuses(h.Version),
 	})
 	h.State, h.Code = state, code
-	h.Fix = FixFor(FixInput{Harness: h, Definition: dd, Entry: def.Entry, Platform: d.o.Platform, ProbeTimeout: st.timeout, Windows: isWindows()})
+	fixHome := ""
+	if st.homeOK {
+		fixHome = st.home
+	}
+	h.Fix = FixFor(FixInput{Harness: h, Definition: dd, Entry: def.Entry, Platform: d.o.Platform, ProbeTimeout: st.timeout, Windows: isWindows(), Home: fixHome})
 	return h, nil
 }
 
