@@ -76,7 +76,7 @@ type stream struct {
 
 func (r *assistantRig) run(t *testing.T, thread, text string) *stream {
 	t.Helper()
-	resp := r.c.Post(t, "/api/assistant/run", runBody(thread, text), nil)
+	resp := r.c.Post(t, "/api/assistant/run", runBody(thread, text), nil) //nolint:bodyclose // the stream is read by a goroutine and closed by t.Cleanup in Post
 	if resp.StatusCode != 200 {
 		t.Fatalf("run: %d", resp.StatusCode)
 	}
@@ -138,10 +138,6 @@ func (s *stream) until(ok func(event) bool) []event {
 	}
 }
 
-func (s *stream) untilType(typ string) []event {
-	return s.until(func(e event) bool { return e.str("type") == typ })
-}
-
 // untilCustom reads up to the CUSTOM event name.
 func (s *stream) untilCustom(name string) (event, []event) {
 	all := s.until(func(e event) bool { return e.str("type") == "CUSTOM" && e.str("name") == name })
@@ -176,8 +172,8 @@ func (r *assistantRig) confirm(t *testing.T, ev event, approve bool) {
 	t.Helper()
 	v := ev["value"].(map[string]any)
 	body, _ := json.Marshal(map[string]any{"threadId": thread, "confirmId": v["confirmId"], "approve": approve})
-	if resp := r.c.Post(t, "/api/assistant/confirm", string(body), nil); resp.StatusCode != 202 {
-		t.Fatalf("confirm: %d", resp.StatusCode)
+	if code := r.status(t, "/api/assistant/confirm", string(body), nil); code != 202 {
+		t.Fatalf("confirm: %d", code)
 	}
 }
 
@@ -286,8 +282,8 @@ func TestAssistantDeclineEndsTheRun(t *testing.T) {
 	}
 	// The confirmation was used once.
 	body, _ := json.Marshal(map[string]any{"threadId": thread, "confirmId": conf["value"].(map[string]any)["confirmId"], "approve": true})
-	if resp := r.c.Post(t, "/api/assistant/confirm", string(body), nil); resp.StatusCode != 409 {
-		t.Errorf("a used confirmation: %d", resp.StatusCode)
+	if code := r.status(t, "/api/assistant/confirm", string(body), nil); code != 409 {
+		t.Errorf("a used confirmation: %d", code)
 	}
 }
 
@@ -328,7 +324,7 @@ func TestAssistantPermissionAskAnsweredByOption(t *testing.T) {
 	}
 	answer := func(option string) int {
 		b, _ := json.Marshal(map[string]any{"threadId": thread, "askId": v.AskID, "option": option})
-		return r.c.Post(t, "/api/assistant/answer", string(b), nil).StatusCode
+		return r.status(t, "/api/assistant/answer", string(b), nil)
 	}
 	if code := answer("allow-always"); code != 400 {
 		t.Errorf("an option that was not offered: %d", code)
@@ -350,16 +346,16 @@ func TestAssistantCancel(t *testing.T) {
 	conf, _ := s.untilCustom("agentflow.confirm")
 	r.confirm(t, conf, true)
 	s.until(func(e event) bool { return e.str("type") == "TEXT_MESSAGE_CONTENT" })
-	if resp := r.c.Post(t, "/api/assistant/cancel", `{"threadId":"`+thread+`"}`, nil); resp.StatusCode != 202 {
-		t.Fatalf("cancel: %d", resp.StatusCode)
+	if code := r.status(t, "/api/assistant/cancel", `{"threadId":"`+thread+`"}`, nil); code != 202 {
+		t.Fatalf("cancel: %d", code)
 	}
 	rest := s.rest()
 	last := rest[len(rest)-1]
 	if last.str("type") != "RUN_ERROR" || last.str("code") != "cancelled" {
 		t.Fatalf("events %s", types(rest))
 	}
-	if resp := r.c.Post(t, "/api/assistant/cancel", `{"threadId":"`+thread+`"}`, nil); resp.StatusCode != 409 {
-		t.Errorf("cancel of a finished chat: %d", resp.StatusCode)
+	if code := r.status(t, "/api/assistant/cancel", `{"threadId":"`+thread+`"}`, nil); code != 409 {
+		t.Errorf("cancel of a finished chat: %d", code)
 	}
 }
 
@@ -367,8 +363,8 @@ func TestAssistantCancelBeforeApproveDeclines(t *testing.T) {
 	r := newAssistantRig(t, happyScript(), aisessiontest.Settings{})
 	s := r.run(t, thread, "say hi")
 	s.untilCustom("agentflow.confirm")
-	if resp := r.c.Post(t, "/api/assistant/cancel", `{"threadId":"`+thread+`"}`, nil); resp.StatusCode != 202 {
-		t.Fatalf("cancel: %d", resp.StatusCode)
+	if code := r.status(t, "/api/assistant/cancel", `{"threadId":"`+thread+`"}`, nil); code != 202 {
+		t.Fatalf("cancel: %d", code)
 	}
 	rest := s.rest()
 	if len(rest) != 1 || rest[0].str("code") != "declined" {
@@ -402,7 +398,7 @@ func TestAssistantRefusalIsARunError(t *testing.T) {
 func TestAssistantRejectsBadRequests(t *testing.T) {
 	r := newAssistantRig(t, happyScript(), aisessiontest.Settings{})
 	post := func(path, body string, h map[string]string) int {
-		return r.c.Post(t, path, body, h).StatusCode
+		return r.status(t, path, body, h)
 	}
 	for name, c := range map[string]struct {
 		body string
@@ -438,8 +434,8 @@ func TestAssistantRejectsBadRequests(t *testing.T) {
 		}
 	}
 	// Nothing was started by any of them.
-	if resp := r.c.Post(t, "/api/assistant/confirm", `{"threadId":"`+thread+`","confirmId":"cf_00000000000000000000000000000000","approve":true}`, nil); resp.StatusCode != 409 {
-		t.Errorf("confirm of nothing: %d", resp.StatusCode)
+	if code := r.status(t, "/api/assistant/confirm", `{"threadId":"`+thread+`","confirmId":"cf_00000000000000000000000000000000","approve":true}`, nil); code != 409 {
+		t.Errorf("confirm of nothing: %d", code)
 	}
 }
 
@@ -462,8 +458,8 @@ func TestAssistantSecondRunAsksAgain(t *testing.T) {
 	// A run in progress refuses a second one on the same thread.
 	s := r.run(t, thread, "third")
 	s.untilCustom("agentflow.confirm")
-	if resp := r.c.Post(t, "/api/assistant/run", runBody(thread, "fourth"), nil); resp.StatusCode != 409 {
-		t.Errorf("a second run on a running chat: %d", resp.StatusCode)
+	if code := r.status(t, "/api/assistant/run", runBody(thread, "fourth"), nil); code != 409 {
+		t.Errorf("a second run on a running chat: %d", code)
 	}
 }
 
@@ -532,4 +528,12 @@ func TestAssistantTurnEndWithStayFinishesTheRun(t *testing.T) {
 	if list, _ := st.List(); len(list) != 1 || list[0].State != aisession.StateEnded {
 		t.Errorf("sessions %+v", list)
 	}
+}
+
+// status posts a request and returns the status of its answer.
+func (r *assistantRig) status(t *testing.T, path, body string, h map[string]string) int {
+	t.Helper()
+	resp := r.c.Post(t, path, body, h)
+	resp.Body.Close()
+	return resp.StatusCode
 }

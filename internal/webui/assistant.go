@@ -158,15 +158,6 @@ func (r *assistantRunState) send(e assistant.Event) {
 
 func (r *assistantRunState) leave() { r.goneOnce.Do(func() { close(r.gone) }) }
 
-func (r *assistantRunState) left() bool {
-	select {
-	case <-r.gone:
-		return true
-	default:
-		return false
-	}
-}
-
 func (s *server) assistantRun(w http.ResponseWriter, r *http.Request) {
 	var in assistantRunInput
 	if !readAssistantBody(w, r, assistantMaxBody, &in) {

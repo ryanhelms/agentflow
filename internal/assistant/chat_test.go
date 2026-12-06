@@ -1,6 +1,7 @@
 package assistant_test
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -62,7 +63,7 @@ func TestRegistryBoundsChats(t *testing.T) {
 		c.Begin(now.Add(time.Duration(i) * time.Second))
 		running = append(running, c)
 	}
-	if _, err := r.Get("thread-new-00001"); err != assistant.ErrFull {
+	if _, err := r.Get("thread-new-00001"); !errors.Is(err, assistant.ErrFull) {
 		t.Fatalf("every chat running: %v", err)
 	}
 	running[3].End(now)
