@@ -40,8 +40,10 @@ the repository's tools. It replaces the scripted assistant (removed in #330).
 `POST /api/assistant/answer`   `{threadId, askId, option}` -> 202.
 `POST /api/assistant/cancel`   `{threadId}` -> 202.
 
-Errors are `RUN_ERROR {message, code}`: `not_ready` (harness missing, with the fix),
-`declined`, `limit`, `cancelled`, `refused` (policy).
+Errors are `RUN_ERROR {message, code, metadata?: {fix}}`: `not_ready` (harness missing,
+with the fix in `metadata.fix`), `declined`, `limit`, `cancelled`, `refused` (policy). The
+fix goes in `metadata` because `@ag-ui/client` drops top-level fields that AG-UI does not
+define.
 
 ## Rules
 
