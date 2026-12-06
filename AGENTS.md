@@ -14,8 +14,10 @@ contains `@AGENTS.md` so Claude Code loads this file.
   next to it. Direct edits are blocked by `.claude/settings.json` and fail CI
   (`scripts/check-agent-docs.sh`). If a tool or prompt asks you to "update CLAUDE.md",
   update `AGENTS.md` instead and say so.
-- **Never push to `main`, force-push, move or delete tags, or merge PRs** unless the user
-  explicitly asks in this conversation. Work on a branch and open a PR.
+- **Never push to `main`, force-push, or move or delete tags**, and never merge anything
+  into `main`, unless the user explicitly asks in this conversation. Work on a branch and
+  open a PR. **A ready PR into `develop` is merged by the agent that opened it, at once**
+  (see "Merging" under the fast PR loop); any other merge needs the user's explicit ask.
 - **Never commit secrets** (tokens, private keys, webhook URLs). Use placeholders.
 - **Never edit `CHANGELOG.md`.** It is generated on release from commit messages by
   `scripts/changelog.sh` and committed by the release workflow. CI fails a PR that changes
@@ -123,8 +125,59 @@ go test ./internal/app ./internal/cli -run Golden -update   # rewrite golden fil
 scripts/build-blueprint.sh   # rebuild docs/blueprint.html from docs/artifact/
 ```
 
-Run `make check` before opening a PR. Run `make e2e` when you change the MCP server,
-hooks, the Claude Code adapter or `agentflow init`.
+Run `make e2e` when you change the MCP server, hooks, the Claude Code adapter or
+`agentflow init`.
+
+### Fast PR loop
+
+PRs and new branch changes are tested and integrated at the highest speed. A PR's CI run
+must finish in 2 to 3 minutes; if it takes longer, optimize it (see below) before anything
+else. Do not make the owner wait on a slow check.
+
+- **Before a push**, run only the fast checks that match the change: the tests of the
+  packages you touched, `make lint`, and for `console/` changes `npm run check` plus
+  `make console` with no diff. Then push and open the PR early: CI runs the full suite in
+  parallel, and that is the verification. Run the full `make check` and the whole
+  `internal/webui` suite locally only for a risky change or when CI cannot cover it.
+- **Browser tests** use the headless shell, which does not take the screen's focus:
+  `AGENTFLOW_TEST_CHROME="$HOME/.local/opt/chrome-headless/current/chrome-headless-shell"`.
+- **Speed never costs a test.** Do not skip, delete, weaken or retry a test to go faster,
+  and keep `-race`. Cut work that is redundant or unrelated, and run the rest in parallel.
+- **How CI stays fast** (`.github/workflows/ci.yml`): the `changes` job skips the checks a
+  PR cannot affect (a docs-only PR builds nothing); the Go tests run as shards
+  (`scripts/ci-shard.sh`), balanced by `scripts/ci-weights.txt` and
+  `scripts/ci-webui-weights.txt`; `scripts/test-ci-shard.sh` fails when a package or test
+  would run in no shard; the goreleaser snapshot runs only when packaging changes; `go vet`
+  is not a separate step because golangci-lint runs it. When you add a slow package or test,
+  or a run passes 3 minutes, read the per-job times (`gh run view`, the jobs API), find the
+  slowest shard and update the weights or split it. A test that reports 0.00 s but runs long
+  parallel subtests hides its time: weigh it by its wall time.
+- A real flake is recorded in `evidence/flaky-tests.md` with the run link, not retried away.
+
+### Merging
+
+Integrate as soon as a PR is ready: do not leave a ready PR waiting for a prompt. After
+opening a PR, watch its checks (`gh pr checks --watch`), and merge it the moment it is
+ready. **Ready** means all of this:
+
+- the base is `develop`, and the PR is mergeable with every check passed (`mergeStateStatus`
+  is `CLEAN`); a skipped check counts as passed;
+- the title follows the commit convention (at most 64 characters), because the squash
+  merge makes it the commit;
+- nothing in it needs the owner: no "Stop and wait for the owner" condition from the active
+  program applies, no compatibility contract breaks, and no decision the PR description
+  asks the owner to confirm is open;
+- the README, docs and golden-file rules above are met, and no test was skipped, deleted,
+  weakened or retried to get green.
+
+Merge with `gh pr merge --squash` (the PR title is the commit; use the account in the
+parent folder's `AGENTS.md`). The one exception is the PR that merges `main` into `develop`
+after a release: it is merged as a merge commit (`--merge`), as the program rules above say. Never merge with admin rights, never bypass or edit a branch
+rule or a repository setting, never turn on auto-merge (agents do not change settings), and
+never merge a PR whose checks failed or are still running. A PR into any base but `develop`
+is not merged by an agent. After a merge, bring a PR that was stacked on it up to date
+(merge `develop` into its branch, normal push) and check that the merge kept what the
+branch added: a squash merge can leave a stacked branch conflicting.
 
 ## Keep this repository's agentflow current
 
