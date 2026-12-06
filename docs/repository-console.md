@@ -531,6 +531,30 @@ Overview and says so, for example “This console has no screen named
 list of screens on standard error, and the tool's result carries it as `note`.
 A name of another form is refused. The console has no Handoff screen.
 
+### Assistant
+
+The side panel has an **Assistant** tab: press `A`, use the chat button on the
+rail, or choose **Open the assistant** in the command palette. You ask; a Claude
+Agent session that the daemon hosts answers and may use the repository's tools.
+
+- The first message of a chat asks first. A card shows the harness, the task
+  worktree and branch the session would run in, and the prompt it would
+  receive. **Approve** starts it; **Decline** ends the chat, and your next
+  message starts a new one. The session never runs in your checkout.
+- Answers arrive as they are written. The agent's reasoning is folded under
+  **Thinking**. Each tool call is one row with its name and state; open it to
+  read its input and result. The agent's plan is a checklist above the field.
+- When the agent asks for a permission, a card shows its request and one
+  button for each option it offers. Only those options are sent back.
+- **Stop** cancels the running turn. The session stays for your next message.
+  **New chat** forgets the chat in this tab.
+- Everything the agent writes is shown as text: no formatting, no links, and
+  hidden characters are drawn as marks.
+
+The console talks to the daemon over AG-UI at `api/assistant/run`, with the
+same session and request header as every other console request. The design and
+wire contract are in [design/ui/assistant.md](design/ui/assistant.md).
+
 ### Earlier addresses
 
 The console was once served at `next/` under the worktree's address. That

@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ryanhelms/agentflow/internal/assistant"
 	"github.com/ryanhelms/agentflow/internal/configconsole"
 	"github.com/ryanhelms/agentflow/internal/gitx"
 	"github.com/ryanhelms/agentflow/internal/policy"
@@ -45,6 +46,9 @@ type server struct {
 	lateEvents  atomic.Pointer[repoEvents]
 	streams     *streamLimit
 	streamsOnce sync.Once
+	// The Assistant's chats (assistant.go), made on first use.
+	assistantOnce  sync.Once
+	assistantChats *assistant.Registry
 }
 
 func randomKey() string {
@@ -116,6 +120,10 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /api/ai/cancel", s.aiCancel)
 	mux.HandleFunc("POST /api/ai/draft", s.aiDraft)
 	mux.HandleFunc("POST /api/ai/draft/confirm", s.aiDraftConfirm)
+	mux.HandleFunc("POST /api/assistant/run", s.assistantRun)
+	mux.HandleFunc("POST /api/assistant/confirm", s.assistantConfirm)
+	mux.HandleFunc("POST /api/assistant/answer", s.assistantAnswer)
+	mux.HandleFunc("POST /api/assistant/cancel", s.assistantCancel)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")

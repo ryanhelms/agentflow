@@ -570,6 +570,8 @@ function setup(ctx: PartContext) {
     renew,
     worktree,
     base,
+    /** The network, for a client that sets its own headers, such as the assistant's event stream. */
+    send: (url: string, init: RequestInit) => fetch(url, init),
   };
 }
 
