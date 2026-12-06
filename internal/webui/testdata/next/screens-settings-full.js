@@ -165,6 +165,9 @@
     const keys = w.made.node.querySelectorAll(".st-key input");
     input(keys[1],"commit");
     check(w.last().incomplete.includes("used twice"),"a duplicate map key is accepted");
+    // A key that names a property of every object is a key like any other, kept as the map's own.
+    input(keys[1],"__proto__"); choose(w.made.node.querySelectorAll("tbody select")[1],"v:confirm");
+    check(!w.last().incomplete && Object.hasOwn(w.last().value,"__proto__") && Object.getOwnPropertyDescriptor(w.last().value,"__proto__").value === "confirm" && w.last().value.commit === "auto","a map key named __proto__ is not kept as an own key: " + JSON.stringify(w.last()));
     input(keys[1],"push"); choose(w.made.node.querySelectorAll("tbody select")[1],"v:confirm");
     check(JSON.stringify(w.last().value) === '{"commit":"auto","push":"confirm"}' && w.made.node.querySelectorAll("tbody select")[1].getAttribute("aria-label") === "Value, push","the map does not return its rows or name its cells");
     w = make({type:"object",additional_properties:{type:"object",properties:{provider:{type:"string",enum:["slack","webhook"]},native:{type:"object",properties:{channel_id:{type:"string"}}}}}},{widget:"kv-table"},{provider:{label:"Provider",order:1},"native.channel_id":{label:"Channel",order:2}});
@@ -293,6 +296,8 @@
     autonomyLink.click();
     await until(() => location.hash === "#autonomy" && document.querySelectorAll(".st-group").length === 1,"the Autonomy entry did not open its group");
     check(document.querySelector(".st-group h2").textContent === "Autonomy" && !byID("page-settings").hidden,"the Autonomy group is not the page");
+    await until(() => autonomyLink.getAttribute("aria-current") === "true" && document.querySelectorAll('#settings-groups [aria-current="true"], .st-groups [aria-current="true"]').length <= 1,"the Autonomy link is not marked as the open group");
+    check(document.querySelector("#rail button[data-view=settings]").getAttribute("aria-current") === "page","the rail does not keep Settings current on the Autonomy group");
     location.hash = "#providers?role=task_management";
     await until(() => document.querySelector(".st-group h2")?.textContent === "Task management","a provider role link did not open its group");
     location.hash = "#settings";

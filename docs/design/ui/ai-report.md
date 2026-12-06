@@ -13,12 +13,14 @@ The view follows [live stream patterns](live-stream.md), shares its parts with t
 
 | File | Holds |
 | --- | --- |
-| `static/ai-report.js` | the view; `read()` and `parts()`, which read and draw a report, a summary and findings |
-| `static/ai-draft.js` | the three feature IDs with their names, part names and the `eod.post` operation; `result()` keeps what `read()` returns, and a draft's result draws it with `parts()` |
-| `static/ai-panel.js` | the mount line: it creates the view as `reports` and hands it the draft view |
-| `static/index.html` | `#ai-report`, its jump button and the script tag |
-| `static/app.js` | feeds the view the `ai` state, after the draft view |
-| `static/style.css` | every rule of the view (`ai-report-`), tokens only |
+| `console/src/console/organisms/ai/ReportView.tsx` | the view (`#ai-report`) |
+| `console/src/console/screens/ai/report.ts` | `ReportController`: the list and the selection |
+| `console/src/console/screens/ai/written.ts` | `readWritten()`, which reads a report, a summary and findings; the three feature IDs with their names |
+| `console/src/console/molecules/ai/Written.tsx` | `Written`, which draws them, here and in a draft's result |
+| `console/src/console/screens/ai/draft-model.ts` | the feature names, the part names and the `eod.post` operation; a draft's result keeps what `readWritten()` returns |
+| `console/src/console/screens/ai/part.tsx` | the mount lines: it creates the controller as `reports`, registers the view and its jump button, and gives it the links that open a draft or a session |
+| `console/src/console/organisms/AiPage.tsx` | feeds the view the `ai` state, after the draft view |
+| `console/src/console/classic.css` | every rule of the view (`ai-report-`), tokens only |
 
 ## Four rules the view keeps
 
@@ -65,8 +67,8 @@ for the turn, so the row names no requester and no time.
 | Last line | "What this draft sent, its warnings and, when the answer was not usable, the model's answer are under Draft with AI." and **Show the draft** |
 
 Each part is drawn again only when what it shows changed: the notice and warnings, what
-the model wrote, the route, the changed files and the facts each have their own
-signature (`renderItem()`, as in the [history view](ai-history.md)). So a session that
+the model wrote, the route, the changed files and the facts are each a component of
+their own in `ReportView.tsx`. So a session that
 keeps changing files does not move the focus or the scroll position of a finding's detail,
 and a change to the route leaves the list of files where it is. When the list of files
 changes while you are in it, focus and the scroll position stay in the new list.
@@ -164,12 +166,12 @@ with the hint as their only input.
   you opened. It leaves a part that went away for the panel's heading.
 - Light and dark share one set of rules, on tokens only. Forced colours keep every
   border.
-- Below 65rem the list moves above the report.
+- The console is desktop only: its window is at least 1280 px wide.
 
 ## Tests and the fixture
 
-`go test ./internal/webui -run TestAIPhase10Views/report` runs
-`testdata/ai-report/ai-report-test.js` in a browser (set `AGENTFLOW_TEST_CHROME`) against
+`go test ./internal/webui -run TestNextAIReport` runs
+`testdata/next/ai-report-test.js` in a browser (set `AGENTFLOW_TEST_CHROME`) against
 a scripted stream. It covers the reader, the empty view, a daemon that sends no drafts,
 the three features in the draft view's cards, a standup's report with hostile text and a
 hidden character, a report the page cut, the notes and their quoted command, a command
@@ -179,4 +181,4 @@ state of work a session received, the allow-rules warning, the changed files in 
 case, that a change to the files or to the route keeps focus and scroll position in the
 other parts, a turn's row, the same report in the draft view, a draft that is not usable,
 a report that is no longer kept, and that the view sends nothing. No test starts a harness, a session or a draft. The fixture for a design review
-is the one of the [history view](ai-history.md): `TestAIPhase10Demo`.
+is the one of the [history view](ai-history.md): `testdata/ai-history/demo.js`.

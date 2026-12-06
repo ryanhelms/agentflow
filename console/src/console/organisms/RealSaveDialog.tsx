@@ -11,7 +11,7 @@ interface Intent { path: string; content: string; base_digest: string; title: st
 interface Change { role?: string; path?: string; before?: unknown; after?: unknown }
 interface Review { intent: Intent; data: { approval?: string; publishable?: boolean; before?: string; after?: string; note?: string; warning?: string; ci?: string; destination?: string; reason?: string; changes?: Change[]; policy?: { action?: string; level?: string; source?: string }; request?: { expires_at?: string }; plan?: { diff?: string; warning?: string; changes?: Change[] } } }
 interface Receipt { state?: string; branch?: string; url?: string; ci?: string; warning?: string }
-const storageKey = 'agentflow.drafts:' + new URL('../', location.href).pathname;
+const storageKey = 'agentflow.drafts:' + new URL('./', location.href).pathname;
 function stored() { try { return JSON.parse(localStorage.getItem(storageKey) || '{}') as { title?: string; task?: string; delivery?: string }; } catch { return {}; } }
 
 /** Review one exact repository-file candidate before asking the daemon to publish it. */

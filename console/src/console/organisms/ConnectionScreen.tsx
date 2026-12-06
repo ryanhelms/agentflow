@@ -3,16 +3,26 @@ import { usePart, useStore } from '../../sdk/core';
 import type { ConfigApi } from '../../sdk/config';
 import type { RealConfig } from '../../sdk/config/real';
 import { Brand } from '../atoms';
-import type { HostApi } from '../host';
+import { PROVIDER_ROLES, type HostApi } from '../host';
 import type { BuiltInView, ConsoleApi } from '../part';
 
 /** The screen `agentflow ui --screen NAME` opens for each page, and its name in a chat request. */
 const REOPEN: Readonly<Record<BuiltInView, readonly [screen: string, name: string]>> = {
-  overview: ['overview', 'repository overview'], settings: ['providers', 'settings'], plugins: ['plugins', 'plugins page'],
+  overview: ['overview', 'repository overview'], settings: ['settings', 'settings'], plugins: ['plugins', 'plugins page'],
   harnesses: ['harnesses', 'harnesses page'], ai: ['ai', 'AI sessions page'],
   flow: ['configuration', 'configuration editor'], pipeline: ['configuration', 'configuration editor'], files: ['configuration', 'configuration editor'],
   sdk: ['overview', 'repository overview'], components: ['overview', 'repository overview'],
 };
+
+/** What reopens the Settings group an address names: Providers with its role, Autonomy, or Settings. */
+function reopenSettings(hash: string): readonly [screen: string, name: string] {
+  const [name, query] = hash.slice(1).split('?');
+  if (name === 'autonomy') return ['autonomy', 'autonomy settings'];
+  if (name !== 'providers') return ['settings', 'settings'];
+  const role = new URLSearchParams(query ?? '').get('role') || '';
+  if (!PROVIDER_ROLES.includes(role)) return ['providers', 'provider editor'];
+  return ['providers --role ' + role, role.replace(/^devops\./, '').replaceAll('_', ' ') + ' provider editor'];
+}
 
 /** Copy a node's text. Where the browser refuses, select it so the reader can copy it. */
 async function copyText(node: HTMLElement | null, success: string): Promise<string> {
@@ -92,8 +102,8 @@ export function ConnectionScreen() {
 
   if (!away) return null;
   const real = cfg.real();
-  // A page a plugin registered reopens on the overview: the classic console has no screen of that name.
-  const [screen, what] = Object.entries(REOPEN).find(([id]) => id === view)?.[1] ?? REOPEN.overview;
+  // A page a plugin registered reopens on the overview: `agentflow ui` has no screen of that name.
+  const [screen, what] = view === 'settings' ? reopenSettings(location.hash) : Object.entries(REOPEN).find(([id]) => id === view)?.[1] ?? REOPEN.overview;
   return (
     <main id="connection" className="conn-screen" aria-labelledby="connection-title">
       <div className="conn-brand"><Brand /></div>

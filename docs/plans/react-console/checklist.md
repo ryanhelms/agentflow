@@ -3,7 +3,7 @@
 This list names every feature of the original console (`internal/webui/static`). The
 original is removed only when every row is checked with evidence.
 
-**Status: ready for removal, which waits for Ryan.** Every feature row is `done` or `not applicable` (2026-12-05): each has code, a browser test that passes, and a picture where the page shows something. Only the removal rows R1 to R4 are `todo`; they start when Ryan confirms. Rows come from the page markup, the scripts, the design notes
+**Status: complete. The original console is removed (2026-12-05).** Every feature row is `done` or `not applicable`: each has code, a browser test that passes, and a picture where the page shows something. The removal rows R1 to R4 are done too: the console is served at each worktree's address, and the rows below that name a file of the original console or `next/` describe what was compared, not what exists now. The Removal section lists the checks that moved and the checks that were dropped. Rows come from the page markup, the scripts, the design notes
 in `docs/design/ui/` and the browser tests. Each row is read against the script again
 before its React work starts, and split when it hides more than one behaviour.
 
@@ -83,7 +83,7 @@ back when the row it belongs to is built on real data.
 | C5 | Reconnect help: prompt, command and copy feedback | `app.js` `copyText`; `#copy-prompt`, `#copy-command` | `ConnectionScreen.tsx` `ConnectionScreen`, `copyText` | `TestNextConsoleBrowser` (next-test.js: both copies and feedback) | [picture](evidence/connection-reconnect.webp) | done |
 | C6 | Retry button after a load failure | `app.js` `loadState`; `#connection-retry` | `ConnectionScreen.tsx` `ConnectionScreen`; `host.ts` `retry` | `TestNextConsoleBrowser` (next-test.js: failed load and retry) | [picture](evidence/connection-retry.webp) | done |
 | C7 | Staged edits listed on the opening screen, each with a download of its text; the terminal command says it resumes them | `app.js` `restoreDrafts`; `#reconnect-drafts` | `organisms/ConnectionScreen.tsx` `StagedEdits`, `Instructions`, `downloadText` | `TestNextFlowFieldsBrowser` (flow-fields-test.js: the session ends with a staged edit) | [picture](evidence/connection-staged-edits.webp) | done |
-| C8 | Workspace picker: list worktrees and open one. The React picker is its own page at `/_agentflow/next/` on a clone's address; each worktree opens in the React console, and the address's fragment goes with it. The clone's plain address still shows the original picker; row R1 moves it when the original is removed. | `workspace-picker.html`, `workspace-picker.js` | `pages/PickerPage.tsx` `PickerPage`; `picker/worktrees.ts` `readWorktrees`, `loadWorktrees`; `src/picker.tsx`; `vite.picker.config.ts`; `daemon_picker.go` `nextPicker` | `TestNextPickerBrowser` (picker-test.js: the original's checks, no grant, the link); `TestBareCloneWorktreePickerRequiresBrowserGrant` (the routes) | [picture](evidence/picker-worktrees.webp) | done |
+| C8 | Workspace picker: list worktrees and open one. The React picker is its own page at `/_agentflow/next/` on a clone's address; each worktree opens in the React console, and the address's fragment goes with it. Since R1 the picker is at the clone's plain address, its files are under `/assets/`, and `/_agentflow/next/` redirects there for good. | `workspace-picker.html`, `workspace-picker.js` | `pages/PickerPage.tsx` `PickerPage`; `picker/worktrees.ts` `readWorktrees`, `loadWorktrees`; `src/picker.tsx`; `vite.picker.config.ts`; `daemon_picker.go` `nextPicker` | `TestNextPickerBrowser` (picker-test.js: the original's checks, no grant, the link); `TestBareCloneWorktreePickerRequiresBrowserGrant` (the routes) | [picture](evidence/picker-worktrees.webp) | done |
 | C9 | Commander capability kept per tab and sent on activity and reply | `app.js` `setCommanderContext`, `request` | `host.ts` `setCommander`, `request` | `TestNextReplyBrowser` (reply-test.js: tab storage, headers, no stray requests) | no picture: nothing on the page shows it; the test is the evidence | done |
 
 ## Shell
@@ -239,11 +239,66 @@ narrower than 1280 pixels.
 
 ## Removal
 
-Done only when every row above is `done`.
+Done on 2026-12-05, after every row above was `done`.
 
 | ID | Step | Status |
 | --- | --- | --- |
-| R1 | React is the only console served; `next/` redirects to the root | todo |
-| R2 | Delete `internal/webui/static` | todo |
-| R3 | Delete Go code that only served the original, and move its browser tests to React | todo |
-| R4 | Update `README.md` and `docs/design/ui/` | todo |
+| R1 | React is the only console served; `next/` redirects to the root | done |
+| R2 | Delete `internal/webui/static` | done |
+| R3 | Delete Go code that only served the original, and move its browser tests to React | done |
+| R4 | Update `README.md` and `docs/design/ui/` | done |
+
+What R1 changed for a reader:
+
+- The console is at the worktree's address, for example `/w/agentflow/`. The address it had
+  beside the original, `next/`, and everything below it redirect there for good (308), with
+  the query kept. The picker is at the clone's address; `/_agentflow/next/` redirects to it.
+- `agentflow ui --screen NAME` and `agentflow_ui_open` open `overview`, `settings`,
+  `providers` (with a role, that role's group), `autonomy`, `plugins`, `harnesses`, `ai`
+  and `configuration`. Another name, such as `handoff`, opens Overview with a note on the
+  page and from the command. A name that is not lowercase letters, digits, `-` and `_` is
+  refused.
+- A provider role stays in the address (`#providers?role=task_management`) after a launch
+  and after a navigation sent to the tab, and the reconnect command names it. The original
+  did this; the React console had dropped the role.
+- The Files page shows the configuration policy of a value (locked, allowed values,
+  append only, pattern), as the original editor did. The daemon enforces it either way.
+- A launch for Providers or Autonomy on a new page keeps its address. Before, the page
+  that was drawn first replaced it with `#settings`.
+
+### Checks moved before their test was deleted
+
+| Check | From | To |
+| --- | --- | --- |
+| A launch ticket that is not valid is refused with its message; a spent link in a tab that has a session keeps the session | `connection-test.js` | `testdata/next/next-test.js` |
+| Without a session the reconnect help names the provider role, in the chat request and in `agentflow ui --screen providers --role ROLE` | `connection-test.js` | `testdata/next/connection-test.js` (`TestNextConnectionBrowser`) |
+| A launch and a navigation sent to the tab keep the role in the address; Autonomy opens at `#autonomy`; a background request leaves the screen alone | `connection-test.js`, `tab-flow-test.js` | `testdata/next/connection-test.js` |
+| The Commander grant stays in the tab and in its worktree; a navigation clears the worker requests, says to use Resync, and keeps the grant; an ended Commander session drops the grant and keeps the console | `connection-test.js` | `testdata/next/connection-test.js` |
+| A new launch from Agent Commander restores the grant; a launch without one drops another actor's grant; both keep the staged draft and the page | `connection-test.js` | `testdata/next/connection-test.js` |
+| The tab moves between `/w/first/` and `/w/second/` through the real tab hub; sessions, grants and drafts are not shared; the draft is still there after the move back and after a reload | `connection-test.js` | `testdata/next/connection-test.js` |
+| A draft of a file that changed on disk is kept and cannot be previewed or published | `connection-test.js` | `testdata/next/connection-test.js` |
+| The rail's count of waiting AI requests is hidden at zero, hidden after the session ends, and "1" for one request | `ai/ai-test.js` | `testdata/next/ai-full-panel-test.js` |
+| The Autonomy link is marked as the open group, and the rail keeps Settings current | `settings/settings-test.js` | `testdata/next/screens-settings-full.js` |
+| A map key named `__proto__` is kept as the map's own key | `typed-editor-test.js` | `testdata/next/screens-settings-full.js` |
+| Timeline readers: a missing or damaged state, origins, failure codes, step labels, link labels | `timeline-test.js` (`AgentflowTimeline`) | `testdata/next/timeline-test.js` (the same global, from `organisms/Timeline.tsx`) |
+| A locked value cannot be edited; an allow list limits the choices; a pattern and an append-only list are stated | `typed-editor-test.js` | `testdata/next/flow-typed-test.js` |
+| Every screen is event driven: a live state has a projection, a topic and a reader; a screen reads only over the stream; a timer never fetches; one stream | `panel_events_test.go` on `static/` (`TestEveryUIPanelIsEventDriven`, `testdata/panels/`) | `console_events_test.go` on `console/src` (`TestEveryConsoleScreenIsEventDriven`, `TestConsoleEventScan`) |
+| `harnesses`, `plugins` and every other screen are destinations with their command and fragment; a role is accepted on Providers only | `TestHarnessesDestination`, `TestPluginsDestination` | `TestConsoleDestination` (`open_test.go`), with `TestConsoleScreensMatchThePage` |
+| The picker's routes on a clone's address | `TestBareCloneWorktreePickerRequiresBrowserGrant` at `/_agentflow/next/` | the same test at `/` and `/assets/`, with the redirects |
+| The review audit on every page, in three colour schemes | `TestUIReviewBrowser` (`review/matrix.js`) | `TestNextUIReviewBrowser` (`next/review-matrix.js`), which was already there |
+
+Every other check of a deleted test had a React counterpart already, named in the rows
+above (the `TestNext…` tests).
+
+### Checks dropped
+
+| Check | Why |
+| --- | --- |
+| Every `*Demo` server test (`TestSettingsDemo`, `TestPluginsDemo`, `TestHarnessesDemo`, `TestAIDemo`, `TestAIDraftDemo`, `TestAITurnsDemo`, `TestAIPhase9Demo`, `TestAIPhase10Demo`) | They served the original console on example data for a person to look at. The demo scripts stay: `TestNextUIReviewBrowser` fills the pages with them. |
+| The UI review audit and every other check at 360 and 768 pixels | Desktop only (see above). |
+| The Handoff screen: its brief, Copy brief, its live lines | The screen is dropped (see above). The `handoff` field of the activity state is still sent and still tested in Go. |
+| The typed and document editors of the old Configuration screen: per-item list controls, the modes of a nullable value, the `nonnegative` integer rule, restoring a multi-line value, the `document-*` controls, the commit title across a reload, `workspace-save-error` | The flow editor and the Files page replace that editor. A structured value is edited as JSON on the Files page (`flow-typed-test.js`), and Settings has its own list and map controls (`screens-settings-full.js`). |
+| Markup checks of the original page: `a[data-page]` links, `#main`, the navigation's `aria-current` on links | The React shell has a rail of buttons; `TestNextConsoleBrowser` and `TestNextTabsBrowser` check it. |
+| `TestEventWorkerHasOneOriginWidePath`: one event worker file for the origin at `/_agentflow/event-worker.js` | Not carried over, and a real difference: the React console loads `assets/event-worker.js` under each worktree's address, so two worktrees of one clone run two workers. `TestNextEventStreamBrowser` checks the worker itself. |
+| `TestWorkspacePickerBrowser` and `review/picker-test.js` | The original picker is gone; `TestNextPickerBrowser` has its checks. |
+| The link between the two consoles, and the notice "This is the new console" | There is one console. `next-test.js` checks that no such link is drawn. |

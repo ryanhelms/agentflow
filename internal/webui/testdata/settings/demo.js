@@ -196,11 +196,11 @@
 
   // Open a session, then the Settings page, and fill it from the stream.
   for (;;) {
-    if (!byID("console-shell").hidden) break;
-    if (!byID("connection-options").hidden) {
+    if (!(Boolean(document.getElementById("connection")) || !document.getElementById("repo-metadata"))) break;
+    if (!!document.getElementById("connection-options")) {
       const ticket = await (await nativeFetch("/fixture/ticket", {method: "POST"})).text();
       const wanted = new URLSearchParams(location.search).get("screen") || "settings";
-      location.hash = new URLSearchParams({launch: ticket, screen: wanted, console: "classic"}).toString();
+      location.hash = new URLSearchParams({launch: ticket, screen: wanted}).toString();
       await wait(400);
     }
     await wait(50);
@@ -213,10 +213,10 @@
   // ?view=review: one staged edit and the "Review and save" dialog open, for the phase 11 review.
   if (new URLSearchParams(location.search).get("view") === "review") {
     document.documentElement.dataset.demoStep = "finding a text setting";
-    const text = () => [...document.querySelectorAll("#page-settings input")].find(node => node.type === "text" && node.closest(".st-field") && !node.disabled && !node.list && node.offsetParent);
+    const text = () => [...document.querySelectorAll("#v-settings input")].find(node => node.type === "text" && node.closest(".st-field") && !node.disabled && !node.list && node.offsetParent);
     while (!text()) await wait(50);
     const field = text();
-    field.value = "review-demo";
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "review-demo");
     field.dispatchEvent(new Event("input", {bubbles: true}));
     field.dispatchEvent(new Event("change", {bubbles: true}));
     document.documentElement.dataset.demoStep = "waiting for Review and save to turn on";

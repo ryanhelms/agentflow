@@ -4,6 +4,6 @@
 // console opened with no session, so it shows how to open it again.
 (async () => {
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-  while (document.getElementById("connection-options").hidden) await wait(20);
+  while (!document.getElementById("connection-options")) await wait(20);
   document.documentElement.dataset.demo = "ready";
 })();

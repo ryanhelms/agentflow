@@ -42,7 +42,7 @@ export interface RowView {
 
 function sourceText(c: SettingsController, field: Field): string {
   const value = c.valueOf(field.key);
-  if (value?.tooLarge) return 'This value is too large to show here. Edit it on the Configuration page.';
+  if (value?.tooLarge) return 'This value is too large to show here. Edit it on the Files page.';
   if (!c.inUse(field)) return value?.layer.set ? 'Set in ' + LAYER_FILES[field.layer] + ', but no selected provider uses it.' : 'No selected provider uses this setting.';
   const fallback = field.schema['default'];
   if (!value) return fallback === undefined || fallback === null ? 'Not set.' : 'Not set. The default is ' + show(fallback) + '.';

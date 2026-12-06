@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -12,7 +13,7 @@ import (
 
 // Destination is a screen in the current worktree's console.
 type Destination struct {
-	Screen string `json:"screen,omitempty" jsonschema:"Console screen: overview, providers (default for chat), autonomy, plugins, harnesses, ai (AI sessions), configuration, or handoff."`
+	Screen string `json:"screen,omitempty" jsonschema:"Console screen: overview, settings, providers (default for chat), autonomy, plugins, harnesses, ai (AI sessions), or configuration (the flow editor). Another name opens the overview with a note."`
 	Role   string `json:"role,omitempty" jsonschema:"Optional role to select on the providers screen: code_hosting, task_management, knowledge_base, devops.checks, devops.deployments, devops.releases, secops, or notifications."`
 }
 
@@ -23,10 +24,11 @@ func (d Destination) Normalize(defaultScreen string) (Destination, error) {
 			d.Screen = "providers"
 		}
 	}
-	switch d.Screen {
-	case "overview", "providers", "autonomy", "plugins", "harnesses", "ai", "configuration", "handoff":
-	default:
-		return Destination{}, errors.New("choose a screen: overview, providers, autonomy, plugins, harnesses, ai, configuration, or handoff")
+	// A name the console does not have is kept: the console opens its
+	// overview and says so (Note). Only its form is checked, because it is
+	// put in the launch link and shown on the page.
+	if !screenName.MatchString(d.Screen) {
+		return Destination{}, errors.New("choose a screen: " + strings.Join(Screens, ", "))
 	}
 	if d.Role != "" {
 		if d.Screen != "providers" {
@@ -37,6 +39,21 @@ func (d Destination) Normalize(defaultScreen string) (Destination, error) {
 		}
 	}
 	return d, nil
+}
+
+// Screens are the console's screens by the name a launch takes. The React
+// console keeps the same list (console/src/console/host.ts, SCREENS).
+var Screens = []string{"overview", "settings", "providers", "autonomy", "plugins", "harnesses", "ai", "configuration"}
+
+var screenName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+// Note says what the console does with a screen name it does not have,
+// such as a screen of an earlier console. It is empty for a known screen.
+func (d Destination) Note() string {
+	if d.Screen == "" || slices.Contains(Screens, d.Screen) {
+		return ""
+	}
+	return fmt.Sprintf("The console has no screen named %q. It opens the overview instead. Screens: %s.", d.Screen, strings.Join(Screens, ", "))
 }
 
 // Fragment returns the destination fields to include in a one-time launch link.

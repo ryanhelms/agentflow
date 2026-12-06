@@ -1,17 +1,13 @@
 package webui
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 )
 
 // reviewPage is one console page of the phase 11 review: a demo script that
@@ -30,7 +26,7 @@ var reviewPages = []reviewPage{
 	{name: "reconnect", demo: "testdata/review/reconnect-demo.js", fixture: pluginsConsoleFixture},
 	{name: "picker", path: "/", demo: "testdata/review/picker-demo.js", fixture: pickerFixture},
 	{name: "picker-unknown", path: "/", demo: "testdata/review/picker-demo.js", query: "view=none", fixture: pickerFixture},
-	{name: "plugins", demo: "testdata/plugins/demo.js", scenes: "overview,plugins,handoff,configuration", fixture: pluginsConsoleFixture},
+	{name: "plugins", demo: "testdata/plugins/demo.js", scenes: "overview,plugins,files,flow", fixture: pluginsConsoleFixture},
 	{name: "plugins-empty", demo: "testdata/plugins/demo.js", query: "view=empty", scenes: "plugins", fixture: pluginsConsoleFixture},
 	{name: "plugins-host", demo: "testdata/plugins/demo.js", query: "view=host", scenes: "plugins", fixture: pluginsConsoleFixture},
 	{name: "plugins-held", demo: "testdata/plugins/demo.js", query: "view=held", scenes: "plugins,overview", fixture: pluginsConsoleFixture},
@@ -59,73 +55,6 @@ type reviewFinding struct {
 	Cell   string `json:"cell"`
 }
 
-// The phase 11 UI review: every console page, filled by its demo script, at
-// 360, 768 and 1440 pixels, in light, dark and forced colours, against the
-// rules of testdata/review/audit.js (accessible names, live regions, focus
-// order, tap targets, contrast, no sideways scroll). No test starts a
-// harness, a session or the console daemon.
-func TestUIReviewBrowser(t *testing.T) {
-	audit, err := os.ReadFile("testdata/review/audit.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	matrix, err := os.ReadFile("testdata/review/matrix.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, page := range reviewPages {
-		t.Run(page.name, func(t *testing.T) {
-			demo, err := os.ReadFile(page.demo)
-			if err != nil {
-				t.Fatal(err)
-			}
-			checks := filepath.Join(t.TempDir(), "checks.js")
-			if err := os.WriteFile(checks, bytes.Join([][]byte{demo, audit, matrix}, []byte("\n;\n")), 0600); err != nil {
-				t.Fatal(err)
-			}
-			var mu sync.Mutex
-			var report struct {
-				Failure  string          `json:"failure"`
-				Findings []reviewFinding `json:"findings"`
-			}
-			reported := false
-			query := "?review=" + page.name + "&scenes=" + page.scenes
-			if page.query != "" {
-				query += "&" + page.query
-			}
-			path := page.path
-			if path == "" {
-				path = "/w/first/"
-			}
-			runBrowserFixtureWithin(t, 90*time.Second, path+query, func(mux *http.ServeMux, origin string) {
-				page.fixture(t, mux, origin, checks)
-				mux.HandleFunc("POST /fixture/review/report", func(w http.ResponseWriter, r *http.Request) {
-					body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<20))
-					mu.Lock()
-					defer mu.Unlock()
-					if err != nil || json.Unmarshal(body, &report) != nil {
-						http.Error(w, "invalid review report", http.StatusBadRequest)
-						return
-					}
-					reported = true
-					w.WriteHeader(http.StatusNoContent)
-				})
-			})
-			mu.Lock()
-			defer mu.Unlock()
-			if !reported {
-				t.Fatal("the page sent no review report")
-			}
-			if report.Failure != "" {
-				t.Fatalf("the review matrix stopped: %s", report.Failure)
-			}
-			for _, line := range reviewLines(report.Findings) {
-				t.Error(line)
-			}
-		})
-	}
-}
-
 // reviewLines gives one line per finding, with the cells it was seen in.
 func reviewLines(findings []reviewFinding) []string {
 	cells := map[string][]string{}
@@ -144,7 +73,7 @@ func reviewLines(findings []reviewFinding) []string {
 	lines := make([]string, 0, len(order))
 	for _, key := range order {
 		at := strings.Join(cells[key], ", ")
-		if len(cells[key]) == 9 {
+		if len(cells[key]) == 6 { // two widths in three colour schemes
 			at = "every cell"
 		}
 		lines = append(lines, key+" ["+at+"]")
@@ -160,23 +89,13 @@ func pickerFixture(t *testing.T, mux *http.ServeMux, _ string, checksFile string
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := assets.ReadFile("static/workspace-picker.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = io.WriteString(w, strings.Replace(string(page), "</head>", `<script src="/fixture/checks.js" defer></script></head>`, 1))
+	picker := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !nextPicker(w, r.URL.Path) {
+			http.NotFound(w, r)
+		}
 	})
-	for route, name := range map[string]string{"picker.js": "workspace-picker.js", "appearance.js": "appearance.js", "agentflow-tokens.css": "agentflow-tokens.css", "style.css": "style.css"} {
-		mux.HandleFunc("GET /_agentflow/"+route, func(w http.ResponseWriter, _ *http.Request) {
-			kind := "text/javascript; charset=utf-8"
-			if strings.HasSuffix(name, ".css") {
-				kind = "text/css; charset=utf-8"
-			}
-			pickerAsset(w, name, kind)
-		})
-	}
+	mux.HandleFunc("GET /{$}", pageWithChecks(picker, false))
+	mux.Handle("GET /assets/", picker)
 	mux.HandleFunc("GET /_agentflow/worktrees", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture-grant" {
 			http.Error(w, "no grant", http.StatusUnauthorized)
@@ -211,13 +130,5 @@ func TestUIReviewAuditFindsEachRule(t *testing.T) {
 				_, _ = w.Write(body)
 			})
 		}
-	})
-}
-
-// The worktree picker lists each worktree as a row that is a link, and shows
-// a path left to right whatever its folders are named.
-func TestWorkspacePickerBrowser(t *testing.T) {
-	runBrowserFixture(t, "/", func(mux *http.ServeMux, origin string) {
-		pickerFixture(t, mux, origin, "testdata/review/picker-test.js")
 	})
 }

@@ -34,31 +34,10 @@ func nextDemoChecks(t *testing.T, limit time.Duration, script string) {
 		t.Fatal(err)
 	}
 	checks := filepath.Join(t.TempDir(), "checks.js")
-	if err := os.WriteFile(checks, bytes.Join([][]byte{reactDemo(demo), look}, []byte("\n;\n")), 0600); err != nil {
+	if err := os.WriteFile(checks, bytes.Join([][]byte{demo, look}, []byte("\n;\n")), 0600); err != nil {
 		t.Fatal(err)
 	}
-	runBrowserFixtureWithin(t, limit, "/w/first/next/", func(mux *http.ServeMux, origin string) {
+	runBrowserFixtureWithin(t, limit, "/w/first/", func(mux *http.ServeMux, origin string) {
 		pluginsConsoleFixture(t, mux, origin, checks)
-		mux.HandleFunc("GET /w/first/next/{$}", func(w http.ResponseWriter, r *http.Request) {
-			// The page's headers are the ones the worktree's console sends with every file.
-			probe, err := http.Get(origin + "/w/first/next/assets/appearance.js")
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadGateway)
-				return
-			}
-			_ = probe.Body.Close()
-			for name, values := range probe.Header {
-				if name != "Content-Length" && name != "Content-Type" && name != "Last-Modified" && name != "Accept-Ranges" && name != "Etag" {
-					w.Header()[name] = values
-				}
-			}
-			page, err := nextAssets.ReadFile("next/index.html")
-			if err != nil {
-				http.NotFound(w, r)
-				return
-			}
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = w.Write(bytes.Replace(page, []byte("</head>"), []byte(`<script src="/fixture/checks.js" defer></script></head>`), 1))
-		})
 	})
 }

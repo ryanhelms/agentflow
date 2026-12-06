@@ -1,5 +1,7 @@
 /** Types of the configuration model: fields, providers, steps, branches, jobs and the draft. */
-export interface Schema { type?: string; nullable?: boolean; enum?: unknown[]; default?: unknown; suggestions?: string[]; properties?: Record<string, Schema>; additional_properties?: Schema | boolean; items?: Schema; required?: boolean }
+export interface Schema { type?: string; nullable?: boolean; enum?: unknown[]; default?: unknown; suggestions?: string[]; properties?: Record<string, Schema>; additional_properties?: Schema | boolean; items?: Schema; required?: boolean; constraint?: Constraint }
+/** A rule of the repository's configuration policy on one value. The daemon enforces it; the editor shows it. */
+export interface Constraint { lock?: boolean | 'append'; allow?: unknown[]; pattern?: string }
 
 /** Look up a diagram path in the schema supplied for its actual source file. */
 export function schemaAt(schemas: Record<string, Schema>, path: string): Schema | undefined {

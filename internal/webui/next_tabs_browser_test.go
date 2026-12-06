@@ -2,11 +2,8 @@ package webui
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
-	"strings"
 	"sync"
 	"testing"
 )
@@ -33,9 +30,9 @@ func TestNextTabsBrowser(t *testing.T) {
 	})
 }
 
-// The React tab controller follows the classic tab-flow scenarios on a scripted stream.
+// The React tab controller follows the tab-flow scenarios of the original console on a scripted stream.
 func TestNextTabsFlowBrowser(t *testing.T) {
-	runBrowserFixture(t, "/w/first/next/", func(mux *http.ServeMux, origin string) {
+	runBrowserFixture(t, "/w/first/", func(mux *http.ServeMux, origin string) {
 		s := testServer(t)
 		s.origin = origin
 		s.worktreePath = "/w/first/"
@@ -44,17 +41,7 @@ func TestNextTabsFlowBrowser(t *testing.T) {
 		stream := newScriptedStream(func(r *http.Request) bool { return r.Header.Get("Authorization") == "Bearer good" })
 		stream.install(mux)
 		mux.HandleFunc("GET /w/first/api/events", stream.events)
-		mux.HandleFunc("GET /w/first/next/{$}", func(w http.ResponseWriter, r *http.Request) {
-			rec := httptest.NewRecorder()
-			http.StripPrefix("/w/first", handler).ServeHTTP(rec, r)
-			for name, values := range rec.Header() {
-				if name != "Content-Length" {
-					w.Header()[name] = values
-				}
-			}
-			w.WriteHeader(rec.Code)
-			_, _ = io.WriteString(w, strings.Replace(rec.Body.String(), "<head>", `<head><script src="/fixture/checks.js" defer></script>`, 1))
-		})
+		mux.Handle("GET /w/first/{$}", http.StripPrefix("/w/first", pageWithChecks(handler, true)))
 		checks, err := os.ReadFile("testdata/next/tabs-test.js")
 		if err != nil {
 			t.Fatal(err)

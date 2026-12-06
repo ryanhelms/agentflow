@@ -177,7 +177,14 @@ func flowFieldsFixture(t *testing.T, checks string) {
 			}
 			reply(w, http.StatusOK, map[string]any{"root": "/fixture", "config": map[string]any{"files": []any{map[string]any{"path": ".agentflow/config.yml", "kind": "Repository", "content": content, "digest": digest, "editable": true}}}})
 		})
-		schema := map[string]any{"type": "object", "additional_properties": map[string]any{"type": "string"}, "properties": map[string]any{"name": map[string]any{"type": "string"}, "items": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}}
+		schema := map[string]any{"type": "object", "additional_properties": map[string]any{"type": "string"}, "properties": map[string]any{
+			"name":  map[string]any{"type": "string"},
+			"items": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			// The repository's configuration policy: a locked value, and a value limited to a list.
+			"tier": map[string]any{"type": "string", "constraint": map[string]any{"lock": true}},
+			"mode": map[string]any{"type": "string", "enum": []string{"fast", "safe", "wild"}, "constraint": map[string]any{"allow": []string{"fast", "safe"}, "pattern": "^[a-z]+$"}},
+			"keep": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "constraint": map[string]any{"lock": "append", "allow": []string{"a", "b"}}},
+		}}
 		worktree.HandleFunc("POST /api/document", func(w http.ResponseWriter, r *http.Request) {
 			var in struct {
 				Content string `json:"content"`

@@ -14,9 +14,13 @@ import (
 	"time"
 )
 
-// Exercise the embedded console and real session exchange on a disposable
-// worktree. The fixture can issue test tickets or expire one state request.
-func TestConsoleConnectionBrowser(t *testing.T) {
+// Exercise the console and the real session exchange on two disposable
+// worktrees of one clone, with the real tab hub between them: launch links,
+// the provider role of a launch and of a navigation, the Commander grant, and
+// a tab that moves to the other worktree and back. The fixture can issue
+// test tickets or expire one state request. testdata/next/connection-test.js
+// holds the checks.
+func TestNextConnectionBrowser(t *testing.T) {
 	runBrowserFixture(t, "/w/first/#providers?role=task_management", func(mux *http.ServeMux, origin string) {
 		s := testServer(t)
 		s.origin = origin
@@ -44,20 +48,12 @@ func TestConsoleConnectionBrowser(t *testing.T) {
 		s.tabsStreamed, second.tabsStreamed = true, true
 		worktree.HandleFunc("GET /api/events", stream.events(s.authorized))
 		secondRoutes.HandleFunc("GET /api/events", stream.events(second.authorized))
-		page, err := assets.ReadFile("static/index.html")
+		checks, err := os.ReadFile("testdata/next/connection-test.js")
 		if err != nil {
 			t.Fatal(err)
 		}
-		checks, err := os.ReadFile("testdata/connection-test.js")
-		if err != nil {
-			t.Fatal(err)
-		}
-		index := func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = io.WriteString(w, strings.Replace(string(page), "</head>", `<script src="/fixture/checks.js" defer></script></head>`, 1))
-		}
-		worktree.HandleFunc("GET /{$}", index)
-		secondRoutes.HandleFunc("GET /{$}", index)
+		worktree.HandleFunc("GET /{$}", pageWithChecks(handler, false))
+		secondRoutes.HandleFunc("GET /{$}", pageWithChecks(second.handler(), false))
 		mux.HandleFunc("GET /fixture/checks.js", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/javascript")
 			_, _ = w.Write(checks)

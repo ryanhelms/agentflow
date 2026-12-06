@@ -12,12 +12,14 @@ parts with the [delegated-session view](ai-delegate.md).
 
 | File | Holds |
 | --- | --- |
-| `static/ai-compare.js` | the view: the reader, the list, the selected compare, the runs side by side |
-| `static/ai-delegate.js` | `tools()`: the parts both views draw with (a part that is replaced only when it changed, marked text, a command to copy, Cancel) |
-| `static/ai-panel.js` | the mount lines: it creates the view as `compares` |
-| `static/index.html` | `#ai-compare` and the script tag |
-| `static/app.js` | feeds the view the `ai` state and the stream's state; follows `*/*/ai.compare.**` |
-| `static/style.css` | every rule of the view (`ai-compare-`), tokens only |
+| `console/src/console/organisms/ai/CompareView.tsx` | the view (`#ai-compare`): the list, the selected compare, the runs side by side |
+| `console/src/console/screens/ai/compare-model.ts` | the reader, the states and their words, how a diff is read |
+| `console/src/console/screens/ai/compare.ts` | `CompareController`: the selection, Cancel and what is announced |
+| `console/src/console/molecules/ai/` | the parts both views draw with (marked text, a command to copy, Cancel) |
+| `console/src/console/screens/ai/part.tsx` | the mount lines: it creates the controller as `compares` and registers the view and its jump button |
+| `console/src/console/organisms/AiPage.tsx` | feeds the views the `ai` state and the stream's state |
+| `console/src/console/host.ts` | follows `*/*/ai.compare.**` |
+| `console/src/console/classic.css` | every rule of the view (`ai-compare-`), tokens only |
 
 ## Four rules the view keeps
 
@@ -192,7 +194,7 @@ stays where it is when a test result arrives beside it.
   its parts have `h4`, and each run is a list item with an `h5`.
 - The table has a caption, column headers and a row header for each harness. It gives a
   screen reader the comparison that the grid gives the eye. Its box takes focus, so the
-  keyboard can scroll it sideways at narrow widths.
+  keyboard can scroll it sideways when it is wider than its box.
 - The file list, the summary, the diff and the test output take focus, so the keyboard
   can scroll them. Each has a name with the harness in it.
 - Announced through `#live-announcer`: on every page, "A compare run waits for your
@@ -206,15 +208,16 @@ stays where it is when a test result arrives beside it.
 
 ## Tests and the fixture
 
-`go test ./internal/webui -run TestDelegateAndCompareViews/compare` runs
-`testdata/ai-compare/ai-compare-test.js` in a browser (set `AGENTFLOW_TEST_CHROME`)
+`go test ./internal/webui -run TestNextAICompare` runs
+`testdata/next/ai-compare-test.js` in a browser (set `AGENTFLOW_TEST_CHROME`)
 against a scripted stream and the fake cancel endpoint. It covers how a diff is read, the
 reader, every compare and run state, the runs side by side, hostile names, paths, diffs
 and output, what is cut and counted, a run without a diff, the test box in each case, the
 commands, Cancel and its refusal, a part that survives an update, a lost connection, and
 that the view sends nothing but the cancel. No test starts a harness, a session, a
 worktree or a test command. The fixture for a design review is the one of the
-[delegated-session view](ai-delegate.md): `TestAIPhase9Demo`.
+[delegated-session view](ai-delegate.md): `testdata/ai-delegate/demo.js`, which
+`TestNextUIReviewBrowser` audits at 1280 and 1440 px.
 
 ## Phase 11 changes
 

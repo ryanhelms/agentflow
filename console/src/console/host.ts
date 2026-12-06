@@ -1,8 +1,8 @@
 /**
  * The agentflow daemon, for real. The embedded build of the console is served by `agentflow ui`
- * as the console's home, next to the current console, and this part is its only way to the daemon:
+ * at its worktree's address, and this part is its only way to the daemon:
  *
- *   - the session: the same tab session and remembered browser grant as the current console;
+ *   - the session: a tab session and a remembered browser grant;
  *   - `request`: one client for every `api/` address (GoF Facade), which renews an ended session once;
  *   - the event stream: one shared stream per browser and repository (`events/stream.ts`, in a
  *     SharedWorker with a single-tab fallback), whose events are translated to this bus (EIP Message Translator), so every
@@ -152,8 +152,33 @@ export interface HostState extends DaemonState {
 /** Screens of a launch link (`agentflow ui --screen NAME`) and the page each opens here. */
 const SCREENS: Record<string, string> = {
   overview: 'overview', settings: 'settings', providers: 'settings', autonomy: 'settings', plugins: 'plugins',
-  harnesses: 'harnesses', ai: 'ai', configuration: 'flow', handoff: 'overview',
+  harnesses: 'harnesses', ai: 'ai', configuration: 'flow',
 };
+
+/**
+ * The page a screen name opens. A name this console does not have, such as a screen of an
+ * earlier console, opens the Overview with a note that says so.
+ */
+/** The provider roles a launch or a navigation may select on the Providers group of Settings. */
+export const PROVIDER_ROLES: readonly string[] = ['code_hosting', 'task_management', 'knowledge_base', 'devops.checks', 'devops.deployments', 'devops.releases', 'secops', 'notifications'];
+
+/**
+ * The address a screen name opens. Providers and Autonomy are groups of the Settings page and
+ * keep their own addresses; a provider role selects its group there.
+ */
+export function screenAddress(screen: string, role = ''): string {
+  if (screen === 'providers') return 'providers' + (PROVIDER_ROLES.includes(role) ? '?role=' + encodeURIComponent(role) : '');
+  return screen === 'autonomy' ? 'autonomy' : screenPage(screen).page;
+}
+
+export function screenPage(screen: string): { page: string; note: string } {
+  const page = Object.hasOwn(SCREENS, screen) ? SCREENS[screen] : undefined;
+  if (page) return { page, note: '' };
+  return { page: 'overview', note: SCREEN_NAME.test(screen) ? `This console has no screen named “${screen}”. Overview is open instead.` : '' };
+}
+
+/** The form of a screen name, as `agentflow ui` accepts it. Anything else is not a name and is never shown. */
+const SCREEN_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
 
 type Failure = Error & { status?: number; body?: Record<string, unknown> };
 
@@ -162,8 +187,8 @@ function setup(ctx: PartContext) {
   // A browser fixture can exercise the same controller and stream client in isolation.
   const fixture = (window as Window & { __agentflowTabsFixture?: (tabs: typeof consoleTabs, connect: typeof connectEvents) => void }).__agentflowTabsFixture;
   fixture?.(consoleTabs, connectEvents);
-  // The console of this worktree is one folder up: /w/<worktree>/ serves the current console and /w/<worktree>/next/ this one.
-  const base = new URL('../', location.href);
+  // The console is the page of its worktree's folder, /w/<worktree>/, and every `api/` address is under it.
+  const base = new URL('./', location.href);
   const worktree = /^\/w\/([a-z0-9][a-z0-9-]{0,62})\/$/.exec(base.pathname)?.[1] || '*';
   const sessionKey = 'agentflow.session:' + base.pathname;
   const commanderKey = 'agentflow.commander:' + base.pathname;
@@ -196,9 +221,10 @@ function setup(ctx: PartContext) {
     const params = new URLSearchParams(location.hash.slice(1));
     if (!params.has('launch')) return false;
     launch = params.get('launch') || '';
-    // Providers and Autonomy retain their Settings group addresses.
     const screen = params.get('screen') || '';
-    const page = screen === 'providers' || screen === 'autonomy' ? screen : SCREENS[screen] || 'overview';
+    const opened = screenPage(screen);
+    const page = screenAddress(screen, params.get('role') || '');
+    if (opened.note) store.patch({ navigationNote: opened.note });
     try { history.replaceState(null, '', location.pathname + location.search + '#' + page); } catch { /* the frame may refuse */ }
     // the address changed without an event: tell the page which screen it now names
     window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -332,9 +358,9 @@ function setup(ctx: PartContext) {
     credential: () => session, commander: () => commander, unauthorized: renew, request,
     send: (path, options) => fetch(new URL(path, base), options),
     navigate(event) {
-      const page = Object.hasOwn(SCREENS, event.screen) ? SCREENS[event.screen] : '';
-      const roles = ['code_hosting', 'task_management', 'knowledge_base', 'devops.checks', 'devops.deployments', 'devops.releases', 'secops', 'notifications'];
-      if (!page || (event.role && (event.screen !== 'providers' || !roles.includes(event.role)))) return null;
+      const { note } = screenPage(event.screen);
+      if (!SCREEN_NAME.test(event.screen) || (event.role && (event.screen !== 'providers' || !PROVIDER_ROLES.includes(event.role)))) return null;
+      const page = screenAddress(event.screen, event.role || '');
       let next: URL | undefined;
       if (event.target) {
         try { next = new URL(event.target); } catch { return null; }
@@ -343,7 +369,10 @@ function setup(ctx: PartContext) {
       window.focus();
       epoch++;
       store.patch({ requests: [], ...(store.get().requests.length ? { commanderNote: 'Worker requests were cleared when this tab was asked to navigate. Use Resync to load them again.' } : {}) });
-      if (!next && location.hash === `#${page}`) return { handled: true };
+      if (!next && location.hash === `#${page}`) {
+        if (note) { announce(note); store.patch({ navigationNote: note }); }
+        return { handled: true };
+      }
       // A screen that would lose work says so through its navigation guard.
       const blocked = navigationBlock(Boolean(next));
       if (blocked) {
@@ -353,7 +382,8 @@ function setup(ctx: PartContext) {
         store.patch({ navigationNote: why });
         return { blocked };
       }
-      if (store.get().navigationNote) store.patch({ navigationNote: '' });
+      if (note) announce(note);
+      if (store.get().navigationNote !== note) store.patch({ navigationNote: note });
       return { handled: true, perform() {
         if (next) location.assign(next.href);
         else { location.hash = page; window.dispatchEvent(new HashChangeEvent('hashchange')); }

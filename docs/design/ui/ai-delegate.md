@@ -12,11 +12,14 @@ sibling and shares its parts.
 
 | File | Holds |
 | --- | --- |
-| `static/ai-delegate.js` | the view: the reader, the list, the selected delegation, its stream and its requests; `tools()`, the parts both phase 9 views draw with; `cdLine`, the one quoted command |
-| `static/ai-panel.js` | the mount lines: it creates the view as `delegations` and hands it the helpers that clean text and read a session |
-| `static/index.html` | `#ai-delegate`, the line of jump buttons and the script tag |
-| `static/app.js` | feeds the view the `ai` state and the stream's state; follows `*/*/ai.delegate.**` |
-| `static/style.css` | every rule of the view (`ai-delegate-`), tokens only |
+| `console/src/console/organisms/ai/DelegateView.tsx` | the view (`#ai-delegate`): the list, the selected delegation, its stream and its requests |
+| `console/src/console/screens/ai/delegate-model.ts` | the reader, the states and their words; `cdLine`, the one quoted command |
+| `console/src/console/screens/ai/delegate.ts` | `DelegateController`: the selection, Cancel, the cards and what is announced |
+| `console/src/console/molecules/ai/` | the parts both phase 9 views draw with: marked text, a command to copy, the stream, Cancel |
+| `console/src/console/screens/ai/part.tsx` | the mount lines: it creates the controller as `delegations` and registers the view and its jump button |
+| `console/src/console/organisms/AiPage.tsx` | the line of jump buttons; feeds the views the `ai` state and the stream's state |
+| `console/src/console/host.ts` | follows `*/*/ai.delegate.**` |
+| `console/src/console/classic.css` | every rule of the view (`ai-delegate-`), tokens only |
 
 ## Three rules the view keeps
 
@@ -213,37 +216,31 @@ heading.
   Every action is a `button`; details are native `<details>`.
 - State never depends on colour alone: the tag's text carries it, and the mark's shape
   repeats it. Light and dark share one set of rules, on tokens only.
-- Below 65rem the list moves above the delegation. Below 38rem facts stack. A command
-  wraps in its box at every width, so `--allow` and `--reject` are never out of sight;
-  **Copy** copies the command without the line breaks.
+- The console is desktop only: its window is at least 1280 px wide. A command wraps in
+  its box, so `--allow` and `--reject` are never out of sight; **Copy** copies the
+  command without the line breaks.
 
-## In app.js
+## How the view is fed
 
-`AgentflowAI.createAI` creates the view as `aiPage.delegations`.
-`renderRepository("ai")` calls `aiPage.delegations.show`, `renderStream` calls
-`aiPage.delegations.status` and `showPage` calls `aiPage.delegations.tick()`.
-`liveTopics` gains `*/*/ai.delegate.**` and `*/*/ai.compare.**`: the stream sends the
-`ai` state after an event only to a stream that follows a matching topic.
+The `ai` part (`screens/ai/part.tsx`) creates the view's controller as `delegations`.
+The page (`organisms/AiPage.tsx`) calls the part's `show` with each `ai` state, `status`
+with the stream's state and `tick` when the page comes into view or leaves it; the part
+passes each on to `delegations`. The stream's topics in `host.ts` include
+`*/*/ai.delegate.**` and `*/*/ai.compare.**`: the stream sends the `ai` state after an
+event only to a stream that follows a matching topic.
 
 ## Tests and the fixture
 
-`go test ./internal/webui -run TestDelegateAndCompareViews/delegate` runs
-`testdata/ai-delegate/ai-delegate-test.js` in a browser (set `AGENTFLOW_TEST_CHROME`)
+`go test ./internal/webui -run TestNextAIDelegate` runs
+`testdata/next/ai-delegate-test.js` in a browser (set `AGENTFLOW_TEST_CHROME`)
 against a scripted stream and the fake cancel endpoint. It covers the quoting (each `cd`
 line is read back by a real bash, zsh and fish when they are installed, as an argument of
 `printf`), when no line is offered, the reader, every state, the stream, the requests
 with their commands, cards that keep focus across an update and wait after they moved, a
 failed delegation, a path with a hidden character, Windows, Cancel and its refusal,
 hostile names and agent text, a lost connection, and that the view sends nothing but the
-cancel. No test starts a harness, a session or a worktree. To look at both views without
-a backend:
+cancel. No test starts a harness, a session or a worktree.
 
-```bash
-AGENTFLOW_AI_PHASE9_DEMO=127.0.0.1:41739 go test ./internal/webui -run TestAIPhase9Demo -timeout 0
-```
-
-Then open `http://127.0.0.1:41739/w/first/`. Add `?view=empty` for no delegation and no
-compare, `?view=old` for a daemon that sends neither, `?view=four` for a compare of four
-harnesses, `?pick=2` to select the second of each, or `?show=compare` to scroll to the
-compares. `testdata/ai-delegate/demo.js` writes the frames and answers both **Cancel**
-buttons.
+`testdata/ai-delegate/demo.js` writes the frames of both views for the UI review
+(`TestNextUIReviewBrowser`, pages `ai-delegate` and `ai-compare-four`), which audits them
+at 1280 and 1440 px. It answers both **Cancel** buttons.

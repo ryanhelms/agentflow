@@ -8,22 +8,11 @@ import (
 	"time"
 )
 
-func pickerAsset(w http.ResponseWriter, file, contentType string) {
-	b, err := assets.ReadFile("static/" + file)
-	if err != nil {
-		http.Error(w, "worktree picker unavailable", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
-	w.Header().Set("Content-Type", contentType)
-	_, _ = w.Write(b)
-}
-
-// nextPickerPolicy is the policy of the React worktree picker: same-origin files only, as
-// for the picker of the original console, and the fonts of the console's style sheet.
+// nextPickerPolicy is the policy of the worktree picker: same-origin files only, and the
+// fonts of the console's style sheet.
 const nextPickerPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
-// nextPickerTypes are the kinds of file the React build holds.
+// nextPickerTypes are the kinds of file the embedded build holds.
 var nextPickerTypes = map[string]string{".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2"}
 
 // nextPickerFile is one file the React picker's routes serve.
@@ -32,8 +21,8 @@ type nextPickerFile struct {
 	body []byte
 }
 
-// nextPickerFiles are the files of the React worktree picker by route, read once from the
-// embedded React build: the page and the files under assets/. A request chooses among them
+// nextPickerFiles are the files of the worktree picker by route, read once from the
+// embedded build: the page and the files under assets/. A request chooses among them
 // by name and never names a file itself.
 var nextPickerFiles = sync.OnceValue(func() map[string]nextPickerFile {
 	files := map[string]nextPickerFile{}
@@ -53,15 +42,15 @@ var nextPickerFiles = sync.OnceValue(func() map[string]nextPickerFile {
 	return files
 })
 
-// nextPicker serves the React worktree picker of a clone's address: its page at
-// /_agentflow/next/ and the files of the embedded React build under assets/. They are the
-// same public files a worktree's console serves; none of them holds data of a repository.
+// formerPickerPath is where a clone's address served the React worktree picker while the
+// original picker had the clone's plain address. It redirects there for good.
+const formerPickerPath = "/_agentflow/next/"
+
+// nextPicker serves the worktree picker of a clone's address: its page at / and the files
+// of the embedded build under /assets/. They are the same public files a worktree's console
+// serves; none of them holds data of a repository.
 func nextPicker(w http.ResponseWriter, route string) bool {
-	rest, ok := strings.CutPrefix(route, "/_agentflow/next/")
-	if !ok {
-		return false
-	}
-	file, found := nextPickerFiles()[rest]
+	file, found := nextPickerFiles()[strings.TrimPrefix(route, "/")]
 	if !found {
 		return false
 	}
@@ -76,22 +65,6 @@ func nextPicker(w http.ResponseWriter, route string) bool {
 // Called under the registry lock on a known clone origin.
 func (d *daemon) pickerResource(w http.ResponseWriter, r *http.Request, clone registeredWorktree) {
 	switch r.URL.Path {
-	case "/_agentflow/picker.js":
-		pickerAsset(w, "workspace-picker.js", "text/javascript; charset=utf-8")
-	case "/_agentflow/appearance.js":
-		pickerAsset(w, "appearance.js", "text/javascript; charset=utf-8")
-	case "/_agentflow/agentflow-tokens.css":
-		pickerAsset(w, "agentflow-tokens.css", "text/css; charset=utf-8")
-	case "/_agentflow/style.css":
-		pickerAsset(w, "style.css", "text/css; charset=utf-8")
-	case "/_agentflow/event-worker.js":
-		// One origin-wide URL, so every tab of a clone shares one SharedWorker
-		// and therefore one event stream.
-		if _, err := assets.ReadFile("static/event-worker.js"); err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		pickerAsset(w, "event-worker.js", "text/javascript; charset=utf-8")
 	case "/_agentflow/worktrees":
 		origin := "http://" + d.publicHost(clone.Host)
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -112,8 +85,14 @@ func (d *daemon) pickerResource(w http.ResponseWriter, r *http.Request, clone re
 		}
 		reply(w, http.StatusOK, choices)
 	default:
-		if !nextPicker(w, r.URL.Path) {
-			http.NotFound(w, r)
+		// Only the picker's own files redirect: the rest of the address is a name from
+		// that list, never text that could make the target another host ("//host").
+		rest, ok := strings.CutPrefix(r.URL.Path, formerPickerPath)
+		if _, known := nextPickerFiles()[rest]; ok && known {
+			w.Header().Set("Location", "/"+rest)
+			w.WriteHeader(http.StatusPermanentRedirect)
+			return
 		}
+		http.NotFound(w, r)
 	}
 }

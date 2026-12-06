@@ -75,6 +75,16 @@
     // Before the first snapshot the panel says it waits.
     check(!byID("timeline-wait").hidden && byID("timeline-body").hidden && byID("timeline-note").hidden,"the timeline does not show that it waits for the stream");
 
+    // The readers are defensive and the labels are fixed text.
+    const T = window.AgentflowTimeline;
+    check(T.read(null) === null && T.read("x") === null && T.read({}).operations.length === 0,"a missing state is not read safely");
+    const sparse = T.read({operations:[{id:"a",state:"future",steps:[{event_id:"s",state:"odd"},{event_id:"s"},{}],links:[{kind:"pr",id:"1",url:"http://example.com"},{kind:"pr",id:"1"},null],approval:"x"},{id:"a"},{state:"applied"},7],truncated:"yes"});
+    check(sparse.operations.length === 1 && sparse.operations[0].state === "unknown" && sparse.operations[0].steps.length === 1 && sparse.operations[0].steps[0].state === "unknown" && sparse.operations[0].links.length === 1 && sparse.operations[0].links[0].url === "" && sparse.operations[0].approval === null && sparse.truncated === false,"a damaged state is not read safely: " + JSON.stringify(sparse));
+    check(T.origin("cli").kind === "cli" && T.origin("claude-code").kind === "agent" && T.origin("daemon").kind === "console" && T.origin("").kind === "unknown","origins are not told apart");
+    check(T.codeText("failed","approval_expired").startsWith("The approval expired") && T.codeText("failed","new_code") === "The operation failed. Reason code: new_code." && T.codeText("failed","<b>x</b> y") === "The operation failed. Reason code: not readable." && T.codeText("applied","error") === "" && T.codeText("suggested","").includes("only suggests"),"failure codes are not readable text");
+    check(T.stepLabel({type:"op.requested",state:"requested"},false) === "Requested again" && T.stepLabel({type:"approval.resolved",state:"consumed"}) === "Approval used" && T.stepLabel({type:"op.failed",state:"failed",code:"timeout"}) === "Failed: timed out","step labels are wrong");
+    check(T.linkLabel({kind:"commit",id:"9f8e7d6c5b4a39281706"}) === "Commit 9f8e7d6" && T.linkLabel({kind:"pr",id:"41"}) === "Pull request #41" && T.linkLabel({kind:"release",id:"v1.2.0"}) === "Release v1.2.0","link labels are wrong");
+
     // The first snapshot fills the panel without highlights or announcements.
     await post("emit",snapshot(1,[entry("timeline",timeline(base())),entry("approvals",{open:[approval(pushID,"pending")],recent:[]})]));
     await until(() => label() === "Live" && !byID("timeline-body").hidden,"the snapshot did not fill the timeline");

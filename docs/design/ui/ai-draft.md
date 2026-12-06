@@ -10,12 +10,14 @@ states, and "owner decisions" the three rules below. The view follows
 
 | File | Holds |
 | --- | --- |
-| `static/ai-draft.js` | the view: the readers, the features, the request, the list of what would be sent, the drafts and the candidates |
-| `static/ai-report.js` | `read()` and `parts()`: a report, a summary and findings in a draft's result |
-| `static/ai-panel.js` | one line: it creates the view as `drafts` and hands it the helpers that clean text |
-| `static/index.html` | `#ai-draft` and the script tag |
-| `static/app.js` | feeds the view the `ai` state, the stream's state and the page change; `request` puts a refusal's body on the error |
-| `static/style.css` | every rule of the view (`ai-draft-`), tokens only |
+| `console/src/console/organisms/ai/DraftView.tsx` | the view (`#ai-draft`): the features, the request, the drafts and the candidates |
+| `console/src/console/molecules/ai/Manifest.tsx` | the list of what would be sent, and the confirm step of a route |
+| `console/src/console/screens/ai/draft-model.ts` | the readers, the states and their words, the shell quoting |
+| `console/src/console/screens/ai/draft.ts` | `DraftController`: the three requests, the time to send, the selection and what is announced |
+| `console/src/console/screens/ai/written.ts`, `console/src/console/molecules/ai/Written.tsx` | `readWritten()` and `Written`: a report, a summary and findings in a draft's result |
+| `console/src/console/screens/ai/part.tsx` | the mount lines: it creates the controller as `drafts` and registers the view |
+| `console/src/console/organisms/AiPage.tsx` | feeds the view the `ai` state, the stream's state and the page change |
+| `console/src/console/classic.css` | every rule of the view (`ai-draft-`), tokens only |
 
 ## Three rules from the owner
 
@@ -61,8 +63,8 @@ template headings and review text come from the repository and from other people
   permission cards. One that arrives as itself shows as `�`, and that text is not offered
   to copy.
 
-The helpers that clean text are those of `ai-panel.js`, handed over in `kit`, so both
-views treat hidden characters the same way.
+The helpers that clean text are those of `console/src/console/text/untrusted.ts`, which the
+sessions view uses too, so both views treat hidden characters the same way.
 
 ## The features
 
@@ -112,8 +114,7 @@ bottom:
 | **Prompt fingerprint** | the prompt's SHA-256, closed |
 | Time, buttons, status | "Send within 4 min 54 s. After that, nothing is sent.", **Discard** and **Send to Claude Agent** |
 
-- **Discard** and **Send** have the same weight and sit at opposite ends. At narrow widths
-  they stack, **Discard** first.
+- **Discard** and **Send** have the same weight and sit at opposite ends.
 - **Send answers only when it has stood still for 1.2 s.** A click on a button that just
   appeared or moved does nothing and reads "The button just appeared. Read the list, then
   choose again." The view looks where the button is once a second, so a move that is over
@@ -153,7 +154,7 @@ update never changes the draft you are reading.
 | a state this console does not know | Unknown state | neutral | read the reason code |
 
 A failed draft says why in words, for example "The harness needs a sign-in." Add a row to
-`failures` in `ai-draft.js` when a lane adds a code; an unknown one shows as "Reason code
+`failures` in `screens/ai/draft-model.ts` when a lane adds a code; an unknown one shows as "Reason code
 `<code>`."
 
 **Cancel draft** sends at once: a draft session changes nothing, so there is no second
@@ -210,7 +211,7 @@ field of the plan.
 - The announcement of the step says that Send starts a session, how many control files
   changed, and why Send is not offered.
 
-`TestAIDraftRouteConfirm` (`testdata/ai-turns/ai-route-confirm-test.js`) covers a `new`
+`TestNextAIRouteConfirm` (`testdata/next/ai-route-confirm-test.js`) covers a `new`
 route without `start`, a plan with every field and a changed control file with hostile
 text, plans the page cannot show, and a plan without a `confirm` ceiling.
 
@@ -220,8 +221,8 @@ Three features write a report instead of, or beside, candidates (phase 10B): **S
 summary** (one text), **End-of-day notes** (one `eod.post` candidate, shown as any other
 candidate) and **CI failure triage** (a summary and findings). The draft's result shows
 the report, the summary and the findings above the candidates, in the same dashed box
-under **Written by the model. …**, drawn by `AgentflowAIReport.parts()` of
-`static/ai-report.js`, so they read as in the [reports view](ai-report.md). Such a draft
+under **Written by the model. …**, drawn by `Written` of
+`molecules/ai/Written.tsx`, so they read as in the [reports view](ai-report.md). Such a draft
 does not read "The draft has no candidate.", and it is announced as "Standup summary
 draft: ready to read, a report" or "…, 3 findings".
 
@@ -312,39 +313,35 @@ failure data has the worktree's files. `stateView()` words every state by the ro
 - Text boxes that scroll take focus and have a name. Every action is a `button`.
 - State never depends on colour alone. Light and dark share one set of rules, on tokens
   only. Forced colours keep every border.
-- Below 65rem the list of drafts moves above the draft. Below 38rem the two buttons stack
-  and a file left out shows its reason under its path.
+- The console is desktop only: its window is at least 1280 px wide.
 
-## In app.js
+## How the view is fed
 
-`AgentflowAI.createAI` creates the view as `aiPage.drafts`. `renderRepository("ai")` calls
-`aiPage.drafts.show`, `renderStream` calls `aiPage.drafts.status` and `showPage` calls
-`aiPage.drafts.tick()`. The stream's topics do not change: a draft publishes every
+The `ai` part (`screens/ai/part.tsx`) creates the view's controller as `drafts`. The page
+(`organisms/AiPage.tsx`) calls the part's `show` with each `ai` state, `status` with the
+stream's state and `tick` when the page comes into view or leaves it; the part passes
+each on to `drafts`. A draft publishes every
 `ai.session.*` event, and the host writes the result before the session ends, so the `ai`
 state that follows `ai.session.ended` holds it.
 
 ## Tests and the fixture
 
-`go test ./internal/webui -run TestAIDraftBrowser` runs `testdata/ai-draft/ai-draft-test.js`
-in a browser (set `AGENTFLOW_TEST_CHROME`) against a scripted stream and fake endpoints. It
+`go test ./internal/webui -run TestNextAIFullDraft` runs
+`testdata/next/ai-full-draft-test.js` in a browser (set `AGENTFLOW_TEST_CHROME`) against a scripted stream and fake endpoints. It
 covers the readers, the shell quoting (each line is read back by a real bash, zsh and fish
 when they are installed, as arguments of `printf`), Windows, the end of the time to send, each feature state, the request and its limits,
 refusals, the list and what can be sent, a button that just appeared, Discard, a manifest
 that changed, a draft that starts at once, Cancel, the candidates with hostile text, every
 draft state, a lost connection, and that the page sends nothing but the three requests. No
-test starts a harness, a session or a draft. To look at the view without a backend:
+test starts a harness, a session or a draft.
 
-```bash
-AGENTFLOW_AI_DRAFT_DEMO=127.0.0.1:41737 go test ./internal/webui -run TestAIDraftDemo -timeout 0
-```
-
-Then open `http://127.0.0.1:41737/w/first/`. Add `?view=empty` for no draft, `?view=off`
-for every feature off, or `?view=auto` for a console that starts drafts without asking.
-`testdata/ai-draft/demo.js` writes the frames and answers **Send** and **Cancel draft**.
+`testdata/ai-draft/demo.js` writes the frames for the UI review
+(`TestNextUIReviewBrowser`, pages `ai-drafts` and `ai-drafts-auto`), which audits the view
+at 1280 and 1440 px. It answers **Send** and **Cancel draft**.
 
 ## Phase 11 changes
 
-- The files left out of a part have a table row of their own under the part. Below 38 rem the list does not scroll by itself.
+- The files left out of a part have a table row of their own under the part.
 - Under the list, before Send: where to read each kind of part, because the list shows no text.
 - After Send the status line is scrolled into view.
 - A draft that started without a question keeps that note on the draft.

@@ -46,14 +46,11 @@ func TestNextAIViewsBrowser(t *testing.T) {
 	nextLiveFixture(t, "testdata/next/ai-views-test.js", nil)
 }
 
-// nextAIFixture installs the same scripted endpoints used by the classic AI checks.
+// nextAIFixture installs the same scripted endpoints used by the AI checks carried over from the original console.
 func nextAIFixture(t *testing.T, checks string) {
 	t.Helper()
 	nextLiveFixture(t, checks, func(mux, worktree *http.ServeMux, s *server) {
-		endpoints := &aiEndpoints{requests: []map[string]string{}, status: map[string]int{}}
-		endpoints.install(mux)
-		worktree.HandleFunc("POST /api/ai/respond", endpoints.serve("respond", s.authorized))
-		worktree.HandleFunc("POST /api/ai/cancel", endpoints.serve("cancel", s.authorized))
+		installAIEndpoints(mux, worktree, s)
 		drafts := &aiDraftEndpoints{requests: []map[string]string{}, answers: map[string]aiDraftAnswer{}}
 		drafts.install(t, mux)
 		dir := t.TempDir()

@@ -3,7 +3,6 @@ package webui
 import (
 	"context"
 	"encoding/json"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -215,18 +214,6 @@ func TestEventRuntimeOwnsStoreAndRoutesEvents(t *testing.T) {
 	}
 	if _, err := rt.bus.Publish(ctx, bus.Event{Type: bus.TypeGitHeadChanged, Source: "test", Repo: repoB, Worktree: "main"}); err == nil {
 		t.Fatal("an event for a repository without a store was accepted")
-	}
-}
-
-func TestEventWorkerHasOneOriginWidePath(t *testing.T) {
-	rec := httptest.NewRecorder()
-	(&daemon{}).pickerResource(rec, httptest.NewRequest("GET", "http://repo.localhost/_agentflow/event-worker.js", nil), registeredWorktree{})
-	_, err := assets.ReadFile("static/event-worker.js")
-	switch {
-	case err == nil && (rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript")):
-		t.Fatalf("worker = %d %s", rec.Code, rec.Header().Get("Content-Type"))
-	case err != nil && rec.Code != 404:
-		t.Fatalf("missing worker = %d", rec.Code)
 	}
 }
 

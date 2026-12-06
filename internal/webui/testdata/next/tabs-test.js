@@ -126,7 +126,7 @@ window.__agentflowTabsFixture = (tabs, connect) => { consoleTabs = tabs; Agentfl
 
     // The shared stream lists this tab; a second tab of the browser joins the same stream.
     const options = (tab, log) => ({
-      endpoint: new URL("../api/events",location.href).href, worker: new URL("assets/event-worker.js",location.href).href, credential: () => "good", topics: () => ["*/*/ui.**"], tab: () => tab,
+      endpoint: new URL("api/events",location.href).href, worker: new URL("assets/event-worker.js",location.href).href, credential: () => "good", topics: () => ["*/*/ui.**"], tab: () => tab,
       unauthorized: async () => true, onSnapshot(message) { log.push(message); }
     });
     const first = [], second = [];

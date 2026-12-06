@@ -6,7 +6,7 @@
  * per worktree in the browser, given back when the field is drawn again, and dropped when the field is
  * staged or its file's edits are discarded or published.
  */
-const storageKey = 'agentflow.unstaged:' + new URL('../', location.href).pathname;
+const storageKey = 'agentflow.unstaged:' + new URL('./', location.href).pathname;
 
 type Notes = Record<string, string>;
 

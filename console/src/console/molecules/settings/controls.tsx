@@ -334,12 +334,12 @@ export function BranchControl(props: WidgetProps) {
   return <Line {...props} options={{ className: 'st-branch', placeholder: text(field.meta['placeholder']) || 'Branch name', names: branches, check: (value) => (/\s/.test(value) ? 'A branch name has no spaces.' : '') }} />;
 }
 
-/** A value no control can edit. It is shown, never typed: the document editor on the Configuration page edits it. */
+/** A value no control can edit. It is shown, never typed: the Files page edits it. */
 export function ReadonlyControl(props: WidgetProps) {
   return (
     <div className="st-readonly">
       <code id={props.id} {...described(props)}>{props.value === undefined ? 'Not set' : JSON.stringify(props.value)}</code>
-      <span className="st-hint">Edit this value on the Configuration page.</span>
+      <span className="st-hint">Edit this value on the Files page.</span>
     </div>
   );
 }
