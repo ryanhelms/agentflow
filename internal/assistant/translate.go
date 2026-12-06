@@ -9,31 +9,71 @@ import (
 	"github.com/ryanhelms/agentflow/internal/aisession"
 )
 
-// Translator turns one run's transcript items into AG-UI events. Items of
+// Translator turns one session's transcript items into AG-UI events. Items of
 // the same kind in a row are one message; any other item ends it. A Translator
-// belongs to one run and is not safe for concurrent use: the caller
+// belongs to one stream and is not safe for concurrent use: the caller
 // serialises Feed, Ask and Finish.
 type Translator struct {
 	run   string
-	n     int    // message IDs issued
+	n     int    // message IDs issued, for items with no sequence number
 	kind  string // the open message's item kind, or ""
 	id    string // the open message's ID
 	tools map[string]*toolSeen
+	// Prompts shows the person's own messages (the prompt items) as user
+	// messages: a page that reloads or attaches has none of its own. Meta
+	// adds the events the console's panel uses beyond AG-UI's messages: the
+	// turn each prompt starts, the checkout notes and tool progress.
+	Prompts, Meta bool
+	seq           int64 // the item being translated
+}
+
+// Tagged is an event with the sequence number of the transcript item that
+// caused it.
+type Tagged struct {
+	Seq   int64
+	Event Event
 }
 
 type toolSeen struct {
-	done bool // its result was sent
+	status string // the last status sent
+	done   bool   // its result was sent
 }
 
-// NewTranslator starts the translation of run.
+// NewTranslator starts the translation of a session; run prefixes the IDs of
+// its messages.
 func NewTranslator(run string) *Translator {
 	return &Translator{run: run, tools: map[string]*toolSeen{}}
 }
 
-func (t *Translator) newID() string {
+// newID is the ID of a message or result. An item with a sequence number
+// gives a stable one (the first item of the message), so a replay and the
+// live stream agree on it; an item without one is numbered in order.
+func (t *Translator) newID(kind string) string {
+	if t.seq > 0 {
+		return fmt.Sprintf("%s-%s%d", t.run, kind, t.seq)
+	}
 	t.n++
-	return fmt.Sprintf("%s-m%d", t.run, t.n)
+	return fmt.Sprintf("%s-%s%d", t.run, kind, t.n)
 }
+
+// Open reports the open message: its item kind and ID.
+func (t *Translator) Open() (kind, id string) { return t.kind, t.id }
+
+// Reopen is the event that opens the open message again, for a stream that
+// starts in its middle: the page already has the message and appends to it.
+func (t *Translator) Reopen() (Event, bool) {
+	switch t.kind {
+	case aisession.ItemMessage:
+		return Event{Type: TextStart, MessageID: t.id, Role: "assistant"}, true
+	case aisession.ItemThought:
+		return Event{Type: ReasoningStart, MessageID: t.id, Role: "reasoning"}, true
+	}
+	return Event{}, false
+}
+
+// Forget drops the open message without ending it: the stream's page has
+// already closed it.
+func (t *Translator) Forget() { t.kind, t.id = "", "" }
 
 // closeOpen ends the open message.
 func (t *Translator) closeOpen(out []Event) []Event {
@@ -47,44 +87,88 @@ func (t *Translator) closeOpen(out []Event) []Event {
 	return out
 }
 
-// Finish ends the open message. Call it once, when the run ends.
+// Finish ends the open message. Call it once, when the stream ends.
 func (t *Translator) Finish() []Event { return t.closeOpen(nil) }
 
 // Feed translates items in order.
 func (t *Translator) Feed(items []aisession.Item) []Event {
 	var out []Event
 	for _, it := range items {
-		switch it.Kind {
-		case aisession.ItemMessage, aisession.ItemThought:
-			if it.Text == "" {
-				continue
-			}
-			if t.kind != it.Kind {
-				out = t.closeOpen(out)
-				t.kind, t.id = it.Kind, t.newID()
-				if it.Kind == aisession.ItemMessage {
-					out = append(out, Event{Type: TextStart, MessageID: t.id, Role: "assistant"})
-				} else {
-					out = append(out, Event{Type: ReasoningStart, MessageID: t.id, Role: "reasoning"})
-				}
-			}
-			if it.Kind == aisession.ItemMessage {
-				out = append(out, Event{Type: TextContent, MessageID: t.id, Delta: it.Text})
-			} else {
-				out = append(out, Event{Type: ReasoningContent, MessageID: t.id, Delta: it.Text})
-			}
-		case aisession.ItemTool:
-			out = t.tool(out, it)
-		case aisession.ItemPlan:
-			out = t.plan(out, it)
-		case aisession.ItemLimit:
-			out = t.closeOpen(out)
-			out = append(out, Event{Type: Custom, Name: CustomInfo, Value: map[string]string{"kind": "limit", "text": it.Text}})
-		}
-		// Everything else (the prompt, usage, mode, file and terminal records,
-		// asks, answers, unasked and unknown updates) is not shown in the chat.
-		// An ask arrives through Ask, with its options.
+		out = t.feedOne(out, it)
 	}
+	return out
+}
+
+// FeedTagged is Feed with each event tagged by the item that caused it. The
+// event that closes a message belongs to the item that follows it.
+func (t *Translator) FeedTagged(items []aisession.Item) []Tagged {
+	var out []Tagged
+	for _, it := range items {
+		for _, e := range t.feedOne(nil, it) {
+			out = append(out, Tagged{Seq: it.Seq, Event: e})
+		}
+	}
+	return out
+}
+
+func (t *Translator) feedOne(out []Event, it aisession.Item) []Event {
+	t.seq = it.Seq
+	switch it.Kind {
+	case aisession.ItemMessage, aisession.ItemThought:
+		if it.Text == "" {
+			return out
+		}
+		if t.kind != it.Kind {
+			out = t.closeOpen(out)
+			t.kind, t.id = it.Kind, t.newID("m")
+			if it.Kind == aisession.ItemMessage {
+				out = append(out, Event{Type: TextStart, MessageID: t.id, Role: "assistant"})
+			} else {
+				out = append(out, Event{Type: ReasoningStart, MessageID: t.id, Role: "reasoning"})
+			}
+		}
+		if it.Kind == aisession.ItemMessage {
+			out = append(out, Event{Type: TextContent, MessageID: t.id, Delta: it.Text})
+		} else {
+			out = append(out, Event{Type: ReasoningContent, MessageID: t.id, Delta: it.Text})
+		}
+	case aisession.ItemTool:
+		out = t.tool(out, it)
+	case aisession.ItemPlan:
+		out = t.plan(out, it)
+	case aisession.ItemLimit:
+		out = t.closeOpen(out)
+		out = append(out, Event{Type: Custom, Name: CustomInfo, Value: map[string]string{"kind": "limit", "text": it.Text}})
+	case aisession.ItemPrompt:
+		if !t.Meta && !t.Prompts {
+			break
+		}
+		out = t.closeOpen(out)
+		if t.Meta {
+			out = append(out, Event{Type: Custom, Name: CustomTurn, Value: map[string]any{"turn": max(it.Turn, 1), "state": "started", "by": it.Requester}})
+		}
+		if t.Prompts && it.Text != "" {
+			id := t.newID("u")
+			out = append(out,
+				Event{Type: TextStart, MessageID: id, Role: "user"},
+				Event{Type: TextContent, MessageID: id, Delta: it.Text},
+				Event{Type: TextEnd, MessageID: id})
+		}
+	case aisession.ItemInfo:
+		if !t.Meta {
+			break
+		}
+		var d struct {
+			Chat, Branch, Head string
+		}
+		if json.Unmarshal(it.Data, &d) == nil && d.Chat == "checkout" {
+			out = t.closeOpen(out)
+			out = append(out, Event{Type: Custom, Name: CustomContext, Value: map[string]any{"branch": d.Branch, "detached": d.Branch == "", "head": d.Head, "note": it.Text}})
+		}
+	}
+	// Everything else (usage, mode, file and terminal records, asks,
+	// answers, unasked and unknown updates) is not shown in the chat. An ask
+	// arrives through Ask, with its options.
 	return out
 }
 
@@ -119,7 +203,7 @@ func (t *Translator) tool(out []Event, it aisession.Item) []Event {
 	seen, known := t.tools[id]
 	if !known {
 		out = t.closeOpen(out)
-		seen = &toolSeen{}
+		seen = &toolSeen{status: d.Status}
 		t.tools[id] = seen
 		name := d.Kind
 		if name == "" {
@@ -133,6 +217,10 @@ func (t *Translator) tool(out []Event, it aisession.Item) []Event {
 			Event{Type: ToolStart, ToolCallID: id, ToolCallName: name},
 			Event{Type: ToolArgs, ToolCallID: id, Delta: string(args)},
 			Event{Type: ToolEnd, ToolCallID: id})
+	} else if t.Meta && !seen.done && d.Status != "" && d.Status != seen.status && d.Status != string(acp.ToolCompleted) && d.Status != string(acp.ToolFailed) {
+		// Progress of a call that goes on: the status moved.
+		seen.status = d.Status
+		out = append(out, Event{Type: Custom, Name: CustomTool, Value: map[string]string{"toolCallId": id, "status": d.Status, "title": d.Title}})
 	}
 	if !seen.done && (d.Status == string(acp.ToolCompleted) || d.Status == string(acp.ToolFailed)) {
 		seen.done = true
@@ -153,7 +241,7 @@ func (t *Translator) tool(out []Event, it aisession.Item) []Event {
 			res.Diffs = append(res.Diffs, diff(df))
 		}
 		b, _ := json.Marshal(res)
-		out = append(out, Event{Type: ToolResult, MessageID: t.newID(), ToolCallID: id, Role: "tool", Content: string(b)})
+		out = append(out, Event{Type: ToolResult, MessageID: t.newID("r"), ToolCallID: id, Role: "tool", Content: string(b)})
 	}
 	return out
 }

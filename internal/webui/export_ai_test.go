@@ -120,9 +120,9 @@ func NewAssistantConsoleForTest(t *testing.T, dir string) *AssistantConsoleForTe
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.handler().ServeHTTP(w, r) }))
 	t.Cleanup(srv.Close)
 	s.origin = srv.URL
-	oldHarness, oldPoll := assistantHarness, assistantPoll
-	assistantHarness, assistantPoll = "demo", 100*time.Millisecond
-	t.Cleanup(func() { assistantHarness, assistantPoll = oldHarness, oldPoll })
+	oldHarness := assistantHarness
+	assistantHarness = "demo"
+	t.Cleanup(func() { assistantHarness = oldHarness })
 	return &AssistantConsoleForTest{s: s, URL: srv.URL, client: srv.Client()}
 }
 
@@ -152,6 +152,22 @@ func (c *AssistantConsoleForTest) Post(t *testing.T, path, body string, headers 
 			req.Header.Set(k, v)
 		}
 	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
+	return resp
+}
+
+// Get sends a GET as the page does, with a valid session.
+func (c *AssistantConsoleForTest) Get(t *testing.T, path string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest("GET", c.URL+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+grantToken(c.s.session, "tab/v1", time.Now().Add(time.Hour)))
 	resp, err := c.client.Do(req)
 	if err != nil {
 		t.Fatal(err)
