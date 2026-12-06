@@ -595,7 +595,7 @@ func (s *Server) register(a *app.App) {
 }
 
 func (s *Server) registerUI(root string) {
-	add(s, "agentflow_ui_open", "Open the local repository console for the current worktree in the developer's browser. Use this when asked to open the provider editor, autonomy settings, configuration, overview or handoff. Reuse the running console and navigate to the requested screen and provider role.", local,
+	add(s, "agentflow_ui_open", "Open the local repository console for the current worktree in the developer's browser. Use this when asked to open the overview, settings, the provider editor, autonomy settings, plugins, harnesses, AI sessions or the flow editor (configuration). Reuse the running console and navigate to the requested screen and provider role.", local,
 		func(ctx context.Context, a *app.App, in webui.Destination) (any, error) {
 			return webui.Open(ctx, root, in)
 		})

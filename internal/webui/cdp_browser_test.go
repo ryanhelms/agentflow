@@ -236,6 +236,64 @@ func (e *emulation) serve(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
+	// height is optional: a window of another height than emulate's own 900 pixels.
+	if height, err := strconv.Atoi(query.Get("height")); err == nil && width > 0 && height > 0 && height <= 4000 {
+		if err := e.conn.call("Emulation.setDeviceMetricsOverride", map[string]any{"width": width, "height": height, "deviceScaleFactor": 1, "mobile": false}); err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// keyCodes are the keys POST /fixture/input can press: the ones that scroll a page.
+var keyCodes = map[string]int{"PageDown": 34, "PageUp": 33, "End": 35, "Home": 36, "ArrowDown": 40, "ArrowUp": 38, " ": 32}
+
+// input serves POST /fixture/input?key=PageDown and POST /fixture/input?x=10&y=20, which a checks
+// file calls to press a key or to click in its own tab as a person does. A script's own
+// dispatchEvent does not scroll a page or move the focus; Chrome's input does.
+func (e *emulation) input(w http.ResponseWriter, r *http.Request) {
+	select {
+	case <-e.ready:
+	case <-r.Context().Done():
+		return
+	}
+	query := r.URL.Query()
+	var err error
+	if key := query.Get("key"); key != "" {
+		code, ok := keyCodes[key]
+		if !ok {
+			http.Error(w, "key is not one the fixture can press", http.StatusBadRequest)
+			return
+		}
+		name := key
+		if key == " " {
+			name = "Space"
+		}
+		stroke := map[string]any{"type": "rawKeyDown", "key": key, "code": name, "windowsVirtualKeyCode": code, "nativeVirtualKeyCode": code}
+		if key == " " {
+			stroke["type"], stroke["text"] = "keyDown", " "
+		}
+		if err = e.conn.call("Input.dispatchKeyEvent", stroke); err == nil {
+			err = e.conn.call("Input.dispatchKeyEvent", map[string]any{"type": "keyUp", "key": key, "code": name, "windowsVirtualKeyCode": code, "nativeVirtualKeyCode": code})
+		}
+	} else {
+		x, errX := strconv.ParseFloat(query.Get("x"), 64)
+		y, errY := strconv.ParseFloat(query.Get("y"), 64)
+		if errX != nil || errY != nil {
+			http.Error(w, "input needs a key, or x and y in CSS pixels", http.StatusBadRequest)
+			return
+		}
+		for _, kind := range []string{"mousePressed", "mouseReleased"} {
+			if err = e.conn.call("Input.dispatchMouseEvent", map[string]any{"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1}); err != nil {
+				break
+			}
+		}
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

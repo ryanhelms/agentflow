@@ -20,6 +20,8 @@ import (
 type OpenResult struct {
 	Destination
 	Reused bool `json:"reused"`
+	// Note says that the requested screen does not exist and the overview opened instead.
+	Note string `json:"note,omitempty"`
 }
 
 // startup is what a console child reports on its readiness pipe: that it
@@ -60,7 +62,7 @@ func openDestination(ctx context.Context, dir string, dest Destination, automati
 			return OpenResult{}, fmt.Errorf("open the console in a browser: %w. Run %s from this worktree on your desktop", err, dest.command())
 		}
 	}
-	return OpenResult{Destination: dest, Reused: ready.Reused}, nil
+	return OpenResult{Destination: dest, Reused: ready.Reused, Note: dest.Note()}, nil
 }
 
 // LaunchCLI prepares a persistent console and returns its one-time address

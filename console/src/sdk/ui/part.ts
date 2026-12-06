@@ -33,7 +33,7 @@ export interface UiState {
   appearance: Appearance;
 }
 
-/** The classic console stores the choice under the same key, so both consoles agree. */
+/** The key the original console used, so a choice made there is kept. */
 const APPEARANCE_KEY = 'agentflow.appearance';
 const asAppearance = (v: unknown): Appearance => (v === 'light' || v === 'dark' ? v : 'system');
 function storedAppearance(): Appearance {
@@ -109,7 +109,7 @@ function setup(ctx: PartContext) {
     }),
     dismiss: command<{ id: number }, void>({ title: 'Close a notice', fields: { id: t.number }, run: ({ id }) => drop(id) }),
     setAppearance: command<{ appearance: Appearance }, void>({
-      title: 'Choose light, dark or the system appearance', desc: 'Remembered in this browser, for this console and the classic one.',
+      title: 'Choose light, dark or the system appearance', desc: 'Remembered in this browser.',
       fields: { appearance: t.enum('system', 'light', 'dark') },
       run({ appearance }) { choose(appearance); },
     }),

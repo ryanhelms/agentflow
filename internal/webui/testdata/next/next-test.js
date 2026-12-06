@@ -1,8 +1,8 @@
 "use strict";
 
-// Checks for the embedded React console (next_browser_test.go). This file is
-// the first script of the React console's page and of the current console's
-// page, so it hears every refusal of the console's policy.
+// Checks for the embedded console (next_browser_test.go). This file is the
+// first script of the console's page, so it hears every refusal of the
+// console's policy.
 (() => {
   const refused = [];
   document.addEventListener("securitypolicyviolation", event => refused.push(event.violatedDirective + " " + (event.blockedURI || "inline")));
@@ -48,25 +48,7 @@
     try { await fetch("/fixture/shot?" + new URLSearchParams({name, width: "1440", scheme: "dark", clip}), {method: "POST"}); }
     finally { root.dataset.theme = kept; await shows(kept); }
   };
-  const react = location.pathname === "/w/first/next/";
   const phase = sessionStorage.getItem("fixture.phase") || "";
-
-  // The current console's page: it only passes the tab on, or stays when asked for by its link.
-  if (!react) {
-    if (phase !== "back") return; // the launch: the page exchanges the ticket and opens the React console
-    addEventListener("DOMContentLoaded", async () => {
-      let result = "passed";
-      try {
-        await until(() => !document.getElementById("console-shell").hidden, () => "the current console did not open from the React console's link");
-        await new Promise(resolve => setTimeout(resolve, 500));
-        check(location.pathname === "/w/first/" && location.hash === "#overview", "the current console did not stay open: " + location.pathname + location.hash);
-        check(document.getElementById("nav-next")?.getAttribute("href") === "next/", "the current console has no link to the React console");
-        check(refused.length === 0, "the console's policy refused: " + refused.join("; "));
-      } catch (error) { result = error.message; }
-      await report(result);
-    });
-    return;
-  }
 
   addEventListener("DOMContentLoaded", async () => {
     let result = "passed";
@@ -90,7 +72,7 @@
         const other = system === "dark" ? "light" : "dark";
         await choose(other === "light" ? "Light" : "Dark");
         await until(() => document.documentElement.dataset.theme === other && document.querySelector(".agentflow-ui.af-app").dataset.theme === other, () => "choosing an appearance did not change the theme");
-        check(localStorage.getItem("agentflow.appearance") === other, "the choice was not stored under the classic console's key");
+        check(localStorage.getItem("agentflow.appearance") === other, "the choice was not stored under the console's key");
         await choose("System");
         await until(() => document.documentElement.dataset.theme === system, () => "System did not return to the system's theme");
         check(localStorage.getItem("agentflow.appearance") === "system", "System was not stored");
@@ -113,14 +95,35 @@
         await until(() => ["Command copied.", "Text selected. Use your browser’s Copy command."].includes(text("#connection-feedback")), () => "the copy button did not report: " + text("#connection-feedback"));
         byID("copy-prompt").click();
         await until(() => text("#connection-feedback") === "Chat request copied." || getSelection().toString() === text("#chat-prompt"), () => "the chat request was not copied or selected");
+        // A link that was used or never was one: the help says so, the ticket leaves the address
+        // and is not shown, and the screen the link names stays the one to reopen.
+        location.hash = "launch=invalid-ticket&screen=configuration";
+        await until(() => text("#connection-message") === "This one-time link was already used or has expired.", () => "an invalid ticket did not explain recovery: " + text("#connection-message"));
+        check(location.hash === "#flow" && !location.href.includes("invalid-ticket"), "a spent ticket stayed in the address: " + location.hash);
+        check(!byID("connection").innerText.includes("invalid-ticket"), "an invalid ticket was shown on the screen");
+        check(text("#reconnect-command") === "agentflow ui --screen configuration", "the reconnect help lost the screen of the link: " + text("#reconnect-command"));
         // A launch link opened in this tab is accepted here: the ticket leaves the address before
         // it is exchanged, and the screen it names opens.
-        location.hash = "launch=" + encodeURIComponent(await (await fetch("/fixture/ticket", {method: "POST"})).text()) + "&screen=plugins";
+        const first = await (await fetch("/fixture/ticket", {method: "POST"})).text();
+        location.hash = "launch=" + encodeURIComponent(first) + "&screen=plugins";
         await until(() => !location.href.includes("launch"), () => "the launch ticket stayed in the address");
         await until(() => !byID("connection") && !byID("app").inert, () => "the launch link did not open the console: " + text("#connection-message"));
         check(location.hash === "#plugins" && document.querySelector("#rail button[aria-current=page]")?.dataset.view === "plugins", "the launch did not open the screen it names: " + location.hash);
         check(sessionStorage.getItem("agentflow.session:/w/first/") && localStorage.getItem("agentflow.browser"), "the launch left no tab session or browser grant");
         await until(() => text(".crumb .repo") !== "" && text(".crumb .repo") !== "repository" && document.title.endsWith(" · agentflow") && !document.title.startsWith("Reconnect"), () => "the checkout did not load after the launch: " + document.title);
+        // The same link again, in a tab that holds a session: the spent ticket is refused, and the
+        // session still opens the screen the link names.
+        location.hash = "launch=" + encodeURIComponent(first) + "&screen=harnesses";
+        await until(() => location.hash === "#harnesses" && !byID("connection") && !byID("app").inert && !byID("refresh").disabled, () => "a tab with a session could not open a spent link: " + location.hash + " " + text("#connection-message"));
+        // A screen name the console does not have, such as one of an earlier console, opens the
+        // Overview with a note that names it; the note is text and can be dismissed.
+        location.hash = "launch=" + encodeURIComponent(first) + "&screen=handoff";
+        await until(() => location.hash === "#overview" && text("#navigation-note p") === "This console has no screen named “handoff”. Overview is open instead.", () => "an unknown screen did not open the Overview with a note: " + location.hash + " " + text("#navigation-note"));
+        document.querySelector("#navigation-note button").click();
+        await until(() => !byID("navigation-note"), () => "the note about an unknown screen could not be dismissed");
+        location.hash = "#plugins";
+        // The launches read the checkout again; the next step starts once that is done.
+        await until(() => document.querySelector("#rail button[aria-current=page]")?.dataset.view === "plugins" && !byID("refresh").disabled && !byID("connection"), () => "the address did not select Plugins again");
         // A session that ends is renewed from the browser grant without a word.
         const before = sessionStorage.getItem("agentflow.session:/w/first/");
         await fetch("/fixture/expire", {method: "POST"});
@@ -141,7 +144,8 @@
         // A plain `agentflow ui` opens a launch link for the overview.
         const ticket = await (await fetch("/fixture/ticket", {method: "POST"})).text();
         sessionStorage.setItem("fixture.phase", "launched");
-        location.href = "/w/first/#launch=" + encodeURIComponent(ticket) + "&screen=overview";
+        // The query makes this a new page load, as a link opened from a terminal is.
+        location.href = "/w/first/?opened#launch=" + encodeURIComponent(ticket) + "&screen=overview";
         return;
       }
       if (phase === "retry") {
@@ -153,9 +157,9 @@
         document.getElementById("connection-retry").click();
         await until(() => !document.getElementById("connection") && text("#stlive").trim() === "live", () => "Try again did not open the console");
         check(refused.length === 0 && failed.length === 0, "trouble after Try again" + trouble());
-        // The link back opens the current console, which does not send the tab here again.
-        sessionStorage.setItem("fixture.phase", "back");
-        document.getElementById("classic").click();
+        // There is one console: no page or link leads to another.
+        check(!document.getElementById("classic") && !document.querySelector("a[data-classic]") && !document.querySelector('a[href^="../"], a[href^="next/"]'), "the console links to another console");
+        await report(result);
         return;
       }
       check(phase === "launched", "unexpected phase " + phase);
@@ -165,10 +169,10 @@
       const remembered = sessionStorage.getItem("fixture.theme");
       check(themed[0]?.theme === remembered && themed[0].state === "loading" && !themed[0].body && document.documentElement.dataset.theme === remembered, "the remembered appearance was not applied before the first paint: " + JSON.stringify(themed[0]));
       await until(() => text("#appearance").trim() === (remembered === "light" ? "Light" : "Dark"), () => "the appearance menu does not show the remembered choice: " + text("#appearance"));
-      // The current console exchanged the ticket and handed this tab over with its session.
-      check(sessionStorage.getItem("agentflow.session:/w/first/"), "the launch did not leave a tab session for this worktree");
+      // The console exchanged the ticket of the address it was opened with.
+      check(!location.hash.includes("launch"), "the launch ticket stayed in the address");
+      await until(() => sessionStorage.getItem("agentflow.session:/w/first/"), () => "the launch did not leave a tab session for this worktree");
       check(localStorage.getItem("agentflow.browser"), "the launch did not leave the browser grant");
-      check(!location.hash.includes("launch"), "the launch ticket reached the React console's address");
       await until(() => text(".crumb .repo") !== "" && text(".crumb .repo") !== "repository", () => "the repository name did not arrive");
       // While the checkout was read, the screen said that it was opening: no message, no reconnect help, and the console under it out of reach.
       check(stood[0] === "Opening your console…||true|false|agentflow · Repository console" && stood.length === 1, "the opening screen was not shown while connecting, or showed more: " + JSON.stringify(stood));
@@ -187,15 +191,11 @@
       // to its heading, and back and forward move between pages.
       const current = () => document.querySelector("#rail button[aria-current=page]")?.dataset.view;
       check(location.hash === "#overview" && current() === "overview" && text("#v-overview h1") === "Overview", "the console did not open on the Overview: " + location.hash);
-      // A screen that has not moved yet says so and links to the same screen of the classic console.
-      // When a screen is rebuilt here, take it out of this list: it must then have no such link.
-      const classic = [];
       for (const [view, name] of [["settings", "Settings"], ["plugins", "Plugins"], ["harnesses", "Harnesses"], ["ai", "AI sessions"]]) {
         document.querySelector('#rail button[data-view="' + view + '"]').click();
         await until(() => current() === view && location.hash === "#" + view, () => "the rail did not open " + view);
         const page = document.getElementById("v-" + view);
         check(page.querySelector("h1").textContent === name, "the " + view + " page has the wrong heading: " + page.querySelector("h1").textContent);
-        check(page.querySelector("a[data-classic]")?.getAttribute("href") === (classic.includes(view) ? "../#" + view : undefined), "the " + view + " page " + (classic.includes(view) ? "does not link" : "still links") + " to the classic console");
         await until(() => document.activeElement === page.querySelector("h1"), () => "the focus did not move to the heading of " + view);
       }
       history.back();
@@ -250,8 +250,6 @@
       check(getComputedStyle(document.querySelector(".crumb")).fontFamily.includes("DM Mono") && document.fonts.check('12px "DM Mono"'), "the console's own font did not load");
       check(refused.length === 0, "the console's policy refused: " + refused.join("; "));
       check(failed.length === 0, "page errors: " + failed.join("; "));
-      const back = document.getElementById("classic");
-      check(back?.getAttribute("href") === "../#overview", "the React console has no link to the current console");
       // Next: a load that fails with a good session.
       await fetch("/fixture/expire?down", {method: "POST"});
       sessionStorage.setItem("fixture.phase", "retry");

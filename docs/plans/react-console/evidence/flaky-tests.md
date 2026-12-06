@@ -129,3 +129,36 @@ pass takes about 3 s. Both passed in an idle full `-race` run of `f850faa4`, in 
 `f850faa4`, and 10 of 10 times when run alone. It is open: it has not yet been run on
 `origin/develop`, so it is not written off. The next step is the full package on a clean
 copy of `origin/develop`, several times, with the machine's load recorded.
+
+Later on 2026-12-05 both tests ran alone on a clean copy of `origin/develop` at `6966dd2b`
+(which holds this work): 20 of 20 passed each, and 20 of 20 each again with the page
+slowed four times (`AGENTFLOW_TEST_CPU_SLOWDOWN=4`). The load average was 23 at the start
+and 14 at the end. Three full runs after the two failures also passed. So the failure is
+not reproduced: not alone, not slowed, not under that load. Both failures were in full
+runs while other work used the Mac, and the original console's test failed too, so
+nothing points at the React code. It stays open, not written off: the cause is not known,
+and a full run under heavy load is the only place it was seen. If it shows again, record
+the load and what the worker printed before the 8 s wait ended.
+
+## After the original console was removed
+
+The original console and its tests were deleted on 2026-12-05 (checklist rows R1 to R4).
+`TestHarnessesBrowser`, `TestEventStreamBrowser` and `TestAIPhase11Browser`, named above,
+no longer exist, so their failures cannot show again. Their React counterparts
+(`TestNextHarnessesBrowser`, `TestNextEventStreamBrowser`, `TestNextAIPhase11`) stay, and
+the open entries about them stay open. The sections above are kept as they were written.
+
+## Two timing tests outside the console that failed once under load
+
+On 2026-12-05 one `go test ./...` run of the removal branch failed in two packages the
+branch does not change, while the console's browser tests, a build and a lint ran on the
+same Mac:
+
+- `TestStatusCLIHangsUntilKilled` (`internal/harness/harnesstest`): `calls = [], <nil>`
+  after 1.00 s.
+- `TestPreBashWorstLinesStayFast/session_home` (`internal/hooks`):
+  `session home, many folders: took 3.280704875s`.
+
+Both check a time limit. Run alone straight after, both packages passed
+(`go test ./internal/harness/harnesstest ./internal/hooks -count=1`). They are recorded
+here, not changed.

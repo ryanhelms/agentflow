@@ -11,10 +11,19 @@ import { sentence } from '../screens/overview/panels-model';
 import { useLast } from '../screens/overview/live';
 import type { OverviewApi } from '../screens/overview/part';
 import {
-  changes, className, clock, codeText, controls, defaultFilters, labelledSteps, linkLabel, matches, operationName, origin, PAGE_SIZE, placeOf, shownState, STATE_VIEWS, summary,
+  changes, className, clock, codeText, controls, defaultFilters, labelledSteps, linkLabel, stepLabel, matches, operationName, origin, PAGE_SIZE, placeOf, shownState, STATE_VIEWS, summary,
   timelineModel, usageText, waitingText,
   type Annotation, type Choice, type Filters, type Operation, type TimelineModel,
 } from '../screens/overview/timeline-model';
+import { decodeState } from '../contracts/states';
+
+// The browser fixture reads the timeline's readers through this, as it does for Settings.
+Object.assign(globalThis, {
+  AgentflowTimeline: {
+    read: (raw: unknown) => { const state = decodeState('timeline', raw); return state ? timelineModel(state) : null; },
+    origin, codeText, stepLabel, linkLabel,
+  },
+});
 
 const known = (action: string): string | undefined => ACTION_NAMES[action];
 
@@ -172,27 +181,27 @@ export function Timeline() {
   const line = rows.length ? summary(rows.length, matching.length, total) : '';
 
   return (
-    <section className="ov-sec timeline-panel" id="timeline-panel" aria-labelledby="timeline-title">
-      <div className="ov-head"><h2 id="timeline-title" tabIndex={-1} ref={title}>Timeline</h2><span className="tag" id="timeline-count">{total ? String(total) : ''}</span></div>
+    <section className="panel timeline-panel" id="timeline-panel" aria-labelledby="timeline-title">
+      <div className="section-heading"><h2 id="timeline-title" tabIndex={-1} ref={title}>Timeline</h2><span className="tag" id="timeline-count">{total ? String(total) : ''}</span></div>
       <p id="timeline-note" className="live-note" hidden={!note}>{note}</p>
-      <p id="timeline-wait" className="ov-empty" role="status" aria-live="polite" hidden={!!shown || !!note}>Waiting for live updates…</p>
+      <p id="timeline-wait" className="muted" role="status" aria-live="polite" hidden={!!shown || !!note}>Waiting for live updates…</p>
       <div id="timeline-body" hidden={!shown}>
         <form id="timeline-filters" className="timeline-filters" aria-label="Filter the timeline" onSubmit={(event) => event.preventDefault()}>
           <FilterSelect id="timeline-worktree" label="Worktree" choices={choices?.worktrees ?? []} value={filters.worktree} onChange={(value) => refilter({ ...filters, worktree: value })} selectRef={worktree} />
           <FilterSelect id="timeline-state" label="State" choices={choices?.states ?? []} value={filters.state} onChange={(value) => refilter({ ...filters, state: value })} />
           <FilterSelect id="timeline-origin" label="Origin" choices={choices?.origins ?? []} value={filters.origin} onChange={(value) => refilter({ ...filters, origin: value })} />
-          <button id="timeline-reset" className="btn btn-sm" type="button" hidden={!choices?.reset} onClick={() => { worktree.current?.focus(); refilter(defaultFilters(own)); }}>Clear filters</button>
+          <button id="timeline-reset" className="button secondary small" type="button" hidden={!choices?.reset} onClick={() => { worktree.current?.focus(); refilter(defaultFilters(own)); }}>Clear filters</button>
         </form>
-        <p id="timeline-summary" className="timeline-summary" hidden={!line}>{line}</p>
+        <p id="timeline-summary" className="muted timeline-summary" hidden={!line}>{line}</p>
         <LiveUpdateProvider value={update}>
-          <LiveList as="ol" id="timeline-list" className="ov-rows live-list timeline-list" labelledBy="timeline-title" hidden={!rows.length}>
+          <LiveList as="ol" id="timeline-list" className="rows live-list timeline-list" labelledBy="timeline-title" hidden={!rows.length}>
             {rows.map((op) => <OperationRow key={op.id} op={op} own={own} now={now} onJump={(id) => flushSync(() => { overview.showApproval({ id }); })} onCopy={(id) => void copyID(id)} />)}
           </LiveList>
         </LiveUpdateProvider>
         <p id="timeline-empty" className="live-empty" hidden={!!rows.length}>{total ? 'No operations match these filters.' : 'No operations recorded in the last 7 days. Run agentflow commit, agentflow pr or an agent tool, and its steps appear here.'}</p>
-        <button id="timeline-more" className="btn btn-sm" type="button" hidden={!rest} ref={more} onClick={() => flushSync(() => setLimit((n) => n + PAGE_SIZE))}>{'Show ' + Math.min(rest, PAGE_SIZE) + ' more'}</button>
-        <p id="timeline-truncated" className="panel-hint" hidden={!shown?.truncated}>Older operations are not shown. Run <code>agentflow events</code> to list them.</p>
-        <p className="panel-hint">Operations run from the command line, from agents and from this console. An operation’s ID is on its line in <code>~/.agentflow/audit.log</code>. When that file reaches 10 MB, Agentflow renames it to <code>audit.log.1</code> and deletes the older <code>audit.log.1</code>, so an old ID may be in <code>audit.log.1</code> or deleted.</p>
+        <button id="timeline-more" className="button secondary small" type="button" hidden={!rest} ref={more} onClick={() => flushSync(() => setLimit((n) => n + PAGE_SIZE))}>{'Show ' + Math.min(rest, PAGE_SIZE) + ' more'}</button>
+        <p id="timeline-truncated" className="muted panel-hint" hidden={!shown?.truncated}>Older operations are not shown. Run <code>agentflow events</code> to list them.</p>
+        <p className="muted panel-hint">Operations run from the command line, from agents and from this console. An operation’s ID is on its line in <code>~/.agentflow/audit.log</code>. When that file reaches 10 MB, Agentflow renames it to <code>audit.log.1</code> and deletes the older <code>audit.log.1</code>, so an old ID may be in <code>audit.log.1</code> or deleted.</p>
       </div>
     </section>
   );

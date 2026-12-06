@@ -34,7 +34,7 @@ export function PickerPage({ ports, fragment }: { ports: PickerPorts; fragment: 
         <h1 id="picker-title">Choose a worktree</h1>
         <p id="picker-message" role="status" aria-live="polite" hidden={state.kind === 'list'}>{state.kind === 'loading' ? 'Loading worktrees…' : state.kind === 'message' ? state.text : ''}</p>
         <ul id="worktrees" className="picker-list">
-          {state.kind === 'list' ? state.worktrees.map((worktree) => <li key={worktree.path}><a href={worktree.path + 'next/' + fragment}><Path root={worktree.root} /></a></li>) : null}
+          {state.kind === 'list' ? state.worktrees.map((worktree) => <li key={worktree.path}><a href={worktree.path + fragment}><Path root={worktree.root} /></a></li>) : null}
         </ul>
       </div>
     </main>

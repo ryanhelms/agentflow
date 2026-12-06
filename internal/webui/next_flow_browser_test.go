@@ -43,7 +43,17 @@ func TestNextFlowStatesBrowser(t *testing.T) {
 
 // TestNextFlowBrowser exercises the real-file candidate and reviewed publication.
 func TestNextFlowBrowser(t *testing.T) {
-	nextLiveFixture(t, "testdata/next/flow-test.js", func(_ *http.ServeMux, worktree *http.ServeMux, s *server) {
+	nextLiveFixture(t, "testdata/next/flow-test.js", func(mux *http.ServeMux, worktree *http.ServeMux, s *server) {
+		// What the page sent to preview and publish, in order, for the checks to read.
+		var (
+			lock sync.Mutex
+			sent []map[string]any
+		)
+		mux.HandleFunc("GET /fixture/flow-sent", func(w http.ResponseWriter, _ *http.Request) {
+			lock.Lock()
+			defer lock.Unlock()
+			reply(w, http.StatusOK, map[string]any{"requests": sent})
+		})
 		worktree.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 			if !s.authorized(r) {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -100,12 +110,19 @@ func TestNextFlowBrowser(t *testing.T) {
 					http.Error(w, "bad candidate", http.StatusBadRequest)
 					return
 				}
+				lock.Lock()
+				sent = append(sent, map[string]any{"route": name, "title": body["title"], "task_ref": body["task_ref"], "draft": body["draft"], "approval": body["approval"]})
+				lock.Unlock()
 				if name == "preview" {
 					reply(w, http.StatusOK, map[string]any{"approval": "test-approval", "before": "commit:\n  subject_max: 72\n", "after": body["content"], "policy": map[string]any{"action": "console.publish", "level": "confirm", "source": ".agentflow/config.yml"}, "plan": map[string]any{"diff": "-subject_max: 72\n+subject_max: 73\n"}})
 					return
 				}
 				if body["approval"] != "test-approval" {
 					http.Error(w, "approval missing", http.StatusForbidden)
+					return
+				}
+				if body["draft"] == true {
+					reply(w, http.StatusOK, map[string]any{"state": "Draft pull request opened", "branch": "agentflow/config-7", "url": "https://github.com/example/fixture/pull/7"})
 					return
 				}
 				reply(w, http.StatusOK, map[string]any{"state": "Published"})
@@ -160,7 +177,14 @@ func flowFieldsFixture(t *testing.T, checks string) {
 			}
 			reply(w, http.StatusOK, map[string]any{"root": "/fixture", "config": map[string]any{"files": []any{map[string]any{"path": ".agentflow/config.yml", "kind": "Repository", "content": content, "digest": digest, "editable": true}}}})
 		})
-		schema := map[string]any{"type": "object", "additional_properties": map[string]any{"type": "string"}, "properties": map[string]any{"name": map[string]any{"type": "string"}, "items": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}}
+		schema := map[string]any{"type": "object", "additional_properties": map[string]any{"type": "string"}, "properties": map[string]any{
+			"name":  map[string]any{"type": "string"},
+			"items": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			// The repository's configuration policy: a locked value, and a value limited to a list.
+			"tier": map[string]any{"type": "string", "constraint": map[string]any{"lock": true}},
+			"mode": map[string]any{"type": "string", "enum": []string{"fast", "safe", "wild"}, "constraint": map[string]any{"allow": []string{"fast", "safe"}, "pattern": "^[a-z]+$"}},
+			"keep": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "constraint": map[string]any{"lock": "append", "allow": []string{"a", "b"}}},
+		}}
 		worktree.HandleFunc("POST /api/document", func(w http.ResponseWriter, r *http.Request) {
 			var in struct {
 				Content string `json:"content"`

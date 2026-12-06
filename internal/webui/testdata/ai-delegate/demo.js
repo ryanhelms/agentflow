@@ -139,15 +139,15 @@
   const delta = type => emit(frame("delta", {event: {id: "e" + seq, type, repo, seq}, states: [entry()]}));
 
   // A stored session opens the console by itself; otherwise launch one.
-  while (byID("connection-options").hidden && byID("console-shell").hidden) await wait(20);
-  if (byID("console-shell").hidden) {
+  while (!document.getElementById("connection-options") && (Boolean(document.getElementById("connection")) || !document.getElementById("repo-metadata"))) await wait(20);
+  if ((Boolean(document.getElementById("connection")) || !document.getElementById("repo-metadata"))) {
     const ticket = await (await fetch("/fixture/ticket", {method: "POST"})).text();
-    location.hash = new URLSearchParams({launch: ticket, screen: "overview", console: "classic"}).toString();
-    while (byID("console-shell").hidden) await wait(20);
+    location.hash = new URLSearchParams({launch: ticket, screen: "overview"}).toString();
+    while ((Boolean(document.getElementById("connection")) || !document.getElementById("repo-metadata"))) await wait(20);
   }
   location.hash = "#ai";
   await emit(frame("snapshot", {cursor: "v1:" + repo + "=1", states: [overview, entry()]}));
-  while (byID("ai-compare").hidden) await wait(20);
+  while ((byID("ai-compare")?.hidden ?? true)) await wait(20);
   const pick = Number(query.get("pick")) || 0;
   if (pick) {
     byID("ai-delegate-list").querySelectorAll(".ai-row")[pick - 1]?.click();

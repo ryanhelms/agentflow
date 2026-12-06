@@ -16,15 +16,13 @@ import (
 	"time"
 )
 
-// Open the embedded React console in a browser, under the real handler and
-// its policy. A browser without a session is told to sign in. A launch link
-// for the overview, as a plain `agentflow ui` makes, is exchanged by the
-// current console, which then hands the tab to the React console: it shows
-// the worktree's repository and branch and draws an event the stream
-// delivers. Its link back opens the current console, which stays.
-// testdata/next/next-test.js holds the checks.
+// Open the embedded console in a browser, under the real handler and its
+// policy. A browser without a session is told to sign in. A launch link for
+// the overview, as a plain `agentflow ui` makes, is exchanged by the page it
+// opens: the console shows the worktree's repository and branch and draws an
+// event the stream delivers. testdata/next/next-test.js holds the checks.
 func TestNextConsoleBrowser(t *testing.T) {
-	runBrowserFixture(t, "/w/first/next/", func(mux *http.ServeMux, origin string) {
+	runBrowserFixture(t, "/w/first/", func(mux *http.ServeMux, origin string) {
 		s := testServer(t)
 		s.origin = origin
 		s.worktreePath = "/w/first/"
@@ -45,7 +43,6 @@ func TestNextConsoleBrowser(t *testing.T) {
 			w.WriteHeader(rec.Code)
 			_, _ = io.WriteString(w, strings.Replace(rec.Body.String(), "<head>", `<head><script src="/fixture/checks.js"></script>`, 1))
 		}
-		worktree.HandleFunc("GET /next/{$}", withChecks)
 		worktree.HandleFunc("GET /{$}", withChecks)
 		checks, err := os.ReadFile("testdata/next/next-test.js")
 		if err != nil {
@@ -149,44 +146,13 @@ func TestNextExtensionPointsBrowser(t *testing.T) {
 	nextLiveFixture(t, "testdata/next/extension-test.js", nil)
 }
 
-// nextLiveFixture serves the React console at /w/first/next/ under the real
-// handler and its policy, with a scripted event stream, and runs the checks
-// file in it. extra adds fixture endpoints.
+// nextLiveFixture serves the console at /w/first/ under the real handler and
+// its policy, with a scripted event stream, and runs the checks file in it
+// as the page's first script. extra adds fixture endpoints.
 func nextLiveFixture(t *testing.T, checksFile string, extra func(mux, worktree *http.ServeMux, s *server)) {
 	t.Helper()
-	runBrowserFixture(t, "/w/first/next/", func(mux *http.ServeMux, origin string) {
-		s := testServer(t)
-		s.origin = origin
-		s.worktreePath = "/w/first/"
-		handler := s.handler()
-		worktree := http.NewServeMux()
-		mux.Handle("/w/first/", http.StripPrefix("/w/first", worktree))
-		worktree.Handle("/", handler)
-		stream := newScriptedStream(s.authorized)
-		stream.install(mux)
-		worktree.HandleFunc("GET /api/events", stream.events)
-		worktree.HandleFunc("GET /next/{$}", func(w http.ResponseWriter, r *http.Request) {
-			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, r)
-			for name, values := range rec.Header() {
-				if name != "Content-Length" {
-					w.Header()[name] = values
-				}
-			}
-			w.WriteHeader(rec.Code)
-			_, _ = io.WriteString(w, strings.Replace(rec.Body.String(), "<head>", `<head><script src="/fixture/checks.js" defer></script>`, 1))
-		})
-		checks, err := os.ReadFile(checksFile)
-		if err != nil {
-			t.Fatal(err)
-		}
-		mux.HandleFunc("GET /fixture/checks.js", func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/javascript")
-			_, _ = w.Write(checks)
-		})
-		mux.HandleFunc("POST /fixture/ticket", func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = io.WriteString(w, mintLaunch(s.instanceKey, time.Now()))
-		})
+	runBrowserFixture(t, "/w/first/", func(mux *http.ServeMux, origin string) {
+		worktree, s := consoleFixture(t, mux, origin, checksFile, true)
 		if extra != nil {
 			extra(mux, worktree, s)
 		}
@@ -297,75 +263,20 @@ func TestNextReplyBrowser(t *testing.T) {
 	})
 }
 
-// TestNextPickerBrowser: the React worktree picker lists each worktree as a row that is a link
-// to its React console, and shows a path left to right whatever its folders are named. The
-// page and its files are served as the daemon serves them on a clone's address.
+// TestNextPickerBrowser: the worktree picker lists each worktree as a row that is a link to
+// its console, and shows a path left to right whatever its folders are named. The page and
+// its files are served as the daemon serves them on a clone's address.
 func TestNextPickerBrowser(t *testing.T) {
-	runBrowserFixture(t, "/_agentflow/next/", func(mux *http.ServeMux, origin string) {
+	runBrowserFixture(t, "/", func(mux *http.ServeMux, origin string) {
 		pickerFixture(t, mux, origin, "testdata/next/picker-test.js")
-		mux.HandleFunc("GET /_agentflow/next/", func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/_agentflow/next/" {
-				if !nextPicker(w, r.URL.Path) {
-					http.NotFound(w, r)
-				}
-				return
-			}
-			rec := httptest.NewRecorder()
-			if !nextPicker(rec, r.URL.Path) {
-				http.NotFound(w, r)
-				return
-			}
-			for name, values := range rec.Header() {
-				w.Header()[name] = values
-			}
-			_, _ = io.WriteString(w, strings.Replace(rec.Body.String(), "</head>", `<script src="/fixture/checks.js" defer></script></head>`, 1))
-		})
 	})
 }
 
-// reactDemo adapts a demo script of the original console to the React console: the two
-// elements it waits on to know whether a session is open, the console it asks a launch for,
-// and the Settings page's element. Everything else in a demo is stream frames.
-func reactDemo(demo []byte) []byte {
-	// A session is open once the checkout is on the page.
-	const closed = `(Boolean(document.getElementById("connection")) || !document.getElementById("repo-metadata"))`
-	for _, pair := range [][2]string{
-		{`byID("connection-options").hidden`, `!document.getElementById("connection-options")`},
-		{`document.getElementById("connection-options").hidden`, `!document.getElementById("connection-options")`},
-		{`byID("console-shell").hidden`, closed},
-		{`document.getElementById("console-shell").hidden`, closed},
-		{`, console: "classic"`, ``},
-		{`const list = document.getElementById("worktrees"), message`, "while (!document.getElementById(\"worktrees\")) await wait(20);\n  const list = document.getElementById(\"worktrees\"), message"},
-		{`#page-settings `, `#v-settings `},
-		// React reads a field's value through the element's own setter.
-		{`field.value = "review-demo";`, `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "review-demo");`},
-		{`byID("ai-compare").hidden`, `(byID("ai-compare")?.hidden ?? true)`},
-	} {
-		demo = bytes.ReplaceAll(demo, []byte(pair[0]), []byte(pair[1]))
-	}
-	return demo
-}
-
 // TestNextUIReviewBrowser runs the UI review audit (testdata/review/audit.js) on every screen
-// of the React console: the pages of TestUIReviewBrowser, filled by the same demo scripts, at
-// 1280 and 1440 pixels (the console is desktop only), in light, dark and forced colours.
-// reactScenes names the React pages that stand for the original console's scenes. Configuration is
-// the Files and Flow pages; the Handoff screen is dropped (checklist, Handoff).
-func reactScenes(scenes string) string {
-	var out []string
-	for _, scene := range strings.Split(scenes, ",") {
-		switch scene {
-		case "":
-		case "handoff":
-		case "configuration":
-			out = append(out, "files", "flow")
-		default:
-			out = append(out, scene)
-		}
-	}
-	return strings.Join(out, ",")
-}
-
+// of the console: each page of reviewPages, filled by its demo script, at 1280 and 1440
+// pixels (the console is desktop only), in light, dark and forced colours, against the
+// audit's rules (accessible names, live regions, focus order, tap targets, contrast, no
+// sideways scroll). No test starts a harness, a session or the console daemon.
 func TestNextUIReviewBrowser(t *testing.T) {
 	audit, err := os.ReadFile("testdata/review/audit.js")
 	if err != nil {
@@ -382,7 +293,7 @@ func TestNextUIReviewBrowser(t *testing.T) {
 				t.Fatal(err)
 			}
 			checks := filepath.Join(t.TempDir(), "checks.js")
-			if err := os.WriteFile(checks, bytes.Join([][]byte{reactDemo(demo), audit, matrix}, []byte("\n;\n")), 0600); err != nil {
+			if err := os.WriteFile(checks, bytes.Join([][]byte{demo, audit, matrix}, []byte("\n;\n")), 0600); err != nil {
 				t.Fatal(err)
 			}
 			var mu sync.Mutex
@@ -391,52 +302,16 @@ func TestNextUIReviewBrowser(t *testing.T) {
 				Findings []reviewFinding `json:"findings"`
 			}
 			reported := false
-			query := "?review=" + page.name + "&scenes=" + reactScenes(page.scenes)
+			query := "?review=" + page.name + "&scenes=" + page.scenes
 			if page.query != "" {
 				query += "&" + page.query
 			}
-			path := "/w/first/next/"
+			path := "/w/first/"
 			if page.path != "" {
-				path = "/_agentflow/next/"
+				path = page.path
 			}
 			runBrowserFixtureWithin(t, 90*time.Second, path+query, func(mux *http.ServeMux, origin string) {
 				page.fixture(t, mux, origin, checks)
-				// The React pages, with the checks added as each fixture adds them to the original page.
-				withChecks := func(page []byte) []byte {
-					return bytes.Replace(page, []byte("</head>"), []byte(`<script src="/fixture/checks.js" defer></script></head>`), 1)
-				}
-				mux.HandleFunc("GET /_agentflow/next/{$}", func(w http.ResponseWriter, _ *http.Request) {
-					w.Header().Set("Content-Security-Policy", nextPickerPolicy)
-					w.Header().Set("Content-Type", "text/html; charset=utf-8")
-					w.Header().Set("X-Content-Type-Options", "nosniff")
-					_, _ = w.Write(withChecks(nextPickerFiles()[""].body))
-				})
-				mux.HandleFunc("GET /_agentflow/next/assets/", func(w http.ResponseWriter, r *http.Request) {
-					if !nextPicker(w, r.URL.Path) {
-						http.NotFound(w, r)
-					}
-				})
-				mux.HandleFunc("GET /w/first/next/{$}", func(w http.ResponseWriter, r *http.Request) {
-					// The page's headers are the ones the worktree's console sends with every file.
-					probe, err := http.Get(origin + "/w/first/next/assets/appearance.js")
-					if err != nil {
-						http.Error(w, err.Error(), http.StatusBadGateway)
-						return
-					}
-					_ = probe.Body.Close()
-					for name, values := range probe.Header {
-						if name != "Content-Length" && name != "Content-Type" && name != "Last-Modified" && name != "Accept-Ranges" && name != "Etag" {
-							w.Header()[name] = values
-						}
-					}
-					page, err := nextAssets.ReadFile("next/index.html")
-					if err != nil {
-						http.NotFound(w, r)
-						return
-					}
-					w.Header().Set("Content-Type", "text/html; charset=utf-8")
-					_, _ = w.Write(withChecks(page))
-				})
 				mux.HandleFunc("POST /fixture/review/report", func(w http.ResponseWriter, r *http.Request) {
 					body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<20))
 					mu.Lock()

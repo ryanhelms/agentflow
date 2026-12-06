@@ -12,6 +12,7 @@
     location.reload();
     return;
   }
+  while (!document.getElementById("worktrees")) await wait(20);
   const list = document.getElementById("worktrees"), message = document.getElementById("picker-message");
   while (remembered ? !list.children.length : message.textContent.startsWith("Loading")) await wait(20);
   document.documentElement.dataset.demo = "ready";

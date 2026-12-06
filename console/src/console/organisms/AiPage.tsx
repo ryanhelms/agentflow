@@ -59,7 +59,7 @@ function LiveAiPage() {
     ai.tick();
   }, [cs.view]);
   return (
-    <div id="page-ai" className="ai-page">
+    <div id="page-ai" className="ai-page" tabIndex={-1}>
       <div className="page-heading"><h1 id="ai-title" tabIndex={-1}>AI sessions</h1><p>A session runs a coding agent for one prompt in a task worktree of this repository. This page shows each session as it runs. Here you answer what an agent asks and cancel a session. You start a session in a terminal, not on this page, except a draft.</p></div>
       <StreamNote />
       <p className="ai-delegate-jumps"><span className="ai-delegate-jumps-label">Further down this page:</span>{views.map(({ id, Jump }) => (Jump ? <Fragment key={id}>{' '}<Jump /></Fragment> : null))}</p>

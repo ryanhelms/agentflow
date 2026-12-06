@@ -53,10 +53,10 @@ function Checkout() {
     ['cli', 'Running CLI', loaded.version || '', false], ['pin', 'Workflow pin', loaded.pin || '', false],
   ];
   return (
-    <section className="ov-sec checkout" aria-labelledby="checkout-title">
-      <div className="ov-head">
+    <section className="checkout" aria-labelledby="checkout-title">
+      <div className="section-heading">
         <h2 id="checkout-title">Checkout</h2>
-        <span className="ov-pills">
+        <span className="checkout-pills">
           <LiveFact id="git-operation" className="pill warn" hidden={!running} value={running} flash={flash} onChange={say(running || 'The git operation finished')} />
           <LiveFact id="working-state" className={'pill' + (facts.dirty ? ' warn' : '')} value={facts.dirty ? 'Uncommitted changes' : 'Clean worktree'} flash={flash}
             onChange={say(facts.dirty ? 'The worktree has uncommitted changes' : 'The worktree is clean')} />
@@ -115,7 +115,7 @@ function ReplyForm({ entry }: { entry: AttentionItem }) {
       <label>Reply to this worker
         <textarea rows={2} required readOnly={busy} value={answer} onChange={(e) => { setAnswer(e.target.value); setApproval(''); setMessage(''); }} />
       </label>
-      <button type="submit" className="btn btn-sm" disabled={busy}>{approval ? 'Confirm send' : 'Review reply'}</button>
+      <button type="submit" className="button secondary small" disabled={busy}>{approval ? 'Confirm send' : 'Review reply'}</button>
       <p className="reply-status" role="status" aria-live="polite">{message}</p>
     </form>
   );
@@ -128,10 +128,10 @@ function Attention() {
     .filter((entry) => !(entry.run_id || entry.request_id) || hs.commander);
   const note = hs.commanderNote || (entries.length ? '' : 'Nothing in this checkout needs attention.');
   return (
-    <section className="ov-sec" aria-labelledby="attention-title">
-      <div className="ov-head"><h2 id="attention-title">Needs attention</h2></div>
-      <p className="ov-empty" id="activity-note" hidden={!note}>{note}</p>
-      <ul className="ov-rows" id="attention-list">
+    <section className="panel" aria-labelledby="attention-title">
+      <div className="section-heading"><h2 id="attention-title">Needs attention</h2></div>
+      <p className="muted" id="activity-note" hidden={!note}>{note}</p>
+      <ul className="rows" id="attention-list">
         {entries.map((entry, i) => {
           const href = outbound(entry.url);
           return (
@@ -150,13 +150,13 @@ function Attention() {
   );
 }
 
-/** The provider each role resolves to. Providers are managed in Settings, which is still in the classic console. */
+/** The provider each role resolves to. Providers are managed on the Settings page. */
 function Roles() {
   const hs = useStore(usePart<HostApi>('daemon').store);
   const roles = hs.loaded?.config?.providers?.roles || [];
   return (
-    <section className="ov-sec roles-panel" aria-labelledby="routing-title">
-      <div className="ov-head"><h2 id="routing-title">Provider roles</h2><a href="#providers">Manage</a></div>
+    <section className="panel roles-panel" aria-labelledby="routing-title">
+      <div className="section-heading"><h2 id="routing-title">Provider roles</h2><a href="#providers">Manage</a></div>
       {roles.length ? (
         <table className="tbl" id="routing-list">
           <thead><tr><th scope="col">Role</th><th scope="col">Provider</th></tr></thead>
@@ -169,7 +169,7 @@ function Roles() {
             ))}
           </tbody>
         </table>
-      ) : <p className="ov-empty" id="routing-list">No resolved provider roles are available.</p>}
+      ) : <p className="muted" id="routing-list">No resolved provider roles are available.</p>}
     </section>
   );
 }
@@ -186,9 +186,9 @@ export function OverviewPage() {
   if (EXAMPLES && !open) return null;
   return (
     <div className="pg">
-      <div className="ph"><h1 id="overview-title" tabIndex={-1}>Overview</h1></div>
-      <div className="pb ov" id="page-overview">
-        {loaded ? <><Checkout /><Attention />{panels.map(({ id, Panel }) => <Panel key={id} />)}<Roles /></> : <p className="ov-empty" role="status" aria-live="polite">Opening the checkout…</p>}
+      <div className="pb ov" id="page-overview" tabIndex={-1}>
+        <div className="page-heading"><h1 id="overview-title" tabIndex={-1}>Overview</h1></div>
+        {loaded ? <><Checkout /><Attention />{panels.map(({ id, Panel }) => <Panel key={id} />)}<Roles /></> : <p className="muted" role="status" aria-live="polite">Opening the checkout…</p>}
       </div>
     </div>
   );

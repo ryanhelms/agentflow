@@ -32,13 +32,11 @@ export interface ViewItem {
   icon: 'flow' | 'pipeline' | 'files' | 'plugin' | 'seam' | 'layers' | 'layout' | 'sliders' | 'term' | 'bolt';
   /** The first page of the flow editor: the rail draws a rule before it. */
   group?: boolean;
-  /** Not rebuilt here yet: the page links to this screen of the classic console (`../#<screen>`). */
-  classic?: string;
 }
 /**
  * Two builds, two lists. The demo build (`vite build --mode demo`) is the flow editor on example
  * data, with the example pages (SDK, Components, example plugins) that are hidden until they are
- * real. The console `agentflow ui` serves has the screens that carry over from the classic
+ * real. The console `agentflow ui` serves has the screens that came from the original
  * console, the Overview first, and then the flow editor.
  */
 export const EXAMPLES = import.meta.env.MODE === 'demo';
@@ -397,9 +395,9 @@ function setup(ctx: PartContext) {
           notify('Example presets and conflicts are not available for repository files.');
           return;
         }
-        // With a real daemon the settings are still examples: a save would report a pull request that does not exist.
+        // With a real daemon this dialog saves staged file edits only; settings are saved on the Settings page.
         if (dialog === 'save' && ctx.has('daemon') && ctx.use<DaemonApi>('daemon').store.get().real && !Object.keys(cfg.real()?.store.get().drafts || {}).length) {
-          notify('Saving is not connected here yet. Use the current console to change settings.', { ms: 7000 });
+          notify('There are no staged edits to save. Change settings on the Settings page.', { ms: 7000 });
           return;
         }
         put({ dialog: { id: dialog, arg }, palette: false });

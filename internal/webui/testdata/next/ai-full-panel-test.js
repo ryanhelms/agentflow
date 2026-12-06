@@ -221,6 +221,8 @@
     byID("live-announcer").textContent = "";
     check(location.href === address && made().length === requests && (await sent()).length === 0,"operating the filters changed the address or made a request: " + location.href + " | " + made().slice(requests).join(" "));
 
+    // No request waits yet: the rail shows no count and says none.
+    check(byID("ai-nav-count").hidden && byID("rail").querySelector("button[data-view=ai]").getAttribute("aria-label") === "AI sessions","the rail counts requests before there are any: " + byID("rail").querySelector("button[data-view=ai]").getAttribute("aria-label"));
     // Sessions that arrive live are announced, the waiting requests first.
     await post("emit",snapshot(3,[entry(state([running(),finished,failed]))]));
     await until(() => rows().length === 3 && cards().length === 3,"the snapshot did not fill the page");
@@ -547,6 +549,7 @@
     await until(() => said().includes("Session Claude Agent: cancelled"),"the end of the session was not announced: " + said());
     check(cards().length === 0 && byID("ai-asks").hidden && byID("ai-cancel").hidden && !byID("ai-changed").hidden && byID("ai-changed-list").textContent === "internal/greet.go" && byID("ai-changed-count").textContent === "1 file"
       && row(1).getAttribute("aria-current") === "true" && said().includes("Session Claude Agent: cancelled"),"the ended session is wrong: " + said());
+    await until(() => byID("ai-nav-count").hidden && railEntry.getAttribute("aria-label") === "AI sessions","the rail still counts the requests of an ended session: " + railEntry.getAttribute("aria-label"));
     await picture("ai-session-ended","#ai-changed");
     check((await sent()).every(item => item.route === "respond" || item.route === "cancel") && (await sent()).length === 4,"the page sent another request");
 
@@ -559,6 +562,7 @@
     await post("emit",delta(32,"ai.session.asked",[entry(state([again,finished,failed]))]));
     await until(() => row(1).querySelector(".ai-row-asks").textContent === "1 request waits for your answer","the list did not follow the stream");
     check(row(2).getAttribute("aria-current") === "true" && byID("ai-session-name").textContent === "Gemini CLI" && cards().length === 0 ,"an update changed the reader's session");
+    await until(() => byID("ai-nav-count").textContent === "1" && !byID("ai-nav-count").hidden && railEntry.getAttribute("aria-label") === "AI sessions, 1 request waits for your answer","the rail does not count one waiting request: " + railEntry.getAttribute("aria-label"));
     row(3).click();
     check(byID("ai-session-state").textContent === "Failed" && byID("ai-session-detail").textContent.includes("needs a sign-in") && !byID("ai-items-none").hidden && byID("ai-prompt-body").querySelector(".ai-prompt-text").textContent === "x","the failed session is wrong");
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { unstaged } from '../screens/flow/unstaged';
 import { usePart, useStore } from '../../sdk/core';
 import type { RealConfig } from '../../sdk/config/real';
 import type { HostApi } from '../host';
@@ -10,7 +11,7 @@ interface Intent { path: string; content: string; base_digest: string; title: st
 interface Change { role?: string; path?: string; before?: unknown; after?: unknown }
 interface Review { intent: Intent; data: { approval?: string; publishable?: boolean; before?: string; after?: string; note?: string; warning?: string; ci?: string; destination?: string; reason?: string; changes?: Change[]; policy?: { action?: string; level?: string; source?: string }; request?: { expires_at?: string }; plan?: { diff?: string; warning?: string; changes?: Change[] } } }
 interface Receipt { state?: string; branch?: string; url?: string; ci?: string; warning?: string }
-const storageKey = 'agentflow.drafts:' + new URL('../', location.href).pathname;
+const storageKey = 'agentflow.drafts:' + new URL('./', location.href).pathname;
 function stored() { try { return JSON.parse(localStorage.getItem(storageKey) || '{}') as { title?: string; task?: string; delivery?: string }; } catch { return {}; } }
 
 /** Review one exact repository-file candidate before asking the daemon to publish it. */
@@ -23,6 +24,8 @@ export function RealSaveDialog({ real, close }: { real: RealConfig; close: () =>
   const [delivery, setDelivery] = useState(() => stored().delivery === 'draft' ? 'draft' : 'apply');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   const [review, setReview] = useState<Review | null>(null), [receipt, setReceipt] = useState<Receipt | null>(null);
+  // What the last publication carried, so the receipt says what was published and not only that it was.
+  const [sent, setSent] = useState<{ path: string; title: string; task: string } | null>(null);
   const reviewTitle = useRef<HTMLHeadingElement>(null), sequence = useRef(0);
   const receiptNode = useRef<HTMLDivElement>(null);
   const publishing = useRef(false);
@@ -57,7 +60,7 @@ export function RealSaveDialog({ real, close }: { real: RealConfig; close: () =>
   const publish = async () => {
     if (!review?.data.approval || !reviewCurrent || review.data.publishable === false || busy || publishing.current || state.busy || stale) return;
     const current = review; publishing.current = true; real.setPublishing(true); setBusy(true); setMessage('Publishing the reviewed change…');
-    try { const result = await host.request<Receipt>('api/publish', { ...current.intent, approval: current.data.approval }); real.published(current.intent.path, current.intent.content); setReview(null); setReceipt(result); setMessage(''); }
+    try { const result = await host.request<Receipt>('api/publish', { ...current.intent, approval: current.data.approval }); real.published(current.intent.path, current.intent.content); unstaged.clearFile(current.intent.path); setReview(null); setSent({ path: current.intent.path, title: current.intent.title, task: current.intent.task_ref || '' }); setReceipt(result); setMessage(''); }
     catch (error) { setReview(null); setMessage((error instanceof Error ? error.message : String(error)) + ' Preview the current candidate again before retrying.'); }
     finally { publishing.current = false; real.setPublishing(false); setBusy(false); }
   };
@@ -77,10 +80,10 @@ export function RealSaveDialog({ real, close }: { real: RealConfig; close: () =>
         {!reviewCurrent ? <p role="alert">The draft or checkout changed. Preview it again.</p> : null}
         {review.data.policy ? <p><a href="#autonomy">Inspect autonomy settings</a></p> : null}
         <h3>Effective setting changes</h3><div id="change-list">{(review.data.changes || review.data.plan?.changes || []).map((change, index) => <p key={index}><strong>{[change.role, change.path].filter(Boolean).join(' / ')}</strong> Current · {JSON.stringify(change.before) ?? 'Unset'} Proposed · {JSON.stringify(change.after) ?? 'Unset'}</p>)}</div>
-        {patch ? <details open><summary>Source patch</summary><pre id="patch-text">{patch}</pre><button id="download-patch" type="button" onClick={download}>Download patch</button></details> : null}
+        {patch ? <details open><summary>Source patch</summary><pre id="patch-text">{patch}</pre><Button id="download-patch" size="sm" onClick={download}>Download patch</Button></details> : null}
         <details><summary>Compare source</summary><h3>Current</h3><pre id="before">{review.data.before ?? file?.content ?? ''}</pre><h3>Proposed</h3><pre id="after">{review.data.after ?? review.intent.content}</pre></details>
       </section> : null}
-      {receipt ? <div id="published" role="status" tabIndex={-1} ref={receiptNode}><strong>{receipt.state || 'Submitted'}</strong>{receipt.branch ? ' · ' + receipt.branch : ''}{outbound(receipt.url) ? <> · <a href={outbound(receipt.url)} target="_blank" rel="noopener noreferrer">View pull request</a></> : null}{receipt.ci ? <p>{receipt.ci}</p> : null}{receipt.warning ? <p>{receipt.warning}</p> : null}</div> : null}
+      {receipt ? <div id="published" role="status" tabIndex={-1} ref={receiptNode}><h2>{receipt.state || 'Submitted'}</h2>{sent ? <p id="published-what">{sent.path} · {sent.title}{sent.task ? ' · ' + sent.task : ''}</p> : null}{receipt.branch || outbound(receipt.url) ? <p>{receipt.branch ? 'Branch ' + receipt.branch : ''}{outbound(receipt.url) ? <>{receipt.branch ? ' · ' : ''}<a href={outbound(receipt.url)} target="_blank" rel="noopener noreferrer">View pull request</a></> : null}</p> : null}{receipt.ci ? <p>{receipt.ci}</p> : null}{receipt.warning ? <p>{receipt.warning}</p> : null}</div> : null}
     </div>
   </Dialog>;
 }

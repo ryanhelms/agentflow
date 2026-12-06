@@ -9,10 +9,11 @@ stream.
 
 | File | Holds |
 | --- | --- |
-| `static/settings-widgets.js` | the widget registry: one factory per `FieldMeta.widget` |
-| `static/settings.js` | the page: draft, live checks, conflicts, review, undo, filters |
-| `static/settings.css` | every rule of the page, tokens only |
-| `static/index.html` | `#page-settings` and the review dialog `#settings-review` |
+| `console/src/console/screens/settings/part.tsx` | the widget registry: one control per `FieldMeta.widget`, and the page's commands |
+| `console/src/console/molecules/settings/` | the controls |
+| `console/src/console/screens/settings/controller.ts`, `model.ts`, `view.ts` | the page's logic: draft, live checks, conflicts, review, undo, filters |
+| `console/src/console/organisms/SettingsPage.tsx`, `console/src/console/organisms/settings/` | `#page-settings`, the field rows, the Save bar and the review dialog `#settings-review` |
+| `console/src/console/classic.css` | every rule of the page (`st-`), tokens only |
 
 ## Requests and the stream
 
@@ -29,11 +30,11 @@ revisions the draft is based on changed.
 
 ## Controls
 
-`AgentflowSettingsWidgets.create(field, options)` builds the control for a catalog field
-(Factory Method). Every control has the same interface: `node`, `main` (the element that
-carries the label and the description), `set(value)`, `get()`, `focus()` and `disable(flag)`.
-It reports each edit through `options.change` as `{value}`, `{inherit: true}` or
-`{incomplete: "why"}`.
+`widgetFor(field)` in `screens/settings/part.tsx` picks the control for a catalog field
+(Factory Method) from the `console.settings.widget` seam. Every control is a component with
+the same properties (`WidgetProps` in `screens/settings/model.ts`): the field, its `value`,
+the inherited value, `disabled`, and the IDs of its label and description. It reports each
+edit through `onChange` as `{value}`, `{inherit: true}` or `{incomplete: "why"}`.
 
 | Widget | Control |
 | --- | --- |
@@ -52,9 +53,10 @@ It reports each edit through `options.change` as `{value}`, `{inherit: true}` or
 Rules:
 
 - A field with a structured kind never gets a free-text editor. A value no control can edit
-  (a map of free objects) is shown read-only with a pointer to the Configuration page.
-- Add a widget kind with `AgentflowSettingsWidgets.register(kind, factory)`. A field
-  without metadata takes the first control that suits its schema (`derive`).
+  (a map of free objects) is shown read-only with a pointer to the Files page.
+- Add a widget kind by contributing it to the `console.settings.widget` seam
+  (`settingsWidgetSeam`). A field without metadata takes the first control that suits its
+  schema (`derive`).
 - A cell of a table is built by the same registry, so a map of lists holds chips and a map
   of maps holds a nested table.
 - An inherited value shows as a placeholder in a typed control, as "Inherit (value)" in a
@@ -201,14 +203,13 @@ authorize a write: every save needs a fresh confirmation.
 
 ## Tests and the fixture
 
-`go test ./internal/webui -run Settings` runs `testdata/settings/settings-test.js` in a
-browser (set `AGENTFLOW_TEST_CHROME`) against a scripted stream and fake endpoints.
+`go test ./internal/webui -run TestNextSettings` runs the Settings checks in a browser (set
+`AGENTFLOW_TEST_CHROME`). `TestNextSettingsFullBrowser` runs
+`testdata/next/screens-settings-full.js` against a scripted stream and fake endpoints.
 `testdata/settings/catalog.json` is `config.Catalog()` and `config.Groups()` as JSON;
-regenerate it when the catalog changes. To look at the page without a backend:
+regenerate it when the catalog changes (`TestSettingsFixtureUsesMatchTheCatalog` fails when
+its provider uses drift).
 
-```bash
-AGENTFLOW_SETTINGS_DEMO=127.0.0.1:41733 go test ./internal/webui -run TestSettingsDemo -timeout 0
-```
-
-Then open `http://127.0.0.1:41733/w/first/`. `testdata/settings/demo.js` answers the
-requests in the page.
+`testdata/settings/demo.js` answers the requests in the page for the review matrix
+(`TestNextUIReviewBrowser`), which audits the Settings, Providers and Autonomy groups and
+the open review.

@@ -4,6 +4,13 @@ A review of every console page, for phase 11 of the ACP platform program (lane 1
 contract is in the [ADR](../../knowledge/engineering/decisions/event-driven-platform.md),
 section "Phase 11", "11.4 Full UI review".
 
+This is a record of the review as it was done. The console's pages have since been rebuilt
+from the React source in `console/`, the Handoff page is removed, the flow editor and the
+Files page replace the Configuration editor, and the console is desktop only (a window at
+least 1280 pixels wide). The findings, "Page by page" and "Deferred" keep the pages, files,
+test names and widths (360 and 768 pixels) of the time of the review. "How the pages are
+checked" describes the checks as they run now.
+
 Each finding is marked **fixed** or **deferred**, with the reason. The review lands in
 several pull requests. The table in "Status" says which part each one covers.
 
@@ -22,10 +29,11 @@ several pull requests. The table in "Status" says which part each one covers.
 
 ## How the pages are checked
 
-`TestUIReviewBrowser` (`internal/webui/ui_review_browser_test.go`) opens each page in
-headless Chrome, filled by the page's demo script, and audits it in nine cells: 360, 768
-and 1440 CSS pixels wide, each in light, dark and forced colours. CI runs it with the
-other browser tests.
+`TestNextUIReviewBrowser` (`internal/webui/next_browser_test.go`; the pages are listed in
+`reviewPages` in `internal/webui/ui_review_browser_test.go`) opens each page in headless
+Chrome, filled by the page's demo script, and audits it in six cells: 1280 and 1440 CSS
+pixels wide, each in light, dark and forced colours. The review itself ran nine cells: 360,
+768 and 1440 pixels. CI runs the test with the other browser tests.
 
 The test sets the width and the colours through Chrome's debugging socket
 (`internal/webui/cdp_browser_test.go`), with no new dependency. Each cell first proves
@@ -68,7 +76,7 @@ the dialog only, because the page behind it cannot be reached.
 | Reconnect screen | `testdata/review/reconnect-demo.js` | no session |
 | Workspace picker | `testdata/review/picker-demo.js` | two worktrees, one with a right-to-left name; a browser the console does not remember |
 | Overview, with Approvals, Activity and Timeline | `testdata/plugins/demo.js`, `testdata/ai-history/demo.js` | a plugin's waiting approval, two pull requests, an issue, a commit and a refused hook, two operations with plugin notes, an operation with usage |
-| Configuration, Handoff | `testdata/plugins/demo.js` | the fixture checkout |
+| Configuration (the flow editor), Files | `testdata/plugins/demo.js` | the fixture checkout |
 | Settings, Providers, Autonomy | `testdata/settings/demo.js` | the fixture catalog; one staged edit with "Review and save" open |
 | Plugins | `testdata/plugins/demo.js` | four plugins; none; the host not running; `config.yml` unreadable with a request the daemon's restart left behind |
 | Harnesses | `testdata/harnesses/demo.js` | nine harnesses, one with a shared program name; none; automatic probes off |
@@ -78,7 +86,7 @@ the dialog only, because the page behind it cannot be reached.
 | AI: reports, history and usage | `testdata/ai-history/demo.js` | filled; empty |
 
 To look at a page yourself, set `AGENTFLOW_TEST_SCREENSHOTS` to a folder and run
-`TestUIReviewBrowser`: it writes one picture per page and cell.
+`TestNextUIReviewBrowser`: it writes one picture per page and cell.
 
 ## Findings
 

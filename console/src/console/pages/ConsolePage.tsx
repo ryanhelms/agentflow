@@ -6,7 +6,6 @@ import { Glyph, TipLayer, Toasts, type UiApi } from '../../sdk/ui';
 import { Button } from '@agentflow/design-components/atoms';
 import { ConsoleTemplate } from '../templates';
 import { BottomDock, RightDock } from '../organisms/Dock';
-import { ClassicPage } from '../organisms/ClassicPage';
 import { ConnectionScreen } from '../organisms/ConnectionScreen';
 import { Dialogs } from '../organisms/Dialogs';
 import { LiveAnnouncer } from '../organisms/OverviewPage';
@@ -22,8 +21,8 @@ const typingIn = (t: EventTarget | null) => {
   return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
 };
 
-/** A page that is still in the classic console links there; every other page is its own organism. */
-const pageOf = (v: ScreenItem): ReactNode => (v.classic ? <ClassicPage view={v} /> : <v.Page />);
+/** Every page is its own organism. */
+const pageOf = (v: ScreenItem): ReactNode => <v.Page />;
 
 /** The console: the template filled with organisms, plus the shortcuts and the address. */
 export function ConsolePage() {
@@ -50,6 +49,9 @@ export function ConsolePage() {
     return () => removeEventListener('hashchange', fromHash);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
+    // The address may just have chosen another page (a launch for Providers or Autonomy on a
+    // new page): the page drawn here is then out of date, and its name would replace that address.
+    if (con.store.get().view !== cs.view) return;
     const name = location.hash.slice(1).split('?')[0] ?? '';
     const settingsAddress = cs.view === 'settings' && ['settings', 'providers', 'autonomy'].includes(name);
     if (!settingsAddress && name !== cs.view) { try { history.replaceState(null, '', '#' + cs.view); } catch { /* the frame may refuse */ } }

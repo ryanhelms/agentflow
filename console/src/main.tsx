@@ -5,6 +5,7 @@ import '@agentflow/design-tokens/tokens.css';
 import '@agentflow/design-components/styles.css';
 import '@agentflow/design-patterns/styles.css';
 import './sdk/ui/ui.css';
+import './console/classic.css';
 import './console/console.css';
 import { createSdk, SdkProvider, usePart, useStore } from './sdk/core';
 import { assistantPart } from './sdk/assistant';
@@ -47,7 +48,6 @@ if (sdk.has('daemon')) {
 if (DEMO) for (const id of ['agentflow-developer', 'linear-tasks']) sdk.use<PluginsApi>('plugins').enable({ id });
 // that is the saved state, not news: no notices for it
 sdk.use<UiApi>('ui').store.set((s) => ({ ...s, toasts: [] }));
-if (!DEMO) sdk.use<UiApi>('ui').toast({ text: 'This is the new console. The flow editor uses your repository files, and a change is reviewed before it is published. Use the link in the top bar for the current console.', ms: 12000 });
 
 function App() {
   const ui = usePart<UiApi>('ui');

@@ -2,16 +2,19 @@
 
 Use these patterns for every console screen that shows data from the event stream
 (`GET /w/<id>/api/events`, [ADR](../../knowledge/engineering/decisions/event-driven-platform.md)).
-The overview's checkout card was the first to use them. The activity, approvals and
-handoff panels, the operation timeline and tab navigation follow in "Live panels",
+The overview's checkout card was the first to use them. The activity and approvals
+panels, the operation timeline and tab navigation follow in "Live panels",
 "Timeline" and "Tab navigation" below.
 
 ## Use the shared stream, never open your own
 
-`static/event-worker.js` holds one stream per browser and shares it with every tab.
+The event worker (`console/src/console/events/worker.ts`, served as `assets/event-worker.js`
+under each worktree's address) holds one stream per browser and shares it with every tab.
+`connect` in `console/src/console/events/stream.ts` is its client;
+`console/src/console/host.ts` makes the one call.
 
 ```js
-const live = AgentflowEvents.connect({
+const live = connect({
   endpoint: new URL("api/events", location.href).href,
   credential: () => session,          // posted to the worker, never put in a URL
   topics: () => ["*/" + worktreeID + "/git.**"],
@@ -27,7 +30,7 @@ live.resync();  // behind the Resync control
 ```
 
 - A state is `{key, projection, repo, worktree, state}`. `state: null` means the key is gone.
-- A screen adds its topics to `topics()`. The worker reconnects with the union of all tabs' topics.
+- A screen adds its topics to `topics()` in `host.ts`. The worker reconnects with the union of all tabs' topics.
 - Read values defensively: ignore unknown fields and treat missing ones as empty.
 - The stream runs in the tab itself when `SharedWorker` is missing, fails to start, or cannot
   reach the console. Screens do not need to know which mode is active.
@@ -59,7 +62,8 @@ Rules:
 1. Replace the value in place. Do not rebuild the surrounding element; rebuilding moves focus
    and restarts the highlight on values that did not change.
 2. Add `live-changed` to the element whose text changed and remove it after 2 s
-   (`showFact` in `app.js` does both). The class fades a background from `--live-flash`.
+   (`LiveFact` in `console/src/console/molecules/LiveFact.tsx` and `Fact` in
+   `molecules/LiveRows.tsx` do both). The class fades a background from `--live-flash`.
    Set `--live-flash` and `--live-mark` on a container whose ground differs, as `.checkout` does.
 3. Highlight only a change from one live value to another. Do not highlight the first snapshot,
    a requested **Resync**, or values from `api/state`.
@@ -67,7 +71,8 @@ Rules:
 ## Accessibility
 
 - Changes are announced through one polite live region, `#live-announcer`, with one sentence
-  per update ("Branch changed to feature/x. Changes changed to 2 unstaged."). Call `announce()`;
+  per update ("Branch changed to feature/x. Changes changed to 2 unstaged."). Call `announce()`
+  (`console/src/console/live/announce.ts`);
   do not add more live regions. Messages from the same update are joined, so one panel's
   change never replaces another's.
 - Announce a connection change only when it goes `offline` and when it returns to `live` from
@@ -76,7 +81,7 @@ Rules:
   the indicator through `aria-describedby`.
 - With `prefers-reduced-motion: reduce` the marks do not animate and a changed value gets a
   static 1 px outline (`--live-mark`) for the same 2 s. Forced colours use `Highlight`.
-- Light and dark use the same tokens from `agentflow-tokens.css`; add no raw colours.
+- Light and dark use the same tokens from `@agentflow/design-tokens`; add no raw colours.
 
 ## Empty and error states
 
@@ -92,22 +97,23 @@ Rules:
 
 ## Live panels
 
-`static/live-panels.js` renders two repository-wide states (`ActivityState` and
-`ApprovalsState` in `internal/webui/projection_states.go`). `app.js` passes each state to
-`panels.showActivity(raw, flash)` or `panels.showApprovals(raw, flash)`; `flash` follows rule 3
-of "Show a live change". No panel has a refresh button. **Resync** is the only manual control.
+`ActivityPanel.tsx` and `ApprovalsPanel.tsx` in `console/src/console/organisms/` render two
+repository-wide states (`ActivityState` and `ApprovalsState` in
+`internal/webui/projection_states.go`). Each reads its state with `useWireState` and
+`activityModel` or `approvalsModel` in `console/src/console/screens/overview/panels-model.ts`;
+what is highlighted follows rule 3 of "Show a live change". No panel has a refresh button.
+**Resync** is the only manual control.
 
 | Panel | Where | Shows |
 | --- | --- | --- |
 | Approvals | Overview, beside **Needs attention** | **Open**: requests that wait, oldest first, with a countdown. **Recent outcomes**: used, cancelled and expired requests of the last 24 hours. |
-| Activity | Overview, full width | GitHub health in the heading; **Pull requests**, **Issues**, **Recent commits and hooks** in three columns (one column below 65 rem). |
-| Handoff | Handoff screen | The checkout brief, open worker requests and the live pull request lines (`ActivityState.handoff`). |
+| Activity | Overview, full width | GitHub health in the heading; **Pull requests**, **Issues**, **Recent commits and hooks** in three columns. |
 
 ### Rows
 
-Lists are keyed (`reconcile` in `live-panels.js`): a row that stays is updated in place, a new
+Lists are keyed (`LiveList` and `LiveRow` in `molecules/LiveRows.tsx`): a row that stays is updated in place, a new
 row is inserted where the server orders it, a row that leaves is removed. Every value of a row
-is a `[data-fact]` element set through `fact()`, which is what gets highlighted.
+is a `[data-fact]` element drawn by `Fact`, which is what gets highlighted.
 
 - **Pull request**: `#number title` (link, new tab), one readiness tag, then facts: checks,
   review, `head into base`, `Depends on #n (its readiness)`, worktree ("This worktree" or
@@ -176,7 +182,6 @@ One sentence group per update, at most three changes, then "and 2 more changes".
 | A commit or a stopped hook is recorded | "New commit on main: subject." / "pre-bash hook blocked: repository boundary." |
 | GitHub health changes | "GitHub is rate limited. Retries at 14:32." / "GitHub updates restored." |
 | An approval is requested, approved or ends | "Approval requested: Push a branch. Expires in 4 min 50 s." / "Approval for Push a branch cancelled." |
-| The brief changes while the Handoff screen is open | "The repository brief changed." |
 
 ### Panel states
 
@@ -190,9 +195,6 @@ One sentence group per update, at most three changes, then "and 2 more changes".
 | Offline before any value | "Live updates are offline. Activity appears when they return. …" | the same |
 | Live, but no state for the repository | the last values and "The live stream has no activity for this repository yet." | "… no approvals …" |
 | Requested **Resync** | the values stay until the new snapshot replaces them, without highlights | the same |
-
-The Handoff screen shows a `.live-note` while offline, and "Updated live at 14:32." under the
-brief after a live change.
 
 ### Focus
 
@@ -208,12 +210,12 @@ clears them; the note in **Needs attention** then says to use **Resync**.
 
 ## Timeline
 
-`static/timeline.js` and `static/timeline.css` render one repository-wide state,
+`console/src/console/organisms/Timeline.tsx` renders one repository-wide state,
 `TimelineState` (`internal/webui/projection_timeline_state.go`). The `timeline` projection
 (`projection_timeline.go`) builds it from the repository's stored `op.*` and `approval.*`
-events. `app.js` adds `*/*/op.**` to its topics and passes the state to
-`timeline.show(raw, flash)` and the stream's state to `timeline.status(...)`; nothing else
-in `app.js` knows about the panel. The panel is on the Overview, full width, below **Activity**.
+events. `host.ts` has `*/*/op.**` in its topics; the panel reads the state with
+`useWireState('timeline')` and `timelineModel` in
+`console/src/console/screens/overview/timeline-model.ts`. The panel is on the Overview, full width, below **Activity**.
 
 ### One operation, one row
 
@@ -228,7 +230,7 @@ place.
 | Facts | Origin ("From the command line", "From claude-code (agent)", "From the console"), worktree ("This worktree", "Worktree id", "Whole repository"), task, branch, "Started 14:02, last step 14:05", class. |
 | Reason | Only for **Failed** and **Suggested only**: one sentence in words (see "Failure codes"). |
 | Approval | Only while the operation waits or is approved but not applied: what it waits for, when the approval expires, and **Show in Approvals**. |
-| Steps | Every event of the operation, oldest first, each with a mark, a label and its time to the second. One line that wraps; one step per line below 38 rem. "Earlier steps are not shown." leads the list when the server cut it at 12. |
+| Steps | Every event of the operation, oldest first, each with a mark, a label and its time to the second. One line that wraps. "Earlier steps are not shown." leads the list when the server cut it at 12. |
 | Links | What the operation touched: commit, branch, pull request, task, document, release. A link opens in a new tab only when the state carries an `https` address; otherwise the name is plain text. A task or branch that is linked is not repeated as a fact. |
 | Operation ID | The ID in full with **Copy ID**. The same ID is on the operation's line in `~/.agentflow/audit.log` and in `agentflow events`; a browser cannot open that file, so the panel gives the ID to search for. When `audit.log` reaches 10 MB (10 MiB), agentflow renames it to `audit.log.1` and deletes the older `audit.log.1`. An old operation's line is then in `audit.log.1`, or deleted. The panel's hint says so. |
 
@@ -267,7 +269,8 @@ Approval used, Cancelled, Approval expired, Prepared, Applied, Suggested, not ru
 `op.failed` and `op.suggested` carry a fixed code, never error text. The panel shows a
 sentence for each known code and its short form on the step ("Failed: request changed").
 An unknown code that looks like an identifier is shown as "Reason code: name."; anything
-else as "not readable". Add a sentence to `codes` in `timeline.js` when a lane adds a code.
+else as "not readable". Add a sentence to `CODES` in
+`screens/overview/timeline-model.ts` when a lane adds a code.
 
 | Code | Sentence |
 | --- | --- |
@@ -338,14 +341,14 @@ highlighted." When the request is no longer open it says so instead.
 
 ## Tab navigation
 
-A console tab is asked to show a screen through the stream (`static/tab-navigation.js`).
+A console tab is asked to show a screen through the stream (`console/src/console/navigation/tabs.ts`).
 
 1. On start the tab posts `api/tabs/attach {"tab": "<32 hex>"}` with its session. The
    `X-Agentflow-Commander` header carries its capability when it has one. The capability never
    goes to the worker or into an address.
-2. `AgentflowEvents.connect({tab: () => tabs.id, ...})` lists the ID in the shared stream's
+2. `connect({tab: () => tabs.id, ...})` lists the ID in the shared stream's
    `tab=` parameters. The worker sends the sorted IDs of all its tabs, at most 16.
-3. `app.js` passes the `tabs` state of its own worktree to `tabs.receive(state)`. The tab acts
+3. `host.ts` passes the `tabs` state of its own worktree to `tabs.receive(state)`. The tab acts
    only on a `navigation` whose `tab` is its own ID, once per navigation `id`.
 4. It answers with `api/tabs/ack {tab, id, handled | blocked}` and changes the screen only
    after the console accepted the answer.
@@ -359,10 +362,12 @@ deliver a navigation; a request for a screen then opens a new tab.
 
 ## Tests
 
-`TestEventStreamBrowser` covers frame parsing, the store and the worker. `TestLiveOverviewBrowser`
-drives the overview. `TestLivePanelsBrowser` drives the activity, approvals and handoff panels
-through every state above. `TestTabFlowBrowser` covers attach, the stream's tab list,
-navigation, acknowledgement and leave. `TestTimelineBrowser` drives the timeline: rows, steps,
-links, failure codes, filters, paging, the jump to Approvals and every panel state.
-`TestConsoleConnectionBrowser` runs navigation against the real tab hub. All use the fixtures in `internal/webui/stream_fixture_test.go` and need
-`AGENTFLOW_TEST_CHROME`.
+`TestNextEventStreamBrowser` covers frame parsing, the store and the worker.
+`TestNextOverviewBrowser` drives the overview. `TestNextPanelsBrowser` drives the activity
+and approvals panels through the states above. `TestNextTabsFlowBrowser` covers attach, the
+stream's tab list, navigation, acknowledgement and leave. `TestNextTimelineBrowser` drives
+the timeline: rows, steps, links, failure codes, filters, paging and the jump to Approvals.
+`TestNextConnectionBrowser` runs navigation against the real tab hub. All use the fixtures
+in `internal/webui/stream_fixture_test.go` and need `AGENTFLOW_TEST_CHROME`.
+`TestEveryConsoleScreenIsEventDriven` scans `console/src` and fails when a screen polls or
+reads a route outside its allow list.

@@ -8,10 +8,11 @@ The page follows [live stream patterns](live-stream.md) for everything it shows.
 
 | File | Holds |
 | --- | --- |
-| `static/harnesses.js` | the page: the state reader, the groups and cards, the probe and check requests |
-| `static/index.html` | the rail entry, `#page-harnesses` and the script tag |
-| `static/app.js` | creates the page and feeds it the `harnesses` state |
-| `static/style.css` | every rule of the page (`hn-`), tokens only, and the rail entry's icon |
+| `console/src/console/organisms/HarnessesScreen.tsx` | the page (`#page-harnesses`): the groups and cards, and when a probe or a check is sent |
+| `console/src/console/screens/harnesses/model.ts` | the state reader, the tags, sentences and codes, and the command checks |
+| `console/src/console/screens/harnesses/part.ts` | the probe and check requests, as commands of the `harnesses` part |
+| `console/src/console/screens/part.tsx` | registers the page as the `harnesses` screen, which gives it its rail entry |
+| `console/src/console/classic.css` | every rule of the page (`hn-`), tokens only |
 
 ## Everything shown comes from the stream
 
@@ -87,8 +88,8 @@ repeat it.
 | a state this console does not know | Unknown state | neutral | hollow circle |
 
 The fix text is Agentflow's own template from the report (`fix.text`). When a report sends
-none for a harness that is not ready, `meaning()` in `harnesses.js` supplies one sentence
-for the state and code. Add a sentence there, and a row to `probeCodes` and `authCodes`,
+none for a harness that is not ready, `meaning()` in `screens/harnesses/model.ts` supplies one sentence
+for the state and code. Add a sentence there, and a row to `PROBE_CODES` and `AUTH_CODES`,
 when a lane adds a code.
 
 ## A harness that was not probed
@@ -118,7 +119,7 @@ says it, it is not repeated.
 **How to sign in** lists the harness's sign-in methods. A `terminal` method shows its command
 with **Copy**. A method marked `unsafe`, or whose command does not pass the page's own check,
 shows no command and says to start the harness yourself. The check is a second line of
-defence behind the report's (`signInCommand` in `harnesses.js`): no `; | & $ < > ( )`,
+defence behind the report's (`signInCommand` in `screens/harnesses/model.ts`): no `; | & $ < > ( )`,
 backtick, quote or line break, and no variable in front whose name is lowercase or changes
 which program runs, what it loads or what it trusts (`PATH`, `LD_*`, `DYLD_*`,
 `NODE_OPTIONS`, the proxy and certificate variables and the rest of the ADR's list). It
@@ -149,8 +150,8 @@ as text under the button and the buttons work again.
 ## State text is text
 
 Names, descriptions, fix text, sign-in methods, paths, notes, problems and skipped folders
-come from the registry, from harnesses and from files on disk. They are set with
-`textContent`, cut to one line, stripped of control and bidirectional characters and
+come from the registry, from harnesses and from files on disk. They are drawn as
+text, cut to one line, stripped of control and bidirectional characters and
 bounded. Backticks in fix text mark a command name; the span becomes a `<code>` element
 whose content is again text.
 
@@ -186,46 +187,33 @@ a probe request.
   or gone, a new state or sign-in verdict, a finished probe, and the end of detection. At
   most three changes, then "and 2 more changes". The first snapshot is not announced.
 - State never depends on colour alone. Reduced motion and forced colours are handled as in
-  `live-stream.md`. At narrow widths the facts stack and a command wraps under its button.
+  `live-stream.md`.
 
-## In app.js
+## In the console
 
-`app.js` creates the page and feeds it like the other repository panels:
-
-```js
-const harnessesPage = AgentflowHarnesses.createHarnesses({
-  root: document, request, announce, settingsRoute: groupRoute,
-  visible: () => !$("console-shell").hidden && pages[destination().screen] === "harnesses"
-});
-```
-
-`harnesses` is in `screenNames` and `pages`. The state arrives through
-`showRepository("harnesses")` from `onSnapshot` and `onDelta`, `renderRepository` calls
-`harnessesPage.show`, `renderStream` calls `harnessesPage.status`, `showPage` calls
-`harnessesPage.tick()`, and **Resync** clears the stored state. The `harnesses` state has no
-topic: it rides in the repository's frames (ADR, "Phase 6 harnesses projection").
+`HarnessesScreen` is the `harnesses` page of the `screens` part
+(`console/src/console/screens/part.tsx`). It is fed like the other repository panels: it
+reads the `harnesses` state with `useWireState('harnesses')` and the stream's status from
+the `daemon` part's store (`console/src/console/host.ts`), and it sends its two requests
+through the `harnesses` part. It announces and checks only while it is the open page of a
+connected console. The `harnesses` state has no topic: it rides in the repository's frames
+(ADR, "Phase 6 harnesses projection").
 
 `harnesses` is a console screen, so `agentflow ui --screen harnesses` and the reconnect
 screen's command open it (`internal/webui/destination.go`).
 
 ## Tests and the fixture
 
-`go test ./internal/webui -run TestHarnessesBrowser` runs
-`testdata/harnesses/harnesses-test.js` in a browser (set `AGENTFLOW_TEST_CHROME`) against a
+`go test ./internal/webui -run TestNextHarnessesBrowser` runs
+`testdata/next/screens-harnesses.js` in a browser (set `AGENTFLOW_TEST_CHROME`) against a
 scripted stream and fake endpoints. It covers the reader, both groups, every state and
 sign-in verdict, the fix and sign-in commands and **Copy**, the probe and check requests
 and their limits, a card that moves and keeps focus, hostile state text, every page state,
-and that nothing is sent while the page only shows. No test starts a harness. To look at
-the page without a backend:
+and that nothing is sent while the page only shows. No test starts a harness.
 
-```bash
-AGENTFLOW_HARNESSES_DEMO=127.0.0.1:41735 go test ./internal/webui -run TestHarnessesDemo -timeout 0
-```
-
-Then open `http://127.0.0.1:41735/w/first/`. Add `?view=empty` for nothing found,
-`?view=off` for a daemon without detection, `?view=manual` for automatic probes off, or
-`?view=probing` for a probe in progress. `testdata/harnesses/demo.js` writes the frames and
-answers **Probe now**.
+`testdata/harnesses/demo.js` writes the frames and answers **Probe now** for the review
+matrix (`TestNextUIReviewBrowser`), which audits the filled page, `view=empty` for nothing
+found and `view=manual` for automatic probes off.
 
 ## Phase 11 changes
 

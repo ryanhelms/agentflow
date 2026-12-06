@@ -350,8 +350,8 @@ answers 503), the attach answers 503 too, so `agentflow ui` opens a new tab inst
 waiting for one that cannot receive the navigation. A navigation that no tab acknowledges
 within 2 seconds also opens a new tab. The older `GET /api/tabs/events` stream is removed.
 
-The browser shares one stream per console origin through a `SharedWorker` loaded from
-`/_agentflow/event-worker.js`.
+The browser shares the stream between tabs through a `SharedWorker`. Its file is
+`assets/event-worker.js` under each worktree's address.
 
 The watcher uses file notifications and falls back to polling per worktree when
 notifications are unavailable. Set `AGENTFLOW_WATCH=poll` to force polling.

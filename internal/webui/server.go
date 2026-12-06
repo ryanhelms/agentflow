@@ -4,11 +4,9 @@ package webui
 import (
 	"context"
 	"crypto/rand"
-	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"io"
-	"io/fs"
 	"mime"
 	"net/http"
 	"strings"
@@ -20,9 +18,6 @@ import (
 	"github.com/ryanhelms/agentflow/internal/gitx"
 	"github.com/ryanhelms/agentflow/internal/policy"
 )
-
-//go:embed static
-var assets embed.FS
 
 type server struct {
 	commander                    *commanderScope
@@ -81,15 +76,14 @@ func (s *server) setLateEvents(r *repoEvents) {
 }
 
 func (s *server) handler() http.Handler {
-	files, _ := fs.Sub(assets, "static")
 	if ev := s.liveEvents(); ev != nil {
 		// The tabs projection reads this clone's hub, which publishes
 		// ui.tabs.changed to the repository's stream.
 		ev.bindTabs(s.tabRoutes())
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /", http.FileServerFS(files))
-	mux.Handle("GET "+NextConsolePath, nextConsole())
+	mux.Handle("GET /", consoleFiles())
+	mux.HandleFunc("GET "+formerConsolePath, s.formerConsole)
 	mux.HandleFunc("POST /api/session", s.exchange)
 	mux.HandleFunc("POST /api/resume", s.resume)
 	mux.HandleFunc("GET /api/state", s.state)

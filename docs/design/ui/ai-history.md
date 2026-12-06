@@ -14,13 +14,15 @@ the labels, and "history" what is kept. The views follow
 
 | File | Holds |
 | --- | --- |
-| `static/ai-history.js` | both views: the readers, the filters, the list, the selected entry, the usage table |
-| `static/ai-delegate.js` | `tools()`: a part that is replaced only when it changed, marked text, a command to copy |
-| `static/ai-panel.js` | the mount lines: it creates the views as `history` and `usage`, and hands History the draft view |
-| `static/index.html` | `#ai-history`, `#ai-history-usage`, their jump buttons and the script tag |
-| `static/app.js` | feeds both views the `ai` state, after the views History opens a session or a draft in |
-| `static/style.css` | every rule of both views (`ai-history-`), tokens only |
-| `static/timeline.js`, `timeline.css` | the usage line of an operation (`timeline-usage`) |
+| `console/src/console/organisms/ai/HistoryView.tsx` | History (`#ai-history`): the filters, the list, the selected entry |
+| `console/src/console/organisms/ai/UsageView.tsx` | Usage (`#ai-history-usage`): the usage table |
+| `console/src/console/screens/ai/history-model.ts` | the readers of both views |
+| `console/src/console/screens/ai/history.ts` | `HistoryController` and `UsageController`: the filters, the pages of the list, the selection |
+| `console/src/console/molecules/ai/parts.tsx` | marked text, a command to copy |
+| `console/src/console/screens/ai/part.tsx` | the mount lines: it creates the controllers as `history` and `usage`, registers the views and their jump buttons, and gives History the links that open a session or a draft |
+| `console/src/console/organisms/AiPage.tsx` | feeds both views the `ai` state, after the views History opens a session or a draft in |
+| `console/src/console/classic.css` | every rule of both views (`ai-history-`) and of the usage line (`timeline-usage`), tokens only |
+| `console/src/console/organisms/Timeline.tsx` | the usage line of an operation (`timeline-usage`) |
 
 ## Four rules the views keep
 
@@ -195,7 +197,7 @@ absent; without a reported cost the line ends "Cost: none reported."
 - The filters are a form named "Filter the history", with a label on every control. It
   submits nothing, and it is hidden while nothing is kept.
 - The usage table has a caption, column headers and a row header for each feature. Its
-  box takes focus, so the keyboard can scroll it sideways at narrow widths, and is named
+  box takes focus, so the keyboard can scroll it sideways when it is wider than its box, and is named
   "Usage table".
 - Announced through `#live-announcer`: the count after a change of filter. A kept entry
   or a usage figure is never announced: nothing in them waits for you.
@@ -204,24 +206,19 @@ absent; without a reported cost the line ends "Cost: none reported."
   for the panel's heading.
 - State never depends on colour alone. Light and dark share one set of rules, on tokens
   only. Forced colours keep every border.
-- Below 65rem the list moves above the entry. Below 38rem each filter takes a line.
+- The console is desktop only: its window is at least 1280 px wide.
 
 ## Tests and the fixture
 
-`go test ./internal/webui -run TestAIPhase10Views/history` runs
-`testdata/ai-history/ai-history-test.js` in a browser (set `AGENTFLOW_TEST_CHROME`)
+`go test ./internal/webui -run TestNextAIHistory` runs
+`testdata/next/ai-history-test.js` in a browser (set `AGENTFLOW_TEST_CHROME`)
 against a scripted stream. It covers the readers, every kind of entry, the filters and
 what is announced, the pages of the list, a session and a draft opened in their views, the
 resume command and each reason there is none, hostile names and prompts, text typed into
 Find, a live update, an entry that is no longer kept, the usage table with two
 currencies and a damaged cost, the timeline's usage line, and that the views send
-nothing. No test starts a harness or a session or reads a session store. To look at the
-views without a backend:
+nothing. No test starts a harness or a session or reads a session store.
 
-```bash
-AGENTFLOW_AI_PHASE10_DEMO=127.0.0.1:41741 go test ./internal/webui -run TestAIPhase10Demo -timeout 0
-```
-
-Then open `http://127.0.0.1:41741/w/first/`. Add `?view=empty` for nothing kept,
-`?view=old` for a daemon that sends neither, or `?view=timeline` to open on the Overview
-page. `testdata/ai-history/demo.js` writes the frames.
+`testdata/ai-history/demo.js` writes the frames for the UI review
+(`TestNextUIReviewBrowser`, pages `ai-history` and `ai-history-empty`), which audits the
+views at 1280 and 1440 px.

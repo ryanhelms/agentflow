@@ -2,7 +2,6 @@ package webui
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"os"
 	"sync/atomic"
@@ -43,73 +42,21 @@ func TestNextSettingsBrowser(t *testing.T) {
 	})
 }
 
-// TestNextSettingsFullBrowser carries over the classic Settings checks.
+// TestNextSettingsFullBrowser carries over the original console's Settings checks.
 func TestNextSettingsFullBrowser(t *testing.T) {
 	nextLiveFixture(t, "testdata/next/screens-settings-full.js", func(mux, worktree *http.ServeMux, s *server) {
-		catalog, err := os.ReadFile("testdata/settings/catalog.json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		fixture := &settingsFixture{answers: map[string][]json.RawMessage{}}
-		refused := func(w http.ResponseWriter, r *http.Request) bool {
-			if s.authorized(r) {
-				return false
-			}
-			problem(w, http.StatusUnauthorized, "fixture session ended")
-			return true
-		}
-		worktree.HandleFunc("GET /api/settings/catalog", func(w http.ResponseWriter, r *http.Request) {
-			if refused(w, r) {
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(catalog)
-		})
-		for _, route := range []string{"preview", "save", "undo"} {
-			worktree.HandleFunc("POST /api/settings/"+route, func(w http.ResponseWriter, r *http.Request) {
-				if refused(w, r) {
-					return
-				}
-				body := fixture.answer(route)
-				if body == nil {
-					problem(w, http.StatusServiceUnavailable, "no fixture answer for "+route)
-					return
-				}
-				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write(body)
-			})
-		}
-		mux.HandleFunc("POST /fixture/settings/answer", func(w http.ResponseWriter, r *http.Request) {
-			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-			if err != nil || !json.Valid(body) {
-				http.Error(w, "invalid fixture answer", http.StatusBadRequest)
-				return
-			}
-			route := r.URL.Query().Get("route")
-			fixture.mu.Lock()
-			if r.URL.Query().Has("reset") {
-				fixture.answers[route] = nil
-			}
-			fixture.answers[route] = append(fixture.answers[route], body)
-			fixture.mu.Unlock()
-			w.WriteHeader(http.StatusNoContent)
-		})
+		installSettingsEndpoints(t, mux, worktree, s)
 	})
 }
 
-// TestNextPluginsBrowser adapts the classic Plugins screen checks.
+// TestNextPluginsBrowser adapts the original console's Plugins screen checks.
 func TestNextPluginsBrowser(t *testing.T) {
 	nextLiveFixture(t, "testdata/next/screens-plugins.js", nil)
 }
 
-// TestNextHarnessesBrowser carries over the classic Harnesses checks.
+// TestNextHarnessesBrowser carries over the original console's Harnesses checks.
 func TestNextHarnessesBrowser(t *testing.T) {
-	nextLiveFixture(t, "testdata/next/screens-harnesses.js", func(mux, worktree *http.ServeMux, s *server) {
-		endpoints := &harnessesEndpoints{requests: []map[string]string{}, status: map[string]int{}}
-		endpoints.install(mux)
-		worktree.HandleFunc("POST /api/harnesses/probe", endpoints.serve("probe", s.authorized))
-		worktree.HandleFunc("POST /api/harnesses/check", endpoints.serve("check", s.authorized))
-	})
+	nextLiveFixture(t, "testdata/next/screens-harnesses.js", installHarnessesEndpoints)
 }
 
 // TestNextSettingsConnectionsAndRetryBrowser covers catalog recovery and readiness.

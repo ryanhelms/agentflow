@@ -9,6 +9,8 @@
 
 /* ── controls: edge, depth and states ── */
 /* raised: buttons, chips. A 3:1 edge, an inner highlight and a hard 1px lip; held down, the lip goes and the fill sinks. */
+/* A button's label has the weight of the original console's buttons. */
+.agentflow-ui .btn { font-weight: 620; }
 .agentflow-ui .btn { height: var(--ctl-h); border-color: var(--ctl-edge); background: var(--ctl-fill); box-shadow: var(--ctl-raise); transition: color var(--t-fast), border-color var(--t-fast), background var(--t-fast), transform var(--t-fast); }
 .agentflow-ui .btn:not(.btn-primary, .btn-danger)::before { background: var(--ctl-hover); }
 .agentflow-ui .btn:active:not(:disabled) { background: var(--ctl-well); box-shadow: var(--ctl-sink); transform: translateY(1px); }
