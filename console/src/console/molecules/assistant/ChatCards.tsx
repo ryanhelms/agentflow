@@ -64,10 +64,10 @@ export function AskCard({ ask, onAnswer }: { ask: Ask; onAnswer: (option: string
   );
 }
 
-/** The agent's plan, as a checklist. A finished plan folds to its count once the turn has ended. */
-export function PlanList({ items, running }: { items: readonly PlanItem[]; running: boolean }) {
+/** The agent's plan, as a checklist. A finished plan folds to its count. */
+export function PlanList({ items }: { items: readonly PlanItem[] }) {
   const done = items.filter((i) => i.status === 'completed').length;
-  const folded = !running && done === items.length;
+  const folded = done === items.length;
   return (
     <section className={cx('as-plan', folded && 'folded')} aria-label="Plan">
       <p className="as-plan-hd"><span>{folded ? <Glyph name="check" size={11} /> : null}Plan</span><span className="su">{done} of {items.length} done</span></p>

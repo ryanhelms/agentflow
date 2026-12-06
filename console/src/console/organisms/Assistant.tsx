@@ -63,14 +63,14 @@ function Chat() {
       <div className="as-hd">
         <span className={cx('as-dot', tone)} aria-hidden="true" />
         <span className="as-state" role="status" aria-live="polite">{label}</span>
-        <IconButton small icon="plus" label="New chat" disabled={!rows.length && !st.problem} onClick={() => { void as.reset({}); setDraft(''); }} />
+        <IconButton small icon="plus" label="New chat" tip={running ? 'Stop the turn first' : 'New chat'} disabled={running || (!rows.length && !st.problem)} onClick={() => { void as.reset({}); setDraft(''); }} />
       </div>
       <div className="as-log" ref={log} role="log" aria-live="polite" aria-label="Conversation with the assistant"
         onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}>
         {rows.length ? rows.map((r) => <ChatRow key={r.kind + r.id} row={r} as={as} />) : <ChatEmpty prompts={STARTS} onPick={(p) => { setDraft(p); document.getElementById('chatin')?.focus(); }} />}
         {st.problem ? <ChatProblem problem={st.problem} /> : null}
       </div>
-      {plan.length ? <PlanList items={plan} running={running} /> : null}
+      {plan.length ? <PlanList items={plan} /> : null}
       <Composer value={draft} onChange={setDraft} onSend={send} onStop={() => void as.stop({})} running={running} stopping={st.stopping} />
     </div>
   );
