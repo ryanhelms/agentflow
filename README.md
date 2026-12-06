@@ -822,6 +822,14 @@ only: use a window at least 1280 pixels wide. The former address `next/` under
 a worktree's address redirects to the worktree's address.
 [The console](docs/repository-console.md#the-console)
 
+The console's **Assistant** panel is a chat with a Claude Agent. The daemon hosts one
+ACP session of the harness `claude-acp` for each message, in a task worktree, and streams
+it to the panel (`POST /api/assistant/run`). You approve each start on a card first; its
+writes and commands ask you like any session's; closing the panel does not cancel it.
+It stores no API key and sends nothing but what the harness itself sends. It has no MCP
+tool or command of its own: it is the console's way of running `agentflow ai run`.
+[The Assistant](docs/ai-sessions.md#the-consoles-assistant)
+
 From a connected chat, ask “Show which rule governs
 local commits here” or “Set my local commits to automatic and show me the change
 before saving.” You can also edit provider settings, repository ceilings and the

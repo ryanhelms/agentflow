@@ -83,6 +83,28 @@ does not load is listed by ID only, as `invalid`, in `ai status --json` and
 `ai history --json` (the `invalid` list). Its repository cannot be read, so
 every repository lists it. Nothing waits on it.
 
+### The console's Assistant
+
+The console's Assistant panel is a chat with a Claude Agent (the harness `claude-acp`). The
+console's daemon hosts the session in its own process, as `ai run` does in a terminal, and
+streams what it records to the page as AG-UI events (`POST /api/assistant/run`, answered
+and cancelled through `/api/assistant/confirm`, `answer` and `cancel`). It runs the same
+`ai.run`, `ai.respond` and `ai.cancel` commands as everything else, as you at the console,
+so every rule on this page holds: it always asks first, it never runs in the primary
+checkout, its writes and commands ask you, and the limits are the same.
+
+- **You approve the start.** The panel shows the summary (harness, worktree, branch,
+  prompt) as a card. Approve starts the session; Decline, Cancel or leaving the card for 5
+  minutes starts nothing. The confirm token stays in the daemon.
+- **Each message is a session.** The console sends no free prompts to a running session
+  (`ai send` refuses it), so each message you send starts a new session and asks again.
+  A session that stays (`ai.sessions.stay`) and goes idle after its turn is cancelled.
+- **Closing the panel does not cancel it.** Cancel from the panel, or `ai cancel`.
+- **No terminal command or tool.** The chat is a console surface, like
+  `ai harnesses fix`: `agentflow ai run` is its command-line twin and has an MCP tool.
+- **What leaves the machine** is only what the harness itself sends to its provider.
+  Agentflow stores no key and adds no service.
+
 ### Before a session starts
 
 `ai run` shows a summary and asks you to confirm, also with `autonomy` set to
