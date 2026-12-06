@@ -143,7 +143,7 @@ func installFix(in FixInput, name string, q func(string) string) *Fix {
 			url = in.Entry.Website
 		}
 	}
-	text, runs := subject+" Install it yourself; agentflow cannot install it on this computer.", installRuns(in)
+	text, runs := subject+" "+noInstallWhy(in)+" Install it yourself.", installRuns(in)
 	if runs != "" {
 		text = installFixText(subject, h.ID)
 	}
@@ -154,7 +154,7 @@ func installFix(in FixInput, name string, q func(string) string) *Fix {
 		return &Fix{Text: text, Command: "uv tool install " + q(uvSpec(d.UVX.Package)), URL: url, Runs: runs}
 	}
 	if t, ok := d.Binary[in.Platform]; ok {
-		text := subject + fmt.Sprintf(" Download it, check its SHA-256, and put `%s` on your PATH.", binaryName(t.Cmd))
+		text := subject + " " + noInstallWhy(in) + fmt.Sprintf(" Download it, check its SHA-256, and put `%s` on your PATH.", binaryName(t.Cmd))
 		if t.SHA256 != "" {
 			text += " SHA-256: " + t.SHA256 + "."
 		}
@@ -162,16 +162,42 @@ func installFix(in FixInput, name string, q func(string) string) *Fix {
 	}
 	command := in.Definition.Command
 	if command == "" {
-		return &Fix{Text: subject, URL: url}
+		return &Fix{Text: subject + " " + noInstallWhy(in), URL: url}
 	}
 	if h.State == StateAdapterAvailable {
 		base := name
 		if h.Base != nil && h.Base.Name != "" {
 			base = h.Base.Name
 		}
-		return &Fix{Text: fmt.Sprintf("%s is installed, but `%s` is not on your PATH.", base, command), URL: url}
+		return &Fix{Text: fmt.Sprintf("%s is installed, but `%s` is not on your PATH. %s", base, command, noInstallWhy(in)), URL: url}
 	}
-	return &Fix{Text: fmt.Sprintf("`%s` is not on your PATH.", command), URL: url}
+	return &Fix{Text: fmt.Sprintf("`%s` is not on your PATH. %s", command, noInstallWhy(in)), URL: url}
+}
+
+// noInstallWhy is, in one sentence, why agentflow does not run this
+// harness's install for a person. The reasons are about trust: what runs
+// comes only from the pinned registry, so a definition from a plugin or a
+// person's overrides, a package the registry does not pin, a program the
+// registry offers as a download and a computer where npm and uv are command
+// scripts all stay a job for the person.
+func noInstallWhy(in FixInput) string {
+	var d acpregistry.Distribution
+	if in.Entry != nil {
+		d = in.Entry.Distribution
+	}
+	switch {
+	case in.Entry == nil:
+		return "agentflow installs only harnesses of its pinned ACP registry, because a definition from a plugin or your overrides is not trusted to say what to run."
+	case in.Windows:
+		return "agentflow does not install harnesses on Windows, where npm and uv are command scripts it never starts."
+	case in.Home == "":
+		return "agentflow has no usable home folder to install into."
+	case d.NPX != nil || d.UVX != nil:
+		return "the registry does not pin a version of the package, and agentflow runs only a pinned one."
+	case len(d.Binary) > 0:
+		return "the registry offers it as a download, and agentflow does not download or unpack programs."
+	}
+	return "the registry gives agentflow no package to install."
 }
 
 // installRuns is the command agentflow would run to install the registry

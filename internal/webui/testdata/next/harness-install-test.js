@@ -35,7 +35,7 @@
   const claude = missing("claude-acp", "Claude Agent", "Claude Code", "@agentclientprotocol/claude-agent-acp@0.113.0", claudeRuns);
   const codex = missing("codex-acp", "Codex CLI", "Codex", "@agentclientprotocol/codex-acp@2.12.1", codexRuns);
   // A harness Agentflow cannot install keeps the command to run by hand.
-  const pi = {...missing("pi-acp", "pi ACP", "pi", "pi-acp@0.0.26", ""), fix: {text: "pi is installed, but its ACP adapter is not. Install it yourself; agentflow cannot install it on this computer.", command: "npm install -g pi-acp@0.0.26"}};
+  const pi = {...missing("pi-acp", "pi ACP", "pi", "pi-acp@0.0.26", ""), fix: {text: "pi is installed, but its ACP adapter is not. Install it yourself.", command: "npm install -g pi-acp@0.0.26"}};
   const installed = {...claude, state: "adapter_installed", code: "ok", path: "~/.agentflow/tools/npm/bin/claude-agent-acp", version: "0.113.0", fix: undefined,
     probe: {status: "ok", code: "ok", probed_at: at(-1000), duration_ms: 640}, acp: {protocol_version: 1, agent_name: "claude-agent-acp", load_session: true, image: true, audio: false, embedded_context: true, mcp_http: true, mcp_sse: false, logout: false},
     auth: {status: "signed_in", code: "ok", checked_at: at(-900)}};
@@ -224,6 +224,25 @@
     await until(() => byID("harness-install-state").textContent === "Did not sign in" && byID("harness-install-result").classList.contains("error"), "a failed sign-in is not shown");
     dialog().close();
     await until(async () => !dialog().open && (await sent("fix-dismiss")).length === 4, "closing the failed sign-in did not dismiss it");
+
+    // A copy-only method says why Agentflow does not run it.
+    const manual = card("kimi").querySelector('[data-part="sign-in-copy-only"]');
+    check(manual && manual.textContent.includes("starts no shell") && manual.textContent.includes("never on Windows"), "a method Agentflow does not run does not say why: " + manual?.textContent);
+
+    // An install that ends with a harness that needs a sign-in offers the sign-in in the same dialog.
+    const installedDone = {harness: "gemini", kind: "install", command: "npm install -g demo", status: "installed", code: "ok", exit_code: 0, message: "Installed. Gemini CLI now needs you to sign in.", lines: [], lines_total: 0, started_at: at(-4000), ended_at: at(-1000)};
+    await post("emit", delta(13, "harness.fix.changed", state([installed, codex, pi, needs, kimi], installedDone)));
+    await until(() => open("gemini")?.textContent === "Show result", "the card does not offer the finished install");
+    open("gemini").click();
+    await until(() => dialog().open && byID("harness-install-next"), "the finished install does not offer the sign-in");
+    check(byID("harness-install-next").textContent === "Sign in to Gemini CLI" && byID("harness-install-close").className.includes("secondary"), "the next step is wrong: " + byID("harness-install-next").outerHTML);
+    const dismissed = (await sent("fix-dismiss")).length;
+    byID("harness-install-next").click();
+    await until(async () => (await sent("fix-dismiss")).length === dismissed + 1, "the next step did not dismiss the finished install");
+    await post("emit", delta(14, "harness.fix.changed", state([installed, codex, pi, needs, kimi])));
+    await until(() => dialog().open && byID("harness-install-title").textContent === "Sign in to Gemini CLI" && byID("harness-install-output").textContent.startsWith("$ " + loginRuns) && shown("harness-install-run") && !byID("harness-install-next"), "the sign-in dialog did not open after the install");
+    dialog().close();
+    await until(() => !dialog().open, "the sign-in dialog did not close");
 
     // A damaged install in the state is not read as one.
     const H = window.AgentflowHarnesses;

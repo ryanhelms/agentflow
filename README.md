@@ -822,6 +822,12 @@ only: use a window at least 1280 pixels wide. The former address `next/` under
 a worktree's address redirects to the worktree's address.
 [The console](docs/repository-console.md#the-console)
 
+The console's side panel (Inspector, Assistant) and bottom panel (Changes, Checks, Events
+and the rest) keep a strip of tabs on their edge. A pinned panel sits beside the page; an
+unpinned one opens over the page from its tab and closes when you click away or press
+`Esc`. Pin, tab and size stay as you left them after a reload.
+[Docks design](docs/design/ui/docks.md)
+
 The side panel's **Assistant** tab (rail button or `A`) is a chat with a Claude Agent. The daemon hosts one
 long-lived ACP session of the harness `claude-acp` for the chat, on any branch (in a task worktree or
 in your main checkout), and streams it to the panel. Sending a message is the confirmation: there is
@@ -1103,7 +1109,7 @@ its own folder (`~/.agentflow/tools`), not into your global packages, so it need
 administrator rights, and then probes the harness. Only you can start an install: an
 AI agent is refused, there is no MCP tool for it, and the page never runs a command
 that it did not show you. It needs `npm` and `node` (or `uv`) on your PATH and is not
-offered on Windows. Binary downloads are still yours to do.
+offered on Windows. Binary downloads, and harnesses a plugin or your overrides define, are still yours to do, and the fix says why. When an install ends with the harness needing a sign-in, the dialog offers it next.
 
 **Sign in to a harness.** When a harness needs you to sign in, its card has **Sign in**,
 and so does each terminal method the harness advertised, and `agentflow ai harnesses fix

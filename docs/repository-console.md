@@ -531,6 +531,31 @@ Overview and says so, for example “This console has no screen named
 list of screens on standard error, and the tool's result carries it as `note`.
 A name of another form is refused. The console has no Handoff screen.
 
+### Panels
+
+The console has two panels: the **side panel** on the right (Inspector and Assistant) and
+the **bottom panel** (Changes, YAML, Checks, Events, History, CLI and any panel a plugin
+adds). Each keeps a strip of tabs on its edge.
+
+- A **pinned** panel sits beside the page and takes its space. Its tab on the strip shows
+  selected. **Pin** in its header unpins it: it collapses to its strip and the page takes
+  the space back.
+- An **unpinned** panel opens over the page from its tab, without moving the page. It
+  closes when you press `Esc`, click outside it or move the focus elsewhere. **Pin** in its
+  header pins it.
+- **Hide** (`x`) closes a panel and keeps its mode. Clicking the open panel's tab closes it
+  too.
+- Keys: `I` the Inspector, `B` the bottom panel, `A` the Assistant. On a strip, the arrow
+  keys, `Home` and `End` move between tabs, and `Enter` or `Space` opens one.
+- Drag a panel's inner edge to resize it; double-click it for the default size. From the
+  keyboard, focus the grip at the start of the panel's header and use the arrow keys
+  (`Shift` for bigger steps), `Home` and `End`; `Enter` gives the default size back.
+- The panels' pin, tab and size are kept in this browser across reloads. An unpinned panel
+  comes back closed.
+- Focus mode (`.`) hides the panels and their strips. The **AI sessions** page has no panels.
+
+[Docks design](design/ui/docks.md)
+
 ### Assistant
 
 The side panel has an **Assistant** tab: press `A`, use the chat button on the
