@@ -132,7 +132,7 @@ export function LiveRow({ id, className = 'live-row', state, level, labelledBy, 
  * take keyboard focus with it: focus moves to the heading of the section, or to the element
  * `focusTo` names. A row that moves keeps its focus.
  */
-export function LiveList({ as = 'ul', id, className = 'ov-rows live-list', labelledBy, label, hidden, empty, before, focusTo, children }: {
+export function LiveList({ as = 'ul', id, className = 'rows live-list', labelledBy, label, hidden, empty, before, focusTo, children }: {
   as?: 'ul' | 'ol'; id?: string; className?: string; labelledBy?: string; label?: string; hidden?: boolean;
   /** What an empty list says; without it an empty list is left empty. */
   empty?: string;
@@ -180,7 +180,7 @@ export function CommandBox({ command, what, onSaid, id, prefix = 'pg', scrolls =
   return (
     <div className={prefix + '-command'} id={id}>
       <pre tabIndex={scrolls ? 0 : undefined} role={scrolls ? 'group' : undefined} aria-label={scrolls ? what : undefined}><code>{command}</code></pre>
-      <button type="button" className="btn btn-sm" aria-label={'Copy the command: ' + command} onClick={() => void copy()}><span className={prefix + '-copy-label'}>{copied ? 'Copied' : 'Copy'}</span></button>
+      <button type="button" className="button secondary small" aria-label={'Copy the command: ' + command} onClick={() => void copy()}><span className={prefix + '-copy-label'}>{copied ? 'Copied' : 'Copy'}</span></button>
     </div>
   );
 }
