@@ -75,7 +75,8 @@ Harnesses page. Both do the same thing:
 | What the page may ask for | Only the install of the harness you chose. The request carries the command you were shown; if the plan differs by then, agentflow refuses (`plan_changed`) and runs nothing |
 | Its environment | Your home, language, proxy and package-manager settings (`npm_config_*`, `UV_*`), and a PATH of checked folders. No tokens or other credentials, and none of agentflow's own variables |
 | Limits | One install at a time, 10 minutes, and its output is cut at 256 KiB. Output is cleaned of control characters and shown as text |
-| Not offered | On Windows, for a harness that ships only as a download, and for harnesses you or a plugin defined. There the fix keeps the command to run yourself |
+| Not offered | On Windows, for a harness that ships only as a download, and for harnesses you or a plugin defined. There the fix says why in one sentence (a plugin's or your own definition is not trusted to say what to run; agentflow does not unpack a download) and keeps the command to run yourself. Downloads await an owner decision: [the design](design/ui/harnesses.md#binary-downloads-owner-decision) |
+| After it | When the harness then needs a sign-in, the finished dialog offers **Sign in to NAME**, which opens the usual sign-in dialog |
 
 The report's `fix.runs` holds the exact command when an install is offered, and
 `fix.command` stays the plain command for doing it by hand. To remove what agentflow

@@ -281,7 +281,7 @@ func TestDetectStates(t *testing.T) {
 	if fix := byID(t, r, "slow").Fix; fix.Command != TimeoutCommand {
 		t.Errorf("slow fix = %+v", fix)
 	}
-	if fix := byID(t, r, "adapter").Fix; fix.Text != "Demo CLI is installed, but `missing-acp` is not on your PATH." {
+	if fix := byID(t, r, "adapter").Fix; fix.Text != "Demo CLI is installed, but `missing-acp` is not on your PATH. agentflow installs only harnesses of its pinned ACP registry, because a definition from a plugin or your overrides is not trusted to say what to run." {
 		t.Errorf("adapter fix = %+v", fix)
 	}
 	if a := byID(t, r, "adapter"); a.Base == nil || a.Base.Command != "demo-cli" || a.Path != "" {

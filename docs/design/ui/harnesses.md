@@ -27,8 +27,10 @@ polls. The page sends two requests, and neither answer carries harness data:
 
 The page edits nothing. Automatic probes, the sign-in check and harness overrides are on the
 Settings page, group `ai`; the header links there (`#settings?group=ai`). The page runs
-one kind of command, and only when the reader asks: the install of a harness ("Installing
-from the page"). Every other fix command and each sign-in command is shown to copy.
+two kinds of command, and only when the reader asks: the install of a harness ("Installing
+from the page") and a sign-in ("Signing in from the page"). The page never needs a command
+copied: where Agentflow does not run one, it says why in one sentence ("Where Agentflow does
+not run it"), and a setting is a link to its control on the Settings page.
 
 ## The header
 
@@ -209,6 +211,70 @@ output becomes the link "Open the sign-in page" (opens in a new tab), and the ad
 the output as text. The tags read Running, Signed in, Did not sign in and Stopped. When a sign-in
 worked, the daemon drops its output from the state. One install or sign-in runs at a time.
 
+When an install ends with the harness needing a sign-in that Agentflow can run (`fix.kind`
+`sign_in` with `fix.runs` in the new state), the ended dialog offers **Sign in to <name>** beside
+Close. It dismisses the finished install and opens the sign-in dialog for the same harness, with
+the same consent step: nothing runs until **Run**.
+
+## Where Agentflow does not run it
+
+Each case below stays a job for the person, with its reason in the fix text (`noInstallWhy` in
+`internal/harness/fix.go`) or beside the method. The reason is always a trust rule, never "not
+supported".
+
+| Case | Why, as the page says it |
+| --- | --- |
+| A harness from a plugin or `ai.harnesses.overrides` (no registry entry) | Agentflow installs only harnesses of its pinned ACP registry: a definition from a plugin or your overrides is not trusted to say what to run. A definition has no package field, and adding one would let a plugin choose code Agentflow runs, so it stays that way |
+| Windows | npm and uv are command scripts there, which Agentflow never starts |
+| No usable agentflow home | there is no folder to install into |
+| The registry does not pin a version | Agentflow runs only a pinned package |
+| The registry offers a download | Agentflow does not download or unpack programs (see "Binary downloads: owner decision") |
+| A terminal sign-in method with no **Sign in** button | Agentflow starts no shell, so it runs only a plain command from a program it found at a full path, never on Windows; what a harness advertises is not trusted further |
+| A probe that timed out | not a command: the fix links to the probe timeout on the Settings page |
+
+A sign-in method of a plugin's or a person's harness runs like any other, because it is never
+read from the definition: it is what the running harness advertised, and it runs only when its
+command passes the same word-list rules and the file is the one detection found.
+
+## Binary downloads: owner decision
+
+Some registry entries ship only a binary archive per platform (23 entries, 135 platform targets
+in the pinned copy). Not implemented: the page shows the archive link and the SHA-256, and the
+fix text says why. What the registry carries today:
+
+- `sha256` is optional in the schema. 98 of the 135 targets have one; 37 targets, in 7 entries
+  (`cursor`, `cortex-code`, `devin`, `corust-agent`, `junie`, `stakpak`, `vtcode`), have none.
+- Archives are `.tar.gz`, `.zip`, `.tar.bz2`, a bare executable or a raw binary. All are readable
+  with the standard library (`archive/tar`, `archive/zip`, `compress/gzip`, `compress/bzip2`,
+  `crypto/sha256`, `net/http`): no new dependency.
+- 93 targets are on `github.com`; the others are on seven vendor hosts (for example
+  `downloads.cursor.com`, `dl.google.com`, `static.devin.ai`).
+
+The design, if approved: the daemon builds a `DownloadPlan` from the pinned entry alone (URL,
+`sha256`, size limit, destination `~/.agentflow/tools/bin/<id>/<version>/`, the one file that may
+be executable). The dialog shows the URL, the host, the size limit, the SHA-256 and the files
+that will be written before **Run**, and the request sends back the shown plan, as an install
+does. The download is HTTPS only (redirects stay on HTTPS and are shown), limited in size and
+time, checked against the SHA-256 before anything is unpacked, and unpacked by agentflow's own
+code: no absolute path, no `..`, no symlink or hardlink, no device, a limit on entries and total
+size, mode 0600 or 0700 for the one binary named by `cmd`, and nothing from the archive run
+during the install. It is written to a temporary folder on the same filesystem and renamed into
+place. The first probe is the first time the program runs, and only as a person's request.
+Tests use an `httptest` TLS server and in-memory archives, never the network.
+
+What needs the owner: an install by download makes the machine send an HTTPS request to the
+registry's URL (the host sees the IP address and user agent), as npm and uv installs also do to
+their registries. Options:
+
+1. **Checksummed only (recommended).** Offer the download only for a target with `sha256`
+   (98 of 135). The rest stay copy-only with the reason. Nothing unverified is ever run.
+2. **Also unchecksummed, with a shown warning.** Adds the 7 entries, but an unverified download
+   is code from the network with no integrity check beyond TLS.
+3. **Stay as it is.** Binary harnesses are installed by the person.
+
+The one question: may Agentflow download an archive from a registry-pinned HTTPS URL when the
+person presses Install, for targets that carry a `sha256`?
+
 ## State text is text
 
 Names, descriptions, fix text, sign-in methods, paths, notes, problems and skipped folders
@@ -229,8 +295,8 @@ a probe request.
 | --- | --- |
 | Before the first snapshot | "Waiting for live updates…" |
 | Live, but no `harnesses` state | "The live stream has no harness state for this repository yet. …" |
-| The daemon runs no detection (`detector: false`) | an error notice that says to update Agentflow and open the console again with `agentflow ui`, and `agentflow ai harnesses` to copy; no probe button, no check request |
-| Nothing found | the panel **No ACP harnesses found on your PATH** with `agentflow ai harnesses --all` and `agentflow ai doctor` |
+| The daemon runs no detection (`detector: false`) | an error notice that says the console was started by an older Agentflow, which this page cannot restart, and to update and open the console again; no command box, no probe button, no check request |
+| Nothing found | the panel **No ACP harnesses found on your PATH**: the page already lists every registry harness, installed or not, so it says detection has nothing to show, and offers **Look again** (the page's own check request, answered with no data) and a link to Harness overrides in Settings. No command to copy |
 | Nothing ready, or nothing needs attention | a sentence in that group |
 | Automatic probes off | **Off** in the header; unprobed harnesses read **Not checked yet** or **Not probed** with their fix |
 | A probe is running | **Probing** on its cards and the line beside **Probe now** |
