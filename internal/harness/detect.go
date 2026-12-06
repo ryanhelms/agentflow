@@ -138,14 +138,7 @@ func (d *detector) Detect(ctx context.Context, o DetectOptions) (Report, error) 
 		return Report{}, err
 	}
 	st, problems := d.settings()
-	if st.homeOK {
-		// What a person installed through agentflow is found first.
-		dirs := ToolDirs(st.home)
-		if pathValue != "" {
-			dirs = append(dirs, pathValue)
-		}
-		pathValue = strings.Join(dirs, string(filepath.ListSeparator))
-	}
+	pathValue = withToolDirs(st, pathValue)
 	layers := Layers{Catalog: cat, Overlay: overlay, Platform: d.o.Platform}
 	if st.homeOK && st.user != nil {
 		layers.Personal = st.user.AI.Harnesses.Overrides
@@ -791,4 +784,18 @@ func yamlPosition(err error) string {
 		return " (line " + m[1] + ")"
 	}
 	return ""
+}
+
+// withToolDirs puts the folders agentflow installs harnesses into in front of
+// pathValue, so what a person installed through agentflow is found first. Both
+// Detect and Locate (the session's own lookup) search the same PATH.
+func withToolDirs(st settings, pathValue string) string {
+	if !st.homeOK {
+		return pathValue
+	}
+	dirs := ToolDirs(st.home)
+	if pathValue != "" {
+		dirs = append(dirs, pathValue)
+	}
+	return strings.Join(dirs, string(filepath.ListSeparator))
 }
