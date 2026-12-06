@@ -171,7 +171,8 @@ ready. **Ready** means all of this:
   weakened or retried to get green.
 
 Merge with `gh pr merge --squash` (the PR title is the commit; use the account in the
-parent folder's `AGENTS.md`). Never merge with admin rights, never bypass or edit a branch
+parent folder's `AGENTS.md`). The one exception is the PR that merges `main` into `develop`
+after a release: it is merged as a merge commit (`--merge`), as the program rules above say. Never merge with admin rights, never bypass or edit a branch
 rule or a repository setting, never turn on auto-merge (agents do not change settings), and
 never merge a PR whose checks failed or are still running. A PR into any base but `develop`
 is not merged by an agent. After a merge, bring a PR that was stacked on it up to date
