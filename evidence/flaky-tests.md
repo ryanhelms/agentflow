@@ -54,3 +54,23 @@ Real flakes, with the evidence. A test that fails once is recorded here, not ret
   assertion, no `ConfigLayerChanged` for a rewrite of the same content, is unchanged. The
   truncate-then-write case is still reported, as before.
 - **Status:** fixed; 5 of 5 passes.
+
+## TestRebaseStartAndAbort/notify: "no back on topic"
+
+- **Seen:** 2026-12-06, CI run 47711264710 (PR #335), job `go-packages (3/12)`:
+  `watcher_test.go:317: no back on topic`, after the 5 s wait (6 s with the shard's load). The
+  earlier `internal/watch` flake is TestConfigEdits/poll, run 47710483653 (above).
+- **Root cause (test, not watcher):** the watcher reports differences between two looks at the
+  state, never every write. The test aborted the rebase as soon as the operation event
+  ("rebase started") arrived. HEAD is detached at that point, but its change can be in a later
+  batch than the operation's. When the abort put HEAD back on `topic` before that batch ran,
+  the watcher saw HEAD unchanged (`topic` before, `topic` now) and rightly reported nothing, so
+  "back on topic" never came.
+- **Reproduced on demand:** a probe that ran `git rebase` and `git rebase --abort` back to back
+  before the watcher ran produced no operation and no HEAD event at all (probe removed). Not
+  reproduced by load alone: 40 runs with `-race -cpu 1` and 12 busy loops passed.
+- **Fix:** the test now waits for the "HEAD detached by the rebase" event (the rebase has
+  stopped, so that state is stable and must be reported) before it aborts. The assertions are
+  unchanged and one is added. The other tests in the package wait for each step's event before
+  the next change, so they do not share this pattern.
+- **Status:** fixed; 10 of 10 passes.

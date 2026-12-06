@@ -309,6 +309,18 @@ func TestRebaseStartAndAbort(t *testing.T) {
 			if p := payload[bus.GitOperationChanged](t, e); p.Operation != bus.OperationRebase || p.Previous != bus.OperationNone {
 				t.Fatalf("start payload = %+v", p)
 			}
+			// The watcher reports what changed between two looks at HEAD, not every write: HEAD
+			// is detached while the rebase waits, but on a loaded machine that change can be in a
+			// later batch than the operation's. Aborting before it is seen puts HEAD back on topic
+			// before the watcher ever saw it leave, and then there is rightly no "back on topic"
+			// event (CI run 47711264710). The rebase is stopped, so the detach is a stable state
+			// that the watcher must report; wait for it first.
+			e = h.wait(t, "head detached by the rebase", func(e bus.Event) bool {
+				return e.Type == bus.TypeGitHeadChanged && payload[bus.GitHeadChanged](t, e).Ref == ""
+			})
+			if p := payload[bus.GitHeadChanged](t, e); p.PreviousRef != "refs/heads/topic" {
+				t.Fatalf("detach payload = %+v", p)
+			}
 			git(t, root, "rebase", "--abort")
 			e = h.wait(t, "rebase aborted", is(bus.TypeGitOperationChanged, "main"))
 			if p := payload[bus.GitOperationChanged](t, e); p.Operation != bus.OperationNone || p.Previous != bus.OperationRebase {
@@ -402,7 +414,7 @@ func TestConfigEdits(t *testing.T) {
 
 			// Rewriting the same content changes nothing. Both writes replace the file whole, so the
 			// edit is one change and the rewrite cannot be seen empty or half written in between.
-			replaceFile(t,filepath.Join(root, ".agentflow", "config.yml"), "version: 2\n")
+			replaceFile(t, filepath.Join(root, ".agentflow", "config.yml"), "version: 2\n")
 			for _, e := range h.quiet(700 * time.Millisecond) {
 				if e.Type == bus.TypeConfigLayerChanged {
 					t.Fatalf("no-op rewrite reported: %s", e.Payload)
