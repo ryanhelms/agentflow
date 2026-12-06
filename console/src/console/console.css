@@ -182,30 +182,56 @@
 @keyframes af-beat { 0% { outline: 0 solid color-mix(in srgb, var(--sh-mark) 70%, transparent); } 100% { outline: 7px solid transparent; } }
 
 /* ── stage: pages and docks ── */
-.agentflow-ui .center { position: absolute; inset: 0 var(--ir) var(--ib) 0; min-width: 0; }
+.agentflow-ui .center { position: absolute; inset: 0 calc(var(--ir) + var(--rs)) calc(var(--ib) + var(--bs)) 0; min-width: 0; }
 .agentflow-ui .view { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; visibility: hidden; opacity: 0; }
 /* React Flow makes each node visible in its own style: in a page that is not shown, that would leave the nodes in the focus order */
 .agentflow-ui .view:not(.on) .react-flow__node { visibility: hidden !important; }
 .agentflow-ui .view.on { visibility: visible; opacity: 1; animation: agentflow-page-in var(--t-med) var(--ease-out); }
+/* Docks (docs/design/ui/docks.md): a pinned dock sits between the page and its edge's strip; an unpinned one opens over the page from the strip. */
 .agentflow-ui .dock { position: absolute; z-index: 5; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--sh-panel); visibility: hidden;
   transition: transform var(--t-med) var(--ease-out), visibility 0s var(--t-med); }
-.agentflow-ui .dock.r { top: 0; right: 0; bottom: 0; width: var(--rw); max-width: 100%; border-left: var(--keyline) solid var(--sh-line); transform: translateX(100%); }
-.agentflow-ui .dock.b { left: 0; right: var(--ir); bottom: 0; height: var(--bh); max-height: 100%; border-top: var(--keyline) solid var(--sh-line); transform: translateY(100%); }
+.agentflow-ui .dock.r { top: 0; right: var(--rs); bottom: var(--bs); width: var(--rw); max-width: 100%; border-left: var(--keyline) solid var(--sh-line); transform: translateX(calc(100% + var(--rs))); }
+.agentflow-ui .dock.b { left: 0; right: calc(var(--ir) + var(--rs)); bottom: var(--bs); height: var(--bh); max-height: 100%; border-top: var(--keyline) solid var(--sh-line); transform: translateY(calc(100% + var(--bs))); }
 .agentflow-ui .dock.open { visibility: visible; transform: none; transition: transform var(--t-med) var(--ease-out); }
+/* a flyout: over the page, on its own edge, quick; its inner edge is the accent so it reads as lifted without a shadow */
 .agentflow-ui .dock.float { z-index: 8; }
-.agentflow-ui .dock.r.float { border-left-color: var(--accent); right: 0; }
-.agentflow-ui .dock.b.float { border-top-color: var(--accent); right: 0; }
-.agentflow-ui .dh { display: flex; align-items: stretch; flex: none; gap: 2px; height: 36px; padding: 0 var(--s-2) 0 0; background: var(--sh-head); border-bottom: var(--keyline) solid var(--sh-line); }
-.agentflow-ui .dh .tab { height: 100%; }
-.agentflow-ui .dh .tab.is-active { background: var(--sh-panel); }
+.agentflow-ui .dock.float.open { transition-duration: var(--t-fast); }
+.agentflow-ui .dock.r.float { border-left-color: var(--accent); }
+.agentflow-ui .dock.b.float { border-top-color: var(--accent); }
+.agentflow-ui .dh { display: flex; align-items: center; flex: none; gap: var(--s-2); height: 36px; padding: 0 var(--s-2) 0 var(--s-3); background: var(--sh-head); border-bottom: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .dh .dt { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; overflow: hidden; color: var(--sh-ink); font: 600 var(--fs-sm)/1 var(--font); white-space: nowrap; text-overflow: ellipsis; }
 .agentflow-ui .dh .acts { display: flex; align-items: center; gap: 1px; margin-left: auto; flex: none; }
 .agentflow-ui .db { position: relative; flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.agentflow-ui .db:focus-visible { outline-offset: -2px; }
 .agentflow-ui .db.flush { overflow: hidden; display: flex; flex-direction: column; }
 .agentflow-ui .rz { position: absolute; z-index: 6; background: transparent; touch-action: none; transition: background var(--t-fast); }
 .agentflow-ui .rz:hover, .agentflow-ui .rz.on { background: var(--accent); }
 .agentflow-ui .dock.r .rz { left: -3px; top: 0; bottom: 0; width: 5px; cursor: col-resize; }
 .agentflow-ui .dock.b .rz { top: -3px; left: 0; right: 0; height: 5px; cursor: row-resize; }
+/* the size control for the keyboard, at the start of the header; it drags too */
+.agentflow-ui .grip { display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin-left: calc(var(--s-1) - var(--s-3)); color: var(--sh-ink-2); touch-action: none; transition: color var(--t-fast), background var(--t-fast); }
+.agentflow-ui .dock.r .grip { cursor: col-resize; }
+.agentflow-ui .dock.b .grip { cursor: row-resize; }
+.agentflow-ui .grip:hover, .agentflow-ui .grip.on { color: var(--sh-ink); background: var(--ctl-hover); }
+.agentflow-ui .grip:focus-visible { outline-offset: -2px; }
 .agentflow-ui .stage.rzing .center, .agentflow-ui .stage.rzing .dock { transition: none; }
+/* the strips: the docks' tabs on their edges, always there, so nothing moves when a dock opens, closes or pins */
+.agentflow-ui .strip { position: absolute; z-index: 9; display: flex; min-width: 0; min-height: 0; background: var(--sh-head); }
+.agentflow-ui .strip[hidden] { display: none; }
+.agentflow-ui .strip.r { top: 0; right: 0; bottom: 0; width: var(--rs); border-left: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .strip.b { left: 0; right: var(--rs); bottom: 0; height: var(--bs); border-top: var(--keyline) solid var(--sh-line); }
+.agentflow-ui .strip .tabs { flex: 1; min-width: 0; min-height: 0; border: 0; scrollbar-width: none; }
+.agentflow-ui .strip.r .tabs { flex-direction: column; overflow: hidden auto; }
+.agentflow-ui .strip .tab { height: 100%; padding: 0 var(--s-3); font-size: var(--fs-xs); color: var(--sh-ink-2); transition: color var(--t-fast), background var(--t-fast); }
+.agentflow-ui .strip.r .tab { width: 100%; height: auto; padding: var(--s-3) 0; writing-mode: vertical-rl; }
+.agentflow-ui .strip .tab:hover { color: var(--sh-ink); background: var(--ctl-hover); }
+.agentflow-ui .strip .tab:active { background: var(--ctl-well); }
+.agentflow-ui .strip .tab:focus-visible { outline-offset: -2px; }
+.agentflow-ui .strip .tab.is-active { color: var(--sh-ink); background: var(--sh-panel); }
+/* the selected tab's mark is on the side that touches its panel */
+.agentflow-ui .strip.b .tab::after { top: -1px; bottom: auto; }
+.agentflow-ui .strip.r .tab::after { inset: 0 auto 0 -1px; width: 2px; height: auto; transform: scaleY(0); transform-origin: top; }
+.agentflow-ui .strip.r .tab.is-active::after { transform: scaleY(1); }
 .agentflow-ui .exitfocus { position: absolute; top: 10px; right: max(16px, env(safe-area-inset-right, 0px)); z-index: 9; animation: agentflow-rise var(--t-med) var(--ease-out); }
 
 /* ── flow canvas ── */

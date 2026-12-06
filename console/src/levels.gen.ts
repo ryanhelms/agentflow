@@ -657,6 +657,8 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
     "EXAMPLES",
     "VIEWS",
     "HOME",
+    "DOCK_DEFAULT",
+    "STRIP",
     "BUILT_IN"
    ]
   },
