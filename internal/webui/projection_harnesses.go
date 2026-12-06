@@ -37,6 +37,8 @@ func (p *harnessesProjection) Topics() []bus.Topic {
 		{Repo: bus.GlobalRepo, Worktree: bus.Any, Types: bus.Pattern(bus.TypeHarnessChanged)},
 		{Repo: bus.GlobalRepo, Worktree: bus.Any, Types: bus.Pattern(bus.TypeHarnessRemoved)},
 		{Repo: bus.GlobalRepo, Worktree: bus.Any, Types: bus.Pattern(bus.TypeConfigLayerChanged)},
+		{Repo: bus.GlobalRepo, Worktree: bus.Any, Types: bus.Pattern(bus.TypeHarnessFixChanged)},
+		{Repo: bus.GlobalRepo, Worktree: bus.Any, Types: bus.Pattern(bus.TypeHarnessFixOutput)},
 	}
 }
 
@@ -53,7 +55,9 @@ func (p *harnessesProjection) State(_ context.Context, key ProjectionKey) (json.
 	if key.Repo != p.repo.id || key.Worktree != "" {
 		return jsonNull, nil
 	}
-	return json.Marshal(harnessesStateOf(p.runtime(), p.probing(), osHome()))
+	st := harnessesStateOf(p.runtime(), p.probing(), osHome())
+	st.Fix = currentHarnessFix()
+	return json.Marshal(st)
 }
 
 // harnessesStateOf builds the state from the source's last Report: found

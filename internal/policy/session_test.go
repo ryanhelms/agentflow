@@ -160,3 +160,22 @@ func TestForbiddenAlwaysBlocksDiscardAndCompareTest(t *testing.T) {
 		}
 	}
 }
+
+// Agents never install a harness, in any mode: only a person does.
+func TestForbiddenAlwaysBlocksHarnessInstall(t *testing.T) {
+	for _, cmd := range []string{
+		"agentflow ai harnesses fix claude-acp",
+		"agentflow ai harnesses fix claude-acp --yes",
+		`sh -c "agentflow ai harnesses fix codex-acp --yes"`,
+		"./agentflow ai harnesses fix claude-acp",
+	} {
+		if reason := ForbiddenAlways(cmd); !strings.Contains(reason, "installing a harness") {
+			t.Errorf("%q: %q, want it blocked", cmd, reason)
+		}
+	}
+	for _, cmd := range []string{"agentflow ai harnesses", "agentflow ai harnesses --probe --id fix", "agentflow ai doctor"} {
+		if reason := ForbiddenAlways(cmd); reason != "" {
+			t.Errorf("%q: blocked (%s), want it allowed", cmd, reason)
+		}
+	}
+}

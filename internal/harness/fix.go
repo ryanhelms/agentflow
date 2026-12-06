@@ -15,7 +15,9 @@ import (
 // and code. Values come only from validated fields: a command name, a
 // package name, an https URL, a SHA-256, a version, a configuration key.
 // Registry descriptions and agent text never become fix text. Commands are
-// quoted for POSIX shells (PowerShell on Windows), shown and never run.
+// quoted for POSIX shells (PowerShell on Windows) and shown. agentflow runs
+// one only when a person asks for that harness's install (install.go); that
+// command is Fix.Runs, built from the pinned registry entry alone.
 
 // Fix commands agentflow shows.
 const (
@@ -43,6 +45,9 @@ type FixInput struct {
 	Platform     string
 	ProbeTimeout time.Duration
 	Windows      bool
+	// Home is the agentflow home when it is usable, "" otherwise: installs
+	// go into its tools folder.
+	Home string
 }
 
 // FixFor returns what the person can do about the harness's state, or nil.
@@ -70,7 +75,7 @@ func FixFor(in FixInput) *Fix {
 			if h.ACP != nil {
 				n = fmt.Sprintf("version %d", h.ACP.ProtocolVersion)
 			}
-			return &Fix{Text: fmt.Sprintf("%s speaks ACP %s; agentflow needs version 1. Update %s.", name, n, name), Command: install, URL: repo}
+			return &Fix{Text: fmt.Sprintf("%s speaks ACP %s; agentflow needs version 1. Update %s.", name, n, name), Command: install, URL: repo, Runs: installRuns(in)}
 		case CodeProtocol:
 			return &Fix{Text: fmt.Sprintf("`%s` did not answer like an ACP agent. Check the arguments in Harness overrides on the Settings page.", cmdLine), URL: repo}
 		case CodeAmbiguousName:
@@ -84,7 +89,7 @@ func FixFor(in FixInput) *Fix {
 			}
 			return &Fix{Text: fmt.Sprintf("`%s` is a common program name, and the program at %s reported %s, not %s's %s, so agentflow does not start it. If it is %s, allow it with a personal harness override for %s that names the command `%s` (Harness overrides on the Settings page).", h.Command, h.Path, got, name, want, name, h.ID, h.Command), URL: repo}
 		case CodeVersionTooOld:
-			return &Fix{Text: fmt.Sprintf("%s %s is older than %s. Update it.", name, h.Version, in.Definition.MinVersion), Command: install, URL: repo}
+			return &Fix{Text: fmt.Sprintf("%s %s is older than %s. Update it.", name, h.Version, in.Definition.MinVersion), Command: install, URL: repo, Runs: installRuns(in)}
 		}
 	case StateNeedsAuth:
 		return &Fix{Text: fmt.Sprintf("Sign in to %s, then probe again.", name), Command: loginCommands[h.ID]}
@@ -138,11 +143,15 @@ func installFix(in FixInput, name string, q func(string) string) *Fix {
 			url = in.Entry.Website
 		}
 	}
+	text, runs := subject+" Install it yourself; agentflow cannot install it on this computer.", installRuns(in)
+	if runs != "" {
+		text = installFixText(subject, h.ID)
+	}
 	switch {
 	case d.NPX != nil:
-		return &Fix{Text: subject + " Install it yourself; agentflow never installs it.", Command: "npm install -g " + q(d.NPX.Package), URL: url}
+		return &Fix{Text: text, Command: "npm install -g " + q(d.NPX.Package), URL: url, Runs: runs}
 	case d.UVX != nil:
-		return &Fix{Text: subject + " Install it yourself; agentflow never installs it.", Command: "uv tool install " + q(uvSpec(d.UVX.Package)), URL: url}
+		return &Fix{Text: text, Command: "uv tool install " + q(uvSpec(d.UVX.Package)), URL: url, Runs: runs}
 	}
 	if t, ok := d.Binary[in.Platform]; ok {
 		text := subject + fmt.Sprintf(" Download it, check its SHA-256, and put `%s` on your PATH.", binaryName(t.Cmd))
@@ -163,6 +172,16 @@ func installFix(in FixInput, name string, q func(string) string) *Fix {
 		return &Fix{Text: fmt.Sprintf("%s is installed, but `%s` is not on your PATH.", base, command), URL: url}
 	}
 	return &Fix{Text: fmt.Sprintf("`%s` is not on your PATH.", command), URL: url}
+}
+
+// installRuns is the command agentflow would run to install the registry
+// version, or "" when it cannot.
+func installRuns(in FixInput) string {
+	plan, ok := planInstall(in.Harness.ID, in.Entry, in.Home, in.Windows)
+	if !ok {
+		return ""
+	}
+	return plan.Display
 }
 
 // installCommand is the install command for the registry version, or "".

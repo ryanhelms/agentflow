@@ -810,6 +810,7 @@ export interface HarnessesState {
   readonly problems: readonly Problem[];
   readonly checked_at: string;
   readonly probing: readonly string[];
+  readonly fix?: HarnessFixState;
 }
 
 export function decodeHarnessesState(raw: unknown): HarnessesState {
@@ -823,6 +824,7 @@ export function decodeHarnessesState(raw: unknown): HarnessesState {
     problems: rows(decodeProblem)(o["problems"]),
     checked_at: text(o["checked_at"]),
     probing: list(text)(o["probing"]),
+    fix: part(decodeHarnessFixState)(o["fix"]),
   };
 }
 
@@ -1011,6 +1013,7 @@ export interface Fix {
   readonly text: string;
   readonly command: string;
   readonly url: string;
+  readonly runs: string;
 }
 
 export function decodeFix(raw: unknown): Fix {
@@ -1019,6 +1022,7 @@ export function decodeFix(raw: unknown): Fix {
     text: text(o["text"]),
     command: text(o["command"]),
     url: text(o["url"]),
+    runs: text(o["runs"]),
   };
 }
 
@@ -1051,6 +1055,36 @@ export function decodeProblem(raw: unknown): Problem {
     id: text(o["id"]),
     code: text(o["code"]),
     message: text(o["message"]),
+  };
+}
+
+/** webui.HarnessFixState */
+export interface HarnessFixState {
+  readonly harness: string;
+  readonly command: string;
+  readonly status: string;
+  readonly code: string;
+  readonly exit_code: number;
+  readonly message: string;
+  readonly lines: readonly string[];
+  readonly lines_total: number;
+  readonly started_at: string;
+  readonly ended_at?: string;
+}
+
+export function decodeHarnessFixState(raw: unknown): HarnessFixState {
+  const o = fields(raw);
+  return {
+    harness: text(o["harness"]),
+    command: text(o["command"]),
+    status: text(o["status"]),
+    code: text(o["code"]),
+    exit_code: count(o["exit_code"]),
+    message: text(o["message"]),
+    lines: list(text)(o["lines"]),
+    lines_total: count(o["lines_total"]),
+    started_at: text(o["started_at"]),
+    ended_at: maybe(text)(o["ended_at"]),
   };
 }
 

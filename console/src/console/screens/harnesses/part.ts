@@ -1,6 +1,6 @@
 /**
- * Console part "harnesses": the two requests of the Harnesses page, as commands. Neither answers
- * with data: a probe's result and a check's findings arrive over the event stream.
+ * Console part "harnesses": the requests of the Harnesses page, as commands. None answers with
+ * data: a probe's result, a check's findings and an install's output arrive over the event stream.
  */
 import { command, definePart, t, type PartContext } from '../../../sdk/core';
 import type { HostApi } from '../../host';
@@ -21,6 +21,24 @@ function setup(ctx: PartContext) {
       fields: {},
       async run() { await host.request('api/harnesses/check', {}); },
     }),
+    install: command<{ id: string; command: string }, void>({
+      title: 'Install a harness',
+      desc: 'Run the install of one harness that is not installed. The command is the line the page showed: the daemon refuses when it is not what it would run. Its output arrives over the stream.',
+      fields: { id: t.string, command: t.string },
+      async run({ id, command: line }) { await host.request('api/harnesses/fix', { id, command: line }); },
+    }),
+    stopInstall: command<Record<string, never>, void>({
+      title: 'Stop the running install',
+      desc: 'Stop the install that is running and everything it started.',
+      fields: {},
+      async run() { await host.request('api/harnesses/fix/cancel', {}); },
+    }),
+    dismissInstall: command<Record<string, never>, void>({
+      title: 'Close the report of an ended install',
+      desc: 'Forget the output and result of the install that ended.',
+      fields: {},
+      async run() { await host.request('api/harnesses/fix/dismiss', {}); },
+    }),
   });
 }
 
@@ -30,7 +48,7 @@ export const harnessesPart = definePart<HarnessesApi>({
   id: 'harnesses',
   title: 'Harnesses',
   version: '0.1.0',
-  desc: 'The Harnesses page: probe the harnesses found and look for them again.',
+  desc: 'The Harnesses page: probe the harnesses found, look for them again, and install one that is missing.',
   requires: ['daemon'],
   setup,
 });
