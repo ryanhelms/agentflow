@@ -58,6 +58,21 @@
       if (box.width > 1 || box.height > 1) { failures.push("the rail shows the label " + label.textContent + " (" + box.width + " by " + box.height + " pixels)"); break; }
     }
 
+    // The shell keeps its own layout and takes the original console's type, palette and flat controls.
+    look("the console's text",".agentflow-ui.af-app",{"font-size":"14px","line-height":"21px","-webkit-font-smoothing":"auto"});
+    look("the rail","#rail",{"background-color":"rgb(4, 14, 39)","width":"52px"});
+    look("a page on the rail","#rail button[data-view]:not([aria-current])",{"height":"40px","color":"rgb(195, 208, 252)"});
+    look("the current page on the rail","#rail button[aria-current=page]",{"color":"rgb(253, 255, 248)"});
+    const mark = getComputedStyle(document.querySelector("#rail button[aria-current=page]"),"::before");
+    if (mark.width !== "3px" || mark.backgroundColor !== "rgb(0, 223, 153)") failures.push("the mark on the current page is " + mark.width + " wide and " + mark.backgroundColor);
+    look("the top bar",".top",{"height":"56px","background-color":"rgb(10, 23, 52)"});
+    look("the product name",".top .brand",{"font-size":"20px","font-weight":"720"});
+    look("the repository's name",".top .crumb .repo",{"font-size":"13px","font-weight":"620"});
+    look("the branch","#context-branch",{"font-size":"12px","background-color":"rgb(19, 34, 72)"});
+    look("the stream's state",".top .stream-state",{"font-size":"12px","font-weight":"550"});
+    look("a button in the top bar",".top .btn",{"font-weight":"620","box-shadow":"none"});
+    look("the status bar",".status",{"font-size":"12px","background-color":"rgb(10, 23, 52)"});
+
     location.hash = "#plugins";
     await settle();
     look("the Plugins heading","#plugins-title",{"font-size":"42px","font-weight":"650"});

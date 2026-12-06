@@ -26,38 +26,38 @@
   /* regions */
   --sh-canvas: var(--bg);          /* the page and the flow canvas */
   --sh-deep: #020817;              /* the deepest step, below the canvas */
-  --sh-top: var(--surface-2);      /* top bar and page toolbars */
-  --sh-rail: var(--sh-deep);       /* views rail */
+  --sh-top: var(--surface);        /* top bar and page toolbars: the original console's context bar */
+  --sh-rail: var(--brand-midnight); /* views rail: midnight in both themes, as the original console's */
+  --sh-rail-ink: var(--on-dark-primary);
+  --sh-rail-ink-2: var(--on-dark-secondary);
+  --sh-rail-on: color-mix(in srgb, var(--brand-midnight) 75%, var(--brand-blue)); /* the current page */
+  --sh-rail-over: color-mix(in srgb, var(--brand-midnight) 82%, var(--brand-blue)); /* under the pointer */
+  --sh-rail-line: color-mix(in srgb, var(--brand-frost) 17%, transparent);
   --sh-panel: var(--surface);      /* inspector and bottom panel */
   --sh-head: var(--surface-2);     /* panel headers, table heads, section bars */
-  --sh-status: var(--sh-deep);     /* status bar */
+  --sh-status: var(--surface);     /* status bar */
   --sh-line: var(--border-strong); /* keyline between regions; --border stays the keyline inside one */
   --sh-ink: var(--text);
   --sh-ink-2: var(--text-muted);
   --sh-mark: var(--ok);            /* current view, live signal, pressed switch */
   /* controls */
-  --ctl-edge: #5c6fb5;             /* 3:1 or better on --bg, --surface and --surface-2 */
-  --ctl-fill: var(--surface-2);    /* a raised control at rest */
-  --ctl-hover: #1b2f63;            /* its fill under the pointer */
-  --ctl-well: var(--bg);           /* a field, and a control held down */
+  --ctl-edge: color-mix(in srgb, var(--border-strong) 50%, var(--text-muted)); /* the original console's control border: 3:1 or better on --bg and --surface */
+  --ctl-fill: var(--surface);      /* a control at rest: flat, as the original console's */
+  --ctl-hover: var(--surface-2);   /* its fill under the pointer */
+  --ctl-well: var(--surface);      /* a field, and a control held down */
   --ctl-off: var(--surface);       /* a disabled control */
   --ctl-hi: rgba(253, 255, 248, 0.17);  /* inner highlight on the top edge */
   --ctl-on-hi: rgba(253, 255, 248, 0.22); /* the same, on a blue control */
   --ctl-lip: #010614;              /* hard lower edge under a raised control */
   --ctl-shade: rgba(1, 6, 20, 0.55);    /* inner top edge of a well */
-  --ctl-raise: inset 0 1px 0 var(--ctl-hi), 0 2px 0 var(--ctl-lip);
-  --ctl-sink: inset 0 1px 0 var(--ctl-shade);
+  --ctl-raise: none;               /* square and flat, no shadows: the brand default */
+  --ctl-sink: none;
   --ctl-h: 32px;
 }
 /* ── shell tokens: light ── */
 [data-theme='light'] {
   /* The design system's faintest ink is 3.6 to 1 on the light panels; small labels need 4.5 to 1. */
   --text-subtle: #5f6677;
-  --sh-rail: var(--surface-2);
-  --sh-top: var(--surface);
-  --sh-status: var(--surface-2);
-  --ctl-edge: #6f83c9;
-  --ctl-hover: #dfe8f8;
   --ctl-hi: #ffffff;
   --ctl-lip: #b9c9ec;
   --ctl-shade: rgba(4, 14, 39, 0.10);
@@ -67,7 +67,8 @@
 [data-theme='dark'][data-theme] { --bad: #ff7d8a; --bad-bg: rgba(255, 125, 138, 0.13); }
 [data-theme] { --on-dark-warn: #ffb547; /* a count on the midnight rail, in both themes */ }
 
-.agentflow-ui.af-app { position: fixed; inset: 0; background: var(--sh-canvas); color: var(--text); font: 400 var(--fs-sm)/1.4 var(--font); -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
+.agentflow-ui.af-app { position: fixed; inset: 0; background: var(--sh-canvas); color: var(--text); font: 400 var(--fs-md)/1.5 var(--font); -webkit-font-smoothing: auto; -moz-osx-font-smoothing: auto; }
+/* The type is the original console's: 14px on a 21px line, drawn with the system's own smoothing. */
 .agentflow-ui *, .agentflow-ui *::before, .agentflow-ui *::after { box-sizing: border-box; }
 .agentflow-ui h1, .agentflow-ui h2, .agentflow-ui h3, .agentflow-ui p { margin: 0; }
 .agentflow-ui h1, .agentflow-ui h2, .agentflow-ui h3 { text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
@@ -108,7 +109,7 @@
 .agentflow-ui .sec .note { margin: 0; }
 
 /* ── shell ── */
-.agentflow-ui .app { height: 100%; display: grid; grid-template: var(--topbar-h) minmax(0, 1fr) var(--statusbar-h) / calc(var(--rail-w-collapsed) + env(safe-area-inset-left, 0px)) minmax(0, 1fr); }
+.agentflow-ui .app { height: 100%; display: grid; grid-template: max(3.5rem, var(--topbar-h)) minmax(0, 1fr) var(--statusbar-h) / calc(var(--rail-w-collapsed) + env(safe-area-inset-left, 0px)) minmax(0, 1fr); }
 .agentflow-ui .app.focus { grid-template: 0 minmax(0, 1fr) 0 / 0 minmax(0, 1fr); }
 .agentflow-ui .app.focus .top, .agentflow-ui .app.focus .rail, .agentflow-ui .app.focus .status { visibility: hidden; }
 
@@ -116,14 +117,15 @@
 .agentflow-ui .top { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s-3); min-width: 0; overflow: hidden;
   padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px));
   background: var(--sh-top); color: var(--sh-ink); border-bottom: var(--keyline) solid var(--sh-line); }
-.agentflow-ui .brand { display: flex; align-items: center; gap: var(--s-2); flex: none; font-weight: 600; font-size: var(--fs-md); }
+.agentflow-ui .brand { display: flex; align-items: center; gap: var(--s-2); flex: none; font-size: var(--fs-2xl); font-weight: 720; letter-spacing: -.065em; line-height: 1.15; }
 .agentflow-ui .brand svg { display: block; }
 .agentflow-ui .brand svg path:not(:first-child) { stroke: var(--sh-mark); }
 .agentflow-ui .brand svg path:last-child { fill: var(--sh-top); }
 .agentflow-ui .brand-path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: af-ink 900ms var(--ease-out) 200ms forwards; }
 @keyframes af-ink { to { stroke-dashoffset: 0; } }
-.agentflow-ui .crumb { display: flex; align-items: center; gap: var(--s-2); min-width: 0; color: var(--sh-ink-2); font: 400 var(--fs-xs)/1 var(--mono); white-space: nowrap; overflow: hidden; }
-.agentflow-ui .crumb .bt { flex: none; display: inline-flex; align-items: center; gap: var(--s-1); height: 24px; padding: 0 var(--s-2); background: var(--ctl-well); border: var(--keyline) solid var(--sh-line); color: var(--sh-ink); }
+.agentflow-ui .crumb { display: flex; align-items: center; gap: var(--s-2); min-width: 0; color: var(--sh-ink-2); font: var(--fs-sm)/1.5 var(--mono); white-space: nowrap; overflow: hidden; }
+.agentflow-ui .crumb .repo { color: var(--sh-ink); font-family: var(--font); font-weight: 620; }
+.agentflow-ui .crumb .bt { flex: none; display: inline-flex; align-items: center; gap: var(--s-1); min-height: 24px; padding: .12rem .45rem; background: var(--surface-2); border: var(--keyline) solid var(--border); color: var(--sh-ink); font: var(--fs-xs)/1.5 var(--mono); }
 .agentflow-ui .find { margin-inline: auto; flex: 1 1 200px; max-width: 380px; min-width: 0; height: var(--ctl-h); display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2);
   background: var(--ctl-well); border: var(--keyline) solid var(--ctl-edge); box-shadow: var(--ctl-sink);
   color: var(--sh-ink-2); font: inherit; font-size: var(--fs-xs); text-align: left; cursor: pointer; transition: border-color var(--t-fast), background var(--t-fast), color var(--t-fast); }
@@ -140,26 +142,27 @@
 
 /* views rail: one mark on the current view */
 .agentflow-ui .rail { grid-row: 2; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-height: 0; overflow: hidden;
-  padding: var(--s-2) 0 var(--s-2) env(safe-area-inset-left, 0px); background: var(--sh-rail); border-right: var(--keyline) solid var(--sh-line); }
+  padding: var(--s-2) 0 var(--s-2) env(safe-area-inset-left, 0px); background: var(--sh-rail); border-right: var(--keyline) solid var(--sh-rail-line); }
 /* The name of a page is in its button for tests and tools that read text; the icon is what shows. */
 .agentflow-ui .rail .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.agentflow-ui .rail button { position: relative; width: 100%; height: 40px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--sh-ink-2); cursor: pointer; transition: color var(--t-fast), background var(--t-fast); }
-.agentflow-ui .rail button:hover { color: var(--sh-ink); background: var(--ctl-fill); }
-.agentflow-ui .rail button:active { background: var(--ctl-well); }
-.agentflow-ui .rail button:focus-visible { outline-offset: -2px; }
-.agentflow-ui .rail button[aria-current='page'] { color: var(--sh-ink); background: var(--ctl-fill); }
-.agentflow-ui .rail button[aria-pressed='true'] { color: var(--sh-mark); background: var(--ctl-well); box-shadow: var(--ctl-sink); }
-.agentflow-ui .rail button[aria-current='page']::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--sh-mark); animation: agentflow-pop var(--t-med) var(--ease-out); }
+.agentflow-ui .rail button { position: relative; width: 100%; height: 40px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--sh-rail-ink-2); cursor: pointer; transition: color var(--t-fast), background var(--t-fast); }
+.agentflow-ui .rail button:hover { color: var(--sh-rail-ink); background: var(--sh-rail-over); }
+.agentflow-ui .rail button:active { background: var(--sh-rail-on); }
+.agentflow-ui .rail button:focus-visible { outline-color: var(--brand-spearmint); outline-offset: -2px; }
+.agentflow-ui .rail button[aria-current='page'] { color: var(--sh-rail-ink); background: var(--sh-rail-on); }
+.agentflow-ui .rail button[aria-pressed='true'] { color: var(--brand-spearmint); background: var(--sh-rail-over); }
+.agentflow-ui .rail button[aria-current='page']::before { content: ''; position: absolute; inset: var(--s-2) auto var(--s-2) 0; width: 3px; background: var(--brand-spearmint); animation: agentflow-pop var(--t-med) var(--ease-out); }
 .agentflow-ui .rail .sp { flex: 1; }
-.agentflow-ui .rail .rule { flex: none; height: var(--keyline); margin: var(--s-2) var(--s-2); background: var(--sh-line); }
-.agentflow-ui .rail .cnt { position: absolute; top: 4px; right: 8px; font: 500 var(--fs-2xs)/1 var(--mono); color: var(--warn); animation: agentflow-pop var(--t-med) var(--ease-out); }
+.agentflow-ui .rail .rule { flex: none; height: var(--keyline); margin: var(--s-2) var(--s-2); background: var(--sh-rail-line); }
+.agentflow-ui .rail .cnt { position: absolute; top: 3px; right: 5px; min-width: 1rem; padding: 0 .2rem; color: var(--brand-midnight); background: var(--on-dark-warn); font: 650 var(--fs-2xs)/1.45 var(--font); text-align: center; animation: agentflow-pop var(--t-med) var(--ease-out); }
 
 .agentflow-ui .stage { grid-row: 2; grid-column: 2; position: relative; overflow: hidden; min-width: 0; min-height: 0; background: var(--sh-canvas); }
 
 /* status bar: mono, one line, each item a button */
 .agentflow-ui .status { grid-column: 1 / -1; display: flex; align-items: stretch; gap: var(--s-1); min-width: 0; overflow: hidden; white-space: nowrap;
   padding: 0 max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px));
-  background: var(--sh-status); color: var(--sh-ink-2); border-top: var(--keyline) solid var(--sh-line); font: 400 var(--fs-xs)/1 var(--mono); }
+  background: var(--sh-status); color: var(--sh-ink-2); border-top: var(--keyline) solid var(--sh-line); font: 400 var(--fs-xs)/1 var(--font); }
+.agentflow-ui .status .tk { font-family: var(--mono); }
 .agentflow-ui .status button { display: inline-flex; align-items: center; gap: var(--s-2); height: 100%; flex: none; padding: 0 var(--s-2); border: 0; background: none; color: inherit; font: inherit; cursor: pointer; transition: color var(--t-fast), background var(--t-fast); }
 .agentflow-ui .status button:hover { color: var(--sh-ink); background: var(--ctl-hover); }
 .agentflow-ui .status button:active { background: var(--ctl-well); }
@@ -322,6 +325,8 @@
 .agentflow-ui .classic-empty h2 { font-size: var(--fs-lg); font-weight: 600; }
 .agentflow-ui .classic-empty p { color: var(--sh-ink-2); }
 .agentflow-ui .classic-empty .btn { display: inline-flex; align-items: center; gap: var(--s-2); text-decoration: none; white-space: nowrap; }
+/* the part of a page that scrolls takes the focus on a click, so that the keyboard scrolls it; it is not a tab stop */
+.agentflow-ui :is(.pb, .fform, .ai-page, .settings-page, .live-harnesses-page, .live-plugins-page):focus { outline: none; }
 .agentflow-ui .view:focus, .agentflow-ui .ph h1:focus, .agentflow-ui.af-app .page-heading h1:focus { outline: none; }
 
 .agentflow-ui .pipe { display: flex; align-items: flex-start; padding: 28px var(--s-5); min-width: max-content; }
@@ -534,11 +539,15 @@
 
 .agentflow-ui .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .agentflow-ui .top .stream { display: inline-flex; align-items: center; gap: var(--s-2); }
-.agentflow-ui .top .stream-state { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--sh-ink-2); font-family: var(--mono); font-size: var(--fs-xs); white-space: nowrap; }
-.agentflow-ui .top .stream-mark { width: 8px; height: 8px; border: var(--keyline) solid var(--sh-ink-2); }
-.agentflow-ui .top .stream-state[data-state='live'] .stream-mark { border-color: var(--ok); background: var(--ok); }
-.agentflow-ui .top .stream-state[data-state='offline'] .stream-mark { border-color: var(--bad); background: var(--bad); transform: rotate(45deg); }
-.agentflow-ui .top .stream-state[data-state='reconnecting'] .stream-mark, .agentflow-ui .top .stream-state[data-state='resyncing'] .stream-mark { border-color: var(--warn); }
+.agentflow-ui .top .stream-state { display: inline-flex; align-items: center; gap: .4rem; color: var(--text-muted); font: 550 var(--fs-xs)/1.45 var(--font); white-space: nowrap; }
+.agentflow-ui .top .stream-mark { flex: none; width: .5rem; height: .5rem; border: 1.5px solid currentColor; border-radius: 50%; }
+/* Each state has its own mark shape, so it never depends on colour alone. */
+.agentflow-ui .top .stream-state[data-state='live'] { color: var(--ok); }
+.agentflow-ui .top .stream-state[data-state='live'] .stream-mark { background: currentColor; }
+.agentflow-ui .top .stream-state[data-state='reconnecting'], .agentflow-ui .top .stream-state[data-state='resyncing'] { color: var(--warn); }
+.agentflow-ui .top .stream-state[data-state='resyncing'] .stream-mark { background: linear-gradient(to right, currentColor 50%, transparent 50%); }
+.agentflow-ui .top .stream-state[data-state='offline'] { color: var(--bad); }
+.agentflow-ui .top .stream-state[data-state='offline'] .stream-mark { border-radius: 0; }
 
 /* Approvals and Activity (organisms/ApprovalsPanel.tsx and ActivityPanel.tsx draw the rows). A mark's shape carries the state; colour repeats it:
    circle fine or neutral, hollow waiting, square stopped. */
@@ -575,7 +584,8 @@
 /* Plugin notes under an operation: the plugin's ID leads each note, and its text is set apart from Agentflow's own. */
 
 /* AI sessions page: classic panel */
-.agentflow-ui .ai-page { min-height: 0; height: 100%; overflow: auto; }
+/* a live page is its view's only child, so it is the one part of the screen that scrolls */
+.agentflow-ui .view > :is(.ai-page, .settings-page, .live-harnesses-page, .live-plugins-page) { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 
 
 /* The AI sessions page (docs/design/ui/ai-panel.md). Tokens only: light and dark share these rules. */
@@ -763,7 +773,6 @@
 
 
 /* Demo only: the example plugin manager with the daemon's plugins below it, in one scrolling page. */
-.agentflow-ui #v-plugins:has(> .pg + .live-plugins-page) { overflow: auto; }
 .agentflow-ui #v-plugins > .pg:has(+ .live-plugins-page) { flex: none; height: auto; }
 
 /* Repository-backed flow files and review. */
