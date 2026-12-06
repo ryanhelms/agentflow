@@ -26,3 +26,4 @@ coverage.html
 !/internal/webui/next/.gitkeep
 /console/src/levels.gen.ts
 /console/src/console/contracts/wire.gen.ts
+/docs/blueprint.html

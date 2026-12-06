@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rebuild docs/blueprint.html (a standalone page) from the published artifact source
+# Build docs/blueprint.html (a standalone page; output, git-ignored, never committed) from the published artifact source
 # docs/artifact/agentflow-delivery-loop.html, which has no <html>/<head>/<body> skeleton.
 set -euo pipefail
 cd "$(dirname "$0")/.."

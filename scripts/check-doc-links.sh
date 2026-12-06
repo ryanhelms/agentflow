@@ -82,8 +82,13 @@ while IFS= read -r -d '' page; do
     esac
   done < <(links "$page")
 # docs/artifact/ is the source of docs/blueprint.html, whose links are relative
-# to docs/: the built page is the one checked.
-done < <(git ls-files -z --cached --others --exclude-standard -- README.md 'docs/*.md' 'docs/*.html' ':!:docs/artifact/*')
+# to docs/. The built page is output and is not committed (it is git-ignored), so it
+# is built here and the built page is the one checked.
+done < <({
+  git ls-files -z --cached --others --exclude-standard -- README.md 'docs/*.md' 'docs/*.html' ':!:docs/artifact/*'
+  scripts/build-blueprint.sh >/dev/null
+  printf 'docs/blueprint.html\0'
+})
 
 if [ "$checked" = 0 ]; then
   echo "✖ no relative link was found: the check is broken" >&2
