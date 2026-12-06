@@ -256,6 +256,18 @@ const T = {
     return (r.tab === 'true' && r.rail === 'true' && r.empty && r.live.length >= 2 && r.live.every((x) => x === 'polite') && r.focus === 'chatin'
       && r.ctx === 'Claude Agent in your main checkout, branch develop. It asks before changing files or running commands.') || JSON.stringify(r);
   }],
+  // A restored (pinned) panel mounts without the person opening it: it must not take focus, or the single keys type into it.
+  chatRestore: ['Assistant: a panel that mounts on its own leaves focus alone; key b still toggles the bottom dock', async (p) => {
+    await S(p, () => { const c = window.__sdk.use('console'); c.toggleDock({ side: 'right' }); });
+    await wait(300);
+    await S(p, () => { (document.activeElement || document.body).blur?.(); window.__sdk.use('console').openDock({ side: 'right', tab: 'assistant' }); });
+    await wait(500);
+    p._before = await S(p, () => ({ focus: document.activeElement?.id, bottom: window.__sdk.use('console').store.get().bottom.open }));
+    await p.keyboard.press('b'); await wait(300);
+  }, async (p) => {
+    const after = await S(p, () => ({ draft: document.getElementById('chatin').value, bottom: window.__sdk.use('console').store.get().bottom.open }));
+    return (p._before.focus !== 'chatin' && after.draft === '' && after.bottom !== p._before.bottom) || JSON.stringify({ before: p._before, after });
+  }, async (p) => { await S(p, () => window.__sdk.use('console').toggleDock({ side: 'bottom' })).catch(() => {}); }],
   chatSend: ['Assistant: the first message starts the session with no card; the answer streams in as text', async (p) => {
     await p.fill('#chatin', 'What does this repository do?\n<b>never markup</b>');
     await p.keyboard.press('Enter');
@@ -347,7 +359,7 @@ const T = {
 const SUITES = [
   { name: 'desk', w: 1440, h: 900, list: ['load', 'select', 'edit', 'undo', 'trunk', 'gitflow', 'drag', 'jira', 'site', 'dry', 'search', 'save', 'history', 'cidry', 'job', 'conflicts', 'files', 'plugin', 'install', 'focus', 'theme', 'sdkParts', 'creator', 'reach', 'screen', 'packages', 'components', 'draft'] },
   // the smallest supported window
-  { name: 'assistant', w: 1280, h: 800, list: ['chatOpen', 'chatSend', 'chatTool', 'chatAsk', 'chatStop', 'chatError', 'chatReattach', 'chatTheme', 'chatPolicy'] },
+  { name: 'assistant', w: 1280, h: 800, list: ['chatOpen', 'chatRestore', 'chatSend', 'chatTool', 'chatAsk', 'chatStop', 'chatError', 'chatReattach', 'chatTheme', 'chatPolicy'] },
 ];
 
 (async () => {

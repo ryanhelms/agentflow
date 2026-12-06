@@ -52,8 +52,13 @@ function Chat() {
 
   // The field is disabled while a turn runs, which drops its focus: give it back when the turn ends.
   const panel = useRef<HTMLDivElement>(null);
+  // Never on mount: a page that restores the pinned panel must leave the single-key shortcuts alone.
+  // Opening the panel focuses the field where the person opens it (rail button, key A).
+  const seen = useRef(running);
   useEffect(() => {
-    if (running) return;
+    const was = seen.current;
+    seen.current = running;
+    if (running || !was) return;
     const at = document.activeElement;
     if (!at || at === document.body || panel.current?.contains(at)) document.getElementById('chatin')?.focus({ preventScroll: true });
   }, [running]);

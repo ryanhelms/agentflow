@@ -823,11 +823,13 @@ a worktree's address redirects to the worktree's address.
 [The console](docs/repository-console.md#the-console)
 
 The side panel's **Assistant** tab (rail button or `A`) is a chat with a Claude Agent. The daemon hosts one
-ACP session of the harness `claude-acp` for each message, on any branch (in a task worktree or in
-your main checkout), and streams it to the panel (`POST /api/assistant/run`). You approve each
-start on a card first, which names where it runs and the branch; its writes and commands ask you
-like any session's, and in your main checkout every one asks, whatever your settings say. Closing
-the panel does not cancel it.
+long-lived ACP session of the harness `claude-acp` for the chat, on any branch (in a task worktree or
+in your main checkout), and streams it to the panel. Sending a message is the confirmation: there is
+no card to approve. A line under the title says where it runs and follows the branch. Its writes and
+commands still ask you like any session's, and in your main checkout every one asks, whatever your
+settings say. It remembers the conversation across messages, reloads and branch switches (a branch
+change is noted to it), and a session that ended is continued by the next message. Closing the panel
+does not cancel it.
 It stores no API key and sends nothing but what the harness itself sends. It has no MCP
 tool or command of its own: it is the console's way of running `agentflow ai run`.
 [The Assistant](docs/ai-sessions.md#the-consoles-assistant)

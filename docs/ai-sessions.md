@@ -88,25 +88,43 @@ every repository lists it. Nothing waits on it.
 
 The console's Assistant panel is a chat with a Claude Agent (the harness `claude-acp`). The
 console's daemon hosts the session in its own process, as `ai run` does in a terminal, and
-streams what it records to the page as AG-UI events (`POST /api/assistant/run`, answered
-and cancelled through `/api/assistant/confirm`, `answer` and `cancel`). It runs the same
-`ai.run`, `ai.respond` and `ai.cancel` commands as everything else, as you at the console,
-so every rule on this page holds: it always asks first, its writes and commands ask you,
+streams what it records to the page as AG-UI events (`POST /api/assistant/run`, `attach`,
+`answer`, `cancel` and `reset`, and `GET /api/assistant/chat`). It runs the same
+`ai.run`, `ai.resume`, `ai.send`, `ai.respond` and `ai.cancel` commands as everything else,
+as you at the console, so every rule on this page holds: its writes and commands ask you,
 and the limits are the same. It works on any branch, in a task worktree or in your
-primary checkout. In the primary checkout it is held to the strictest rules: its card says
-"your main checkout" with the branch (or "detached HEAD"), every write and every command
-asks you whatever your autonomy settings or allow rules say, "allow always" is never
-offered, and it gets no agentflow tools. No other start may run there: `ai run`, agents,
-delegation and routed work are still refused `primary_checkout`.
+primary checkout. In the primary checkout it is held to the strictest rules: every write
+and every command asks you whatever your autonomy settings or allow rules say, "allow
+always" is never offered, and it gets no agentflow tools. A line under the panel's title
+says where it runs ("Claude Agent in your main checkout, branch develop.") and follows the
+branch. No other start may run there: `ai run`, agents, delegation and routed work are
+still refused `primary_checkout`.
 
-- **You approve the start.** The panel shows the summary (harness, worktree, branch,
-  prompt) as a card. Approve starts the session; Decline, Cancel or leaving the card for 5
-  minutes starts nothing. A message over 4 KiB is refused. The confirm token stays in the daemon.
-- **Each message is a session.** The console sends no free prompts to a running session
-  (`ai send` refuses it), so each message you send starts a new session and asks again.
-  Each counts toward the limit of starts an hour (10 by default). A session that stays
-  (`ai.sessions.stay`) and goes idle after its turn is cancelled.
-- **Closing the panel does not cancel it.** Cancel from the panel, or `ai cancel`.
+- **Sending the message is the confirmation.** The panel shows no card to approve: the
+  message you send starts the session (the daemon applies the confirmation `ai run` asks
+  for, as you). This holds for the Assistant only; every other `ai run` or `ai send`, from
+  an agent, the terminal or MCP, still asks. Starts are still audited. A message over 4 KiB is
+  refused.
+- **One chat, with memory.** The chat belongs to the checkout the console serves, so it
+  survives a branch switch and a reload. Your next messages are turns of the same session
+  (`ai send` accepts them from the console for the Assistant's own session only), so it
+  remembers what you said. A turn after you switched branches begins with "Note: the
+  checkout is now on branch X (was Y)." The session stays for 30 minutes after a turn,
+  whatever `ai.sessions.stay` says; follow-up turns do not count toward the starts an hour
+  (10 by default), and the turn limit still ends a session.
+- **When the session ended.** An idle session, a daemon restart, a stop or a limit ends the
+  session, not the chat: your next message starts a new session in the same checkout that
+  continues it. When the harness can load its own record (`session/load`) it does;
+  otherwise the first prompt carries a summary of what you and the agent said, at most
+  12 KiB, the newest messages first and each cut at 1 KiB. Tool calls and their output are
+  not replayed. **New chat** ends the session and forgets it. An idle Assistant session holds
+  its worktree's `limit_worktree` slot until it ends.
+- **Reloading the page** attaches to the chat again: it shows the recent history (up to
+  1500 transcript items) and follows the turn that runs, with no text repeated or lost. A
+  second tab watches the same chat; only one turn runs at a time.
+- **Closing the panel does not cancel it.** Cancel from the panel (which ends the session;
+  the next message continues in a new one), or `ai cancel`. Stopping the daemon ends the
+  session it hosts.
 - **No terminal command or tool.** The chat is a console surface, like
   `ai harnesses fix`: `agentflow ai run` is its command-line twin and has an MCP tool.
 - **What leaves the machine** is only what the harness itself sends to its provider.
