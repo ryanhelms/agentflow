@@ -135,9 +135,107 @@ stopping ends a live session cleanly, and its streams end with `RUN_ERROR`.
 
 - Every UI update arrives over the AG-UI stream; the panel keeps no state of its own
   beyond what the hooks hold and the cursor.
-- Text from the agent is rendered as text (no HTML, no script). Links are plain text.
+- Text from the agent is never HTML. The panel parses a markdown subset to a tree and builds
+  React elements from it (see "The chat view"); raw HTML in a message is shown as the
+  characters the agent wrote. A link is a link only for `http`, `https` and `mailto`.
 - Tool call content and permission titles are shown as data; options come from the agent
   but only the listed ids are accepted back.
 - Closing the stream does not cancel the session: the person cancels. The daemon stops
   writing to a closed stream and the session runs to its end or limit.
 - Tests use the fake ACP agent (`internal/acp/acptest`), never a real harness.
+
+## The chat view
+
+How the panel shows a turn: the pace of the text, how it is drawn and how the person follows
+it. It reads like the chats people know (ChatGPT, claude.ai), in the console's own design
+system. Nothing here changes the wire contract.
+
+### Pace
+
+The stream delivers text in bursts. The panel does not draw a burst at once: each agent
+message has a pacing buffer (`console/src/console/text/pacer.ts`, the hook `usePaced`).
+
+- The buffer holds the received text and a count of the characters shown. On every
+  animation frame it shows more, at a rate of `backlog / 0.35 s`, never below 40 characters
+  a second. A small backlog is revealed at a steady pace, a large one faster, so the shown
+  text is never more than about a third of a second behind what arrived.
+- When the message ends (its `TEXT_MESSAGE_END`, or the end of the run) the rest is shown
+  within 150 ms. A turn that is stopped or fails shows what arrived at once. `RUN_FINISHED`
+  is never delayed: the field, Stop and the status line follow the run, not the buffer.
+- A cut never splits a character (a surrogate pair). A message that arrives whole (history
+  after a reload, an attach) is shown whole, with no animation.
+- `prefers-reduced-motion: reduce` turns the buffer off: text is shown as it arrives, and
+  the caret and the waiting dots do not blink.
+- While the turn runs and no text is arriving (before the first token, between a tool call
+  and the next words) three quiet dots hold the place of the next row. While text arrives,
+  a caret follows the last character. Both are `aria-hidden`.
+- Text only grows at the end, in place, so nothing above it moves.
+
+### Markdown
+
+The agent's text is markdown. `console/src/console/text/markdown.ts` is a small parser
+written for the console (no dependency): text in, a tree of plain objects out. The component
+`Markdown` turns that tree into React elements. There is no `dangerouslySetInnerHTML` and no
+HTML parser anywhere on the path, so markup in a message has nothing to be interpreted by.
+
+| Supported | Notes |
+| --- | --- |
+| Headings `#` to `######` | Drawn as `h4` to `h6`: the panel's own headings stay above them. |
+| Paragraphs | A single line break is kept (agents write for terminals). |
+| `**strong**`, `*em*`, `_em_`, `~~strike~~`, `` `code` `` | |
+| Lists | Bullets, numbers (the start number is kept), nesting, task items `[ ]` `[x]` (drawn, not clickable). |
+| Links `[text](url)` and bare `https://` addresses | Only `http:`, `https:` and `mailto:`. They open in a new tab with `rel="noopener noreferrer"`. Any other scheme (`javascript:`, `data:`, `file:`, a relative address) is shown as the text the agent wrote, not a link. |
+| Fenced code ``` and `~~~` | A header with the language (letters, digits, `+ - # .`, at most 20) and a Copy button. Not highlighted. Long lines scroll inside the block. |
+| Block quotes `>` | May hold any block. |
+| Tables | GitHub pipe tables with alignment. A wide table scrolls inside its own box. |
+| Rules `---` | |
+
+Not supported, shown as text: raw HTML, images (the address is shown as a link when it is
+allowed), footnotes, reference links, setext headings, indented code.
+
+Every text leaf goes through `Untrusted`, so a character that hides or reorders text is
+drawn as a mark, as everywhere in the console. While a message streams, an emphasis or code
+span that is not closed yet is drawn as if it were closed, and a link whose address is still
+arriving shows its text, so markers do not flash. A fence that is not closed is a code block.
+
+The person's own messages, tool input and output, permission titles and errors stay plain
+text.
+
+### Layout
+
+- The person's messages: compact blocks on the right, at most 85 % of the width.
+- The agent's messages: full width, no box, 1.6 line height, at most 72 characters a line.
+  No name line: the side tells who speaks (a screen reader hears "You:" and "Assistant:").
+- Under a finished agent message, a Copy button (the message's markdown source). It shows on
+  hover and on keyboard focus, and always for the last message.
+- Thinking is one quiet folded line ("Thinking…" while it arrives, then "Thought").
+- A tool call is one quiet row: a status icon, the tool, a one-line summary (the title, path
+  or command of its input) and its state. It opens to the input and the result.
+- Permission cards, the plan and the error note keep their look.
+
+### Following the stream
+
+- The log follows new text only while the person is at its end (within 24 px). Scrolling up
+  stops it, and a **Jump to latest** pill appears over the log's lower edge; the pill,
+  scrolling back to the end, or sending a message follows again.
+- A message the person sends always scrolls to the end.
+- **Stop** takes the place of Send while a turn runs and calls `api/assistant/cancel`.
+- Enter sends, Shift+Enter starts a new line; the field grows to six lines, then scrolls.
+  The panel never takes focus when it mounts on its own.
+- The empty chat names what the assistant is and offers three prompts. Choosing one fills
+  the field; the person sends it.
+
+### Accessibility
+
+- The log is `role="log"` (polite). The person's messages, tool rows and cards are announced
+  as they are added.
+- An agent message is `aria-live="off"`: a screen reader is not fed every token. When a turn
+  the person sent ends, the page announces the answer once through the page's announcer
+  (`console/src/console/live/announce.ts`): the text of the answer, or its first 500
+  characters and "Read the rest in the conversation." for a long one. History that an attach
+  restores is not announced.
+- The status line (`role="status"`) says Working, Waiting for your answer, Stopping, Ready.
+- The caret, the dots and the pill's arrow are decoration (`aria-hidden`). Every control is a
+  button with a name, reachable by Tab, with the console's focus ring. The log itself takes
+  focus (`tabindex="0"`) so the keyboard can scroll it.
+- Colours are design tokens that already meet the contrast rule in both themes.
