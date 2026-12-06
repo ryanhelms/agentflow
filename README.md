@@ -822,6 +822,12 @@ only: use a window at least 1280 pixels wide. The former address `next/` under
 a worktree's address redirects to the worktree's address.
 [The console](docs/repository-console.md#the-console)
 
+The side panel's **Assistant** tab (rail button or `A`) is a chat with a Claude
+Agent session that the daemon hosts. The first message of a chat shows where
+the session would run (harness, task worktree, branch) and what it would be
+told, and starts nothing until you approve. Permission requests from the agent
+appear as cards with the agent's options. [Assistant](docs/repository-console.md#assistant)
+
 From a connected chat, ask “Show which rule governs
 local commits here” or “Set my local commits to automatic and show me the change
 before saving.” You can also edit provider settings, repository ceilings and the
