@@ -3,6 +3,8 @@ package harness_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -77,5 +79,35 @@ func TestGuardPathRefusesRealPaths(t *testing.T) {
 	}
 	if err := harness.GuardPath(t.TempDir()); err != nil {
 		t.Fatalf("GuardPath(temp) = %v", err)
+	}
+}
+
+// What a person installed through agentflow lives in the tools folder of the
+// agentflow home, off their PATH. A session must find it where Detect does,
+// or "Install" on the Harnesses page makes a harness that ai run refuses.
+func TestLocateFindsWhatAgentflowInstalled(t *testing.T) {
+	other := harnesstest.Bin(t, "unrelated", "1.0.0")
+	home := harnesstest.PATH(t, other)
+	harnesstest.WriteSettings(t, home, harnesstest.Settings{Overrides: map[string]harnessdef.Definition{
+		"demo": {Name: "Demo", Command: "fake-agent"},
+	}})
+	ctx := context.Background()
+	if _, _, err := harness.Locate(ctx, home, "test", nil, "demo"); !errors.Is(err, harness.ErrNotReady) {
+		t.Fatalf("before the install: err = %v", err)
+	}
+	tools := harness.ToolDirs(home)
+	if len(tools) == 0 {
+		t.Fatal("no tools folder")
+	}
+	if err := os.MkdirAll(tools[0], 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(harnesstest.Bin(t, "fake-agent", "1.0.0"), "fake-agent"), filepath.Join(tools[0], "fake-agent")); err != nil {
+		t.Fatal(err)
+	}
+	f, _, err := harness.Locate(ctx, home, "test", nil, "demo")
+	want, _ := filepath.EvalSymlinks(tools[0])
+	if got, _ := filepath.EvalSymlinks(filepath.Dir(f.Path)); !errors.Is(err, harness.ErrNotReady) || got != want {
+		t.Fatalf("after the install: found %q, err = %v (not ready only because it was never probed)", f.Path, err)
 	}
 }
