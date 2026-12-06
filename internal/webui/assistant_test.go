@@ -468,7 +468,14 @@ func TestAssistantHeartbeat(t *testing.T) {
 	webui.SetAssistantHeartbeatForTest(t, 50*time.Millisecond)
 	r := newAssistantRig(t, happyScript(), aisessiontest.Settings{})
 	s := r.run(t, thread, "say hi")
-	s.untilCustom("agentflow.confirm")
+	conf, _ := s.untilCustom("agentflow.confirm")
+	// The run ends cleanly before the test does: declining it releases the
+	// approval the daemon holds, so nothing writes into the rig's directory
+	// while the test's cleanup removes it.
+	defer func() {
+		r.confirm(t, conf, false)
+		s.until(func(e event) bool { return e.str("type") == "RUN_ERROR" })
+	}()
 	deadline := time.After(10 * time.Second)
 	for {
 		select {
