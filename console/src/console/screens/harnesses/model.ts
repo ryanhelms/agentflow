@@ -77,15 +77,19 @@ const CAPABILITIES = [
   ['mcp_http', 'MCP servers over HTTP'], ['mcp_sse', 'MCP servers over SSE'], ['logout', 'signing out'],
 ] as const;
 
-export interface SignInMethod { readonly method: string; readonly type: 'agent' | 'terminal'; readonly name: string; readonly description: string; readonly command: string; readonly unsafe: boolean }
+export interface SignInMethod { readonly method: string; readonly type: 'agent' | 'terminal'; readonly name: string; readonly description: string; readonly command: string; readonly unsafe: boolean;
+  /** The command Agentflow runs when the reader presses Sign in; empty when it cannot. */
+  readonly runs: string }
 export interface ProbeView { readonly status: typeof PROBE_STATES[number]; readonly code: string; readonly at: number; readonly duration: number }
 export interface Auth { readonly status: typeof AUTH_STATES[number]; readonly code: string; readonly at: number }
 /** runs is the command Agentflow itself runs when the reader presses Install; empty when it cannot. */
-export interface FixView { readonly text: string; readonly command: string; readonly url: string; readonly runs: string }
+export interface FixView { readonly text: string; readonly command: string; readonly url: string; readonly runs: string; readonly kind: RunKind }
+/** What a run does: install the harness, or run its sign-in command. */
+export type RunKind = 'install' | 'sign_in';
 const INSTALL_STATES = ['running', 'installed', 'failed', 'cancelled'] as const;
 /** The install the reader started from the page: the running one, or the last that ended. */
 export interface Install {
-  readonly harness: string; readonly command: string; readonly status: typeof INSTALL_STATES[number];
+  readonly harness: string; readonly kind: RunKind; readonly command: string; readonly status: typeof INSTALL_STATES[number];
   readonly code: string; readonly exitCode: number; readonly message: string;
   /** What the package manager printed: data, shown as text. dropped counts older lines no longer kept. */
   readonly lines: readonly string[]; readonly dropped: number;
@@ -137,9 +141,10 @@ export function harnessesModel(state: HarnessesState): Harnesses {
         description: shown(method.description, 256),
         command: type === 'terminal' && !method.unsafe ? command : '',
         unsafe: type === 'terminal' && (method.unsafe || !command),
+        runs: type === 'terminal' && !method.unsafe && ID_FORM.test(id) ? commandLine(method.runs) : '',
       });
     }
-    const fix = item.fix ? { text: shown(item.fix.text, 600), command: commandLine(item.fix.command), url: httpsAddress(item.fix.url), runs: ID_FORM.test(id) ? commandLine(item.fix.runs) : '' } : null;
+    const fix = item.fix ? { text: shown(item.fix.text, 600), command: commandLine(item.fix.command), url: httpsAddress(item.fix.url), runs: ID_FORM.test(id) ? commandLine(item.fix.runs) : '', kind: item.fix.kind === 'sign_in' ? 'sign_in' as const : 'install' as const } : null;
     const acp = item.acp;
     harnesses.push({
       id, probeable: ID_FORM.test(id), logo: ID_FORM.test(id) && state.icons.includes(id),
@@ -177,7 +182,7 @@ export function harnessesModel(state: HarnessesState): Harnesses {
   }
   const run = state.fix;
   const install: Install | null = run && ID_FORM.test(run.harness) && commandLine(run.command) ? {
-    harness: run.harness, command: run.command, status: pick(run.status, INSTALL_STATES, 'failed'),
+    harness: run.harness, kind: run.kind === 'sign_in' ? 'sign_in' : 'install', command: run.command, status: pick(run.status, INSTALL_STATES, 'failed'),
     code: PLAIN_CODE.test(run.code) ? run.code : '', exitCode: Number.isSafeInteger(run.exit_code) ? run.exit_code : -1, message: shown(run.message, 600),
     lines: run.lines.slice(-INSTALL_LINES).map(outputLine),
     dropped: Math.max(0, count(run.lines_total) - Math.min(run.lines.length, INSTALL_LINES)),
@@ -337,11 +342,21 @@ const cased = (text: string): string => text.replace(/\bagentflow(?= (?:cannot|c
 export function fixSentence(harness: Harness): string {
   const text = harness.fix?.text || meaning(harness);
   // The command line's text says where to press Install. This is that place.
-  const cut = harness.fix?.runs ? text.indexOf(' agentflow installs it when you ask') : -1;
+  const cut = harness.fix?.runs && harness.fix.kind === 'install' ? text.indexOf(' agentflow installs it when you ask') : -1;
   return cased(cut >= 0 ? text.slice(0, cut) + ' Agentflow installs it when you press Install.' : text);
 }
 /** Agentflow can apply this harness's fix itself: an install or, for a harness that is too old, an update. */
-export const installs = (harness: Harness, detector: boolean): boolean => detector && Boolean(harness.fix?.runs) && !probeIsFix(harness, detector);
+export const installs = (harness: Harness, detector: boolean): boolean => detector && Boolean(harness.fix?.runs) && harness.fix?.kind === 'install' && !probeIsFix(harness, detector);
+/** Agentflow can run this harness's own sign-in command, the one its fix shows. */
+export const runsSignIn = (harness: Harness, detector: boolean): boolean => detector && Boolean(harness.fix?.runs) && harness.fix?.kind === 'sign_in';
+/** The first https address in a sign-in's output, for the button that opens it. */
+export function signInLink(lines: readonly string[]): string {
+  for (const line of lines) {
+    const found = /https:\/\/[^\s"'<>]+/.exec(line);
+    if (found) return httpsAddress(found[0]);
+  }
+  return '';
+}
 /** What the install button is called for this harness. */
 export const installWord = (harness: Harness): string => (harness.state === 'incompatible' ? 'Update' : 'Install');
 /** The time an install took or has taken so far. */
