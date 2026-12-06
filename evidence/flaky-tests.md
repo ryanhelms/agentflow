@@ -74,3 +74,24 @@ Real flakes, with the evidence. A test that fails once is recorded here, not ret
   unchanged and one is added. The other tests in the package wait for each step's event before
   the next change, so they do not share this pattern.
 - **Status:** fixed; 10 of 10 passes.
+
+## Assistant tests: "TempDir RemoveAll cleanup: directory not empty"
+
+- **Seen:** 2026-12-06, CI run 47711871857 (PR #335), job `go-console (3/8)`:
+  `TestAssistantRunsInThePrimaryCheckoutOnDevelop`, `testing.go:1464: TempDir RemoveAll cleanup:
+  unlinkat /tmp/TestAssistantRunsInThePrimaryCheckoutOnDevelop.../005: directory not empty`.
+  The same class as the earlier `TestAssistantHeartbeat` failure.
+- **Root cause:** a chat's drive goroutine and its session host outlive the HTTP request on
+  purpose (the session outlives the page), and nothing waited for them. A test that returned
+  with a run still open (an approval waiting, a turn finishing) left the host writing its
+  heartbeat and records into the rig's session home while `t.TempDir` removed it. The drive
+  also ran on `context.Background()`, so no one could end it.
+- **Fix, at the rig and the daemon:** the console's chats now run under a context of the server,
+  and every chat goroutine (drive, session host, idle poller) is counted. `server.drainAssistant`
+  cancels that context (a waiting confirmation is declined, a session is cancelled) and waits,
+  with a timeout that fails loudly, until all of them returned. The daemon calls it for every
+  console when it stops with a live session, and `NewAssistantConsoleForTest` registers it as a
+  cleanup after the test's directories exist, so it runs before they are removed. The workaround
+  in `TestAssistantHeartbeat` (declining the run in a `defer`) is gone; its assertion is
+  unchanged. Every Assistant test goes through this rig.
+- **Status:** fixed; see the commit for the runs.

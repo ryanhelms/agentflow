@@ -49,6 +49,11 @@ type server struct {
 	// The Assistant's chats (assistant.go), made on first use.
 	assistantOnce  sync.Once
 	assistantChats *assistant.Registry
+	// assistantCtx is the parent of every chat's session and assistantStop ends them all;
+	// assistantRuns counts the goroutines of the chats (drainAssistant waits for them).
+	assistantCtx  context.Context
+	assistantStop context.CancelFunc
+	assistantRuns sync.WaitGroup
 }
 
 func randomKey() string {
