@@ -15,6 +15,8 @@ export interface Confirm {
   harness: string;
   worktree: string;
   branch: string;
+  /** True when the session runs in the primary checkout, not a task worktree. */
+  primary: boolean;
   prompt: string;
   /** open: waits for the person. sending: the answer is on its way. */
   state: 'open' | 'sending' | 'approved' | 'declined';
@@ -109,7 +111,7 @@ export function readConfirm(value: unknown, at: number): Confirm | null {
   const v = record(value), s = record(v?.summary);
   const token = text(v?.confirmId);
   if (!token || !s) return null;
-  return { token, harness: text(s.harness), worktree: text(s.worktree), branch: text(s.branch), prompt: text(s.prompt), state: 'open', at };
+  return { token, harness: text(s.harness), worktree: text(s.worktree), branch: text(s.branch), primary: s.primary === true, prompt: text(s.prompt), state: 'open', at };
 }
 
 /** An `agentflow.ask` value, or null when it is not one. Options without an id are dropped. */

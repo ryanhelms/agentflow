@@ -438,6 +438,9 @@ const (
 	ActionPermission = "ai.permission"
 )
 
+// KindPrimary is Plan.MCPSkipped for a session in the primary checkout.
+const KindPrimary = "primary_checkout"
+
 // CeilingConfirm is Session.Ceiling for a session an agent started: every
 // gate action except ai.fs.read is capped at confirm.
 const CeilingConfirm = "confirm"
@@ -925,6 +928,10 @@ type Plan struct {
 	ControlFiles []string `json:"control_files,omitempty"`
 	Prompt       string   `json:"prompt"` // the first 4 KiB
 	Detached     bool     `json:"detached"`
+	// Primary is set when the session runs in the repository's primary
+	// checkout (the console's Assistant only): on whatever branch is checked
+	// out, with the confirm ceiling and no agentflow tools.
+	Primary bool `json:"primary,omitempty"`
 	// WouldRefuse, on a preview only, is the refusal a real start would
 	// get from the account layer (feature_off_account).
 	WouldRefuse *Refusal `json:"would_refuse,omitempty"`

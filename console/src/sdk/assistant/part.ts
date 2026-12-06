@@ -151,7 +151,7 @@ function setup(ctx: PartContext) {
     }),
     confirm: command<{ approve: boolean }, Promise<void>>({
       title: 'Answer the start of the assistant session',
-      desc: 'Approve starts the session in a task worktree; Decline ends the chat.',
+      desc: 'Approve starts the session in a task worktree or, from your main checkout, in that checkout with every change asked first; Decline ends the chat.',
       fields: { approve: t.boolean },
       async run({ approve }) {
         const c = store.get().confirm;
@@ -218,7 +218,7 @@ export const assistantPart = definePart<AssistantApi>({
   id: 'assistant',
   title: 'Assistant',
   version: '0.2.0',
-  desc: 'Chat with a Claude Agent session the daemon hosts, over AG-UI. It starts only when you approve, in a task worktree.',
+  desc: 'Chat with a Claude Agent session the daemon hosts, over AG-UI. It starts only when you approve, in the checkout the console serves, on any branch, and asks before every change.',
   requires: ['daemon'],
   events: [runStarted, runEnded],
   setup,
