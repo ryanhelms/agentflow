@@ -66,6 +66,19 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
+// replaceFile writes content the way an editor that saves safely does: a temporary file that is
+// renamed over path, so no scan can see path empty or half written. writeFile truncates path
+// first, and a polling scan that lands between the truncate and the write (a loaded runner) reads
+// the empty file, which is a real change that the watcher rightly reports (CI run 47710483653).
+func replaceFile(t *testing.T, path, content string) {
+	t.Helper()
+	tmp := path + ".tmp"
+	writeFile(t, tmp, content)
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // newRepo returns a repository with one commit on main.
 func newRepo(t *testing.T) string {
 	t.Helper()
@@ -381,14 +394,15 @@ func TestConfigEdits(t *testing.T) {
 			}
 
 			writeFile(t, filepath.Join(root, ".agentflow", "bin", "agentflow"), "#!/bin/sh\n")
-			writeFile(t, filepath.Join(root, ".agentflow", "config.yml"), "version: 2\n")
+			replaceFile(t, filepath.Join(root, ".agentflow", "config.yml"), "version: 2\n")
 			e = h.wait(t, "config edited", is(bus.TypeConfigLayerChanged, "main"))
 			if p := payload[bus.ConfigLayerChanged](t, e); !slices.Equal(p.Paths, []string{".agentflow/config.yml"}) {
 				t.Fatalf("edit paths = %v", p.Paths)
 			}
 
-			// Rewriting the same content changes nothing.
-			writeFile(t, filepath.Join(root, ".agentflow", "config.yml"), "version: 2\n")
+			// Rewriting the same content changes nothing. Both writes replace the file whole, so the
+			// edit is one change and the rewrite cannot be seen empty or half written in between.
+			replaceFile(t,filepath.Join(root, ".agentflow", "config.yml"), "version: 2\n")
 			for _, e := range h.quiet(700 * time.Millisecond) {
 				if e.Type == bus.TypeConfigLayerChanged {
 					t.Fatalf("no-op rewrite reported: %s", e.Payload)

@@ -10,9 +10,47 @@ Real flakes, with the evidence. A test that fails once is recorded here, not ret
   operation ID was not announced:` followed by an empty string, from
   `internal/webui/testdata/next/timeline-test.js:243`. The page's `#live-announcer` was still
   empty 8 s after Copy ID was clicked.
-- **Not reproduced:** 15 of 15 passes locally with `-race -count=15` and the headless shell
-  (about 4 s each). The same test passed in the earlier unsharded CI run of PR #331.
-- **Suspects:** `console/src/console/live/announce.ts` (the announcement is dropped when
-  `#live-announcer` is not in the page at that moment, or never delivered when its frame and
-  timer both starve), on a loaded runner.
-- **Status:** open. Not fixed and not retried. A second failure should add its run link here.
+- **Not reproduced by load:** 15 of 15 passes locally with `-race -count=15`, and 8 of 8 with
+  40 busy loops running beside it. The same test passed in the earlier unsharded run of PR #331.
+- **Root cause (test, not product):** the empty string in the message was misleading. The
+  message was built with `said()` when `until(...)` was called, before the click, so it showed
+  the announcer as it was then, not at the 8 s timeout. The announcer was not empty at the end.
+  The step before (the delta that adds the document operation `op-doc`) makes the Timeline
+  announce "Command line: Create a local commit applied: feat: op-doc." in
+  `Timeline.tsx`; `announce.ts` delivers it with the next frame or, at the latest, after 250 ms.
+  The test saw the row, clicked Copy ID within a few milliseconds, and `copyID`'s
+  "Operation ID copied." reached `announce()` while that arrival was still pending. Messages of
+  one update are joined by design (`pending.join(' ')`), so the region read
+  "...feat: op-doc. Operation ID copied." and `said() === "Operation ID copied."` could never
+  hold. On a quick machine the frame fires first; a runner that draws its frame late loses
+  the race. No announcement is lost and a screen reader hears both sentences, so the product
+  is right.
+- **Reproduced on demand:** with `requestAnimationFrame` made a no-op before that delta, the
+  old test failed every time with `"Command line: Create a local commit applied: feat: op-doc.
+  Operation ID copied."`.
+- **Fix:** `timeline-test.js` now waits until the arrival has been announced before it clicks
+  Copy ID, and the test starves the frame on purpose around that wait (restoring it after), so
+  the timing that failed on CI is the same on every run. The strict equality
+  `said() === "Operation ID copied."` is unchanged. The two Copy ID messages are now built when
+  the wait times out (`until` takes a function), so a failure shows the text at that time.
+- **Status:** fixed. Passes 3 of 3 with the starved frame; the old check fails it every time.
+
+## TestConfigEdits/poll: "no-op rewrite reported"
+
+- **Seen:** 2026-12-06, CI run 47710483653 (PR #334, which does not touch `internal/watch`),
+  job `go-packages (8/8)`: `watcher_test.go:394: no-op rewrite reported:
+  {layer:repo paths:[.agentflow/config.yml]}`, poll mode only.
+- **Root cause (test, not watcher):** the test wrote with `os.WriteFile`, which truncates the file
+  and then writes it. The polling source scans every 50 ms; a scan that lands between the
+  truncate and the write (a loaded runner) reads an empty file, and the config translator,
+  which compares content hashes, correctly reports that change. The same happens for the
+  earlier "config edited" write, whose second half then arrives as a straggler inside the 700 ms
+  quiet window. The watcher is right to report what it sees; it hashes content, so a rewrite
+  that is seen whole is never reported.
+- **Reproduced on demand:** a probe that truncated the file, waited 200 ms and then wrote the
+  same content failed with exactly this message (probe removed).
+- **Fix:** both writes of the test now go through `replaceFile` (a temporary file renamed over
+  the target, as an editor that saves safely does), so no scan can see the file empty. The
+  assertion, no `ConfigLayerChanged` for a rewrite of the same content, is unchanged. The
+  truncate-then-write case is still reported, as before.
+- **Status:** fixed; 5 of 5 passes.
