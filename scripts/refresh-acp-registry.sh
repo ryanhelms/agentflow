@@ -9,8 +9,10 @@
 # "Phase 6 pinned ACP registry copy".
 #
 # Copies, verbatim: <id>/agent.json for every top-level directory that has one,
-# quarantine.json, agent.schema.json and LICENSE. Never icons, workflows,
-# snapshots or docs. Then writes SOURCE.json and runs the package's tests.
+# its <id>/icon.svg when there is one (as icons/<id>.svg), quarantine.json,
+# agent.schema.json and LICENSE. Never workflows, snapshots or docs. Then
+# writes SOURCE.json and runs the package's tests, which refuse an icon that
+# is not a plain drawing (acpregistry.SafeIcon).
 set -euo pipefail
 
 REPO="agentclientprotocol/registry"
@@ -55,7 +57,7 @@ if tr -d '\n ' <"$tmp/tree.json" | grep -q '"truncated":true'; then
 fi
 tr ',' '\n' <"$tmp/tree.json" | sed -n 's/.*"path": *"\([^"]*\)".*/\1/p' >"$tmp/paths"
 
-mkdir -p "$tmp/v1/agents"
+mkdir -p "$tmp/v1/agents" "$tmp/v1/icons"
 count=0
 while IFS= read -r path; do
 	case "$path" in
@@ -70,6 +72,13 @@ while IFS= read -r path; do
 		fetch "https://raw.githubusercontent.com/$REPO/$commit/$path" "$tmp/v1/agents/$id.json"
 		count=$((count + 1))
 		;;
+	*/icon.svg)
+		id="${path%/icon.svg}"
+		if ! printf '%s' "$id" | grep -Eq '^[a-z][a-z0-9-]*$'; then
+			continue
+		fi
+		fetch "https://raw.githubusercontent.com/$REPO/$commit/$path" "$tmp/v1/icons/$id.svg"
+		;;
 	esac
 done <"$tmp/paths"
 
@@ -77,6 +86,14 @@ for f in quarantine.json agent.schema.json LICENSE; do
 	if [ ! -s "$tmp/v1/$f" ]; then
 		echo "refresh-acp-registry: $f is missing at $commit" >&2
 		exit 1
+	fi
+done
+# An icon belongs to an agent: one without an agent.json is not kept.
+for icon in "$tmp/v1/icons"/*.svg; do
+	[ -e "$icon" ] || continue
+	id="$(basename "$icon" .svg)"
+	if [ ! -s "$tmp/v1/agents/$id.json" ]; then
+		rm -f "$icon"
 	fi
 done
 if [ "$count" -eq 0 ]; then
