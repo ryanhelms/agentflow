@@ -16,8 +16,9 @@ concurrency:
 
 jobs:
   # The Go checks run as parallel jobs so a PR waits for the slowest shard, not the sum:
-  # scripts/ci-shard.sh balances the packages (scripts/ci-weights.txt) and deals the
-  # internal/webui tests out in turn; scripts/test-ci-shard.sh checks that every package
+  # scripts/ci-shard.sh balances the packages (scripts/ci-weights.txt, with the tests of the
+  # packages in scripts/ci-split.txt dealt into parts) and the internal/webui tests
+  # (scripts/ci-webui-weights.txt); scripts/test-ci-shard.sh checks that every package
   # and test is in exactly one shard. `go` below is the one result the rest of the repo
   # (branch rules, docs) knows.
   changes:
@@ -81,12 +82,12 @@ jobs:
   go-packages:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    name: go-packages (${{ matrix.shard }}/8)
+    name: go-packages (${{ matrix.shard }}/12)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
@@ -95,20 +96,20 @@ jobs:
       - name: Tests (packages of shard ${{ matrix.shard }}, the console excluded)
         env:
           SHARD: ${{ matrix.shard }}
-        run: |
-          mapfile -t pkgs < <(scripts/ci-shard.sh pkgs "$SHARD" 8)
-          go test -race -count=1 "${pkgs[@]}"
+        # The packages of the shard in one `go test -race`, then each part of a split package
+        # (scripts/ci-split.txt) as its own `go test -race -run`.
+        run: scripts/ci-shard.sh run "$SHARD" 12
 
   go-console:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     # B.16: the console's browser tests run against the runner's Chrome, and a skip fails.
-    name: go-console (${{ matrix.shard }}/6)
+    name: go-console (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
@@ -126,7 +127,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           set -o pipefail
-          run="$(scripts/ci-shard.sh webui "$SHARD" 6)"
+          run="$(scripts/ci-shard.sh webui "$SHARD" 8)"
           go test -race -count=1 -v -run "$run" ./internal/webui | tee "$RUNNER_TEMP/webui.log"
           if grep -q 'set AGENTFLOW_TEST_CHROME' "$RUNNER_TEMP/webui.log"; then
             echo "::error::a browser test was skipped although AGENTFLOW_TEST_CHROME is set"
@@ -354,6 +355,8 @@ jobs:
           find . -name '*.json' -not -path './.git/*' -print0 | xargs -0 -n1 jq empty
           find . \( -name '*.yml' -o -name '*.yaml' \) -not -path './.git/*' -print0 | xargs -0 -n1 yq eval 'true' > /dev/null
 
+  # The Windows checks are separate jobs: each is about 25 s of work behind a slow runner start, and in
+  # one job they were the longest of the whole run.
   windows-installer:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -363,10 +366,24 @@ jobs:
       - name: Test PowerShell installer
         shell: pwsh
         run: ./scripts/test-install-ps1.ps1
-      # #141.1: the same tests under Windows PowerShell 5.1 (powershell.exe).
+
+  windows-installer-ps5:
+    # #141.1: the same tests under Windows PowerShell 5.1 (powershell.exe).
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Test PowerShell installer under Windows PowerShell
         shell: powershell
         run: ./scripts/test-install-ps1.ps1
+
+  windows-launchers:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod

@@ -242,7 +242,8 @@ const T = {
   }],
   // The assistant runs on the demo daemon's scripted AG-UI stream (src/console/live/assistant.ts).
   chatOpen: ['Assistant: A opens the chat; it starts empty; its log is a live region', async (p) => {
-    await p.locator('body').click({ position: { x: 5, y: 300 } }).catch(() => {});
+    // Best effort, as before; a short wait because the swallowed default timeout was 30 s of every CI run.
+    await p.locator('body').click({ position: { x: 5, y: 300 }, timeout: 2000 }).catch(() => {});
     await p.keyboard.press('Escape'); await p.keyboard.press('a'); await wait(600);
   }, async (p) => {
     const r = await p.evaluate(() => ({
