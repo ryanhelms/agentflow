@@ -275,7 +275,7 @@ func forbiddenAlways(read boundary.Commands) string {
 		return "agentflow ai host is started by agentflow itself for a detached session; follow a session with agentflow ai status instead"
 	}
 	if installsHarness(inv) {
-		return "installing a harness is the user's decision; ask the user to press Install on the console's Harnesses page, or to run agentflow ai harnesses fix in their own terminal"
+		return "installing a harness or signing in to one is the user's decision; ask the user to press Install or Sign in on the console's Harnesses page, or to run agentflow ai harnesses fix in their own terminal"
 	}
 	if personOnlyAI(inv) {
 		return "removing a delegation's or compare's worktrees and running a compare's tests are the user's decisions; ask the user to run agentflow ai discard or agentflow ai compare test in their own terminal"

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/ryanhelms/agentflow/internal/aisession"
@@ -29,8 +30,14 @@ type aiHarnessFixIn struct {
 	// Command is the command line the person was shown and agreed to. The
 	// install is refused when it is not what would run now.
 	Command string `json:"command"`
+	// Kind is "" or harness.FixInstall to install, harness.FixSignIn to run
+	// the harness's sign-in command. Method names an advertised sign-in
+	// method; "" is agentflow's own login command.
+	Kind   string `json:"kind,omitempty"`
+	Method string `json:"method,omitempty"`
 	// Command-line only.
 	yes, asJSON bool
+	signIn      *bool
 }
 
 var aiHarnessFixSpec = command.Spec[aiHarnessFixIn, app.HarnessFixResult]{
@@ -38,20 +45,26 @@ var aiHarnessFixSpec = command.Spec[aiHarnessFixIn, app.HarnessFixResult]{
 	CLIPath: []string{"ai", "harnesses", "fix"},
 	CLI: &command.CLI[aiHarnessFixIn]{
 		Flags: func(fs *flag.FlagSet, in *aiHarnessFixIn) {
+			signIn := fs.Bool("sign-in", false, "run the harness's sign-in command instead of installing it")
+			fs.StringVar(&in.Method, "method", "", "with --sign-in: the sign-in method's ID (default: agentflow's own login)")
 			fs.BoolVar(&in.yes, "yes", false, "skip the question")
+			in.signIn = signIn
 			fs.BoolVar(&in.asJSON, "json", false, "print the result as JSON")
 		},
 		Args: func(in *aiHarnessFixIn, args []string) error {
 			if len(args) != 1 {
-				return errors.New("usage: agentflow ai harnesses fix ID [--yes] [--json]")
+				return errors.New("usage: agentflow ai harnesses fix ID [--sign-in [--method M]] [--yes] [--json]")
 			}
 			in.ID = args[0]
+			if in.signIn != nil && *in.signIn {
+				in.Kind = harness.FixSignIn
+			}
 			// Refused before the repository is opened.
 			return harnessFixAtTerminal(in.ID)
 		},
 		Interspersed: true,
 		Run:          runAIHarnessFix,
-		Usage:        "  ai harnesses fix ID [--yes] [--json]\n                                 install a harness that is not installed, from its pinned registry\n                                 package; only you, in your own terminal",
+		Usage:        "  ai harnesses fix ID [--sign-in [--method M]] [--yes] [--json]\n                                 install a harness from its pinned registry package, or with\n                                 --sign-in run its sign-in command; only you, in your own terminal",
 		Section:      command.SectionWork,
 		Order:        4051,
 	},
@@ -64,6 +77,12 @@ var aiHarnessFixSpec = command.Spec[aiHarnessFixIn, app.HarnessFixResult]{
 		if !harnessIDRe.MatchString(in.ID) {
 			return fmt.Errorf("invalid harness ID %q: use lowercase letters, digits and hyphens", in.ID)
 		}
+		if in.Kind != "" && in.Kind != harness.FixInstall && in.Kind != harness.FixSignIn {
+			return fmt.Errorf("invalid kind %q: use %s or %s", in.Kind, harness.FixInstall, harness.FixSignIn)
+		}
+		if in.Method != "" && (in.Kind != harness.FixSignIn || !harnessMethodRe.MatchString(in.Method)) {
+			return fmt.Errorf("invalid sign-in method %q", in.Method)
+		}
 		return nil
 	},
 	// The subject names the harness ID only.
@@ -71,9 +90,14 @@ var aiHarnessFixSpec = command.Spec[aiHarnessFixIn, app.HarnessFixResult]{
 		return command.Detail{Subject: "ai harnesses fix " + in.ID}
 	},
 	Run: func(ctx context.Context, a *app.App, in aiHarnessFixIn) (any, error) {
+		if in.Kind == harness.FixSignIn {
+			return a.HarnessSignIn(ctx, in.ID, in.Method, in.Command)
+		}
 		return a.HarnessFix(ctx, in.ID, in.Command)
 	},
 }
+
+var harnessMethodRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
 
 func init() { command.Register(aiHarnessFixSpec) }
 
@@ -102,19 +126,29 @@ func runAIHarnessFix(ctx context.Context, call command.CLICall[aiHarnessFixIn], 
 			return err
 		}
 	}
-	plan, err := a.HarnessFixPlan(ctx, in.ID)
-	if err != nil {
-		return err
+	var display, verb string
+	if in.Kind == harness.FixSignIn {
+		plan, err := a.HarnessSignInPlan(ctx, in.ID, in.Method)
+		if err != nil {
+			return err
+		}
+		display, verb = plan.Display, "Signing in to"
+	} else {
+		plan, err := a.HarnessFixPlan(ctx, in.ID)
+		if err != nil {
+			return err
+		}
+		display, verb = plan.Display, "Installing"
 	}
-	fmt.Fprintf(os.Stderr, "Installing %s runs:\n  %s\n", printable(in.ID), printable(plan.Display))
+	fmt.Fprintf(os.Stderr, "%s %s runs:\n  %s\n", verb, printable(in.ID), printable(display))
 	if !in.yes {
-		fmt.Fprint(os.Stderr, "Install? [y/N]: ")
+		fmt.Fprint(os.Stderr, "Run it? [y/N]: ")
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(line)), "y") {
-			return errors.New("cancelled: nothing was installed")
+			return errors.New("cancelled: nothing ran")
 		}
 	}
-	in.Command = plan.Display
+	in.Command = display
 	ctx = app.WithHarnessFixOutput(ctx, func(line string) { fmt.Fprintln(os.Stderr, "  "+line) })
 	out, err := call.Invoke(ctx, in)
 	if err != nil {

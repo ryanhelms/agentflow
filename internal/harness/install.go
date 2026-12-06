@@ -248,12 +248,6 @@ func (d *detector) RunInstall(ctx context.Context, plan InstallPlan, line func(s
 			return InstallResult{Code: InstallLaunch, ExitCode: -1}
 		}
 	}
-	work, err := os.MkdirTemp("", "agentflow-install-")
-	if err != nil {
-		return InstallResult{Code: InstallLaunch, ExitCode: -1}
-	}
-	defer os.RemoveAll(work)
-
 	checked := make([]string, 0, len(entries))
 	for _, e := range entries {
 		checked = append(checked, e.dir)
@@ -262,16 +256,29 @@ func (d *detector) RunInstall(ctx context.Context, plan InstallPlan, line func(s
 	// package manager's own scripts start.
 	checked = append(checked, filepath.SplitList(signInSystemPath(d.environ()))...)
 	env := installEnv(d.environ(), checked, plan.Env)
-	timeout := DefaultInstallTimeout
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	return runProcess(ctx, program.Path, program.Target, plan.Program, plan.Args, env, line)
+}
+
+// runProcess runs path with argv0 and args in a fresh temporary folder with
+// exactly env, one process group, stdin closed, and its output sent to line
+// within the install limits. It ends after DefaultInstallTimeout, when ctx
+// ends, or when the program does. guard names the file the test guard also
+// checks.
+func runProcess(ctx context.Context, path, guard, argv0 string, args, env []string, line func(string)) InstallResult {
+	work, err := os.MkdirTemp("", "agentflow-install-")
+	if err != nil {
+		return InstallResult{Code: InstallLaunch, ExitCode: -1}
+	}
+	defer os.RemoveAll(work)
+	runCtx, cancel := context.WithTimeout(ctx, DefaultInstallTimeout)
 	defer cancel()
 	// The test guard runs again right before the start.
-	if testGuard(program.Path) != nil || testGuard(program.Target) != nil {
+	if testGuard(path) != nil || testGuard(guard) != nil {
 		return InstallResult{Code: InstallLaunch, ExitCode: -1}
 	}
 	cmd := &exec.Cmd{
-		Path: program.Path,
-		Args: append([]string{plan.Program}, plan.Args...),
+		Path: path,
+		Args: append([]string{argv0}, args...),
 		Dir:  work,
 		Env:  env,
 	}
@@ -343,18 +350,24 @@ var installSet = []string{
 // PATH, then the plan's and
 // agentflow's own values.
 func installEnv(parent, path, extra []string) []string {
+	return installEnvWith(parent, path, nil, append(append([]string{}, installSet...), extra...))
+}
+
+// installEnvWith is installEnv with more parent variables to keep and the
+// values to set in place of installSet.
+func installEnvWith(parent, path, pass, set []string) []string {
 	byName := map[string]string{}
 	for _, kv := range parent {
 		name, value, ok := strings.Cut(kv, "=")
 		if !ok || name == "" || strings.ContainsRune(value, 0) {
 			continue
 		}
-		if slices.Contains(installPass, name) || strings.HasPrefix(name, "LC_") {
+		if slices.Contains(installPass, name) || slices.Contains(pass, name) || strings.HasPrefix(name, "LC_") {
 			byName[name] = value
 		}
 	}
 	byName["PATH"] = strings.Join(path, string(filepath.ListSeparator))
-	for _, kv := range append(append([]string{}, installSet...), extra...) {
+	for _, kv := range set {
 		name, value, _ := strings.Cut(kv, "=")
 		byName[name] = value
 	}

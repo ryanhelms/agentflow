@@ -979,6 +979,7 @@ export interface SignIn {
   readonly command: string;
   readonly powershell: string;
   readonly unsafe: boolean;
+  readonly runs: string;
 }
 
 export function decodeSignIn(raw: unknown): SignIn {
@@ -991,6 +992,7 @@ export function decodeSignIn(raw: unknown): SignIn {
     command: text(o["command"]),
     powershell: text(o["powershell"]),
     unsafe: flag(o["unsafe"]),
+    runs: text(o["runs"]),
   };
 }
 
@@ -1016,6 +1018,7 @@ export interface Fix {
   readonly command: string;
   readonly url: string;
   readonly runs: string;
+  readonly kind: string;
 }
 
 export function decodeFix(raw: unknown): Fix {
@@ -1025,6 +1028,7 @@ export function decodeFix(raw: unknown): Fix {
     command: text(o["command"]),
     url: text(o["url"]),
     runs: text(o["runs"]),
+    kind: text(o["kind"]),
   };
 }
 
@@ -1063,6 +1067,7 @@ export function decodeProblem(raw: unknown): Problem {
 /** webui.HarnessFixState */
 export interface HarnessFixState {
   readonly harness: string;
+  readonly kind: string;
   readonly command: string;
   readonly status: string;
   readonly code: string;
@@ -1078,6 +1083,7 @@ export function decodeHarnessFixState(raw: unknown): HarnessFixState {
   const o = fields(raw);
   return {
     harness: text(o["harness"]),
+    kind: text(o["kind"]),
     command: text(o["command"]),
     status: text(o["status"]),
     code: text(o["code"]),

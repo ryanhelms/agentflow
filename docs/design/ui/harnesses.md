@@ -196,6 +196,19 @@ in the dialog, which stays ready. The end of an install is announced once.
 Output is text: the page sets it as text content, so markup in it is shown, not drawn, and
 spacing is kept. The log's cursor blinks only while it runs and not with reduced motion.
 
+## Signing in from the page
+
+A harness that needs a sign-in shows **Sign in** in its fix box when the report says agentflow
+can run it (`fix.kind` `sign_in` with `fix.runs`); the command stays in its Copy box beside the
+button. A terminal method of the harness gets its own **Sign in** when its `runs` is set. Both
+open the install dialog, titled "Sign in to <name>", with the same controls, and send the same
+`POST api/harnesses/fix` with `kind: "sign_in"` and, for a method, its `method`.
+
+The dialog says that agentflow cannot type into the command. The first https address in the
+output becomes the link "Open the sign-in page" (opens in a new tab), and the address is still in
+the output as text. The tags read Running, Signed in, Did not sign in and Stopped. When a sign-in
+worked, the daemon drops its output from the state. One install or sign-in runs at a time.
+
 ## State text is text
 
 Names, descriptions, fix text, sign-in methods, paths, notes, problems and skipped folders

@@ -37,7 +37,7 @@ func Locate(ctx context.Context, home, version string, workDirs func() []string,
 	if st.homeOK && st.home != "" {
 		d.o.Store = NewFileStore(st.home)
 	}
-	pathValue := d.o.Getenv("PATH")
+	pathValue := withToolDirs(st, d.o.Getenv("PATH"))
 	for _, dir := range filepath.SplitList(pathValue) {
 		if filepath.IsAbs(dir) {
 			if err := testGuard(dir); err != nil {
