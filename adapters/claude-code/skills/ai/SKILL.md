@@ -10,7 +10,7 @@ Use `agentflow_ai_harnesses` to list the installed ACP harnesses, and
 
 You cannot install a harness. When a harness's `fix` has `runs`, agentflow can
 install it for the user: tell them to press **Install** on the console's Harnesses
-page, or to run `agentflow ai harnesses fix ID` in their own terminal. Agentflow
+page, or to run `agentflow ai harnesses fix ID` (`--sign-in` for a sign-in) in their own terminal. Agentflow
 refuses that command from an agent, so never run it yourself.
 
 Report each harness with its `state`, version and, when it has one, its `fix`:

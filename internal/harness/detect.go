@@ -317,6 +317,7 @@ func (d *detector) harness(ctx context.Context, st settings, def Layered, f foun
 		fixHome = st.home
 	}
 	h.Fix = FixFor(FixInput{Harness: h, Definition: dd, Entry: def.Entry, Platform: d.o.Platform, ProbeTimeout: st.timeout, Windows: isWindows(), Home: fixHome})
+	markSignInRuns(&h, isWindows())
 	return h, nil
 }
 
