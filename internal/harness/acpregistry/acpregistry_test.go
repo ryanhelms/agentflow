@@ -63,9 +63,82 @@ func TestPinnedRegistry(t *testing.T) {
 			t.Errorf("%s: %v", f, err)
 		}
 	}
-	for _, name := range names {
-		if strings.Contains(path.Base(name), "icon") {
-			t.Errorf("%s: icons are never copied", name)
+	// Every copied icon belongs to an agent and is a plain drawing.
+	icons, err := fs.Glob(acpregistry.FS(), "v1/icons/*")
+	if err != nil || len(icons) == 0 {
+		t.Fatalf("icons: %v, %v", icons, err)
+	}
+	for _, name := range icons {
+		id, isSVG := strings.CutSuffix(path.Base(name), ".svg")
+		if _, known := c.Get(id); !isSVG || !known {
+			t.Errorf("%s: not the icon of an agent in the copy", name)
+			continue
+		}
+		b, _ := fs.ReadFile(acpregistry.FS(), name)
+		if err := acpregistry.SafeIcon(b); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if got, ok := acpregistry.Icon(id); !ok || string(got) != string(b) {
+			t.Errorf("%s: Icon(%q) does not return it", name, id)
+		}
+		// The registry asks for one colour, the reader's: nothing else may be painted.
+		for _, m := range regexp.MustCompile(`(?:fill|stroke)="([^"]*)"`).FindAllStringSubmatch(string(b), -1) {
+			if m[1] != "currentColor" && m[1] != "none" {
+				t.Errorf("%s: paints %q, not currentColor", name, m[1])
+			}
+		}
+	}
+	if got := acpregistry.Icons(); len(got) != len(icons) {
+		t.Errorf("Icons lists %d of %d", len(got), len(icons))
+	}
+	for _, id := range []string{"", "no-such-agent", "../agents/gemini", "Gemini", "gemini.svg", "a/b"} {
+		if b, ok := acpregistry.Icon(id); ok || b != nil {
+			t.Errorf("Icon(%q) returned a file", id)
+		}
+	}
+}
+
+// An icon is a third party's file: only a plain drawing passes.
+func TestSafeIcon(t *testing.T) {
+	const open = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">`
+	for name, doc := range map[string]string{
+		"path":       open + `<path fill="currentColor" d="M0 0h16v16z"/></svg>`,
+		"prologue":   `<?xml version="1.0" standalone="no"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">` + open + `<g transform="scale(2)"><circle cx="1" cy="1" r="1"/></g></svg>`,
+		"tool marks": `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" t="1" p-id="2" class="icon" data-name="x"><title>t</title><text x="1" y="1" font-size="3">a</text></svg>`,
+	} {
+		if err := acpregistry.SafeIcon([]byte(doc)); err != nil {
+			t.Errorf("%s: refused: %v", name, err)
+		}
+	}
+	for name, doc := range map[string]string{
+		"empty":            "",
+		"not xml":          "<svg",
+		"not svg":          `<html xmlns="http://www.w3.org/2000/svg"/>`,
+		"no namespace":     `<svg><path d="M0 0"/></svg>`,
+		"other namespace":  `<svg xmlns="http://www.w3.org/1999/xhtml"/>`,
+		"script":           open + `<script>alert(1)</script></svg>`,
+		"handler":          open + `<path onload="alert(1)" d="M0 0"/></svg>`,
+		"root handler":     `<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>`,
+		"foreign object":   open + `<foreignObject><body xmlns="http://www.w3.org/1999/xhtml"/></foreignObject></svg>`,
+		"image":            open + `<image href="https://x.invalid/a.png"/></svg>`,
+		"link":             open + `<a href="https://x.invalid"><path d="M0 0"/></a></svg>`,
+		"use":              open + `<use href="#a"/></svg>`,
+		"xlink":            `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><path xlink:href="#a" d="M0 0"/></svg>`,
+		"style element":    open + `<style>path{fill:url(https://x.invalid)}</style></svg>`,
+		"style attribute":  open + `<path style="fill:red" d="M0 0"/></svg>`,
+		"paint server":     open + `<path fill="url(#a)" d="M0 0"/></svg>`,
+		"remote paint":     open + `<path fill="URL(https://x.invalid/a.svg#b)" d="M0 0"/></svg>`,
+		"animation":        open + `<path d="M0 0"><animate attributeName="d" to="M1 1"/></path></svg>`,
+		"entity":           `<!DOCTYPE svg [<!ENTITY a "aaaa">]>` + open + `<text>&a;</text></svg>`,
+		"other doctype":    `<!DOCTYPE html>` + open + `</svg>`,
+		"instruction":      `<?xml-stylesheet href="a.css"?>` + open + `</svg>`,
+		"late instruction": open + `<?php x ?></svg>`,
+		"too deep":         open + strings.Repeat("<g>", 17) + strings.Repeat("</g>", 17) + `</svg>`,
+		"too large":        open + `<path d="` + strings.Repeat("M0 0", acpregistry.MaxIconBytes/4) + `"/></svg>`,
+		"not utf-8":        open + "<title>\xff</title></svg>",
+	} {
+		if err := acpregistry.SafeIcon([]byte(doc)); err == nil {
+			t.Errorf("%s: accepted", name)
 		}
 	}
 }

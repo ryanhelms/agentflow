@@ -222,7 +222,7 @@ ledger.
 
 Later layers win, field by field:
 
-1. A pinned copy of the official ACP registry, built into agentflow. It is never
+1. A pinned copy of the official ACP registry, built into agentflow, with each agent's icon. The Harnesses page shows the icon on the harness's card; the marks belong to their owners and only identify the harness. It is never
    fetched while agentflow runs.
 2. Agentflow's own corrections to it.
 3. Enabled declarative plugins, which can only add new harnesses. A plugin's harness
