@@ -1,46 +1,13 @@
 /**
- * The cards of an assistant chat: the start confirmation, a permission request, the plan and
+ * The cards of an assistant chat: a permission request, the plan and
  * why a run ended. What the daemon resolved (harness, worktree, branch) and what the agent wrote
- * (the prompt it was given back, a permission title, option names) are text only.
+ * (a permission title, option names) are text only.
  */
 import { Button } from '@agentflow/design-components/atoms';
-import type { Ask, Confirm, PlanItem, Problem } from '../../../sdk/assistant';
+import type { Ask, PlanItem, Problem } from '../../../sdk/assistant';
 import { Glyph } from '../../../sdk/ui/atoms';
 import { cx } from '../../../sdk/ui/cx';
 import { Untrusted } from '../../atoms/Marked';
-
-/** The daemon asks before a session starts: where it will run and what it will be told. */
-export function ConfirmCard({ confirm, onAnswer }: { confirm: Confirm; onAnswer: (approve: boolean) => void }) {
-  const { state } = confirm;
-  const busy = state === 'sending';
-  return (
-    <section className={cx('as-card as-confirm', state)} aria-labelledby={'cf-' + confirm.token}>
-      <p className="as-eyebrow"><Glyph name="shield" size={12} />Start the assistant</p>
-      <h3 id={'cf-' + confirm.token} className="as-card-t">Start a Claude Agent session for this chat?</h3>
-      <dl className="as-facts">
-        <div><dt>Harness</dt><dd><Untrusted text={confirm.harness || 'not reported'} /></dd></div>
-        <div><dt>{confirm.primary ? 'Runs in' : 'Worktree'}</dt><dd className="mono"><Untrusted text={confirm.worktree || 'not reported'} />{confirm.primary ? ' (your main checkout)' : null}</dd></div>
-        <div><dt>Branch</dt><dd className="mono"><Untrusted text={confirm.branch || 'not reported'} /></dd></div>
-      </dl>
-      <p className="as-lab">Prompt it receives</p>
-      <blockquote className="as-quote"><Untrusted text={confirm.prompt} block /></blockquote>
-      {confirm.primary ? (
-        <p className="as-fine">It runs in your main checkout, on the branch shown. It can read files freely, and asks before every file change and every command. It has no agentflow tools, and nothing is allowed without your answer.</p>
-      ) : (
-        <p className="as-fine">It works in that task worktree, never in your main checkout, and asks before it changes a file or runs a command.</p>
-      )}
-      {state === 'open' || state === 'sending' ? (
-        <div className="as-acts">
-          <Button size="sm" variant="primary" disabled={busy} onClick={() => onAnswer(true)}>Approve</Button>
-          <Button size="sm" disabled={busy} onClick={() => onAnswer(false)}>Decline</Button>
-          {busy ? <span className="su">Sending…</span> : null}
-        </div>
-      ) : (
-        <p className={cx('as-done', state)}><Glyph name={state === 'approved' ? 'check' : 'x'} size={12} />{state === 'approved' ? 'Approved. The session started.' : 'Declined. Nothing was started.'}</p>
-      )}
-    </section>
-  );
-}
 
 const allows = (kind: string) => kind.startsWith('allow');
 
@@ -90,15 +57,14 @@ export function PlanList({ items }: { items: readonly PlanItem[] }) {
 
 const PROBLEM_TITLE: Record<string, string> = {
   not_ready: 'The assistant is not ready',
-  declined: 'Not started',
   limit: 'A session limit was reached',
   refused: 'Policy refused the assistant',
   cancelled: 'Stopped',
 };
 
-/** Why the last run ended early, with the fix when the daemon sent one. A stop or a decline is a note, not an error. */
+/** Why the last run ended early, with the fix when the daemon sent one. A stop is a note, not an error. */
 export function ChatProblem({ problem }: { problem: Problem }) {
-  const quiet = problem.code === 'cancelled' || problem.code === 'declined';
+  const quiet = problem.code === 'cancelled';
   return (
     <div className={cx('as-problem', quiet ? 'quiet' : 'bad')} role={quiet ? undefined : 'alert'}>
       <Glyph name={quiet ? 'info' : 'bad'} size={14} />
@@ -106,7 +72,6 @@ export function ChatProblem({ problem }: { problem: Problem }) {
         <p className="as-problem-t">{PROBLEM_TITLE[problem.code] || 'The assistant stopped with an error'}</p>
         <p><Untrusted text={problem.message || 'No reason was given.'} block /></p>
         {problem.fix ? <><p className="as-lab">To fix it</p><code className="as-fix"><Untrusted text={problem.fix} /></code></> : null}
-        {problem.code === 'declined' ? <p className="su">Your next message starts a new chat.</p> : null}
       </div>
     </div>
   );

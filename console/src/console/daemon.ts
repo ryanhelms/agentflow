@@ -117,6 +117,8 @@ function setup(ctx: PartContext) {
     /** The requests the example assistant received, for the browser tests. */
     assistantCalls: () => assistantDemo.calls,
     assistantPosts: () => assistantDemo.posts,
+    /** Loses the stream of the assistant's running turn, as a network drop would. */
+    assistantDrop: () => assistantDemo.drop(),
     /** The example answers a reply as the daemon does: first a confirmation is asked, then the reply is delivered. */
     request<T>(path: string, body?: { approval?: string; content?: string; draft?: boolean; keys?: string[]; operation?: string; value?: unknown }): Promise<T> {
       // Flow editor actions use isolated example responses in the demo build.

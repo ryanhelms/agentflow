@@ -251,34 +251,33 @@ const T = {
       empty: !!document.querySelector('#chat .as-empty'),
       live: [...document.querySelectorAll('#chat [role="log"], #chat [role="status"]')].map((e) => e.getAttribute('aria-live')),
       focus: document.activeElement?.id,
+      ctx: document.getElementById('chatctx')?.textContent,
     }));
-    return (r.tab === 'true' && r.rail === 'true' && r.empty && r.live.length >= 2 && r.live.every((x) => x === 'polite') && r.focus === 'chatin') || JSON.stringify(r);
+    return (r.tab === 'true' && r.rail === 'true' && r.empty && r.live.length >= 2 && r.live.every((x) => x === 'polite') && r.focus === 'chatin'
+      && r.ctx === 'Claude Agent in your main checkout, branch develop. It asks before changing files or running commands.') || JSON.stringify(r);
   }],
-  chatConfirm: ['Assistant: the first message asks to start; Approve; the answer streams in as text', async (p) => {
+  chatSend: ['Assistant: the first message starts the session with no card; the answer streams in as text', async (p) => {
     await p.fill('#chatin', 'What does this repository do?\n<b>never markup</b>');
     await p.keyboard.press('Enter');
-    await p.locator('#chat .as-confirm').waitFor({ timeout: 5000 });
-    p._asked = await p.evaluate(() => {
-      const c = window.__sdk.use('daemon').assistantCalls().at(-1), st = window.__sdk.use('assistant').store.get();
-      return { url: c.url, auth: c.headers.authorization, marker: c.headers['x-agentflow-request'], same: c.threadId === st.thread, prompt: c.prompt,
-        card: document.querySelector('#chat .as-confirm').textContent, field: document.getElementById('chatin').disabled, bold: document.querySelectorAll('#chat b').length };
-    });
-    await p.click('#chat .as-confirm button:has-text("Approve")');
     // the plan is a checklist while the turn runs, then folds to its count
     await p.locator('#chat .as-plan li').first().waitFor({ timeout: 5000 });
     p._plan = await p.locator('#chat .as-plan li').count();
+    p._asked = await p.evaluate(() => {
+      const c = window.__sdk.use('daemon').assistantCalls().filter((x) => x.mode === 'run').at(-1), st = window.__sdk.use('assistant').store.get();
+      return { url: c.url, auth: c.headers.authorization, marker: c.headers['x-agentflow-request'], same: c.threadId === st.thread, prompt: c.prompt,
+        cards: document.querySelectorAll('#chat .as-card').length, bold: document.querySelectorAll('#chat b').length };
+    });
     await p.waitForFunction(() => /delivery loop/.test(document.querySelector('#chat .as-agent')?.textContent || '') && !document.getElementById('chatin').disabled, null, { timeout: 8000 });
   }, async (p) => {
     const a = p._asked;
     const r = await p.evaluate(() => ({
       text: [...document.querySelectorAll('#chat .as-agent')].map((e) => e.innerText).join('|'),
       think: document.querySelector('#chat details.as-think')?.open, plan: document.querySelector('#chat .as-plan.folded')?.textContent,
-      confirm: window.__sdk.use('daemon').assistantPosts().find((x) => x.path === 'api/assistant/confirm'), thread: window.__sdk.use('assistant').store.get().thread,
-      done: document.querySelector('#chat .as-confirm .as-done')?.textContent,
+      confirms: window.__sdk.use('daemon').assistantPosts().filter((x) => /confirm/.test(x.path)).length, cards: document.querySelectorAll('#chat .as-card').length,
+      ctx: document.getElementById('chatctx')?.textContent,
     }));
-    const asked = /\/api\/assistant\/run$/.test(a.url) && a.auth === 'Bearer example-session' && a.marker === 'console' && a.same && /<b>never markup<\/b>$/.test(a.prompt)
-      && /Worktree/.test(a.card) && /Branch/.test(a.card) && /claude-acp/.test(a.card) && /<b>never markup<\/b>/.test(a.card) && a.field && a.bold === 0;
-    const ok = asked && /loop for a repository\.\nIt checks/.test(r.text) && r.think === false && p._plan === 2 && /2 of 2 done/.test(r.plan) && r.confirm && r.confirm.body.approve === true && r.confirm.body.threadId === r.thread && /Approved/.test(r.done);
+    const asked = /\/api\/assistant\/run$/.test(a.url) && a.auth === 'Bearer example-session' && a.marker === 'console' && a.same && /<b>never markup<\/b>$/.test(a.prompt) && a.cards === 0 && a.bold === 0;
+    const ok = asked && /loop for a repository\.\nIt checks/.test(r.text) && r.think === false && p._plan === 2 && /2 of 2 done/.test(r.plan) && r.confirms === 0 && r.cards === 0 && /branch develop/.test(r.ctx);
     return ok || JSON.stringify({ a, r, plan: p._plan });
   }],
   chatTool: ['Assistant: a tool call row opens to its input and result', async (p) => { await p.click('#chat .as-tool-hd'); await wait(300); }, async (p) => {
@@ -293,9 +292,8 @@ const T = {
     await p.click('#chat .as-ask button:has-text("Allow once")');
     await p.waitForFunction(() => /NOTES\.md has the new line/.test(document.querySelector('#chat .as-log').textContent) && !document.getElementById('chatin').disabled, null, { timeout: 6000 });
   }, async (p) => {
-    const r = await p.evaluate(() => ({ ans: window.__sdk.use('daemon').assistantPosts().find((x) => x.path === 'api/assistant/answer'), chose: document.querySelector('#chat .as-ask .as-done')?.textContent,
-      confirms: document.querySelectorAll('#chat .as-confirm').length }));
-    return (p._opts.join(',') === 'Allow once,Reject' && r.ans && r.ans.body.askId === 'ask_2' && r.ans.body.option === 'allow_once' && /Allow once/.test(r.chose) && r.confirms === 1) || JSON.stringify({ opts: p._opts, ...r });
+    const r = await p.evaluate(() => ({ ans: window.__sdk.use('daemon').assistantPosts().find((x) => x.path === 'api/assistant/answer'), chose: document.querySelector('#chat .as-ask .as-done')?.textContent }));
+    return (p._opts.join(',') === 'Allow once,Reject' && r.ans && r.ans.body.askId === 'ask_2' && r.ans.body.option === 'allow_once' && /Allow once/.test(r.chose)) || JSON.stringify({ opts: p._opts, ...r });
   }],
   chatStop: ['Assistant: Stop cancels the turn and gives the field back', async (p) => {
     await p.fill('#chatin', 'Tell me something slow'); await p.keyboard.press('Enter');
@@ -316,18 +314,22 @@ const T = {
       fix: document.querySelector('#chat .as-fix')?.textContent, state: document.querySelector('#chat .as-state').textContent, rows: document.querySelectorAll('#chat .as-msg').length }));
     return (r.role === 'alert' && /not installed/.test(r.text) && r.fix === 'agentflow harness install claude-acp' && /error/.test(r.state) && r.rows === 1) || JSON.stringify(r);
   }],
-  chatDecline: ['Assistant: Decline ends the chat; the next message starts a new one', async (p) => {
+  // A stream that is lost goes back to the last cursor and attaches again: the text is neither cut nor repeated.
+  chatReattach: ['Assistant: a lost stream attaches again with its cursor; the text is whole, once', async (p) => {
     await p.click('#chat button[aria-label="New chat"]'); await wait(300);
-    await p.fill('#chatin', 'hello'); await p.keyboard.press('Enter');
-    await p.locator('#chat .as-confirm button:has-text("Decline")').click();
-    await p.locator('#chat .as-problem.quiet').waitFor({ timeout: 5000 });
-    p._first = await S(p, () => window.__sdk.use('assistant').store.get().thread);
-    await p.fill('#chatin', 'hello again'); await p.keyboard.press('Enter');
-    await p.locator('#chat .as-confirm').waitFor({ timeout: 5000 });
+    await p.fill('#chatin', 'What does this repository do?'); await p.keyboard.press('Enter');
+    await p.locator('#chat .as-plan li').first().waitFor({ timeout: 5000 });
+    await S(p, () => window.__sdk.use('daemon').assistantDrop());
+    await p.waitForFunction(() => /Ask me about any part of it/.test(document.querySelector('#chat .as-log').textContent) && !document.getElementById('chatin').disabled, null, { timeout: 10000 });
   }, async (p) => {
-    const r = await p.evaluate(() => ({ thread: window.__sdk.use('assistant').store.get().thread, users: [...document.querySelectorAll('#chat .as-user')].map((e) => e.innerText), last: window.__sdk.use('daemon').assistantCalls().at(-1).threadId }));
-    await p.click('#chat .as-confirm button:has-text("Decline")').catch(() => {});
-    return (r.thread !== p._first && r.last === r.thread && r.users.length === 1 && /hello again/.test(r.users[0])) || JSON.stringify({ first: p._first, ...r });
+    const r = await p.evaluate(() => ({
+      agent: [...document.querySelectorAll('#chat .as-agent')].map((e) => e.innerText),
+      users: [...document.querySelectorAll('#chat .as-user')].map((e) => e.innerText),
+      attach: window.__sdk.use('daemon').assistantCalls().filter((x) => x.mode === 'attach').map((x) => x.since),
+      problem: !!document.querySelector('#chat .as-problem'),
+    }));
+    const once = r.agent.length === 1 && (r.agent[0].match(/delivery loop/g) || []).length === 1 && (r.agent[0].match(/Ask me about any part/g) || []).length === 1;
+    return (once && r.users.length === 1 && r.attach.length >= 1 && r.attach.at(-1) > 0 && !r.problem) || JSON.stringify(r);
   }],
   chatTheme: ['Assistant: light and dark both fit the panel', async (p) => {
     await p.click('#rail button[aria-label="Switch light and dark"]'); await wait(600);
@@ -345,7 +347,7 @@ const T = {
 const SUITES = [
   { name: 'desk', w: 1440, h: 900, list: ['load', 'select', 'edit', 'undo', 'trunk', 'gitflow', 'drag', 'jira', 'site', 'dry', 'search', 'save', 'history', 'cidry', 'job', 'conflicts', 'files', 'plugin', 'install', 'focus', 'theme', 'sdkParts', 'creator', 'reach', 'screen', 'packages', 'components', 'draft'] },
   // the smallest supported window
-  { name: 'assistant', w: 1280, h: 800, list: ['chatOpen', 'chatConfirm', 'chatTool', 'chatAsk', 'chatStop', 'chatError', 'chatDecline', 'chatTheme', 'chatPolicy'] },
+  { name: 'assistant', w: 1280, h: 800, list: ['chatOpen', 'chatSend', 'chatTool', 'chatAsk', 'chatStop', 'chatError', 'chatReattach', 'chatTheme', 'chatPolicy'] },
 ];
 
 (async () => {
@@ -359,12 +361,14 @@ const SUITES = [
   for (const suite of SUITES) {
     if (only && !only.includes(suite.name)) continue;
     const ctx = await b.newContext({ viewport: { width: suite.w, height: suite.h }, deviceScaleFactor: 1, colorScheme: 'dark' });
+    // the AG-UI client logs the stream that chatReattach drops on purpose
+    const DROPPED = /Agent execution failed: TypeError: network error/;
     const p = await ctx.newPage();
     const errs = [];
     p.on('pageerror', (e) => errs.push('PAGEERROR ' + e.message));
-    p.on('console', (m) => { if (m.type() === 'error') errs.push('CONSOLE ' + m.text()); });
+    p.on('console', (m) => { if (m.type() === 'error' && !DROPPED.test(m.text())) errs.push('CONSOLE ' + m.text()); });
     p.on('response', (r) => { if (r.status() >= 400) errs.push('HTTP ' + r.status() + ' ' + r.url()); });
-    p.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|ERR_|Failed to load resource/.test(m.text())) errs.push('CONSOLE ' + m.text().slice(0, 300)); });
+    p.on('console', (m) => { if (m.type() === 'error' && !DROPPED.test(m.text()) && !/fonts\.g|ERR_|Failed to load resource/.test(m.text())) errs.push('CONSOLE ' + m.text().slice(0, 300)); });
     // every violation of the daemon's policy, even one the page caught and recovered from
     await p.addInitScript(() => { document.addEventListener('securitypolicyviolation', (e) => { (window.__violations = window.__violations || []).push(e.violatedDirective + ' ' + (e.blockedURI || '') + ' ' + e.sourceFile + ':' + e.lineNumber); }); });
     await p.goto(PAGE); await wait(1600);
