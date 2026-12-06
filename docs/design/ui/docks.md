@@ -117,6 +117,28 @@ Like an IDE's tool-window strips.
 - **Motion.** A flyout slides in from its edge in `--t-fast`; `prefers-reduced-motion`
   turns it off (the console's global rule).
 
+## What the change fixed
+
+Issues 1 to 14 above are fixed by the design: the strips (1, 14 scroll in their strip),
+flyouts that close on a press outside, `Esc` or a focus move (2), a page that never moves
+under a flyout (3), `af.docks` (4), a bottom dock and flyout that end at the side panel (5),
+the strip ARIA and keys (6), the separator (7), focus into a flyout and back to its tab (8),
+no dock keys on the AI sessions page (9), constant **Pin** and **Hide** names with tips
+that say what a press does (10), `openDock` and `toggleTab` marking a pinned dock's change
+as Custom (11), the announcements (12) and no `I` hint on the side-panel button (13).
+
+The browser tests' `docks` suite (`console/scripts/browser-tests.cjs`) covers the strips and
+their ARIA, unpin, the flyout and an outside click, `I` and `Esc` with the focus, a step
+selected under a flyout, pin, strip keys, the bottom flyout's edge, the separator, focus
+mode, the AI sessions page and a reload, at 1280 x 800.
+
+## Found on the way
+
+- The Assistant panel focuses its chat field when it mounts with nothing focused. With the
+  docks stored, a reload on the Assistant tab therefore puts the focus in the chat field,
+  and single-key shortcuts type into it until `Esc`. That focus rule lives in
+  `console/src/console/organisms/Assistant.tsx` (owned by the Assistant work).
+
 ## Left for the owner
 
 - Whether the AI sessions page should show the strips (28 px) so the Assistant is one click
