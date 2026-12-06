@@ -15,7 +15,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  go:
+  # The Go checks run as parallel jobs so a PR waits for the slowest shard, not the sum:
+  # scripts/ci-shard.sh balances the packages (scripts/ci-weights.txt) and deals the
+  # internal/webui tests out in turn; scripts/test-ci-shard.sh checks that every package
+  # and test is in exactly one shard. `go` below is the one result the rest of the repo
+  # (branch rules, docs) knows.
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -23,11 +28,42 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet ./...
-      - name: Tests (all packages but the console)
+      - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8
+        with:
+          version: latest
+
+  go-packages:
+    name: go-packages (${{ matrix.shard }}/6)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Tests (packages of shard ${{ matrix.shard }}, the console excluded)
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
-          mapfile -t pkgs < <(go list ./... | grep -vx 'github.com/ryanhelms/agentflow/internal/webui')
+          mapfile -t pkgs < <(scripts/ci-shard.sh pkgs "$SHARD" 6)
           go test -race -count=1 "${pkgs[@]}"
-      # B.16: the console's browser tests run against the runner's Chrome, and a skip fails.
+
+  go-console:
+    # B.16: the console's browser tests run against the runner's Chrome, and a skip fails.
+    name: go-console (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
       - name: Find the runner's Chrome for the browser tests
         run: |
           chrome=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser) || {
@@ -35,17 +71,35 @@ jobs:
             exit 1
           }
           echo "AGENTFLOW_TEST_CHROME=$chrome" >> "$GITHUB_ENV"
-      - name: Console tests, browser tests included
+      - name: Console tests of shard ${{ matrix.shard }}, browser tests included
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           set -o pipefail
-          go test -race -count=1 -v ./internal/webui | tee "$RUNNER_TEMP/webui.log"
+          run="$(scripts/ci-shard.sh webui "$SHARD" 4)"
+          go test -race -count=1 -v -run "$run" ./internal/webui | tee "$RUNNER_TEMP/webui.log"
           if grep -q 'set AGENTFLOW_TEST_CHROME' "$RUNNER_TEMP/webui.log"; then
             echo "::error::a browser test was skipped although AGENTFLOW_TEST_CHROME is set"
             exit 1
           fi
-      - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8
-        with:
-          version: latest
+
+  go:
+    # The single result of the Go checks: it fails when any shard or the lint job did not pass.
+    needs: [lint, go-packages, go-console]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every Go job passed
+        env:
+          RESULTS: ${{ needs.lint.result }} ${{ needs.go-packages.result }} ${{ needs.go-console.result }}
+        run: |
+          echo "lint, go-packages, go-console: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" != "success" ]; then
+              echo "::error::a Go job did not pass ($RESULTS)"
+              exit 1
+            fi
+          done
 
   # The React console (console/): its types, its atomic levels, its browser tests on example
   # data, and that the build committed in internal/webui/next is what the source builds.
@@ -210,6 +264,11 @@ jobs:
         run: bash scripts/test-install-sh.sh
       - name: Test changelog generator
         run: bash scripts/test-changelog.sh
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: CI shards cover every package and test
+        run: bash scripts/test-ci-shard.sh
       - name: Test auto-promote guards
         run: bash scripts/test-promote-guard.sh
       - uses: $/actions/setup
@@ -268,6 +327,8 @@ jobs:
       - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
         with:
           args: check
+      # The tests are the Go jobs' (sharded, in parallel); the release workflow still runs the
+      # before hooks, `go test ./...` included, before it publishes.
       - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
         with:
-          args: release --snapshot --clean
+          args: release --snapshot --clean --skip=before

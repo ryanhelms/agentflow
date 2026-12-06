@@ -1,0 +1,17 @@
+# Seconds each package took in CI with -race (the "go" job of PR #331), used by
+# scripts/ci-shard.sh to balance the shards. A package that is not listed counts
+# as 5. Update it when the balance drifts; a wrong weight only skews the speed,
+# never what runs.
+internal/aisession 185
+internal/settings 124
+internal/command/ops 105
+internal/cli 79
+internal/ai/features 55
+internal/ai 51
+internal/app 46
+internal/watch 39
+internal/aicompare 39
+internal/hooks 31
+internal/gitx 26
+internal/harness 26
+internal/boundary 26
