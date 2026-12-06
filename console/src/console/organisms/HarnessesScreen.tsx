@@ -10,9 +10,9 @@ import { OFFLINE_NOTES } from '../live/overview';
 import { CommandBox, Fact, LiveUpdateProvider, mark, useLiveUpdate, useMarked, useRowUpdate } from '../molecules/LiveRows';
 import { useLast, useTicker } from '../screens/overview/live';
 import {
-  ASKED_FOR, authView, busy, capital, changes, CHECK_EVERY, clock, fixSentence, found, harnessesModel, KIND_VIEWS, meaning, notesOf, plural, pluginLaunch, PROBE_EVERY,
+  ASKED_FOR, authView, busy, capital, changes, CHECK_EVERY, clock, fixSentence, found, harnessesModel, installs, installTook, installWord, KIND_VIEWS, meaning, notesOf, plural, pluginLaunch, PROBE_EVERY,
   probeIsFix, probeStatus, probeText, prose, ready, registryText, said, SETTINGS_GROUP, shown, signsIn, skipReason, sourceName, STATE_NAMES, view,
-  type Harness, type Harnesses, type ProbeWait, type SignInMethod,
+  type Harness, type Harnesses, type Install, type ProbeWait, type SignInMethod,
 } from '../screens/harnesses/model';
 import type { HarnessesApi } from '../screens/harnesses/part';
 import '../screens/harnesses/readers';
@@ -27,9 +27,14 @@ function Codes({ values }: { values: readonly string[] }) {
   return <>{values.map((value, index) => <Fragment key={index}>{index ? ' ' : ''}<code>{value}</code></Fragment>)}</>;
 }
 
-/** The fix: Agentflow's text for this state, the command to copy and the link. */
-function FixParts({ harness, detector }: { harness: Harness; detector: boolean }) {
+/** The fix: Agentflow's text for this state, the button that applies it or the command to copy, and the link. */
+function FixParts({ harness, detector, install, onInstall }: { harness: Harness; detector: boolean; install: Install | null; onInstall(id: string): void }) {
   const fix = harness.fix;
+  const word = installWord(harness);
+  const mine = install?.harness === harness.id;
+  const running = install?.status === 'running';
+  // One install runs at a time: while another harness installs, this button waits.
+  const waits = running && !mine;
   const words = fixSentence(harness);
   const phrase = 'turn them on';
   const cut = harness.probe.code === 'needs_person' ? words.indexOf(phrase) : -1;
@@ -39,7 +44,16 @@ function FixParts({ harness, detector }: { harness: Harness; detector: boolean }
         {/* "Automatic probes are off. Probe it yourself, or turn them on." */}
         {cut >= 0 ? <><Prose text={words.slice(0, cut)} /><a href={SETTINGS_ROUTE} aria-label="Turn on automatic probes in Settings">{phrase}</a><Prose text={words.slice(cut + phrase.length)} /></> : <Prose text={words} />}
       </p>
-      {fix?.command && !probeIsFix(harness, detector) ? <CommandBox prefix="hn" scrolls command={fix.command} what="Fix command" onSaid={announce} /> : null}
+      {fix && installs(harness, detector) ? (
+        <div className="hn-run" data-part="install">
+          <button type="button" className="button primary small" data-part="install-open" aria-disabled={waits ? 'true' : undefined}
+            aria-label={(mine && running ? 'Installing, show progress: ' : mine ? 'Show the result of the install: ' : word + ': ') + harness.name}
+            onClick={() => { if (waits) announce('Another install is running. Wait for it to end.'); else onInstall(harness.id); }}>
+            {mine && running ? 'Installing… Show progress' : mine ? 'Show result' : word}
+          </button>
+          <span className="hn-run-line">{waits ? 'Another install is running.' : <>Runs <code>{fix.runs}</code></>}</span>
+        </div>
+      ) : fix?.command && !probeIsFix(harness, detector) ? <CommandBox prefix="hn" scrolls command={fix.command} what="Fix command" onSaid={announce} /> : null}
       {fix?.url ? <p className="hn-fix-link"><a href={fix.url} target="_blank" rel="noopener noreferrer">{fix.url}</a><span className="muted"> (opens in a new tab)</span></p> : null}
     </>
   );
@@ -78,7 +92,7 @@ interface CardProps {
   harness: Harness; state: Harnesses;
   /** The card's list item. The page places it in a group; this component fills it. */
   host: HTMLLIElement;
-  now: number; waits: string; blocked: boolean; onProbe(id: string): void;
+  now: number; waits: string; blocked: boolean; onProbe(id: string): void; onInstall(id: string): void;
 }
 
 /** One harness. A card that arrived with an update is highlighted whole, and its values are then shown quietly. */
@@ -86,7 +100,7 @@ function HarnessCard(props: CardProps) {
   return <LiveUpdateProvider value={useRowUpdate()}><HarnessCardBody {...props} /></LiveUpdateProvider>;
 }
 
-function HarnessCardBody({ harness, state, host, now, waits, blocked, onProbe }: CardProps) {
+function HarnessCardBody({ harness, state, host, now, waits, blocked, onProbe, onInstall }: CardProps) {
   const [number] = useState(() => ++serial);
   // The probe controls live in an element of their own: they sit in the fix box when a probe is
   // the fix, at the foot of the card otherwise, and move between the two without being rebuilt,
@@ -159,7 +173,7 @@ function HarnessCardBody({ harness, state, host, now, waits, blocked, onProbe }:
         </div>
       </dl>
       {/* A ready harness has no fix. */}
-      <div className="hn-fix" data-part="fix" hidden={noFix} data-tone={shows.tone} ref={fixBox}>{noFix ? null : <FixParts harness={harness} detector={state.detector} />}</div>
+      <div className="hn-fix" data-part="fix" hidden={noFix} data-tone={shows.tone} ref={fixBox}>{noFix ? null : <FixParts harness={harness} detector={state.detector} install={state.install} onInstall={onInstall} />}</div>
       {/* Sign-in: the verdict, then how to sign in. Shown for a harness whose command was found. */}
       <section className="hn-signin" data-part="sign-in" aria-labelledby={'harness-' + number + '-sign-in'} hidden={!isFound}>
         <h4 id={'harness-' + number + '-sign-in'}>Sign-in</h4>
@@ -195,6 +209,106 @@ function HarnessCardBody({ harness, state, host, now, waits, blocked, onProbe }:
           <span className="hn-probe-status" id={waitID} data-part="probe-status">{waits}</span>
         </>, actions)}
     </>
+  );
+}
+
+const INSTALL_ENDS: Record<Install['status'], string> = { running: 'Running', installed: 'Installed', failed: 'Did not install', cancelled: 'Stopped' };
+
+/**
+ * The install of one harness, in a dialog in the middle of the page: the exact command, a Run
+ * button, then what the package manager prints as it prints it, and how it ended. The reader
+ * types nothing: the daemon runs only the command it built from its registry copy, and the page
+ * sends that line back so the daemon can refuse when it is no longer what it would run. Closing
+ * the dialog leaves a running install running; the harness's card opens it again.
+ */
+function InstallDialog({ target, install, now, onClose }: { target: { id: string; name: string; command: string; word: string } | null; install: Install | null; now: number; onClose(): void }) {
+  const part = usePart<HarnessesApi>('harnesses');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const output = useRef<HTMLPreElement>(null);
+  const [starting, setStarting] = useState(false);
+  const [failure, setFailure] = useState('');
+  const mine = target && install?.harness === target.id ? install : null;
+  const other = !mine && install?.status === 'running';
+  const running = mine?.status === 'running';
+  const ended = mine && mine.status !== 'running' ? mine : null;
+
+  // The dialog follows the page. Each opening moves focus to the title and forgets the last failure.
+  const openFor = useRef('');
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    if (!node) return;
+    if (target && !node.open) node.showModal();
+    else if (!target && node.open) node.close();
+    if (target && openFor.current !== target.id) { title.current?.focus(); setFailure(''); setStarting(false); }
+    openFor.current = target?.id ?? '';
+  });
+  // The stream shows the install that was asked for.
+  useEffect(() => { if (mine) setStarting(false); }, [mine]);
+  // New output keeps the last line in view, unless the reader scrolled back to read.
+  const atEnd = useRef(true);
+  const lines = mine?.lines.length ?? 0, dropped = mine?.dropped ?? 0;
+  useLayoutEffect(() => { const node = output.current; if (node && atEnd.current) node.scrollTop = node.scrollHeight; }, [lines, dropped, ended]);
+  // How it ended is said once.
+  const saidFor = useRef('');
+  useEffect(() => {
+    const key = ended ? ended.harness + ' ' + ended.started : '';
+    if (ended && target && saidFor.current !== key) announce(INSTALL_ENDS[ended.status] + '. ' + ended.message);
+    saidFor.current = key;
+  }, [ended, target]);
+
+  async function run() {
+    if (!target || starting || running || other) return;
+    setFailure('');
+    setStarting(true);
+    try {
+      await part.install({ id: target.id, command: target.command });
+      announce(target.word + ' started for ' + target.name + '.');
+    } catch (error) {
+      setStarting(false);
+      const why = 'The install did not start. ' + (shown(error instanceof Error ? error.message : '', 200) || 'The console did not say why.');
+      setFailure(why);
+      announce(why);
+    }
+  }
+  const stop = () => { void Promise.resolve().then(() => part.stopInstall({})).catch(() => setFailure('The console could not be reached to stop the install.')); };
+  // An ended install is forgotten when its report is closed; a running one goes on.
+  const close = () => { if (!target) return; if (ended) void Promise.resolve().then(() => part.dismissInstall({})).catch(() => undefined); onClose(); };
+
+  const command = mine?.command || target?.command || '';
+  const took = mine ? installTook(mine, now) : '';
+  const state = ended ? ended.status : running || starting ? 'running' : 'ready';
+  return (
+    <dialog id="harness-install" className="hn-install" aria-labelledby="harness-install-title" data-state={state} ref={dialog} onClose={close}>
+      <div className="section-heading">
+        <h2 id="harness-install-title" tabIndex={-1} ref={title}>{target ? target.word + ' ' : ''}<Untrusted text={target?.name ?? ''} /></h2>
+        <span className="tag" id="harness-install-state" data-state={state}>{ended ? INSTALL_ENDS[ended.status] : running || starting ? 'Running' + (took ? ' · ' + took : '') : 'Not started'}</span>
+      </div>
+      <p className="hn-install-about">Agentflow runs this command on your computer, as you. The package and its version come from Agentflow's copy of the ACP registry, and it goes into Agentflow's own tools folder, not your global packages.</p>
+      <pre className="hn-term" id="harness-install-output" tabIndex={0} role="log" aria-live="off" aria-label="Install output" ref={output}
+        onScroll={(event) => { const node = event.currentTarget; atEnd.current = node.scrollHeight - node.scrollTop - node.clientHeight < 24; }}>
+        <span className="hn-term-command"><span className="hn-term-prompt" aria-hidden="true">$ </span>{command}</span>{'\n'}
+        {dropped ? <span className="hn-term-note">{'… ' + plural(dropped, 'earlier line') + ' not shown\n'}</span> : null}
+        {mine?.lines.map((line, index) => <Fragment key={dropped + index}>{line + '\n'}</Fragment>)}
+        {running || starting ? <span className="hn-term-note" data-part="cursor">{mine?.lines.length ? '' : 'Waiting for output…'}</span> : null}
+        {ended ? <span className="hn-term-note">{ended.code === 'ok' || ended.code === 'failed' ? 'Exit code ' + ended.exitCode + (took ? ' after ' + took : '') : INSTALL_ENDS[ended.status]}</span> : null}
+      </pre>
+      <p id="harness-install-result" className={'notice' + (ended && ended.status !== 'installed' ? ' error' : '')} role="status" aria-live="polite" hidden={!ended?.message}>{ended?.message}</p>
+      <p id="harness-install-error" className="notice error" role="alert" hidden={!failure && !other}>{failure || 'Another install is running. Wait for it to end.'}</p>
+      <div className="actions">
+        {state === 'ready' ? <>
+          <button type="button" id="harness-install-run" className="button primary" aria-disabled={other ? 'true' : undefined} onClick={() => void run()}>Run</button>
+          <button type="button" className="button secondary" onClick={close}>Cancel</button>
+        </> : state === 'running' ? <>
+          <button type="button" id="harness-install-stop" className="button secondary" aria-disabled={running ? undefined : 'true'} onClick={() => { if (running) stop(); }}>Stop</button>
+          <button type="button" id="harness-install-hide" className="button secondary" onClick={close}>Hide</button>
+          <span className="muted hn-install-hint">The install keeps running when you hide this.</span>
+        </> : <>
+          <button type="button" id="harness-install-close" className="button primary" onClick={close}>Close</button>
+          {ended && ended.status !== 'installed' ? <button type="button" id="harness-install-again" className="button secondary" onClick={() => void run()}>Run again</button> : null}
+        </>}
+      </div>
+    </dialog>
   );
 }
 
@@ -262,6 +376,19 @@ function HarnessesBody({ shown: onPage }: { shown: boolean }) {
     }
     redraw((n) => n + 1);
   }
+
+  // The harness whose install dialog is open. Its name and command are kept as they were when it
+  // opened: a successful install changes the card, and the dialog still reports on what ran.
+  const [installing, setInstalling] = useState<{ id: string; name: string; command: string; word: string } | null>(null);
+  const openInstall = (id: string) => {
+    const harness = current.current?.harnesses.find((item) => item.id === id);
+    const running = current.current?.install;
+    const command = running?.harness === id ? running.command : harness?.fix?.runs ?? '';
+    if (harness && command) setInstalling({ id, name: harness.name, command, word: installWord(harness) });
+  };
+  const install = state?.install ?? null;
+  // The dialog's clock runs while its install does.
+  useTicker(!!installing && install?.status === 'running');
 
   // The window came back into view: ask the daemon to look again. The answer carries no data; a change arrives over the stream.
   const lastCheck = useRef(0);
@@ -335,7 +462,7 @@ function HarnessesBody({ shown: onPage }: { shown: boolean }) {
   return (
     <div className="live-harnesses-page" tabIndex={-1}>
       <section id="page-harnesses" aria-labelledby="harnesses-title">
-        <div className="page-heading"><h1 id="harnesses-title" tabIndex={-1} ref={title}>Harnesses</h1><p>A harness is a coding agent on this computer that speaks the Agent Client Protocol (ACP). Agentflow finds harnesses on your PATH and checks that each one answers. It never installs one, and this page starts no session.</p></div>
+        <div className="page-heading"><h1 id="harnesses-title" tabIndex={-1} ref={title}>Harnesses</h1><p>A harness is a coding agent on this computer that speaks the Agent Client Protocol (ACP). Agentflow finds harnesses on your PATH and checks that each one answers. It installs one only when you press Install, and this page starts no session.</p></div>
         <p id="harnesses-note" className="live-note" hidden={!note}>{note}</p>
         <p id="harnesses-wait" className="muted" hidden={!!state || !!note}>Waiting for live updates…</p>
         <LiveUpdateProvider value={update}>
@@ -405,8 +532,9 @@ function HarnessesBody({ shown: onPage }: { shown: boolean }) {
             </section>
           </div>
           {state ? state.harnesses.map((harness) => createPortal(
-            <HarnessCard harness={harness} state={state} host={hostOf(harness.id)} now={now} waits={waits} blocked={blocked} onProbe={(id) => void requestProbe([id])} />, hostOf(harness.id), harness.id)) : null}
+            <HarnessCard harness={harness} state={state} host={hostOf(harness.id)} now={now} waits={waits} blocked={blocked} onProbe={(id) => void requestProbe([id])} onInstall={openInstall} />, hostOf(harness.id), harness.id)) : null}
         </LiveUpdateProvider>
+        <InstallDialog target={installing} install={install} now={now} onClose={() => setInstalling(null)} />
       </section>
     </div>
   );

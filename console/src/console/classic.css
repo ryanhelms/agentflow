@@ -8,6 +8,7 @@
  */
 @keyframes stream-pulse { from { opacity: 1; } to { opacity: .3; } }
 @keyframes stream-turn { to { transform: rotate(360deg); } }
+@keyframes hn-blink { to { visibility: hidden; } }
 @keyframes live-flash { from { background-color: var(--live-flash); box-shadow: 0 0 0 .3rem var(--live-flash); } }
 
 .agentflow-ui.af-app :is(.ov, .ai-page, .settings-page, .live-plugins-page, .live-harnesses-page) {
@@ -297,6 +298,24 @@
   .hn-fix[data-tone=bad] { border-inline-start-color: var(--bad); background: var(--bad-bg); }
   .hn-fix code, .hn-fix .hn-command pre { background: var(--surface); }
   .hn-fix-link { margin-top: var(--s-2); font-size: var(--fs-xs); }
+  .hn-run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-2); }
+  .hn-run-line { min-width: 0; color: var(--text-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+  .hn-install { width: min(54rem, calc(100% - 2rem)); }
+  .hn-install .section-heading { margin-bottom: var(--s-3); }
+  .hn-install h2 { overflow-wrap: anywhere; }
+  .hn-install-about { max-width: 78ch; color: var(--text-muted); font-size: var(--fs-sm); }
+  .hn-term { height: min(22rem, 46dvh); margin: var(--s-4) 0 0; padding: var(--s-3) var(--s-4); overflow: auto; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); font-family: var(--mono); font-size: var(--fs-xs); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .hn-term:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hn-term-command { font-weight: 600; }
+  .hn-term-prompt, .hn-term-note { color: var(--text-muted); }
+  .hn-install[data-state=running] .hn-term-note[data-part=cursor]::after { content: "▍"; animation: hn-blink 1s steps(2, start) infinite; }
+  @media (prefers-reduced-motion: reduce) { .hn-install[data-state=running] .hn-term-note[data-part=cursor]::after { animation: none; } }
+  .hn-install .notice { margin-top: var(--s-3); }
+  .hn-install .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-top: var(--s-4); padding-top: var(--s-4); border-top: var(--keyline) solid var(--border); }
+  .hn-install .button[aria-disabled=true] { opacity: .57; cursor: not-allowed; }
+  .hn-install-hint { font-size: var(--fs-xs); }
+  #harness-install-state[data-state=installed] { color: var(--good, var(--text)); }
+  #harness-install-state[data-state=failed] { color: var(--bad); }
   .hn-launch { flex-basis: 100%; margin: 0; }
   /* Sign-in: the verdict, then the ways to sign in. */
   .hn-signin { margin-top: var(--s-4); padding-top: var(--s-3); border-top: var(--keyline) solid var(--border); }

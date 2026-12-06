@@ -58,6 +58,8 @@ func (f *harnessesEndpoints) install(mux *http.ServeMux) {
 			code = http.StatusTooManyRequests
 		case "503":
 			code = http.StatusServiceUnavailable
+		case "409":
+			code = http.StatusConflict
 		}
 		f.mu.Lock()
 		f.status[r.URL.Query().Get("route")] = code
@@ -75,11 +77,14 @@ func harnessesConsoleFixture(t *testing.T, mux *http.ServeMux, origin, checksFil
 	installHarnessesEndpoints(mux, worktree, s)
 }
 
-// installHarnessesEndpoints adds the fake probe and check endpoints of the
-// Harnesses page.
+// installHarnessesEndpoints adds the fake probe, check and install
+// endpoints of the Harnesses page.
 func installHarnessesEndpoints(mux, worktree *http.ServeMux, s *server) {
 	endpoints := &harnessesEndpoints{requests: []map[string]string{}, status: map[string]int{}}
 	endpoints.install(mux)
 	worktree.HandleFunc("POST /api/harnesses/probe", endpoints.serve("probe", s.authorized))
 	worktree.HandleFunc("POST /api/harnesses/check", endpoints.serve("check", s.authorized))
+	worktree.HandleFunc("POST /api/harnesses/fix", endpoints.serve("fix", s.authorized))
+	worktree.HandleFunc("POST /api/harnesses/fix/cancel", endpoints.serve("fix-cancel", s.authorized))
+	worktree.HandleFunc("POST /api/harnesses/fix/dismiss", endpoints.serve("fix-dismiss", s.authorized))
 }
