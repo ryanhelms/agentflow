@@ -1068,16 +1068,30 @@ permissions and how to write your own, and `examples/plugins/` has two samples.
 A harness is an AI coding agent that speaks the Agent Client Protocol (ACP), or an
 ACP adapter for one. Agentflow finds the ones on your PATH and says what to do
 about each. Detection never installs one and never starts a session; `ai run` below starts one only after you confirm.
+When one is missing and the ACP registry names its package, you install it with one press or one command.
 
 ```text
 agentflow ai harnesses            # state and fix of each harness found
 agentflow ai harnesses --probe    # also confirm that each one speaks ACP
 agentflow ai doctor               # checks with fixes; exits 1 when one fails
+agentflow ai harnesses fix ID     # install or update one, after you confirm
 ```
 
 States are `native`, `adapter_installed`, `adapter_available` (the CLI is there,
 its ACP adapter is not), `needs_auth`, `incompatible` and, with `--all`,
-`not_installed`. Agentflow shows fix commands and never runs them.
+`not_installed`. Agentflow shows fix commands and runs one only when you ask.
+
+**Install a harness.** When a harness or its ACP adapter is missing or too old and
+the registry names an npm or uv package for it, its card on the Harnesses page has an
+**Install** (or **Update**) button, and `agentflow ai harnesses fix ID` does the same
+in a terminal. Both show the exact command first and run it only after you confirm.
+The console shows the output as it arrives, in a dialog you can hide, and you can stop
+the install. Agentflow installs the version pinned in its copy of the registry into
+its own folder (`~/.agentflow/tools`), not into your global packages, so it needs no
+administrator rights, and then probes the harness. Only you can start an install: an
+AI agent is refused, there is no MCP tool for it, and the page never runs a command
+that it did not show you. It needs `npm` and `node` (or `uv`) on your PATH and is not
+offered on Windows. Signing in and binary downloads are still yours to do.
 
 A probe runs an installed harness's version command, sends one ACP `initialize`
 request and, for Claude Code and Codex, runs their sign-in status command. Probes
