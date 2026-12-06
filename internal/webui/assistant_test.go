@@ -540,13 +540,7 @@ func TestAssistantHeartbeat(t *testing.T) {
 	r := newAssistantRig(t, happyScript(), aisessiontest.Settings{})
 	s := r.run(t, thread, "say hi")
 	conf, _ := s.untilCustom("agentflow.confirm")
-	// The run ends cleanly before the test does: declining it releases the
-	// approval the daemon holds, so nothing writes into the rig's directory
-	// while the test's cleanup removes it.
-	defer func() {
-		r.confirm(t, conf, false)
-		s.until(func(e event) bool { return e.str("type") == "RUN_ERROR" })
-	}()
+	_ = conf // the rig's cleanup ends the chat that waits for it
 	deadline := time.After(10 * time.Second)
 	for {
 		select {
