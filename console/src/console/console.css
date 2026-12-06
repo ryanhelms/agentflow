@@ -204,10 +204,14 @@
 .agentflow-ui .db { position: relative; flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .agentflow-ui .db:focus-visible { outline-offset: -2px; }
 .agentflow-ui .db.flush { overflow: hidden; display: flex; flex-direction: column; }
-.agentflow-ui .rz { position: absolute; z-index: 6; background: transparent; touch-action: none; transition: background var(--t-fast); }
-.agentflow-ui .rz:hover, .agentflow-ui .rz.on, .agentflow-ui .rz:focus-visible { background: var(--accent); outline: none; }
-.agentflow-ui .dock.r .rz { left: -3px; top: 0; bottom: 0; width: 5px; cursor: col-resize; }
-.agentflow-ui .dock.b .rz { top: -3px; left: 0; right: 0; height: 5px; cursor: row-resize; }
+/* the edge is a 24 px target centred on the keyline; only its middle 4 px light up */
+.agentflow-ui .rz { position: absolute; z-index: 6; touch-action: none; outline: none; }
+.agentflow-ui .rz::after { content: ''; position: absolute; background: transparent; transition: background var(--t-fast); }
+.agentflow-ui .rz:hover::after, .agentflow-ui .rz.on::after, .agentflow-ui .rz:focus-visible::after { background: var(--accent); }
+.agentflow-ui .dock.r .rz { left: -12px; top: 0; bottom: 0; width: 24px; cursor: col-resize; }
+.agentflow-ui .dock.r .rz::after { top: 0; bottom: 0; left: 10px; width: 4px; }
+.agentflow-ui .dock.b .rz { top: -12px; left: 0; right: 0; height: 24px; cursor: row-resize; }
+.agentflow-ui .dock.b .rz::after { left: 0; right: 0; top: 10px; height: 4px; }
 .agentflow-ui .stage.rzing .center, .agentflow-ui .stage.rzing .dock { transition: none; }
 /* the strips: the docks' tabs on their edges, always there, so nothing moves when a dock opens, closes or pins */
 .agentflow-ui .strip { position: absolute; z-index: 9; display: flex; min-width: 0; min-height: 0; background: var(--sh-head); }
