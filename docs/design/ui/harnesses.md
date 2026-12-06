@@ -59,7 +59,7 @@ highlights survive.
 
 | Part | Shows |
 | --- | --- |
-| Head | the kind icon, the name with a state mark, **Probing** while it is probed, and the state tag |
+| Head | the harness's own mark when the registry has one, otherwise the kind icon (see "The mark"); the name with a state mark, **Probing** while it is probed, and the state tag |
 | Facts | the ID, the kind (its meaning is the tooltip), "Version 0.71.1" or "Version not reported", and "Registry lists 0.72.0" when it differs |
 | Description | the registry's description |
 | Runs, Found at, Base CLI | the command and its arguments, the path (`~/…`), and for an adapter its base CLI and where it is |
@@ -147,6 +147,22 @@ a dimmed button always has its reason next to it.
 The countdown follows "Countdowns" in `live-stream.md`: one timer, once a second, only
 while it counts and the page is open. When the console refuses a probe, its message shows
 as text under the button and the buttons work again.
+
+## The mark
+
+A harness that the pinned ACP registry describes shows the registry's icon for it in the
+card's head: a small drawing in one colour, which the registry requires to use
+`currentColor`. The `harnesses` state lists the IDs that have one (`icons`), and the page
+loads each from the console's own address, `harness-icons/<id>.svg`.
+
+The file is a third party's, so the page never puts it in the document. The mark is an empty
+`span` (`.hn-logo`, `aria-hidden`) filled with the text colour and cut out with the icon as
+a CSS mask. In a mask a browser runs no script and follows no address inside an SVG, and the
+mark takes the theme's colour, forced colours included. The name beside it stays the label.
+
+A harness you or a plugin defined, one whose ID is not in the list, and one whose ID is not a
+plain ID keep the drawing of their kind and ask for no file. The marks are the trademarks of
+their owners and are shown only to identify each harness.
 
 ## Installing from the page
 
@@ -249,6 +265,11 @@ and that nothing is sent while the page only shows. No test starts a harness.
 command, the dialog before, during and after an install, the one request **Run** sends,
 output as text, hiding and reopening, **Stop**, a refused request, a failed install and
 **Run again**. The package manager is never started: the fixture's endpoints only record.
+
+`go test ./internal/webui -run TestNextHarnessLogosBrowser` runs
+`testdata/next/harness-logo-test.js`: the mark as a mask from the icon route, in the text
+colour, with no image or SVG element in the page, and none for a harness the state does not
+name.
 
 `testdata/harnesses/demo.js` writes the frames and answers **Probe now** for the review
 matrix (`TestNextUIReviewBrowser`), which audits the filled page, `view=empty` for nothing

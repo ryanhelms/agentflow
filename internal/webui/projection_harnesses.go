@@ -10,6 +10,7 @@ import (
 
 	"github.com/ryanhelms/agentflow/internal/bus"
 	"github.com/ryanhelms/agentflow/internal/harness"
+	"github.com/ryanhelms/agentflow/internal/harness/acpregistry"
 )
 
 // The harnesses projection (lane 6.2; ADR "Phase 6 harnesses projection").
@@ -84,6 +85,12 @@ func harnessesStateOf(rt harnessesRuntime, probing []string, home string) Harnes
 			h.Base = &b
 		}
 		st.Harnesses = append(st.Harnesses, h)
+		// Only a harness the registry describes carries the registry's
+		// icon: a personal or plugin harness that reuses an ID does not
+		// get another product's mark.
+		if _, ok := acpregistry.Icon(h.ID); ok && slices.Contains(h.Sources, harness.SourceRegistry) {
+			st.Icons = append(st.Icons, h.ID)
+		}
 	}
 	for _, d := range rep.SkippedPath {
 		d.Dir = tildePath(d.Dir, home)

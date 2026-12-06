@@ -29,7 +29,7 @@ import (
 	"github.com/ryanhelms/agentflow/internal/harness/harnessdef"
 )
 
-//go:embed v1/agents/*.json v1/quarantine.json v1/agent.schema.json v1/LICENSE v1/SOURCE.json
+//go:embed v1/agents/*.json v1/icons/*.svg v1/quarantine.json v1/agent.schema.json v1/LICENSE v1/SOURCE.json
 var files embed.FS
 
 // Agent is one registry entry, decoded with unknown fields refused, from
@@ -44,7 +44,7 @@ type Agent struct {
 	Authors      []string     `json:"authors,omitempty"`
 	License      string       `json:"license,omitempty"`
 	LicenseURL   string       `json:"license_url,omitempty"`
-	Icon         string       `json:"icon,omitempty"` // decoded, never used
+	Icon         string       `json:"icon,omitempty"` // decoded, never used: Icon reads the copied file
 	Distribution Distribution `json:"distribution"`
 	Preview      *Preview     `json:"preview,omitempty"` // decoded, never used: preview builds are unverified
 }

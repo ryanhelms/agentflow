@@ -1093,6 +1093,11 @@ AI agent is refused, there is no MCP tool for it, and the page never runs a comm
 that it did not show you. It needs `npm` and `node` (or `uv`) on your PATH and is not
 offered on Windows. Signing in and binary downloads are still yours to do.
 
+Each harness from the ACP registry shows its own mark on its card. The icons come
+with agentflow's pinned copy of the registry, are checked to be plain drawings, and
+are never fetched while agentflow runs. They are the trademarks of their owners and
+only identify each harness.
+
 A probe runs an installed harness's version command, sends one ACP `initialize`
 request and, for Claude Code and Codex, runs their sign-in status command. Probes
 are on by default. Turn off `ai.harnesses.auto_probe` and only you can ask for one:

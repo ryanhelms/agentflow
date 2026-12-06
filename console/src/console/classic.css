@@ -285,6 +285,9 @@
   .hn-card[data-kind=adapter] .hn-icon::before { inset: 50% auto auto 100%; width: .22rem; height: 1.5px; translate: 0 -50%; background: currentColor; }
   .hn-card[data-kind=adapter] .hn-icon::after { inset: 50% auto auto calc(100% + .22rem); width: .34rem; height: .6rem; translate: 0 -50%; border: 1.5px solid currentColor; }
   .hn-card[data-kind=unknown] .hn-icon { border-style: dashed; }
+  /* A harness the registry has a mark for: the mark, in the text colour, instead of the kind's drawing. */
+  .hn-card .hn-icon.hn-logo { width: 1.5rem; height: 1.5rem; margin-inline-end: 0; border: 0; color: var(--text); background: currentColor; -webkit-mask: var(--hn-logo) center / contain no-repeat; mask: var(--hn-logo) center / contain no-repeat; }
+  .hn-card .hn-icon.hn-logo::before, .hn-card .hn-icon.hn-logo::after { content: none; }
   .hn-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem var(--s-3); margin-top: var(--s-2); color: var(--text-muted); font-size: var(--fs-sm); }
   .hn-facts > code { font-size: var(--fs-sm); }
   .hn-facts [data-fact=kind] { text-decoration: underline dotted; text-underline-offset: .2em; cursor: help; }

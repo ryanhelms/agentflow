@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Untrusted } from '../atoms/Marked';
 import { createPortal, flushSync } from 'react-dom';
 import { usePart, useStore } from '../../sdk/core';
@@ -149,7 +149,10 @@ function HarnessCardBody({ harness, state, host, now, waits, blocked, onProbe, o
   return (
     <>
       <div className="hn-head">
-        <span className="hn-icon" aria-hidden="true" />
+        {/* The registry's mark, drawn in the text colour through a mask: the file is never put in the page as markup. */}
+        {harness.logo
+          ? <span className="hn-icon hn-logo" aria-hidden="true" style={{ '--hn-logo': 'url("' + new URL('harness-icons/' + harness.id + '.svg', new URL('./', location.href)).href + '")' } as CSSProperties} />
+          : <span className="hn-icon" aria-hidden="true" />}
         {/* The name is data: its text is isolated with its own direction. The heading itself keeps the page's. */}
         <h3 className="hn-name" id={titleID} tabIndex={-1}><Fact name="name" untrusted value={harness.name} state={shows.mark} shape quiet textDir="auto" /></h3>
         <span className="hn-tags">

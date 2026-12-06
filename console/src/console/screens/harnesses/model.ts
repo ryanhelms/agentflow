@@ -93,7 +93,10 @@ export interface Install {
 }
 export const INSTALL_LINES = 400;
 export interface Harness {
-  readonly id: string; readonly probeable: boolean; readonly name: string; readonly description: string; readonly kind: Kind;
+  readonly id: string; readonly probeable: boolean;
+  /** The registry has an icon for it, which the page loads from harness-icons/<id>.svg. */
+  readonly logo: boolean;
+  readonly name: string; readonly description: string; readonly kind: Kind;
   readonly state: HarnessState; readonly code: string; readonly sources: readonly string[];
   readonly quarantined: boolean; readonly quarantineReason: string;
   readonly command: string; readonly args: readonly string[]; readonly versionArgs: readonly string[]; readonly noVersion: boolean;
@@ -139,7 +142,7 @@ export function harnessesModel(state: HarnessesState): Harnesses {
     const fix = item.fix ? { text: shown(item.fix.text, 600), command: commandLine(item.fix.command), url: httpsAddress(item.fix.url), runs: ID_FORM.test(id) ? commandLine(item.fix.runs) : '' } : null;
     const acp = item.acp;
     harnesses.push({
-      id, probeable: ID_FORM.test(id),
+      id, probeable: ID_FORM.test(id), logo: ID_FORM.test(id) && state.icons.includes(id),
       name: shown(item.name, 64) || id, description: shown(item.description, 256),
       kind: pick(item.kind, KINDS, 'unknown'),
       state: pick(item.state, STATES, 'unknown'), code: PLAIN_CODE.test(item.code) ? item.code : '',
