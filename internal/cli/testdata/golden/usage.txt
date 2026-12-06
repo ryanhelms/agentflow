@@ -88,6 +88,9 @@ Work
                                  approve a write a plugin asked for; the console then runs it once
   ai harnesses [--probe] [--all] [--id ID]... [--json]
                                  the ACP harnesses on your PATH, each with its state and fix
+  ai harnesses fix ID [--yes] [--json]
+                                 install a harness that is not installed, from its pinned registry
+                                 package; only you, in your own terminal
   ai harnesses add FILE [--dry-run] [--yes] [--json]
                                  add a harness from a shared file (- is stdin); it starts switched off
   ai harnesses export ID [--json]
