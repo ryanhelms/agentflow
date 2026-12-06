@@ -94,4 +94,5 @@ Real flakes, with the evidence. A test that fails once is recorded here, not ret
   cleanup after the test's directories exist, so it runs before they are removed. The workaround
   in `TestAssistantHeartbeat` (declining the run in a `defer`) is gone; its assertion is
   unchanged. Every Assistant test goes through this rig.
-- **Status:** fixed; see the commit for the runs.
+- **Status:** fixed; the Assistant tests pass 30 of 30 with `-race -count=30`. The failure was
+  not reproduced before the fix, so there is no before number.
