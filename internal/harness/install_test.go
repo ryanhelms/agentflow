@@ -154,3 +154,65 @@ func TestInstallEnv(t *testing.T) {
 		t.Errorf("env\n got %q\nwant %q", env, want)
 	}
 }
+
+// A sign-in runs only a plain word list that starts with the harness's own
+// command: no environment prefix, quotes, shell syntax or other program.
+func TestLoginWords(t *testing.T) {
+	for display, want := range map[string]string{
+		"claude-agent-acp --cli auth login --claudeai": "claude-agent-acp|--cli|auth|login|--claudeai",
+		"codex login": "codex|login",
+	} {
+		cmd := strings.Fields(display)[0]
+		if got, ok := loginWords(display, cmd); !ok || strings.Join(got, "|") != want {
+			t.Errorf("%q: %v %v", display, got, ok)
+		}
+	}
+	for _, c := range [][2]string{
+		{"codex login", "claude"}, {"", "codex"}, {"codex login; rm -rf ~", "codex"}, {"codex 'login'", "codex"}, {"codex $(id)", "codex"},
+		{"codex login | sh", "codex"}, {"codex login > f", "codex"}, {"FOO=1 codex login", "codex"}, {"codex login `id`", "codex"}, {"codex ~/x", "codex"},
+		{"codex \"login\"", "codex"}, {"codex login\\n", "codex"},
+	} {
+		if got, ok := loginWords(c[0], c[1]); ok {
+			t.Errorf("%q (command %q) was accepted: %v", c[0], c[1], got)
+		}
+	}
+}
+
+func TestMarkSignInRuns(t *testing.T) {
+	h := func() Harness {
+		return Harness{ID: "claude-acp", Command: "claude-agent-acp", Path: "/x/bin/claude-agent-acp", State: StateNeedsAuth,
+			Base: &Base{Command: "claude", Path: "/y/claude"}, Fix: &Fix{Text: "Sign in.", Command: "claude auth login"},
+			SignIn: []SignIn{
+				{Method: "a", Type: MethodTerminal, Command: "claude-agent-acp --cli auth login"},
+				{Method: "b", Type: MethodAgent},
+				{Method: "c", Type: MethodTerminal, Unsafe: true},
+				{Method: "d", Type: MethodTerminal, Command: "other-program login"},
+			}}
+	}
+	x := h()
+	markSignInRuns(&x, false)
+	if x.SignIn[0].Runs != x.SignIn[0].Command || x.SignIn[1].Runs != "" || x.SignIn[2].Runs != "" || x.SignIn[3].Runs != "" {
+		t.Errorf("methods %+v", x.SignIn)
+	}
+	if x.Fix.Runs != "claude auth login" || x.Fix.Kind != FixSignIn {
+		t.Errorf("fix %+v", x.Fix)
+	}
+	// Nothing on Windows, for a relative path, or when it is not the needs_auth fix.
+	w := h()
+	markSignInRuns(&w, true)
+	r := h()
+	r.Path, r.Base.Path = "claude-agent-acp", "claude"
+	markSignInRuns(&r, false)
+	n := h()
+	n.State = StateAdapterInstalled
+	markSignInRuns(&n, false)
+	if w.Fix.Runs != "" || w.SignIn[0].Runs != "" || r.Fix.Runs != "" || r.SignIn[0].Runs != "" || n.Fix.Runs != "" {
+		t.Errorf("windows %+v / relative %+v / ready %+v", w.Fix, r.Fix, n.Fix)
+	}
+	// An install fix keeps its own kind.
+	i := Harness{ID: "claude-acp", State: StateAdapterAvailable, Fix: &Fix{Runs: "npm install -g x"}}
+	markSignInRuns(&i, false)
+	if i.Fix.Kind != FixInstall {
+		t.Errorf("install kind %q", i.Fix.Kind)
+	}
+}
