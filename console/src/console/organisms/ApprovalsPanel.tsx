@@ -87,10 +87,10 @@ export function ApprovalsPanel() {
   const note = streamNote(hs, !!state, !!shown, 'Approvals', 'The live stream has no approvals for this repository yet.');
   const pending = shown ? waiting(shown, now) : 0;
   return (
-    <section className="ov-sec" id="approvals-panel" aria-labelledby="approvals-title">
-      <div className="ov-head"><h2 id="approvals-title" tabIndex={-1} ref={heading}>Approvals</h2><span className="tag" data-state="warn" id="approval-count">{pending ? pending + ' waiting' : ''}</span></div>
+    <section className="panel" id="approvals-panel" aria-labelledby="approvals-title">
+      <div className="section-heading"><h2 id="approvals-title" tabIndex={-1} ref={heading}>Approvals</h2><span className="tag" data-state="warn" id="approval-count">{pending ? pending + ' waiting' : ''}</span></div>
       <p id="approvals-note" className="live-note" hidden={!note}>{note}</p>
-      <p id="approvals-wait" className="ov-empty" role="status" aria-live="polite" hidden={!!shown || !!note}>Waiting for live updates…</p>
+      <p id="approvals-wait" className="muted" role="status" aria-live="polite" hidden={!!shown || !!note}>Waiting for live updates…</p>
       <div id="approvals-body" hidden={!shown}>
         <LiveUpdateProvider value={update}>
           <h3 id="approval-open-title">Open</h3>
@@ -102,7 +102,7 @@ export function ApprovalsPanel() {
             {(shown?.recent ?? []).map((item) => <ApprovalRowView key={item.id} item={item} now={now} />)}
           </LiveList>
         </LiveUpdateProvider>
-        <p className="panel-hint">Answer an approval in the agent session or terminal that asked for it.</p>
+        <p className="muted panel-hint">Answer an approval in the agent session or terminal that asked for it.</p>
       </div>
     </section>
   );

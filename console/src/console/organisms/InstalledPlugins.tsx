@@ -221,7 +221,7 @@ function InstalledPluginsBody({ open }: { open: boolean }) {
   const totals = state ? summary(state) : '';
   const some = !!state?.plugins.length;
   return (
-    <div className="live-plugins-page">
+    <div className="live-plugins-page" tabIndex={-1}>
       <section id="page-plugins" aria-labelledby="plugins-title">
         <div className="page-heading"><h1 id="plugins-title" tabIndex={-1}>Plugins</h1><p>Plugins add event handlers and permission rules to Agentflow. They run in the console daemon on this computer, for every repository it serves.</p></div>
         <div className="notice pg-trust" role="note" aria-labelledby="plugins-trust-title">

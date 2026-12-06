@@ -5,6 +5,7 @@ import '@agentflow/design-tokens/tokens.css';
 import '@agentflow/design-components/styles.css';
 import '@agentflow/design-patterns/styles.css';
 import './sdk/ui/ui.css';
+import './console/classic.css';
 import './console/console.css';
 import { createSdk, SdkProvider, usePart, useStore } from './sdk/core';
 import { assistantPart } from './sdk/assistant';

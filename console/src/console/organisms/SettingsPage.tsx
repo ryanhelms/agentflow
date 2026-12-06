@@ -120,7 +120,7 @@ function SettingsScreen() {
   // Problems of the files on disk that belong to no setting on the page.
   const loose = (c.current?.problems ?? []).filter((item) => !item.id || !c.fields.some((field) => field.id === item.id));
   return (
-    <div className="settings-page">
+    <div className="settings-page" tabIndex={-1}>
       <section id="page-settings" aria-labelledby="settings-title">
         <div className="page-heading"><h1 id="settings-title" tabIndex={-1}>Settings</h1><p>Change any Agentflow option. Edits are checked as you make them and saved together, after a review.</p></div>
         <Said as="p" id="settings-note" className="live-note" text={status.note} />

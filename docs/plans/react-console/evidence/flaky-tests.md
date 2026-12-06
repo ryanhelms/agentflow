@@ -129,3 +129,13 @@ pass takes about 3 s. Both passed in an idle full `-race` run of `f850faa4`, in 
 `f850faa4`, and 10 of 10 times when run alone. It is open: it has not yet been run on
 `origin/develop`, so it is not written off. The next step is the full package on a clean
 copy of `origin/develop`, several times, with the machine's load recorded.
+
+Later on 2026-12-05 both tests ran alone on a clean copy of `origin/develop` at `6966dd2b`
+(which holds this work): 20 of 20 passed each, and 20 of 20 each again with the page
+slowed four times (`AGENTFLOW_TEST_CPU_SLOWDOWN=4`). The load average was 23 at the start
+and 14 at the end. Three full runs after the two failures also passed. So the failure is
+not reproduced: not alone, not slowed, not under that load. Both failures were in full
+runs while other work used the Mac, and the original console's test failed too, so
+nothing points at the React code. It stays open, not written off: the cause is not known,
+and a full run under heavy load is the only place it was seen. If it shows again, record
+the load and what the worker printed before the 8 s wait ended.

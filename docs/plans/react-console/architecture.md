@@ -72,6 +72,7 @@ In use today:
 | State | `screens/ai/cancel.ts` `CancelFlow` (steps: none, confirm, sending, sent, late, failed) | One cancel request moves through fixed steps; the compare view and the delegated-sessions view use it |
 | State | `screens/ai/draft.ts` `DraftController` (steps: none, compose, preparing, confirm, sending) | A request for an AI draft moves through fixed steps. Send exists only in confirm, and answers only where its button has stood still |
 | Memento, Command with undo | `sdk/config/part.ts` draft `undo`, `redo` | Flow editor changes can be taken back |
+| Memento | `screens/flow/unstaged.ts` `unstaged`; `organisms/ConfigField.tsx` `JsonControl`, `RealTextControl` | Text typed into a file's field and not staged yet is kept per worktree and given back after a reload |
 | State | `host.ts` `Phase`; `events/stream.ts` `setStatus`; `screens/settings/controller.ts` `Phase` | The connection moves between named states with fixed rules. A Settings save moves through idle, asking, confirm and saving, and a changed draft drops the token it held |
 | Adapter | `sdk/config/real.ts` | The flow editor reads repository files through the same interface as examples |
 | Composite | atomic levels in `console/src/**/{atoms,molecules,organisms,templates,pages}` | Larger components are made of smaller ones, with checked imports |

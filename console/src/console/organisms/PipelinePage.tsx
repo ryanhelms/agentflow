@@ -65,7 +65,7 @@ export function PipelinePage() {
           <IconButton icon="sync" label="Read the workflow files again" onClick={() => cfg.reimport()} />
         </div>
       </div>
-      <div className="pb">
+      <div className="pb" tabIndex={-1}>
         <div className="pipe">
           {stages.map((s, i) => (
             <div key={s} className="stagewrap">

@@ -238,7 +238,7 @@ export function SdkPage() {
         <SegSwitch label="SDK section" value={cur} onChange={(v) => con.put({ sdkTab: v })} options={tabs} />
         <span className="su">@agentflow/sdk {sdk.parts().length} parts. Eventing, typed contracts, replay and queues are in the core.</span>
       </div>
-      <div className="pb">
+      <div className="pb" tabIndex={-1}>
         {cur === 'parts' ? <PartsTab /> : cur === 'contracts' ? <ContractsTab /> : cur === 'queues' ? <QueuesTab /> : cur === 'connections' ? <ConnectionsTab /> : cur === 'screen' ? <ScreenEventsTab /> : cur === 'packages' ? <PackagesTab /> : <CreatorTab />}
       </div>
     </div>

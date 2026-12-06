@@ -3,6 +3,7 @@ import { usePart, useStore } from '../../sdk/core';
 import { STRATS, clone, dot, eq, fieldErr, fileOf, fmt, schemaAt, type ConfigApi, type FieldDef } from '../../sdk/config';
 import { ChipsInput, Field, Flag, NumberStepper, OptionSelect, SuggestInput, Toggle, type UiApi } from '../../sdk/ui';
 import type { ConsoleApi } from '../part';
+import { unstaged, type FieldName } from '../screens/flow/unstaged';
 import { Button } from '@agentflow/design-components/atoms';
 
 /** Where a value lives when it is not a plain key: inside a branch, a job, a list. */
@@ -18,14 +19,26 @@ export interface FieldAccess {
   disabled?: boolean;
 }
 
-function JsonControl({ value, label, disabled, apply }: { value: unknown; label: string; disabled: boolean; apply: (v: unknown) => void }) {
-  const [text, setText] = useState(() => JSON.stringify(value ?? null, null, 2));
+function JsonControl({ value, label, disabled, apply, keep }: { value: unknown; label: string; disabled: boolean; apply: (v: unknown) => void; keep?: FieldName }) {
+  const staged = JSON.stringify(value ?? null, null, 2);
+  // Text that was typed and not staged before the page reloaded is given back, and the page says so.
+  const [recovered] = useState(() => (keep ? unstaged.read(keep) : undefined));
+  const [text, setText] = useState(recovered ?? staged);
+  const [given, setGiven] = useState(recovered !== undefined && recovered !== staged);
   const [error, setError] = useState('');
-  return <div><textarea aria-label={label} value={text} disabled={disabled} onChange={(e) => setText(e.target.value)} /><Button size="sm" disabled={disabled} onClick={() => { try { apply(JSON.parse(text)); setError(''); } catch { setError('Enter valid JSON.'); } }}>Stage value</Button>{error ? <p role="alert">{error}</p> : null}</div>;
+  const change = (next: string) => {
+    setText(next);
+    if (!keep) return;
+    if (next === staged) { unstaged.clear(keep); setGiven(false); } else unstaged.write(keep, next);
+  };
+  const stage = () => {
+    try { apply(JSON.parse(text)); setError(''); setGiven(false); if (keep) unstaged.clear(keep); } catch { setError('Enter valid JSON.'); }
+  };
+  return <div><textarea aria-label={label} value={text} disabled={disabled} onChange={(e) => change(e.target.value)} /><Button size="sm" disabled={disabled} onClick={stage}>Stage value</Button>{given ? <p role="status" data-part="unstaged">This text was typed before the page reloaded and is not staged yet.</p> : null}{error ? <p role="alert">{error}</p> : null}</div>;
 }
 
 /** Keep typing responsive while the daemon composes a file asynchronously. */
-function RealTextControl({ value, label, disabled, placeholder, invalid, apply }: { value: string; label: string; disabled: boolean; placeholder?: string; invalid: boolean; apply: (v: string) => void }) {
+function RealTextControl({ value, label, disabled, placeholder, invalid, apply, keep }: { value: string; label: string; disabled: boolean; placeholder?: string; invalid: boolean; apply: (v: string) => void; keep?: FieldName }) {
   const [text, setText] = useState(value);
   const current = useRef(value), timer = useRef<ReturnType<typeof setTimeout> | null>(null), dirty = useRef(false), send = useRef(apply);
   send.current = apply;
@@ -33,9 +46,12 @@ function RealTextControl({ value, label, disabled, placeholder, invalid, apply }
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); if (dirty.current) send.current(current.current); }, []);
   const change = (next: string) => {
     current.current = next; dirty.current = true; setText(next);
+    if (keep) unstaged.write(keep, next);
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => { timer.current = null; dirty.current = false; send.current(current.current); }, 250);
+    timer.current = setTimeout(() => { timer.current = null; dirty.current = false; if (keep) unstaged.clear(keep); send.current(current.current); }, 250);
   };
+  // Text typed in the quarter second before a reload was never staged: stage it now.
+  useEffect(() => { const kept = keep ? unstaged.read(keep) : undefined; if (kept !== undefined && kept !== value) change(kept); else if (keep) unstaged.clear(keep); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return <SuggestInput value={text} onChange={change} label={label} placeholder={placeholder} disabled={disabled} invalid={invalid} />;
 }
 
@@ -49,6 +65,8 @@ export function ConfigField({ f, o }: { f: FieldDef; o?: FieldAccess }) {
   const st = useStore(cfg.store);
   const ro = !!o?.disabled || (!!cfg.real() && !o?.file && !schemaAt(st.schemas || {}, f.p));
   const flash = useStore(con.store, (s) => s.flash);
+  // A field of a repository file keeps text that is not staged yet under the field's own name.
+  const keep: FieldName | undefined = cfg.real() && o?.file ? f.p : undefined;
   const m = cfg.model();
 
   const read = o?.get ? o.get() : m.get(f.p);
@@ -66,7 +84,7 @@ export function ConfigField({ f, o }: { f: FieldDef; o?: FieldAccess }) {
   let control: ReactNode = null, inline: ReactNode = null;
   switch (f.w) {
     case 'json':
-      control = <JsonControl key={JSON.stringify(read)} value={read} label={label} disabled={ro} apply={apply} />;
+      control = <JsonControl key={JSON.stringify(read)} value={read} label={label} disabled={ro} apply={apply} keep={keep} />;
       break;
     case 'toggle':
       inline = <Toggle checked={!!read} onChange={(v) => apply(v)} label={label} disabled={ro} />;
@@ -90,7 +108,7 @@ export function ConfigField({ f, o }: { f: FieldDef; o?: FieldAccess }) {
       control = <ChipsInput value={(read as string[]) || []} onChange={(l) => apply(l)} label={label} disabled={ro} suggestions={f.sug ? () => f.sug as string[] : undefined} />;
       break;
     default:
-      control = cfg.real() ? <RealTextControl value={read == null ? '' : String(read)} apply={(x) => apply(x === '' && !o?.file ? undefined : x)} label={label} placeholder={f.ph} disabled={ro} invalid={!!err} /> : (
+      control = cfg.real() ? <RealTextControl value={read == null ? '' : String(read)} apply={(x) => apply(x === '' && !o?.file ? undefined : x)} label={label} placeholder={f.ph} disabled={ro} invalid={!!err} keep={keep} /> : (
         <SuggestInput value={read == null ? '' : String(read)} onChange={(x) => apply(x === '' ? undefined : x)} label={label} placeholder={f.ph} disabled={ro} invalid={!!err}
           suggestions={f.sug ? () => f.sug as string[] : undefined} />
       );

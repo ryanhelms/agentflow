@@ -27,6 +27,7 @@ export function fmt(v: unknown): string {
   if (v === true) return 'on';
   if (v === false) return 'off';
   if (Array.isArray(v)) return v.length ? (typeof v[0] === 'object' ? v.length + ' items' : v.join(', ')) : 'none';
+  if (typeof v === 'object') { const n = Object.keys(v).length; return n === 1 ? '1 key' : n + ' keys'; }
   return String(v);
 }
 

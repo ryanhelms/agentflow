@@ -7,6 +7,10 @@
   const source = () => document.querySelector('#v-files .fyaml pre')?.textContent || '';
   const nameInput = () => document.querySelector('#v-files input[aria-label="name"]');
   const enter = (input, value) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value); input.dispatchEvent(new Event('input',{bubbles:true})); };
+  // F4: text typed into a field and not staged yet. The whole document's box takes JSON, and half a value does not parse.
+  const whole = () => document.querySelector('#v-files textarea[aria-label="Document"]');
+  const unfinished = '{"name": "added", "half';
+  const write = (box, value) => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(box,value); box.dispatchEvent(new Event('input',{bubbles:true})); };
   let result = 'passed';
   try {
     const phase = sessionStorage.getItem('flow-fields-reloading');
@@ -37,7 +41,19 @@
       await fetch('/fixture/shot?' + new URLSearchParams({name:'connection-staged-edits',width:'1440',scheme:'dark',clip:'.conn-card'}),{method:'POST'});
     } else if (phase === 'recover') {
       await until(() => source().includes('added'), 'staged draft did not survive reload');
+      // The text that was not staged is back in its box, the page says so, and the staged file is not changed by it.
+      await until(() => whole()?.value === unfinished, 'text that was not staged did not survive the reload: ' + whole()?.value);
+      const said = whole().parentElement.querySelector('[data-part="unstaged"]');
+      check(said && said.getAttribute('role') === 'status' && said.textContent === 'This text was typed before the page reloaded and is not staged yet.' && !source().includes('half'), 'the page does not say the text is not staged, or staged it: ' + said?.textContent);
       await picture('files-staged-after-reload','#v-files');
+      // Staging it is refused while it does not parse; finished, it stages and the note goes.
+      const stage = [...whole().parentElement.querySelectorAll('button')].find(button => button.textContent === 'Stage value');
+      stage.click();
+      await until(() => whole().parentElement.querySelector('[role="alert"]')?.textContent === 'Enter valid JSON.', 'half a value was staged');
+      write(whole(),'{"name": "added"}');
+      stage.click();
+      await until(() => !whole().parentElement.querySelector('[data-part="unstaged"]') && !whole().parentElement.querySelector('[role="alert"]'), 'the note stays after the text was staged');
+      check(!Object.keys(localStorage).some(key => key.startsWith('agentflow.unstaged:')), 'text that is staged is still kept as not staged');
       await fetch('/fixture/revise-file',{method:'POST'}); sessionStorage.setItem('flow-fields-reloading','stale'); location.reload(); return;
     } else {
       await until(() => nameInput() && nameInput().value === 'original', 'schema field missing');
@@ -55,6 +71,8 @@
       await until(() => source().includes('added'), 'field add did not stage');
       await picture('files-source-staged','#v-files');
       await new Promise(r => setTimeout(r, 250));
+      await until(() => whole() && whole().value.includes('added'), 'the document box does not show the staged value');
+      write(whole(),unfinished);
       sessionStorage.setItem('flow-fields-reloading','recover'); location.reload(); return;
     }
   } catch (error) { result = error.stack || error.message; }

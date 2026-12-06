@@ -103,14 +103,14 @@ export function ActivityPanel() {
   const quiet = shown?.github.state === 'disabled' ? 'GitHub is not connected.' : '';
   const own = host.worktree;
   return (
-    <section className="ov-sec activity-panel" id="activity-panel" aria-labelledby="activity-title">
-      <div className="ov-head">
+    <section className="panel activity-panel" id="activity-panel" aria-labelledby="activity-title">
+      <div className="section-heading">
         <h2 id="activity-title" tabIndex={-1}>Activity</h2>
         <span id="github-health" className="health" data-state={github?.state ?? 'unknown'} hidden={!github}><span className="state-mark" aria-hidden="true" /><span id="github-label">{github?.label}</span></span>
       </div>
       <p id="activity-live-note" className="live-note" hidden={!note}>{note}</p>
-      <p id="github-note" className="ov-empty" hidden={!github?.note}>{github?.note ? <Untrusted text={github.note} /> : null}</p>
-      <p id="activity-wait" className="ov-empty" role="status" aria-live="polite" hidden={!!shown || !!note}>Waiting for live updates…</p>
+      <p id="github-note" className="muted" hidden={!github?.note}>{github?.note ? <Untrusted text={github.note} /> : null}</p>
+      <p id="activity-wait" className="muted" role="status" aria-live="polite" hidden={!!shown || !!note}>Waiting for live updates…</p>
       <div id="activity-body" className="activity-columns" hidden={!shown}>
         <LiveUpdateProvider value={update}>
           <div>

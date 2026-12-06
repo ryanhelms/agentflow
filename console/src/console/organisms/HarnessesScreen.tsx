@@ -333,7 +333,7 @@ function HarnessesBody({ shown: onPage }: { shown: boolean }) {
   const attentionTitle = useRef<HTMLHeadingElement>(null);
   const command = (line: string): ReactNode => <CommandBox prefix="hn" scrolls command={line} what="Command" onSaid={announce} />;
   return (
-    <div className="live-harnesses-page">
+    <div className="live-harnesses-page" tabIndex={-1}>
       <section id="page-harnesses" aria-labelledby="harnesses-title">
         <div className="page-heading"><h1 id="harnesses-title" tabIndex={-1} ref={title}>Harnesses</h1><p>A harness is a coding agent on this computer that speaks the Agent Client Protocol (ACP). Agentflow finds harnesses on your PATH and checks that each one answers. It never installs one, and this page starts no session.</p></div>
         <p id="harnesses-note" className="live-note" hidden={!note}>{note}</p>
