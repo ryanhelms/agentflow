@@ -65,6 +65,16 @@ func TestNextHarnessInstallBrowser(t *testing.T) {
 	nextLiveFixture(t, "testdata/next/harness-install-test.js", installHarnessesEndpoints)
 }
 
+// TestNextHarnessLogosBrowser covers the registry's mark on a harness card:
+// drawn as a mask from the daemon's own icon route, never as markup, and
+// only for the harnesses the state names.
+func TestNextHarnessLogosBrowser(t *testing.T) {
+	nextLiveFixture(t, "testdata/next/harness-logo-test.js", func(mux, worktree *http.ServeMux, s *server) {
+		installHarnessesEndpoints(mux, worktree, s)
+		worktree.HandleFunc("GET /harness-icons/{file}", harnessIcon)
+	})
+}
+
 // TestNextSettingsConnectionsAndRetryBrowser covers catalog recovery and readiness.
 func TestNextSettingsConnectionsAndRetryBrowser(t *testing.T) {
 	nextLiveFixture(t, "testdata/next/screens-settings-connections.js", func(_ *http.ServeMux, worktree *http.ServeMux, s *server) {
