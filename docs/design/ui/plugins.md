@@ -8,12 +8,12 @@ The page follows [live stream patterns](live-stream.md) for everything it shows.
 
 | File | Holds |
 | --- | --- |
-| `static/plugins.js` | the page: the state reader, the cards, the countdown and the approve command |
-| `static/live-panels.js` | the approve command on a plugin's request in the Approvals panel |
-| `static/plugins.css` | every rule of the page, tokens only |
-| `static/index.html` | the rail entry and `#page-plugins` |
-| `static/style.css` | the rail entry's icon and count |
-| `static/timeline.js`, `static/timeline.css` | plugin notes under a timeline operation |
+| `console/src/console/organisms/InstalledPlugins.tsx` | the page (`#page-plugins`): the cards, the countdown and the approve command |
+| `console/src/console/screens/plugins/model.ts` | the state reader, the tags, sentences and codes, and the form of the approve command |
+| `console/src/console/organisms/ApprovalsPanel.tsx` | the approve command on a plugin's request in the Approvals panel |
+| `console/src/console/screens/part.tsx`, `console/src/console/organisms/Rail.tsx` | the rail entry and its count |
+| `console/src/console/organisms/Timeline.tsx` | plugin notes under a timeline operation |
+| `console/src/console/classic.css` | every rule of the page (`pg-`) and of the notes, tokens only |
 
 ## The page sends no request
 
@@ -77,15 +77,15 @@ The restart countdown follows "Countdowns" in `live-stream.md`: one timer, once 
 only while a plugin waits to restart and the page is open. A tick is never highlighted or
 announced.
 
-Lifecycle and dead letter codes are fixed identifiers. `codes` and `letterCodes` in
-`plugins.js` hold a clause for each known code; an unknown code that looks like an
+Lifecycle and dead letter codes are fixed identifiers. `CODES` and `LETTER_CODES` in
+`screens/plugins/model.ts` hold a clause for each known code; an unknown code that looks like an
 identifier is shown as "reason code x", anything else as "the reason is not readable". Add
 a clause when a lane adds a code.
 
 ## Plugin text is text
 
 A plugin's name, description, extension names, deny messages and annotation text are
-untrusted. They are set with `textContent`, cut to one line, stripped of control characters
+untrusted. They are drawn as text, cut to one line, stripped of control characters
 and bounded. Event patterns, event types and command names are shown only when they look
 like identifiers. The Settings link is built from the plugin's ID, never from a field of the
 state, and only for an ID of the manifest's form.
@@ -127,11 +127,12 @@ every page.
 - State never depends on colour alone. Reduced motion and forced colours are handled as in
   `live-stream.md`.
 
-## In app.js
+## In the console
 
-`app.js` creates the page with `AgentflowPlugins.createPlugins` and feeds it like the other
-repository panels: `showRepository("plugins")` from `onSnapshot` and `onDelta`, and the
-stream's status from `renderStream`. `plugins` is a console screen, so
+`InstalledPlugins` is the `plugins` page of the `screens` part
+(`console/src/console/screens/part.tsx`). It is fed like the other repository panels: it
+reads the `plugins` state with `useWireState('plugins')` and the stream's status from the
+`daemon` part's store (`console/src/console/host.ts`). `plugins` is a console screen, so
 `agentflow ui --screen plugins` and the reconnect screen's command open it
 (`internal/webui/destination.go`).
 
@@ -153,21 +154,17 @@ state without `requested_by` shows no command, and the rest of the panel is unch
 
 ## Tests and the fixture
 
-`go test ./internal/webui -run TestPluginsBrowser` runs `testdata/plugins/plugins-test.js`
-in a browser (set `AGENTFLOW_TEST_CHROME`) against a scripted stream. It covers the cards,
+`go test ./internal/webui -run TestNextPluginsBrowser` runs
+`testdata/next/screens-plugins.js` in a browser (set `AGENTFLOW_TEST_CHROME`) against a scripted stream. It covers the cards,
 every page state, live changes, the countdown, the Settings link, the commands, hostile
 plugin text, that the page sends no request, the approve command on the card and in the
 Approvals panel, and the timeline annotations, including one that arrives with no `op.*`
-event. To look at the
-page without a backend:
+event.
 
-```bash
-AGENTFLOW_PLUGINS_DEMO=127.0.0.1:41734 go test ./internal/webui -run TestPluginsDemo -timeout 0
-```
-
-Then open `http://127.0.0.1:41734/w/first/`. Add `?view=empty` for no plugins or
-`?view=host` for a daemon without a plugin host. `testdata/plugins/demo.js` writes the
-frames.
+`testdata/plugins/demo.js` writes the frames for the review matrix
+(`TestNextUIReviewBrowser`), which audits the filled page, `view=empty` for no plugins,
+`view=host` for a daemon without a plugin host and `view=held` for a personal `config.yml`
+that cannot be read.
 
 ## Phase 11 changes
 

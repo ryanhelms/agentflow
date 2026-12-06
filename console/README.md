@@ -1,35 +1,36 @@
-# The React console
+# The console
 
-This folder holds the source of the new agentflow console. It is a React 18 and
+This folder holds the source of the agentflow console. It is a React 18 and
 TypeScript application, built with Vite. The graph uses React Flow, and the look comes
 from the agentflow design system.
 
-`agentflow ui` serves it at `next/` under each worktree's console address and opens it
-first. The current console (`internal/webui/static/`) keeps every screen that has not
-moved here yet, and each console links to the other.
-[Repository console](../docs/repository-console.md#the-new-console) describes what a user
+`agentflow ui` serves it at each worktree's console address, such as
+`http://agentflow.localhost/w/agentflow/`. It is the only console. Its former address,
+`next/` under the worktree's address, permanently redirects to the worktree's address.
+[Repository console](../docs/repository-console.md#the-console) describes what a user
 sees.
 
-The console is desktop only. Ryan decided this on 2026-12-05: it runs on a developer's
+The console is desktop only. The owner decided this on 2026-12-05: it runs on a developer's
 machine, where the repository is cloned. The smallest supported window is 1280 pixels
 wide. There is no phone or tablet layout, and the tests run at 1280 and 1440 pixels.
 
-The hand-over is one line in the current console (`connect` in
-`internal/webui/static/app.js`): after a launch link for the overview has given the tab a
-session, it opens `next/`. A launch for any other screen stays in the current console.
+A launch link names a screen (`agentflow ui --screen NAME`). `src/console/host.ts` maps the
+name to a page (`SCREENS`); the Go side keeps the same list (`Screens` in
+`internal/webui/destination.go`). A name the console does not have opens the Overview with a
+note.
 
 ## What is real and what is an example
 
 | Part | In the console served by `agentflow ui` |
 | --- | --- |
-| Sign-in | Real. It uses the session and the remembered browser grant of the current console. |
+| Sign-in | Real. It uses the worktree's session and the remembered browser grant. |
 | Repository name and branch | Real. They come from `api/state` and then from the event stream. |
 | Live events | Real. They come from one event stream per browser, read by `src/console/events/` in a SharedWorker. Nothing polls. |
 | AI sessions | Real. Sessions, permissions, drafts, reports, delegations, compares, history and usage follow the repository's live AI state. |
-| Settings | Real. Values follow the event stream; the catalog and reader actions use the same requests as the current console. |
+| Settings | Real. Values follow the event stream; the catalog and reader actions are requests to the daemon. |
 | Plugins page | Real. Installed plugins and their state follow the event stream. |
 | Harnesses page | Real. Detection and sign-in state follow the stream; probes are requested by the reader. |
-| Flow and files | Real. The diagram and Files view read repository configuration from the current console's state and document endpoints. Field edits use its document composition endpoint. |
+| Flow and files | Real. The diagram and Files view read repository configuration from the daemon's state and document endpoints. Field edits use its document composition endpoint. The Files view states a value's configuration-policy rule. |
 | Pipeline | Examples. |
 | SDK page, Components page, plugin creator | Hidden until they show real data. They are in the demo build only. |
 | Flow editor save | The save dialog previews and publishes one staged repository file at a time through the daemon's existing review and approval flow. The example settings elsewhere cannot be saved. |
@@ -61,7 +62,9 @@ an installed Chrome or Chromium to use that one, as for the Go browser tests.
 
 Each build also writes the worktree picker: its page `public/picker.html` and its script
 `assets/picker.js` (`vite.picker.config.ts`, from `src/picker.tsx`). The picker draws with the
-console's style sheet. The daemon serves it at `/_agentflow/next/` on a clone's address.
+console's style sheet. The daemon serves it at a clone's plain address (`/`) when the clone
+has several worktrees and no main one. Its former address, `/_agentflow/next/`, permanently
+redirects there.
 
 `src/main.tsx` chooses the daemon part from the build mode. Both parts have the id
 `daemon` and offer the same `DaemonApi`, so the rest of the console does not know which

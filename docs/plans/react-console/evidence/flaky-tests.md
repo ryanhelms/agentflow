@@ -139,3 +139,26 @@ runs while other work used the Mac, and the original console's test failed too, 
 nothing points at the React code. It stays open, not written off: the cause is not known,
 and a full run under heavy load is the only place it was seen. If it shows again, record
 the load and what the worker printed before the 8 s wait ended.
+
+## After the original console was removed
+
+The original console and its tests were deleted on 2026-12-05 (checklist rows R1 to R4).
+`TestHarnessesBrowser`, `TestEventStreamBrowser` and `TestAIPhase11Browser`, named above,
+no longer exist, so their failures cannot show again. Their React counterparts
+(`TestNextHarnessesBrowser`, `TestNextEventStreamBrowser`, `TestNextAIPhase11`) stay, and
+the open entries about them stay open. The sections above are kept as they were written.
+
+## Two timing tests outside the console that failed once under load
+
+On 2026-12-05 one `go test ./...` run of the removal branch failed in two packages the
+branch does not change, while the console's browser tests, a build and a lint ran on the
+same Mac:
+
+- `TestStatusCLIHangsUntilKilled` (`internal/harness/harnesstest`): `calls = [], <nil>`
+  after 1.00 s.
+- `TestPreBashWorstLinesStayFast/session_home` (`internal/hooks`):
+  `session home, many folders: took 3.280704875s`.
+
+Both check a time limit. Run alone straight after, both packages passed
+(`go test ./internal/harness/harnesstest ./internal/hooks -count=1`). They are recorded
+here, not changed.

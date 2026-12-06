@@ -10,10 +10,14 @@ session and who may answer" the rules. The page follows
 
 | File | Holds |
 | --- | --- |
-| `static/ai-panel.js` | the page: the state reader, the session list, the selected session, the permission cards, the two requests |
-| `static/index.html` | the rail entry, `#page-ai` and the script tag |
-| `static/app.js` | creates the page, subscribes to `*/*/ai.session.**` and feeds the page the `ai` state |
-| `static/style.css` | every rule of the page (`ai-`), tokens only, and the rail entry's icon |
+| `console/src/console/organisms/AiPage.tsx` | the page (`#page-ai`): its heading, the line of jump buttons and the views; feeds them the `ai` state |
+| `console/src/console/organisms/ai/SessionsView.tsx` | the session list, the selected session, the permission cards |
+| `console/src/console/molecules/ai/` | the parts of a card and of the stream |
+| `console/src/console/screens/ai/model.ts` | the state reader, the states and their words |
+| `console/src/console/screens/ai/sessions.ts` | `SessionsController`: the selection, the two requests and what is announced |
+| `console/src/console/screens/ai/part.tsx` | the `ai` part: it creates the controllers and registers the views |
+| `console/src/console/host.ts` | subscribes to `*/*/ai.session.**` |
+| `console/src/console/classic.css` | every rule of the page (`ai-`), tokens only |
 
 ## Everything shown comes from the stream
 
@@ -85,7 +89,7 @@ The tag's text carries the state; the tone and the mark's shape repeat it.
 
 A sentence under the session's name says what the state means, for example "The harness
 needs a sign-in. Sign in to it, then start the session again." An unknown code is shown as
-"Reason code `<code>`." Add a row to `endings` in `ai-panel.js` when a lane adds a code.
+"Reason code `<code>`." Add a row to `endings` in `screens/ai/model.ts` when a lane adds a code.
 
 ## The selected session
 
@@ -320,7 +324,7 @@ cannot be read as an ordinary name.
 
 ### Why it asks
 
-`reason` is shown in Agentflow's words. Add a row to `reasons` in `ai-panel.js` when a lane
+`reason` is shown in Agentflow's words. Add a row to `reasons` in `screens/ai/model.ts` when a lane
 adds one; an unknown reason shows as "Reason code `<code>`."
 
 | `reason` | The card says |
@@ -372,7 +376,7 @@ text. A code the page does not know never breaks it: a session's ending code sho
 ### No answer by accident
 
 - **Reject** and **Allow once** have the same weight (both are secondary buttons) and sit
-  at opposite ends of the card. At narrow widths they stack, **Reject** first, 48px apart.
+  at opposite ends of the card.
 - **A button answers only when it has stood still for 1.2 s.** The page reads where each
   card's buttons are once a frame while a card is on screen, and again at the click. A
   button that appeared or moved in the last 1.2 s, for any reason (a card above went away,
@@ -473,31 +477,25 @@ updates)** appears under it. When older items are no longer kept, the part shows
   neighbour (rows, the stream, diffs, outputs), so it is never cut off or drawn over.
 - State never depends on colour alone. Reduced motion and forced colours are handled as
   in `live-stream.md`. Light and dark share one set of rules, on tokens only.
-- Below 65rem the list moves above the session. Below 38rem facts stack, and the two
-  answer buttons stack with a gap.
+- The console is desktop only: its window is at least 1280 px wide.
 
-## In app.js
+## How the page is fed
 
-```js
-const aiPage = AgentflowAI.createAI({
-  root: document, request, announce,
-  visible: () => !$("console-shell").hidden && pages[destination().screen] === "ai"
-});
-```
-
-`ai` is in `screenNames` and `pages`. `liveTopics` includes `*/*/ai.session.**`: the `ai`
-projection follows those events, and the stream sends a projection's state only to a
-stream that follows a matching topic. The state arrives through `showRepository("ai")`
-from `onSnapshot` and `onDelta`, `renderRepository` calls `aiPage.show`, `renderStream`
-calls `aiPage.status`, `showPage` calls `aiPage.tick()`, and **Resync** clears the stored
-state.
+The `ai` part (`screens/ai/part.tsx`) creates one controller for each view. `ai` is one
+of the console's views in `console/src/console/part.ts`. The stream's topics in `host.ts`
+include `*/*/ai.session.**`: the `ai` projection follows those events, and the stream
+sends a projection's state only to a stream that follows a matching topic. The state
+arrives in the host's store from the stream's snapshot and deltas. The page
+(`organisms/AiPage.tsx`) calls the part's `show` with each `ai` state, `status` with the
+stream's state and `tick` when the page comes into view or leaves it.
 
 `ai` joins the console's screens in `internal/webui/destination.go` (lane 7.3), so
 `agentflow ui --screen ai` opens the page.
 
 ## Tests and the fixture
 
-`go test ./internal/webui -run TestAIBrowser` runs `testdata/ai/ai-test.js` in a browser
+`go test ./internal/webui -run TestNextAIFullPanel` runs
+`testdata/next/ai-full-panel-test.js` in a browser
 (set `AGENTFLOW_TEST_CHROME`) against a scripted stream and fake endpoints. It covers the
 reader, the list and the selection, the cards and what may be allowed, a write with and
 without its change, an own-tool request, unsafe and look-alike characters, a command
@@ -505,32 +503,21 @@ with its program and its variables' values, a link that leads elsewhere, a hidde
 shown as a mark, both requests
 and their limits, a button that moved, hostile agent text, the stream with
 200 items, diffs and output, Cancel, every page state, and that the page sends nothing
-but the two requests. No test starts a harness or a session. To look at the page without
-a backend:
+but the two requests. No test starts a harness or a session.
 
-```bash
-AGENTFLOW_AI_DEMO=127.0.0.1:41736 go test ./internal/webui -run TestAIDemo -timeout 0
-```
-
-Then open `http://127.0.0.1:41736/w/first/`. Add `?view=stream` to watch output arrive,
-`?view=ended` for a finished session, or `?view=empty` for no session.
-`testdata/ai/demo.js` writes the frames and answers **Allow once**, **Reject** and
+`testdata/ai/demo.js` writes the frames for the UI review (`TestNextUIReviewBrowser`,
+pages `ai-sessions` and `ai-sessions-ended`), which audits the page at 1280 and 1440 px.
+It answers **Allow once**, **Reject** and
 **Cancel**. Its fourth request is a command with a program inside the worktree, three
 variables and a hidden character; its fifth is a read through a link.
 
-`go test ./internal/webui -run 'TestAITurnsBrowser|TestAIDraftRouteConfirm'` runs
-`testdata/ai-turns/ai-turns-test.js` and `ai-route-confirm-test.js` (the confirm step with a
+`go test ./internal/webui -run 'TestNextAITurns|TestNextAIRouteConfirm'` runs
+`testdata/next/ai-turns-test.js` and `ai-route-confirm-test.js` (the confirm step with a
 route and a warning, against the fake draft endpoints). The first covers
 between turns, the queue, turn headings, a raised ceiling, routed draft turns with their
-route, the allow-rules sentences, what is announced, and that the page sends nothing. To
-look at turns without a backend:
-
-```bash
-AGENTFLOW_AI_TURNS_DEMO=127.0.0.1:41740 go test ./internal/webui -run TestAITurnsDemo -timeout 0
-```
-
-Then open `http://127.0.0.1:41740/w/first/`. Add `?view=play` to watch a session move
-through its turns, or `?view=raised` for a ceiling a later turn raised.
+route, the allow-rules sentences, what is announced, and that the page sends nothing.
+`testdata/ai-turns/demo.js` writes the frames of turns for the UI review (pages `ai-turns`
+and `ai-turns-raised`).
 
 ## Whose text it is (phase 11)
 

@@ -562,7 +562,7 @@ The overview is live: a branch switch, a commit, staging or an edit under
 `.agentflow/` shows without a refresh. So do the repository's open pull
 requests with their checks, review and merge readiness, the issues bound to
 its worktrees, recent commits and blocked or failed hooks, approvals with the
-time each has left, and the handoff brief. The **Activity** panel also shows
+time each has left. The **Activity** panel also shows
 when GitHub is unavailable or rate limited and when Agentflow retries. The
 **Timeline** panel is a live feed of operations run from the command line,
 from agents and from the console: each shows its steps with times (requested,
@@ -603,8 +603,7 @@ a change to `~/.agentflow/config.yml`. Add `--all-repos` to read every repositor
 daemon serves in one list. A running MCP server follows the same configuration events and
 reloads its configuration when `.agentflow/` or `~/.agentflow/` changes.
 
-Run `agentflow ui` from the worktree you want to manage. The new console includes
-the live **Settings** page; the current console also remains available. The page
+Run `agentflow ui` from the worktree you want to manage. The **Settings** page
 has a control for every option of your personal settings and the repository's
 `.agentflow/config.yml`: switches, selects, steppers, duration pickers, lists,
 key and value tables, and pickers for providers, branches, files and credential
@@ -644,9 +643,7 @@ no longer restore them. Editing `.agentflow/config.yml` by hand removes nothing.
 agentflow config set --dry-run task_management.provider=jira task_management.settings.site=https://example.atlassian.net
 ```
 
-The React console also includes the live **Harnesses** screen for detection, sign-in status, and probes.
-
-The **Plugins** page in both consoles lists the plugins installed for your user, live: each one's
+The **Plugins** page lists the plugins installed for your user, live: each one's
 name, version, tier and state (running, degraded, restarting with a countdown,
 failed and why), whether it is enabled and whether this repository turned it
 off, the handlers and permission rules it adds, the permissions it was granted,
@@ -799,26 +796,31 @@ A harness's name, a branch and a prompt are shown as plain text, and no address 
 is a link.
 [History and usage views design](docs/design/ui/ai-history.md)
 
-The **Configuration** page edits the other registered files (provider
-definitions, release units, the flow map, task templates). Add and reorder
-list entries, edit maps by key, and choose supported values in its field
-editor. The source view also offers field and value
-completion. You can publish
-a reviewed configuration change through a GitHub pull request. The overview
+The **Flow** and **Files** pages edit the repository's registered files (the
+repository settings, provider definitions, release units, the flow map, task
+templates). **Flow** draws the delivery flow from them: select a step, a
+provider or a branch to edit its fields. **Files** lists every file, with a
+field for each value and the file's source beside it. A field states its
+value's configuration-policy rule: a locked value cannot be edited, an allow
+list limits the choices, and an append-only list or a required pattern is
+named. Edits are staged in the browser. **Save** previews one file's change
+and publishes it through a GitHub pull request or to the default branch.
+`agentflow ui --screen configuration` opens the flow editor. The overview
 also brings together local changes, open PRs and pending Agent Commander
 questions for this worktree. The console uses the agentflow design system. The
 **Appearance** control follows your system theme or selects light or dark mode.
 [Repository console guide](docs/repository-console.md)
 
-The console is moving to React, and the new console is now its home: a plain
-`agentflow ui` opens it. It shows the worktree's repository, branch, live events, AI sessions,
-Settings, Plugins and Harnesses. Agent Commander can navigate an attached tab to a requested screen.
-The flow editor reads repository files and sends changes through the same
-preview and publication flow as the current console. The current console keeps every
-screen that has not moved yet: `agentflow ui --screen providers` (or any other named
-screen) and `agentflow_ui_open` still open it, and a link in the new console's top bar
-takes you there.
-[The new console](docs/repository-console.md#the-new-console)
+There is one console, served at each worktree's console address, such as
+`http://agentflow.localhost/w/agentflow/`. Its screens are Overview, Settings
+(with Providers and Autonomy as groups), Plugins, Harnesses, AI sessions and
+the flow editor: `agentflow ui --screen NAME` and `agentflow_ui_open` open
+`overview`, `settings`, `providers`, `autonomy`, `plugins`, `harnesses`, `ai`
+or `configuration`. Another name opens Overview with a note. Agent Commander
+can navigate an attached tab to a requested screen. The console is desktop
+only: use a window at least 1280 pixels wide. The former address `next/` under
+a worktree's address redirects to the worktree's address.
+[The console](docs/repository-console.md#the-console)
 
 From a connected chat, ask “Show which rule governs
 local commits here” or “Set my local commits to automatic and show me the change

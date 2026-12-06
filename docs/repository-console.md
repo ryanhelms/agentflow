@@ -9,8 +9,9 @@ serves the configured repositories directly on the loopback interface.
 Ask Agent Commander **“Open the task management provider editor for this
 repo.”** Its coordinator calls `agentflow_ui_open` in the worktree selected for
 the chat. This opens **Providers → Task management**. You can also ask for
-Overview, Autonomy, Configuration or Handoff. The tool defaults to Providers and accepts
-an optional provider role.
+Overview, Settings, Autonomy, Plugins, Harnesses, AI sessions or the flow editor
+(`configuration`). The tool defaults to Providers and accepts an optional
+provider role. [Screens](#screens) lists the names.
 
 ```json
 {"screen":"providers","role":"task_management"}
@@ -50,20 +51,23 @@ clone. Headless sessions, CI jobs and delegated workers skip automatic opening.
 Opening another chat leaves
 a live tab on its current screen. An explicit open request directs the tab to
 the requested screen and worktree. Bringing the tab to the foreground depends
-on the browser. Dirty worktrees retain their own staged files and unfinished
-editor controls on this browser. For example, you can leave a provider list
-half-edited, work in another checkout, and return to the open field and its
-unsubmitted rows. The source selection, field search, and publication inputs
-are also restored. If the underlying file changes, the editor keeps the draft
-for recovery and requires you to review the new source before publishing. Save or discard personal or
-repository Autonomy form edits before switching worktrees.
+on the browser. Each worktree keeps its own unsaved Settings edits and staged
+file edits in this browser. For example, you can leave a file half-edited, work
+in another checkout, and return to the staged edit. Text typed into a file's
+field and not staged yet is kept too, and so are the title, task reference and
+delivery choice of the Save dialog. If the underlying file changes, the console
+keeps the draft and asks you to recover or discard it before a preview.
 
-To try this with two linked worktrees, open the provider editor from the chat
-for the first one and type into a list row. Leave the field open. Ask the chat
-for the second worktree to open its configuration editor, then ask the first
-chat to reopen its provider editor. The tab returns to the original checkout
-with the unfinished row still editable. Restoring a draft never stages or
-publishes it.
+A navigation sent to a tab is refused while a save or a publication is in
+progress. A navigation to another worktree is also refused when the browser
+could not store a draft, because the draft would be lost. The tab says why and
+keeps the line until you dismiss it or a navigation is followed.
+
+To try this with two linked worktrees, open the flow editor from the chat for
+the first one, open **Files** and edit a value. Ask the chat for the second
+worktree to open its flow editor, then ask the first chat to reopen its own.
+The tab returns to the original checkout with the edit still staged. Restoring
+a draft never publishes it.
 
 ## Reopen a bookmark or reconnect
 
@@ -71,7 +75,9 @@ After an authorized launch, this browser can revisit registered worktrees of
 the same clone for 30 days. The initial one-time link goes straight to the
 browser. A fresh profile, expired authorization or a different origin can show
 the reconnect screen. Copy the suggested prompt into the chat for that
-worktree, or run the displayed command from its terminal. Use
+worktree, or run the displayed command from its terminal. The command names
+the screen you were on, and the provider role when one was open, such as
+`agentflow ui --screen providers --role task_management`. Use
 `agentflow ui --no-open` in your own terminal to request a fresh one-time link
 for a specific browser. Keep that link on your machine.
 
@@ -343,92 +349,86 @@ request requires a fresh preview. [Approval handoff](operations.md#prepare-and-a
 
 ## Follow an effective setting back to its source
 
-> **Providers** and **Autonomy** are now groups of the **Settings** page
-> ([design](design/ui/settings.md)): each setting has its own control, edits are
-> saved together from one Save bar, and **Check connections** is at the end of
-> that page. The staging steps in this section and the next describe the earlier
-> pages and are being replaced with the settings commands.
+**Providers** and **Autonomy** are groups of the **Settings** page
+([design](design/ui/settings.md)). Each setting has its own control, edits are
+saved together from one Save bar, and **Check connections** is at the end of
+the page. [Change settings as one save](#change-settings-as-one-save) gives the
+rules of a save.
 
-Open **Providers**, select a role, then select a setting. For example, open
-task management to see which provider receives task operations, what its search
+Open **Providers** (`agentflow ui --screen providers`) and choose a role, or
+open a role directly with `--role task_management`. For example, open task
+management to see which provider receives task operations, what its search
 limit is, and which source supplied it. Agentflow uses the same resolver as the
 CLI. Starting with compiled defaults and applicable legacy values, it applies
 release definitions, repository provider definitions, inline repository
 settings, then user provider definitions. A user override can therefore hide a
-team change on this workstation. The proposed file diff remains visible even
-when the effective value stays the same.
+team change on this workstation.
 
 Use **Check connections** to run the existing headless setup checks against
 the current checkout. The results identify which providers are ready, what
 needs attention, and which connections need verification inside the agent
 client. Run the check again after updating your checkout.
 
-For a list such as GitHub Issues `labels`, choose **Edit**, then **Add item**.
-Enter one label per row. Move rows to change the order, or remove an individual
-entry. Other lists use the control for their item type. For example, a
-security findings list offers supported finding types, and webhook status
-codes use numeric inputs. Map editors let you add or rename keys and edit
-each value. Branch and Git remote fields offer names from the local checkout.
+A list such as GitHub Issues `labels` has one row for each entry: choose
+**Add entry** for another. A map is a table of keys and values. Branch and file
+fields offer names from the local checkout.
 
-Stage a value to set an inline repository override. Remove the inline
-override to inherit the next applicable value. **Stage switch** selects a new
-provider for the role and removes its previous inline settings. Return to
-**Providers** to configure the staged selection in the same proposal. Preview the
-resulting defaults, definitions and source diff before publishing. A switch
-routes future operations once the new configuration is in use. Existing provider
-records stay at their source. The console does not migrate data automatically and
-has no per-repository scope selector.
+Choosing another provider for a role changes its settings with it: the review
+lists what the save removes and keeps. A switch routes future operations once
+the new configuration is in use. Existing provider records stay at their
+source. The console does not migrate data automatically and has no
+per-repository scope selector.
 See [provider definitions and precedence](providers.md#provider-definitions).
 
 ## Set approval preferences and ceilings
 
-Open **Autonomy** to inspect the rule, source and review window for each action.
-Use **Find an action** to look up a name such as `commit`. Actions with both local
-and remote provider routes show a rule for each class. Mandatory or conditional
-review requirements appear alongside the action.
+Open **Autonomy** (`agentflow ui --screen autonomy`) to see the rule for each
+action, where its value comes from and the repository ceiling that limits it.
+Search the page for an action by name, such as `commit`.
 
-Under **Personal preferences**, choose **Automatic** for **Create a local
-commit** and choose **Save preferences** to apply that choice for your user.
-The repository ceilings still apply. The personal form saves immediately to
-the Agentflow user configuration. Restart an existing Agentflow MCP server to use
-the updated settings.
+Your personal preferences and the repository's ceilings are settings like any
+other. Change a control, then choose **Review and save**. A personal change is
+saved to the Agentflow user configuration on this workstation; the repository
+ceilings still apply. A repository change goes to a draft pull request by
+default, to the default branch or to this worktree. The review marks each
+change that loosens the policy, and you tick it before the save. Automatic
+publication of a draft or ready PR with its branch push is a repository
+setting (`allow_auto_pr_publication`) and is reviewed the same way.
 
-Under **Repository ceilings**, choose a class or an action, then choose
-**Stage repository settings**. **Review staged configuration** opens the shared
-source editor with the change alongside any other staged edits to the same file.
-The effective rules on the Autonomy page then reflect that proposed configuration.
-To permit automatic publication of a draft or ready PR with its branch push,
-select **Allow automatic PR publication** under **Repository ceilings**.
-Preview and publish the change through the repository review flow below.
-
-Choose **Inherit** to remove a class or action setting. Leave **Approval window**
-empty to inherit the duration, or enter a duration from `1m` to `1h`.
-The personal window defaults to five minutes. A repository can set a shorter
-maximum. **Discard form edits** restores the selected scope to its last loaded
-or staged values.
+A setting that is not set says which value it uses instead. The approval
+window takes a duration from `1m` to `1h`. The personal window defaults to five
+minutes. A repository can set a shorter maximum. **Discard** drops the edits
+that are not saved, and **Undo** reverses the last save.
 
 ## Edit and publish a repository file
 
-1. Open **Configuration** and select a file. The inventory includes existing
+1. Open **Files**, or the flow editor with
+   `agentflow ui --screen configuration`. Files lists the registered files:
    repository settings, provider definitions, release units, flow maps, task
-   templates, document mappings and deployment environments. Workflow and client
-   registration files appear with their ownership. Use `agentflow init` to set
+   templates, document mappings and deployment environments. A file the console
+   cannot edit is shown read-only, with the reason. Use `agentflow init` to set
    up a repository that does not yet have configuration.
-2. Use **Fields** to find a setting, edit it with its typed control and stage
-   it. For a task template, for example, you can edit the ordered list of
-   sections and their headings. Use **Source** for direct YAML or JSON edits.
-   **Suggest at cursor** or Ctrl+Space offers completions where the editor can
-   identify the field. Both views use the same draft. Enter a
-   conventional commit title and, if appropriate, a qualified task reference.
-   Each proposal applies to one file. Keep credentials in their credential
-   store. The editor withholds sources that appear to contain credentials.
-3. Preview the patch, effective changes and destination. The effective preview
-   reflects this workstation. A concurrent edit, a different draft choice, or
-   a changed review requires a fresh confirmation. Browser drafts are saved locally for the worktree
-   until publication or discard. Use **Download patch**
-   in the preview to save a diff for your usual Git review process.
-4. Choose a draft PR for team review, or confirm **Apply to default branch** for
-   immediate delivery through GitHub. The publisher verifies the default
+2. Edit a value in its field. A text, a switch, a number or a choice has its
+   own control; a list, a map or a text of several lines is edited as JSON. A map
+   that takes other keys has **Add property**, and an optional value has
+   **Remove**. A field states its value's configuration-policy rule: a locked
+   value cannot be edited, an allow list limits the choices, and an append-only
+   list or a required pattern is named. The daemon enforces these rules as
+   well. The file's source is shown beside the fields. On **Flow**, select a
+   step, a provider or a branch to edit its fields in the side panel. Edits are
+   staged in this browser for the worktree until publication or
+   **Discard edits**; **Undo** and **Redo** are in the top bar. Keep
+   credentials in their credential store. The console withholds sources that
+   appear to contain credentials.
+3. Choose **Save** in the top bar. Each proposal applies to one file: choose
+   the file, enter a conventional commit title and, if appropriate, a qualified
+   task reference, and choose the delivery. **Preview change** shows the
+   effective setting changes, the source patch and the destination. The
+   effective preview reflects this workstation. A concurrent edit or a changed
+   checkout requires a fresh preview. Use **Download patch** in the preview to
+   save a diff for your usual Git review process.
+4. Confirm **Open a draft pull request** for team review, or **Apply to default
+   branch** for immediate delivery through GitHub. The publisher verifies the default
    branch and relevant source inputs, creates or recovers a dedicated branch
    and PR, and requests a squash merge when GitHub reports the PR is ready.
    When checks or reviews are outstanding, it requests native auto-merge if
@@ -449,7 +449,7 @@ push and pull request workflows. Otherwise it uses normal triggers. Other
 event types, branch creation and external CI can still run.
 [GitHub Actions skip behavior](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs)
 
-## Hand off work
+## Follow work on the Overview
 
 **Overview** reports the branch, revision, changed paths, configuration
 problems and recognized workflow pin. The branch, revision, changes and
@@ -489,74 +489,72 @@ answer to send it to the worker. These operations use the permissions of the
 Agent Commander connection that opened the worktree. A remembered browser can
 continue editing configuration after that connection expires. To reconnect
 worker activity, follow the instruction on Overview to open a fresh local
-link from the intended worktree. **Handoff** provides a copyable summary for
-the next developer or agent; its pull requests follow the live updates. The local configuration editor also works with
-Agent Commander disconnected.
+link from the intended worktree. The flow editor and the Files page also work
+with Agent Commander disconnected.
 
-## The new console
+## The console
 
-Agentflow is moving its console to React. The new console is the console's home:
-a plain `agentflow ui` opens it. The current console keeps every screen that has not
-moved yet, and is one click away. The new console includes the live Settings page,
-with Providers and Autonomy as groups of Settings, and the live Plugins and Harnesses pages.
+Agentflow has one console. It is served at the worktree's console address
+itself, for example `http://agentflow.localhost/w/agentflow/`. A plain
+`agentflow ui` opens its Overview.
 
-### What opens where
+The console is desktop only (decided by the owner on 2026-12-05). Use a window at
+least 1280 pixels wide. It has no phone or tablet layout.
 
-| You do this | This opens |
+The console loads every file, fonts included, from the local daemon. It sends
+nothing to another host.
+
+### Screens
+
+`agentflow ui --screen NAME` and `agentflow_ui_open` take these names:
+
+| Name | Opens |
 | --- | --- |
-| Run `agentflow ui` | The new console |
-| Run `agentflow ui --screen overview` | The new console |
-| Run `agentflow ui --screen providers`, or any other named screen | That screen in the current console |
-| Ask a chat to open a named screen other than Overview (`agentflow_ui_open`) | That screen in the current console |
-| Ask a chat to open Overview | The new console |
-| Open a saved address of the current console | The current console |
+| `overview` | **Overview**: the checkout, what needs attention, approvals, activity, the timeline and the provider roles. |
+| `settings` | **Settings**: a control for every option of your personal settings and the repository's `.agentflow/config.yml`. |
+| `providers` | The **Providers** group of Settings. With `--role ROLE` (the tool's `role`) it opens that provider role's group. This is the default for a chat request. |
+| `autonomy` | The **Autonomy** group of Settings. |
+| `plugins` | **Plugins**: the plugins installed for your user and their state. |
+| `harnesses` | **Harnesses**: the ACP harnesses found on this computer, their sign-in state and probes. |
+| `ai` | **AI sessions**: sessions, drafts, reports, delegations, compares, history and usage. |
+| `configuration` | The flow editor (**Flow**). **Pipeline** and **Files** are beside it. Pipeline shows examples: it is not read from your repository yet. |
 
-To go from the new console to the current one, use **Open the current console** in the top bar. To go back, choose **New console** in the current console's
-navigation. The new console's address is `next/` under the worktree's console address,
-for example `http://agentflow.localhost/w/agentflow/next/`.
+Providers and Autonomy have their own addresses in the console: `#providers`,
+`#providers?role=task_management` and `#autonomy`. A provider role stays in the
+address after a launch and after a navigation sent to the tab, and the
+reconnect screen's command names it.
 
-The new console is desktop only (decided by Ryan on 2026-12-05). Use a window at least
-1280 pixels wide. It has no phone or tablet layout.
+Any other well-formed name is accepted: lowercase letters, digits, `-` and
+`_`, starting with a letter, at most 32 characters. The console then opens
+Overview and says so, for example “This console has no screen named
+“handoff”. Overview is open instead.” `agentflow ui` prints a note with the
+list of screens on standard error, and the tool's result carries it as `note`.
+A name of another form is refused. The console has no Handoff screen.
 
-A clone's address without a worktree, when it has several worktrees, shows a list to
-choose from. The new console has that list too, at `/_agentflow/next/` on the clone's
-address; each worktree in it opens in the new console. The plain address still shows
-the current console's list.
+### Earlier addresses
 
-A tab that is already open in the current console stays there when you run
-`agentflow ui` again.
+The console was once served at `next/` under the worktree's address. That
+address, and any address below it, now answers with a permanent redirect (308)
+to the worktree's address and keeps the query. The addresses of the earlier
+console's own files, such as `app.js` and `style.css`, answer 404.
 
-### What is real in the new console
+### Choose a worktree
 
-| Part | In the new console today |
-| --- | --- |
-| Sign-in | The same session and remembered browser as the current console. |
-| Repository name and branch | Those of the worktree. |
-| Live events | Real. They arrive over the same event stream as in the current console. |
-| AI sessions | Real. The page follows sessions, drafts, reports, delegations, compares, history and usage, and sends the reader's answers and cancellations. |
-| Flow and Files | Real. The diagram and file fields read repository configuration; changes use the current console's document, preview and publication endpoints. |
-| Pipeline | Examples. It is not read from your repository yet. |
-| Save | Repository-file changes are reviewed before publication. |
+A clone's plain address, when the clone has several worktrees and no main one,
+shows a list to choose from. Each worktree in it opens its console, and a
+launch link opens in the worktree you pick. The list's former address
+`/_agentflow/next/` permanently redirects to the clone's plain address.
 
-Use the current console for Handoff until it has moved.
+### Source and design tokens
 
-The new console loads every file, fonts included, from the local daemon. It sends nothing
-to another host.
+The source is in [`console/`](../console/README.md). `make console` rebuilds the
+files the binary embeds (`internal/webui/next/`).
 
-The source is in [`console/`](../console/README.md). `make console` rebuilds the files the
-binary embeds.
+The console takes its design tokens from the `@agentflow/design-tokens` package.
+`console/package.json` installs it by path from
+`plugins/design-system/vendor/agentflow-design-tokens-0.1.0.tgz`, and
+`make console` builds its style sheet into the embedded files. This keeps both
+themes available offline.
 
-## Update the console design tokens
-
-The Go binary embeds `package/tokens.css` from
-`website/vendor/agentflow-design-tokens-0.1.0.tgz` as
-`internal/webui/static/agentflow-tokens.css`. This keeps both themes available offline.
-
-To reproduce the checked-in asset, run this from the repository root:
-
-```bash
-tar -xOzf website/vendor/agentflow-design-tokens-0.1.0.tgz package/tokens.css > internal/webui/static/agentflow-tokens.css
-```
-
-For a package upgrade, update the archive name here, replace the stylesheet, and check the
-console in light and dark mode.
+For a package upgrade, change the archive in `console/package.json`, run
+`make console`, and check the console in light and dark mode.
