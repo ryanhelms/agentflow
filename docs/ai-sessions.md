@@ -95,10 +95,11 @@ checkout, its writes and commands ask you, and the limits are the same.
 
 - **You approve the start.** The panel shows the summary (harness, worktree, branch,
   prompt) as a card. Approve starts the session; Decline, Cancel or leaving the card for 5
-  minutes starts nothing. The confirm token stays in the daemon.
+  minutes starts nothing. A message over 4 KiB is refused. The confirm token stays in the daemon.
 - **Each message is a session.** The console sends no free prompts to a running session
   (`ai send` refuses it), so each message you send starts a new session and asks again.
-  A session that stays (`ai.sessions.stay`) and goes idle after its turn is cancelled.
+  Each counts toward the limit of starts an hour (10 by default). A session that stays
+  (`ai.sessions.stay`) and goes idle after its turn is cancelled.
 - **Closing the panel does not cancel it.** Cancel from the panel, or `ai cancel`.
 - **No terminal command or tool.** The chat is a console surface, like
   `ai harnesses fix`: `agentflow ai run` is its command-line twin and has an MCP tool.

@@ -135,9 +135,12 @@ func TestAskOptions(t *testing.T) {
 	}
 }
 
-func TestFailedAppendsTheFix(t *testing.T) {
+func TestFailedKeepsTheFixApart(t *testing.T) {
 	e := assistant.Failed("not_ready", "The harness is not ready.", "Run agentflow ai harnesses.")
-	if e.Type != assistant.RunError || e.Code != "not_ready" || e.Message != "The harness is not ready. Run agentflow ai harnesses." {
+	if e.Type != assistant.RunError || e.Code != "not_ready" || e.Message != "The harness is not ready." || e.Fix != "Run agentflow ai harnesses." {
 		t.Errorf("%+v", e)
+	}
+	if got := string(assistant.Failed("error", "m", "").JSON()); got != `{"type":"RUN_ERROR","message":"m","code":"error"}` {
+		t.Errorf("a failure with no fix is %s", got)
 	}
 }

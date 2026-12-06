@@ -408,6 +408,7 @@ func TestAssistantRejectsBadRequests(t *testing.T) {
 		"thread id with a slash": {runBody("../etc/passwd", "hi"), nil, 400},
 		"thread id too short":    {runBody("abc", "hi"), nil, 400},
 		"no user message":        {`{"threadId":"` + thread + `","messages":[{"role":"assistant","content":"x"}]}`, nil, 400},
+		"prompt over 4 KiB":      {runBody(thread, strings.Repeat("a", 5<<10)), nil, 400},
 		"empty prompt":           {runBody(thread, "   "), nil, 400},
 		"not json":               {`nope`, nil, 400},
 		"oversized body":         {runBody(thread, strings.Repeat("a", 300<<10)), nil, 413},

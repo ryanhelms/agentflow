@@ -168,6 +168,11 @@ func (s *server) assistantRun(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if len(prompt) > aisession.MaxPrompt {
+		// The Manager would cut it: the person approves exactly what runs.
+		problem(w, http.StatusBadRequest, fmt.Sprintf("the message is longer than %d KiB", aisession.MaxPrompt>>10))
+		return
+	}
 	runID := in.RunID
 	if !assistantRunIDRule.MatchString(runID) {
 		b := make([]byte, 8)
@@ -184,13 +189,13 @@ func (s *server) assistantRun(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusTooManyRequests, "too many requests: wait a minute")
 		return
 	}
-	chat, err := s.chats().Get(in.ThreadID)
-	if err != nil {
-		problem(w, http.StatusTooManyRequests, "too many chats are running")
-		return
-	}
-	if !chat.Begin(aiNow()) {
+	chat, err := s.chats().Begin(in.ThreadID, aiNow())
+	switch {
+	case errors.Is(err, assistant.ErrBusy):
 		problem(w, http.StatusConflict, "this chat is already running")
+		return
+	case err != nil:
+		problem(w, http.StatusTooManyRequests, "too many chats are running")
 		return
 	}
 	run := newAssistantRunState()

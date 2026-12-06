@@ -46,6 +46,7 @@ type Event struct {
 	Value           any    `json:"value,omitempty"`
 	Message         string `json:"message,omitempty"`
 	Code            string `json:"code,omitempty"`
+	Fix             string `json:"fix,omitempty"`
 }
 
 // JSON is the event as one data frame's payload.
@@ -67,13 +68,9 @@ func Finished(thread, run string) Event {
 	return Event{Type: RunFinished, ThreadID: thread, RunID: run}
 }
 
-// Failed ends a run with an error. fix, when set, is appended to the message:
-// the client keeps message and code only.
+// Failed ends a run with an error: agentflow's code, message and fix.
 func Failed(code, message, fix string) Event {
-	if fix != "" {
-		message += " " + fix
-	}
-	return Event{Type: RunError, Message: message, Code: code}
+	return Event{Type: RunError, Message: message, Code: code, Fix: fix}
 }
 
 // Session is the CUSTOM event that names the session and its state.

@@ -59,7 +59,7 @@ func (c *Chat) Begin(now time.Time) bool {
 		return false
 	}
 	c.running, c.last = true, now
-	c.token, c.confirm = "", ""
+	c.session, c.token, c.confirm = "", "", ""
 	c.asks = map[string]Ask{}
 	c.decided = make(chan bool, 1)
 	return true
@@ -177,6 +177,10 @@ func NewRegistry() *Registry { return &Registry{chats: map[string]*Chat{}} }
 func (r *Registry) Get(thread string) (*Chat, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.getLocked(thread)
+}
+
+func (r *Registry) getLocked(thread string) (*Chat, error) {
 	if c, ok := r.chats[thread]; ok {
 		return c, nil
 	}
@@ -197,6 +201,23 @@ func (r *Registry) Get(thread string) (*Chat, error) {
 	}
 	c := &Chat{Thread: thread}
 	r.chats[thread] = c
+	return c, nil
+}
+
+// Begin returns the chat of thread with a run marked in progress, making the
+// chat if there is none. It is one step, so a chat that is about to run is not
+// dropped to make room. It is ErrBusy when the chat already runs and ErrFull
+// when every chat is running.
+func (r *Registry) Begin(thread string, now time.Time) (*Chat, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c, err := r.getLocked(thread)
+	if err != nil {
+		return nil, err
+	}
+	if !c.Begin(now) {
+		return nil, ErrBusy
+	}
 	return c, nil
 }
 

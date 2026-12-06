@@ -5,7 +5,7 @@ the repository's tools. It replaces the scripted assistant (removed in #330).
 
 ## Decisions
 
-- **Backend:** the daemon hosts one ACP session (harness `claude-acp`) per chat, in
+- **Backend:** the daemon hosts one ACP session (harness `claude-acp`) per message, in
   process, and translates its updates to AG-UI events. No stored API key, no CopilotKit
   runtime or cloud. The model is whatever the harness uses; agentflow does not choose it.
 - **Frontend:** CopilotKit's headless hooks (`@copilotkit/react-core/v2/headless`) and
@@ -13,9 +13,9 @@ the repository's tools. It replaces the scripted assistant (removed in #330).
   console design system (no `CopilotChat`, no `styles.css`). The hand-built provider lives
   in one file (`console/src/sdk/assistant/provider.ts`) so an upgrade is a one-file fix.
   Inspector off, no key props, telemetry never reached (CSP `connect-src 'self'`).
-- **Start is the person's decision.** `ai.run` always asks. The first run of a chat
-  answers with a `CUSTOM` event `agentflow.confirm` carrying the summary; the console
-  shows it as a card; Approve posts to `/api/assistant/confirm`; Decline ends the chat.
+- **Start is the person's decision.** `ai.run` always asks. Every run answers with a
+  `CUSTOM` event `agentflow.confirm` carrying the summary; the console shows it as a
+  card; Approve posts to `/api/assistant/confirm`; Decline ends the run.
   The session runs in a task worktree, never the primary checkout.
 - **Session limits are agentflow's:** the existing limits, idle timeout and ask timeout.
 - **A console-only surface.** There is no MCP tool and no CLI command for the chat, like
@@ -28,7 +28,7 @@ the repository's tools. It replaces the scripted assistant (removed in #330).
 - Body: AG-UI `RunAgentInput`, at most 256 KiB. `threadId` is the chat (8 to 64 letters,
   digits, `-` or `_`); the last `user` message is the prompt (a string, or text parts).
   `forwardedProps` and everything else is ignored. An invalid `threadId`, no prompt or a
-  body that is not JSON answers `400`; a body over the limit `413`; a chat that already
+  body that is not JSON, or a prompt over 4 KiB, answers `400`; a body over the limit `413`; a chat that already
   has a run in progress `409`.
 - Response: `text/event-stream`, frames `data: {json}\n\n`, AG-UI event types:
   `RUN_STARTED`, `TEXT_MESSAGE_START/CONTENT/END`, `REASONING_MESSAGE_START/CONTENT/END`
@@ -66,7 +66,7 @@ not one the ask listed; `409` when the ask no longer waits.
 the confirm card waits declines it.
 
 Errors are `RUN_ERROR {message, code}`. `code` is agentflow's own refusal code and
-`message` ends with its fix, because the client keeps only `message` and `code`: `not_ready`
+`message` and `fix` are its words (`fix` is its own field; `@ag-ui/core` keeps it): `not_ready`
 (harness missing), `primary_checkout`, `limit_worktree`, `limit_running`, `limit_rate`,
 `agent_start_off`, `feature_off_account` and the others `ai.run` refuses with. Besides
 those: `declined` (the person declined, or the confirmation expired), `cancelled`,
