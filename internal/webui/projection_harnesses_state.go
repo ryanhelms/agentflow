@@ -25,4 +25,7 @@ type HarnessesState struct {
 	CheckedAt   time.Time            `json:"checked_at"`
 	// Probing lists IDs being probed right now.
 	Probing []string `json:"probing,omitempty"`
+	// Fix is the install a person started from the page: the running one,
+	// or the last that ended until it is dismissed.
+	Fix *HarnessFixState `json:"fix,omitempty"`
 }
