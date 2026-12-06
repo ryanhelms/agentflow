@@ -2022,7 +2022,7 @@ Everything in the phase 1 to 5 sections still holds unless a paragraph here says
 | --- | --- |
 | Pinned commit | `4273056f03b93f8ce41e9276256ea47b057b794c` (committed 2026-11-26T23:54:34Z, branch `main`) |
 | Files copied, verbatim | `<id>/agent.json` for every top-level directory that has one (46 at this commit), `quarantine.json`, `agent.schema.json`, `LICENSE` |
-| Files never copied | `icon.svg` (SVG in the console is a risk), workflows, protocol-matrix snapshots, the docs |
+| Files never copied | workflows, protocol-matrix snapshots, the docs. `icon.svg` was on this list (SVG in the console is a risk); "Harness marks" below copies it under rules that remove that risk |
 | Where | `internal/harness/acpregistry/v1/agents/<id>.json`, `.../v1/quarantine.json`, `.../v1/agent.schema.json`, `.../v1/LICENSE`, and `.../v1/SOURCE.json` |
 | Refresh | `scripts/refresh-acp-registry.sh COMMIT` |
 | At runtime | embedded with `//go:embed`; **never fetched** |
@@ -2980,7 +2980,7 @@ Lane 6.3 adds these Specs in `internal/command/ops/ai_harnesses.go`, calling `in
 - A header with the registry commit and date, whether automatic probes are on (a link to the Settings group `ai`), the skipped PATH entries and the problems.
 - **Probe now** (all, or one card) sends `POST /api/harnesses/probe`; cards show "probing" from `probing`. **Focus**: on `visibilitychange` to visible and on window focus, the page sends `POST /api/harnesses/check`.
 - Overrides and auto-probe are edited on the Settings page (group `ai`), never here.
-- Every text from the state is shown as text, never HTML. No registry icon is loaded: the page draws its own generic icon per kind.
+- Every text from the state is shown as text, never HTML. The page draws its own generic icon per kind; since "Harness marks" below, a registry harness shows the registry's icon as a CSS mask, never as markup.
 
 ### Phase 6 test guard
 
@@ -3150,7 +3150,7 @@ A lane changes only the files it owns. A lane that needs another lane's file, or
 3. **`auto_probe` is on by default** (owner's choice: "On by default with it being configurable in settings"). The daemon probes a harness when its binary changes, and agents may ask for probes. Turning it off is on the Settings page; turning it on again is a loosening edit.
 4. **`ai harnesses` and `ai doctor` are reads.** They write only the user's cache. Probes are bounded and limited to what the person installed. Making them gated writes would put an approval on a list command.
 5. **Probes use the scrubbed environment with the harness's own PATH directory added.** The plan says harnesses run with a scrubbed environment; a fixed system PATH would break every npm-installed adapter (`#!/usr/bin/env node`). The added directory has already passed the PATH checks. `HOME` stays scrubbed for probes; phase 7 decides the session environment.
-6. **The registry is pinned as per-agent files at a commit, not the CDN index.** The index has no commit; the files can be diffed in review. Icons and preview channels are not used.
+6. **The registry is pinned as per-agent files at a commit, not the CDN index.** The index has no commit; the files can be diffed in review. Preview channels are not used. Icons were not used until "Harness marks" below.
 7. **Native or adapter, and npm bin names, are agentflow data** (`overlay.yml`), because the registry does not record them.
 8. **Windows `.cmd` and `.bat` shims are not started.** `cmd.exe` re-parses arguments, which ACP's launch-safety guidance warns about. npm-installed adapters on Windows therefore show probe `refused`/`shim` until an override names an `.exe`.
 9. **Plugin harness definitions: declarative, new IDs, PATH names only.** A plugin cannot redirect a registry harness to another binary or ship its own harness executable in phase 6.
@@ -3180,6 +3180,16 @@ A lane changes only the files it owns. A lane that needs another lane's file, or
 - **The run.** A scrubbed environment built from an allowlist (home, locale, proxy, `npm_config_*`, `UV_*`; no credentials, no `AGENTFLOW_*`), a temporary working folder, its own process group, a 10 minute limit, one install at a time, output cleaned of control sequences and cut at 256 KiB. Cancelling kills the group. Afterwards the harness is probed as the person.
 - **Events (Observer, Event Message).** `harness.fix.changed` (stored, global) announces `running`, `installed`, `failed`, `cancelled` and `dismissed` with the harness ID and a code. `harness.fix.output` (transient, not stored) says only that output arrived. Neither carries the command or any output; the page reads both from the `harnesses` projection's `fix` state, which keeps the newest 400 lines in memory. So every update of the dialog arrives over the event stream.
 - **Not yet.** Signing in from the page, binary downloads, and installs of harnesses not yet found on the page's lists.
+
+### Harness marks
+
+*Amendment (owner decision, December 2026).* Each harness on the Harnesses page carries its own mark. Phase 6 left the registry's `icon.svg` files out because an SVG in the console is a risk. They are now copied, under rules that keep that risk out:
+
+- **Copied and checked.** `scripts/refresh-acp-registry.sh` copies `<id>/icon.svg` to `v1/icons/<id>.svg` for each agent in the copy. `acpregistry.SafeIcon` accepts only a plain drawing: at most 64 KiB of well-formed UTF-8 XML, an `svg` root in the SVG namespace, elements and attributes from a short list of shapes, no script, style, link, image, `use`, animation or foreign content, no value with `url(`, an address or a `data:` or `javascript:` scheme, and no declared entity. The package's tests run it on every copied icon and require one colour (`currentColor`), so a refresh that brings another kind of file fails before review. `acpregistry.Icon` returns nothing for a file that fails.
+- **Served as an image that can do nothing.** `GET harness-icons/<id>.svg` on a worktree's console serves the file with `Content-Type: image/svg+xml`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox` and `Cross-Origin-Resource-Policy: same-origin`. It is a public file with nothing of a repository in it, so it needs no session; a style sheet could not send one.
+- **Drawn as a mask.** The page never inserts the file. It fills an empty element with the text colour and uses the icon as a CSS mask, which the console's policy allows through `img-src 'self'`. A browser runs no script and loads nothing for an SVG used that way.
+- **Only for registry harnesses.** The `harnesses` state lists the IDs with an icon (`icons`): found harnesses with the `registry` source. A personal or plugin harness that reuses an ID does not get another product's mark. The `harness.Harness` report and the commands' output are unchanged.
+- **Trademarks.** The marks belong to their owners and are shown only to identify each harness, as the registry's own clients do. The registry copy is Apache-2.0; that licence does not grant trademark rights. The owner asked for the marks; shipping them in a public repository is confirmed with the publishing clean-up (issue #130).
 
 ## Phase 7
 
