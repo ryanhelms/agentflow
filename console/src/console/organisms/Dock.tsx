@@ -8,6 +8,7 @@ import { cx } from '../../sdk/ui/cx';
 const inertIf = (on: boolean) => (on ? ({ inert: '' } as Record<string, string>) : {});
 import type { ConsoleApi, Side } from '../part';
 import { Inspector } from './Inspector';
+import { AssistantPanel } from './Assistant';
 
 /** Drag the edge of a panel to resize it. The page follows without its transition. */
 function Resizer({ side }: { side: Side }) {
@@ -50,12 +51,16 @@ function DockFrame({ side, label, tabs, tab, onTab, children, flush }: { side: S
   );
 }
 
-/** The side panel: the inspector. */
+/** The side panel: inspector and assistant. */
 export function RightDock() {
   const con = usePart<ConsoleApi>('console');
+  const tab = useStore(con.store, (s) => s.right.tab);
+  const assistant = useHasPart('assistant');
+  const cur = tab === 'assistant' && assistant ? 'assistant' : 'inspector';
+  const tabs: TabItem[] = [{ id: 'inspector', label: 'Inspector' }, ...(assistant ? [{ id: 'assistant', label: 'Assistant' }] : [])];
   return (
-    <DockFrame side="right" label="Side panel" tabs={[{ id: 'inspector', label: 'Inspector' }]} tab="inspector" onTab={(id) => con.openDock({ side: 'right', tab: id })}>
-      <Inspector />
+    <DockFrame side="right" label="Side panel" tabs={tabs} tab={cur} onTab={(id) => con.openDock({ side: 'right', tab: id })} flush={cur === 'assistant'}>
+      {cur === 'assistant' ? <Part id="assistant"><AssistantPanel /></Part> : <Inspector />}
     </DockFrame>
   );
 }

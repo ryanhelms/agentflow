@@ -14,9 +14,11 @@
     "check": "npm run typecheck && npm run levels && npm run build && npm run test"
   },
   "dependencies": {
+    "@ag-ui/client": "1.0.5",
     "@agentflow/design-components": "file:../plugins/design-system/vendor/agentflow-design-components-0.1.1.tgz",
     "@agentflow/design-patterns": "file:../plugins/design-system/vendor/agentflow-design-patterns-0.1.1.tgz",
     "@agentflow/design-tokens": "file:../plugins/design-system/vendor/agentflow-design-tokens-0.1.0.tgz",
+    "@copilotkit/react-core": "1.91.0",
     "@fontsource-variable/dm-sans": "5.3.0",
     "@fontsource/dm-mono": "5.3.0",
     "@xyflow/react": "12.12.1",
@@ -30,5 +32,8 @@
     "playwright": "1.63.0",
     "typescript": "5.9.3",
     "vite": "8.3.8"
+  },
+  "scarfSettings": {
+    "enabled": false
   }
 }

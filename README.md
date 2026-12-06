@@ -822,7 +822,7 @@ only: use a window at least 1280 pixels wide. The former address `next/` under
 a worktree's address redirects to the worktree's address.
 [The console](docs/repository-console.md#the-console)
 
-The console's **Assistant** panel is a chat with a Claude Agent. The daemon hosts one
+The side panel's **Assistant** tab (rail button or `A`) is a chat with a Claude Agent. The daemon hosts one
 ACP session of the harness `claude-acp` for each message, in a task worktree, and streams
 it to the panel (`POST /api/assistant/run`). You approve each start on a card first; its
 writes and commands ask you like any session's; closing the panel does not cancel it.

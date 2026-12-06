@@ -8,6 +8,7 @@ import './sdk/ui/ui.css';
 import './console/classic.css';
 import './console/console.css';
 import { createSdk, SdkProvider, usePart, useStore } from './sdk/core';
+import { assistantPart } from './sdk/assistant';
 import { configPart } from './sdk/config';
 import { creatorPart } from './sdk/creator';
 import { diagramPart } from './sdk/diagram';
@@ -33,7 +34,7 @@ const DEMO = import.meta.env.MODE === 'demo';
 // Example plugins and the plugin creator are hidden until they are real: the demo build has them,
 // the embedded build starts with no plugin, so none of their panels reaches the bottom dock.
 const sdk = createSdk([
-  uiPart, configPart, diagramPart, storePart, streamPart, consolePart, DEMO ? daemonPart : hostPart, overviewPart, harnessesPart, settingsPart, aiPart, screensPart,
+  uiPart, configPart, diagramPart, storePart, streamPart, consolePart, DEMO ? daemonPart : hostPart, overviewPart, harnessesPart, settingsPart, aiPart, screensPart, assistantPart,
   makePluginsPart(DEMO ? LISTING : [], DEMO ? PREINSTALLED : []), ...(DEMO ? [creatorPart] : []), gatewayPart,
 ]).start();
 (window as unknown as { __sdk: typeof sdk }).__sdk = sdk;

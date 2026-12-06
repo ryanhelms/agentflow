@@ -200,6 +200,31 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    ]
   },
   {
+   "file": "src/console/molecules/assistant/ChatCards.tsx",
+   "names": [
+    "ConfirmCard",
+    "AskCard",
+    "PlanList",
+    "ChatProblem"
+   ]
+  },
+  {
+   "file": "src/console/molecules/assistant/ChatRows.tsx",
+   "names": [
+    "UserMessage",
+    "AgentText",
+    "ThinkingBlock",
+    "ChatEmpty",
+    "ToolCallRow"
+   ]
+  },
+  {
+   "file": "src/console/molecules/assistant/Composer.tsx",
+   "names": [
+    "Composer"
+   ]
+  },
+  {
    "file": "src/console/molecules/settings/TableControl.tsx",
    "names": [
     "MapControl",
@@ -387,6 +412,12 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "file": "src/console/organisms/ApprovalsPanel.tsx",
    "names": [
     "ApprovalsPanel"
+   ]
+  },
+  {
+   "file": "src/console/organisms/Assistant.tsx",
+   "names": [
+    "AssistantPanel"
    ]
   },
   {
@@ -692,6 +723,13 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "file": "src/plugins/releaseCalendar.tsx",
    "names": [
     "CalendarPanel"
+   ]
+  },
+  {
+   "file": "src/sdk/assistant/provider.tsx",
+   "names": [
+    "AGENT_ID",
+    "AssistantProvider"
    ]
   },
   {

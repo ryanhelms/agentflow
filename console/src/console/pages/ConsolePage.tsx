@@ -104,6 +104,11 @@ export function ConsolePage() {
         r: () => con.walk(),
         i: () => { if (s.right.open && s.right.tab === 'inspector') con.toggleDock({ side: 'right' }); else con.openDock({ side: 'right', tab: 'inspector' }); },
         b: () => con.toggleDock({ side: 'bottom' }),
+        a: () => {
+          if (!sdk.has('assistant')) return;
+          if (s.right.open && s.right.tab === 'assistant') con.toggleDock({ side: 'right' });
+          else { con.openDock({ side: 'right', tab: 'assistant' }); setTimeout(() => document.getElementById('chatin')?.focus(), 60); }
+        },
         '.': () => con.focus({}),
         '?': () => con.open({ dialog: 'help' }),
       };

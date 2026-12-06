@@ -33,6 +33,7 @@ note.
 | Flow and files | Real. The diagram and Files view read repository configuration from the daemon's state and document endpoints. Field edits use its document composition endpoint. The Files view states a value's configuration-policy rule. |
 | Pipeline | Examples. |
 | SDK page, Components page, plugin creator | Hidden until they show real data. They are in the demo build only. |
+| Assistant | Real. The chat posts each turn to the daemon's AG-UI endpoint `api/assistant/run` and answers its questions at `api/assistant/confirm`, `answer` and `cancel` ([contract](../docs/design/ui/assistant.md)). The demo build answers with a scripted stream (`src/console/live/assistant.ts`). |
 | Flow editor save | The save dialog previews and publishes one staged repository file at a time through the daemon's existing review and approval flow. The example settings elsewhere cannot be saved. |
 
 ## Commands
@@ -77,12 +78,13 @@ index.html              the page: one root element, one script
 vite.config.ts          the two builds
 scripts/
   check-levels.mjs      enforces the atomic levels and writes src/levels.gen.ts
-  browser-tests.cjs     30 tests in Chromium at desktop size (1440 pixels wide)
+  browser-tests.cjs     tests in Chromium at desktop size (1440 and 1280 pixels wide)
 src/
   main.tsx              starts the SDK with its parts and draws the page
   base.css              fonts and the page background
   sdk/core/             event bus, contract catalog, message store, job queues, part loader
-  sdk/<part>/           ui, config, diagram, store, stream, plugins, creator
+  sdk/<part>/           ui, config, diagram, store, stream, assistant, plugins, creator
+  sdk/assistant/provider.tsx   the only file that touches CopilotKit (headless hooks, no runtime)
   console/              the console: atoms, molecules, organisms, templates, pages
   console/host.ts       the real daemon: session, api client, event stream
   console/events/       the event stream reader and its SharedWorker (built as assets/event-worker.js)

@@ -65,8 +65,9 @@ not one the ask listed; `409` when the ask no longer waits.
 `POST /api/assistant/cancel`   `{threadId}` -> 202; `409` when nothing runs. A cancel while
 the confirm card waits declines it.
 
-Errors are `RUN_ERROR {message, code}`. `code` is agentflow's own refusal code and
-`message` and `fix` are its words (`fix` is its own field; `@ag-ui/core` keeps it): `not_ready`
+Errors are `RUN_ERROR {message, code, metadata?: {fix}}`. `code` is agentflow's own refusal code,
+`message` and `metadata.fix` are its words (the fix goes in `metadata` because `@ag-ui/client`
+drops top-level fields that AG-UI does not define): `not_ready`
 (harness missing), `primary_checkout`, `limit_worktree`, `limit_running`, `limit_rate`,
 `agent_start_off`, `feature_off_account` and the others `ai.run` refuses with. Besides
 those: `declined` (the person declined, or the confirmation expired), `cancelled`,

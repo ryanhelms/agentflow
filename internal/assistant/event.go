@@ -46,7 +46,9 @@ type Event struct {
 	Value           any    `json:"value,omitempty"`
 	Message         string `json:"message,omitempty"`
 	Code            string `json:"code,omitempty"`
-	Fix             string `json:"fix,omitempty"`
+	// Metadata carries the fix of a RUN_ERROR: @ag-ui/client drops top-level
+	// fields AG-UI does not define, and keeps metadata.
+	Metadata map[string]string `json:"metadata,omitempty"`
 }
 
 // JSON is the event as one data frame's payload.
@@ -70,7 +72,11 @@ func Finished(thread, run string) Event {
 
 // Failed ends a run with an error: agentflow's code, message and fix.
 func Failed(code, message, fix string) Event {
-	return Event{Type: RunError, Message: message, Code: code, Fix: fix}
+	e := Event{Type: RunError, Message: message, Code: code}
+	if fix != "" {
+		e.Metadata = map[string]string{"fix": fix}
+	}
+	return e
 }
 
 // Session is the CUSTOM event that names the session and its state.
