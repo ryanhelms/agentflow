@@ -32,6 +32,7 @@ func runBrowserFixtureWithin(t *testing.T, limit time.Duration, path string, con
 	if chrome == "" {
 		t.Skip("set AGENTFLOW_TEST_CHROME to an installed Chrome or Chromium executable")
 	}
+	requireConsoleBuild(t)
 	mux := http.NewServeMux()
 	srv := httptest.NewUnstartedServer(mux)
 	defer srv.Close()

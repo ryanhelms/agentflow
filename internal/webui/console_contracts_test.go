@@ -11,19 +11,23 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
 // The React console reads every projection state through a typed contract
 // and a decoder. Both are generated from the Go structs here, so the two
-// sides cannot drift: TestConsoleContractsAreCurrent fails when the file in
-// console/src differs from what the structs give, and
-// TestConsoleContractsDecode proves the decoders keep every field.
+// sides cannot drift. The generated file is output and is not committed:
+// `make console` (npm run gen) writes console/src/console/contracts/wire.gen.ts
+// with the command below before the console's type check and build, so the
+// build fails when the console no longer matches the structs.
+// TestConsoleContractsAreGenerated writes it too and fails when the output is
+// not stable; TestConsoleContractsDecode proves the decoders keep every field.
 //
-// To rewrite the file after a state changed:
+// To write the file:
 //
-//	AGENTFLOW_UPDATE_CONTRACTS=1 go test ./internal/webui/ -run TestConsoleContractsAreCurrent
+//	go test -count=1 ./internal/webui/ -run TestConsoleContractsAreGenerated
 
 const contractsFile = "../../console/src/console/contracts/wire.gen.ts"
 
@@ -205,8 +209,8 @@ func consoleContracts() []byte {
 	}
 	var b bytes.Buffer
 	b.WriteString(`// Generated from the Go projection states by internal/webui/console_contracts_test.go.
-// Do not edit: run
-//   AGENTFLOW_UPDATE_CONTRACTS=1 go test ./internal/webui/ -run TestConsoleContractsAreCurrent
+// Output, not committed. Do not edit: run
+//   make console
 //
 // One interface and one decoder per Go struct. A decoder takes whatever the
 // stream sent and returns the typed state: unknown fields are ignored, a
@@ -277,23 +281,42 @@ func tsKey(name string) string {
 	return name
 }
 
-func TestConsoleContractsAreCurrent(t *testing.T) {
+var writeContractsOnce sync.Once
+
+// writeContracts writes the generated file once per test run, and only when its
+// content changes, so a test that reads it never meets a half-written copy.
+func writeContracts(t *testing.T) []byte {
+	t.Helper()
 	want := consoleContracts()
-	if os.Getenv("AGENTFLOW_UPDATE_CONTRACTS") != "" {
+	writeContractsOnce.Do(func() {
+		if got, err := os.ReadFile(contractsFile); err == nil && bytes.Equal(got, want) {
+			return
+		}
 		if err := os.MkdirAll(filepath.Dir(contractsFile), 0o755); err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			return
 		}
 		if err := os.WriteFile(contractsFile, want, 0o644); err != nil {
-			t.Fatal(err)
+			t.Error(err)
 		}
-		return
+	})
+	if t.Failed() {
+		t.FailNow()
+	}
+	return want
+}
+
+func TestConsoleContractsAreGenerated(t *testing.T) {
+	want := writeContracts(t)
+	if !bytes.Equal(want, consoleContracts()) {
+		t.Fatal("the generated console contracts differ between two runs: the generator must be deterministic")
 	}
 	got, err := os.ReadFile(contractsFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got, want) {
-		t.Fatalf("%s does not match the Go projection states: run AGENTFLOW_UPDATE_CONTRACTS=1 go test ./internal/webui/ -run TestConsoleContractsAreCurrent, then fix what the console's type check reports", contractsFile)
+		t.Fatalf("%s was not written as generated", contractsFile)
 	}
 }
 
@@ -361,6 +384,7 @@ func TestConsoleContractsDecode(t *testing.T) {
 	if out, err := exec.Command(node, "--version").Output(); err != nil || !nodeStripsTypes(string(out)) {
 		t.Skipf("node %s cannot run TypeScript files", strings.TrimSpace(string(out)))
 	}
+	writeContracts(t)
 	file, err := filepath.Abs(contractsFile)
 	if err != nil {
 		t.Fatal(err)

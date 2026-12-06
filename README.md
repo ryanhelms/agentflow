@@ -1798,6 +1798,12 @@ scripts/                  e2e test, blueprint build, agent-docs check
 
 ## Contributing
 
+The React console is built, never committed. `make build`, `make test` and `make check` build
+it first (Node 22 or later); without Node, `go build ./...` and the lint still work and the
+daemon serves a placeholder page. Released binaries (GitHub Releases, `agentflow update`) carry
+the console; a binary from `go install` or a plain `go build` needs `make console` first.
+[Console development](console/README.md)
+
 To view the launch and documentation website locally, run
 `docker compose up --build --wait website` from the repository root and open
 [the local website](http://127.0.0.1:5173). Edit `website/src/` to see changes

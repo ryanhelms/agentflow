@@ -405,6 +405,7 @@ func TestFirstAutoOpenCoversLinkedWorktrees(t *testing.T) {
 }
 
 func TestBareCloneWorktreePickerRequiresBrowserGrant(t *testing.T) {
+	requireConsoleBuild(t)
 	ctx := t.Context()
 	repo := testServer(t).repo.Dir
 	registry := filepath.Join(t.TempDir(), "registry")

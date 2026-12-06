@@ -15,6 +15,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The React console build is output and is never committed. `console-build` builds it once
+  # and the jobs that need the real bundle (go-console, goreleaser) download it as an artifact,
+  # so no shard rebuilds it. The other Go jobs compile against the placeholder page that
+  # internal/webui/placeholder.html provides and need no Node.
+  #
   # The Go checks run as parallel jobs so a PR waits for the slowest shard, not the sum:
   # scripts/ci-shard.sh balances the packages (scripts/ci-weights.txt, with the tests of the
   # packages in scripts/ci-split.txt dealt into parts) and the internal/webui tests
@@ -47,7 +52,8 @@ jobs:
             # Code is anything but documentation: docs/ and markdown.
             code=false console=false packaging=false
             if printf '%s\n' "$files" | grep -Evq '^docs/|\.md$'; then code=true; fi
-            if has '^(console/|internal/webui/)'; then console=true; fi
+            # console/ is the source of the console build; internal/webui holds the contracts it is generated from.
+            if has '^(console/|internal/webui/|plugins/design-system/vendor/|scripts/console-hash\.sh)'; then console=true; fi
             if has '^(\.goreleaser\.yaml|go\.(mod|sum)|cmd/|\.github/workflows/release|scripts/build-)'; then packaging=true; fi
           fi
           { echo "code=$code"; echo "console=$console"; echo "packaging=$packaging"; } >> "$GITHUB_OUTPUT"
@@ -79,6 +85,41 @@ jobs:
       - run: GOOS=darwin GOARCH=arm64 go build ./...
       - run: GOOS=windows GOARCH=amd64 go build ./...
 
+  console-build:
+    # Builds the embedded console once from a clean tree (wire types and level index generated,
+    # types checked, Vite build) and passes internal/webui/next on as an artifact. A build that
+    # fails here fails the PR; so does a console that no longer matches the Go projection states.
+    needs: changes
+    if: needs.changes.outputs.code == 'true' || needs.changes.outputs.console == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - name: Build the console from a clean tree
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: |
+          set -euo pipefail
+          test -z "$(find internal/webui/next -type f ! -name .gitkeep)" || { echo "::error::build output is tracked in internal/webui/next"; exit 1; }
+          cd console
+          npm ci
+          npm run typecheck
+          npm run build
+          test -s ../internal/webui/next/index.html && test -s ../internal/webui/next/assets/console.js
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: console-build
+          path: internal/webui/next
+          if-no-files-found: error
+          retention-days: 3
+
   go-packages:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -101,7 +142,7 @@ jobs:
         run: scripts/ci-shard.sh run "$SHARD" 12
 
   go-console:
-    needs: changes
+    needs: [changes, console-build]
     if: needs.changes.outputs.code == 'true'
     # B.16: the console's browser tests run against the runner's Chrome, and a skip fails.
     name: go-console (${{ matrix.shard }}/8)
@@ -115,6 +156,11 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
+      - name: The console build of the console-build job
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: console-build
+          path: internal/webui/next
       - name: Find the runner's Chrome for the browser tests
         run: |
           chrome=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser) || {
@@ -136,15 +182,15 @@ jobs:
 
   go:
     # The single result of the Go checks: it fails when any shard or the lint job did not pass.
-    needs: [changes, lint, cross-build, go-packages, go-console]
+    needs: [changes, lint, cross-build, console-build, go-packages, go-console]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Every Go job passed
         env:
-          RESULTS: ${{ needs.changes.result }} ${{ needs.lint.result }} ${{ needs.cross-build.result }} ${{ needs.go-packages.result }} ${{ needs.go-console.result }}
+          RESULTS: ${{ needs.changes.result }} ${{ needs.lint.result }} ${{ needs.cross-build.result }} ${{ needs.console-build.result }} ${{ needs.go-packages.result }} ${{ needs.go-console.result }}
         run: |
-          echo "changes, lint, cross-build, go-packages, go-console: $RESULTS"
+          echo "changes, lint, cross-build, console-build, go-packages, go-console: $RESULTS"
           for r in $RESULTS; do
             if [ "$r" != "success" ] && [ "$r" != "skipped" ]; then
               echo "::error::a Go job did not pass ($RESULTS)"
@@ -152,8 +198,8 @@ jobs:
             fi
           done
 
-  # The React console (console/): its types, its atomic levels, its browser tests on example
-  # data, and that the build committed in internal/webui/next is what the source builds.
+  # The React console (console/): its types, its atomic levels and its browser tests on example
+  # data. That the embedded build succeeds from a clean tree is the console-build job's.
   console:
     needs: changes
     if: needs.changes.outputs.console == 'true'
@@ -163,6 +209,10 @@ jobs:
         working-directory: console
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # The wire types are generated from the Go projection states, so the type check needs Go.
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -172,18 +222,8 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
         run: npm ci
-      - name: Types and atomic levels
-        run: |
-          npm run typecheck
-          npm run levels
-      - name: The committed build is what console/ builds
-        run: |
-          npm run build
-          if [ -n "$(git status --porcelain -- src/levels.gen.ts ../internal/webui/next)" ]; then
-            git status --short -- src/levels.gen.ts ../internal/webui/next
-            echo "::error::internal/webui/next or console/src/levels.gen.ts is out of date: run 'make console' and commit the result"
-            exit 1
-          fi
+      - name: Types and atomic levels (generates the wire types and level index first)
+        run: npm run typecheck
       - name: Find the runner's Chrome for the browser tests
         run: |
           chrome=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser) || {
@@ -392,8 +432,9 @@ jobs:
 
   goreleaser:
     # The packaging build matters when the packaging changes; every platform's compile is the lint
-    # job's, and the release workflow builds and tests before it publishes.
-    needs: changes
+    # job's, and the release workflow builds and tests before it publishes. The snapshot carries
+    # the console build of the console-build job, as a release does.
+    needs: [changes, console-build]
     if: needs.changes.outputs.packaging == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -403,6 +444,11 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
+      - name: The console build of the console-build job
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: console-build
+          path: internal/webui/next
       - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
         with:
           args: check
@@ -411,3 +457,9 @@ jobs:
       - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6
         with:
           args: release --snapshot --clean --skip=before
+      - name: The snapshot binary carries the console, not the placeholder
+        run: |
+          set -euo pipefail
+          bin=$(find dist -type f -path '*linux_amd64*' -name agentflow | head -n1)
+          test -n "$bin" || { echo "::error::no linux snapshot binary under dist/"; exit 1; }
+          grep -aq 'next/assets/console.js' "$bin" || { echo "::error::$bin has no embedded console build"; exit 1; }
