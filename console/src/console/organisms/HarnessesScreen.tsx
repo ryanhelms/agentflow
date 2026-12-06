@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Untrusted } from '../atoms/Marked';
 import { createPortal, flushSync } from 'react-dom';
 import { usePart, useStore } from '../../sdk/core';
@@ -18,6 +18,8 @@ import type { HarnessesApi } from '../screens/harnesses/part';
 import '../screens/harnesses/readers';
 
 const SETTINGS_ROUTE = '#settings?group=' + encodeURIComponent(SETTINGS_GROUP);
+/** Agentflow's fix for a probe that timed out is a setting. The Settings page has its control, so this page links to it and shows no command. */
+const TIMEOUT_COMMAND = 'agentflow config set ai.harnesses.probe_timeout=15s';
 
 /** Words with commands between backticks: each command is a code element whose content is text. */
 function Prose({ text }: { text: string }) {
@@ -55,7 +57,8 @@ function FixParts({ harness, detector, install, onInstall }: { harness: Harness;
           <span className="hn-run-line">{waits ? 'Another install or sign-in is running.' : <>Runs <code>{fix.runs}</code></>}</span>
           {signing && fix.command ? <CommandBox prefix="hn" scrolls command={fix.command} what="Sign-in command" onSaid={announce} /> : null}
         </div>
-      ) : fix?.command && !probeIsFix(harness, detector) ? <CommandBox prefix="hn" scrolls command={fix.command} what="Fix command" onSaid={announce} /> : null}
+      ) : fix?.command === TIMEOUT_COMMAND ? <p className="hn-fix-link"><a href={SETTINGS_ROUTE} data-settings aria-label="Allow more probe time in Settings">Allow more probe time in Settings</a></p>
+        : fix?.command && !probeIsFix(harness, detector) ? <CommandBox prefix="hn" scrolls command={fix.command} what="Fix command" onSaid={announce} /> : null}
       {fix?.url ? <p className="hn-fix-link"><a href={fix.url} target="_blank" rel="noopener noreferrer">{fix.url}</a><span className="muted"> (opens in a new tab)</span></p> : null}
     </>
   );
@@ -76,7 +79,7 @@ function MethodRow({ method, harness, above, busyOther, onRun }: { method: SignI
             <button type="button" className="button primary small" data-part="sign-in-open" aria-disabled={busyOther ? 'true' : undefined} aria-label={'Sign in: ' + method.name}
               onClick={() => { if (busyOther) announce('Another install or sign-in is running. Wait for it to end.'); else onRun(harness.id, 'sign_in', method.method); }}>Sign in</button>
             <span className="hn-run-line">{busyOther ? 'Another install or sign-in is running.' : <>Runs <code>{method.runs}</code></>}</span>
-          </div> : <p className="muted">Run this in your own terminal, then probe again.</p>}
+          </div> : <p className="muted" data-part="sign-in-copy-only">Agentflow does not run this one for you: it starts no shell, so it runs only a plain command from a program it found at a full path, and never on Windows. The harness advertised this method, and what a harness advertises is not trusted further. Run it in your own terminal, then probe again.</p>}
           <CommandBox prefix="hn" scrolls command={method.command} what="Sign-in command" onSaid={announce} /></>
           : <p className="muted">{(method.unsafe ? HIDDEN_COMMAND : '') + start}</p>}
     </li>
@@ -235,7 +238,7 @@ interface RunTarget { id: string; name: string; command: string; word: string; k
  * sends that line back so the daemon can refuse when it is no longer what it would run. Closing
  * the dialog leaves a running install running; the harness's card opens it again.
  */
-function InstallDialog({ target, install, now, onClose }: { target: RunTarget | null; install: Install | null; now: number; onClose(): void }) {
+function InstallDialog({ target, install, now, next, onNext, onClose }: { target: RunTarget | null; install: Install | null; now: number; next: RunTarget | null; onNext(next: RunTarget): void; onClose(): void }) {
   const part = usePart<HarnessesApi>('harnesses');
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -255,8 +258,8 @@ function InstallDialog({ target, install, now, onClose }: { target: RunTarget | 
     if (!node) return;
     if (target && !node.open) node.showModal();
     else if (!target && node.open) node.close();
-    if (target && openFor.current !== target.id) { title.current?.focus(); setFailure(''); setStarting(false); }
-    openFor.current = target?.id ?? '';
+    if (target && openFor.current !== target.id + ':' + target.kind) { title.current?.focus(); setFailure(''); setStarting(false); }
+    openFor.current = target ? target.id + ':' + target.kind : '';
   });
   // The stream shows the install that was asked for.
   useEffect(() => { if (mine) setStarting(false); }, [mine]);
@@ -325,7 +328,9 @@ function InstallDialog({ target, install, now, onClose }: { target: RunTarget | 
           <button type="button" id="harness-install-hide" className="button secondary" onClick={close}>Hide</button>
           <span className="muted hn-install-hint">{signIn ? 'The sign-in' : 'The install'} keeps running when you hide this.</span>
         </> : <>
-          <button type="button" id="harness-install-close" className="button primary" onClick={close}>Close</button>
+          {/* An install that ends with a harness that needs a sign-in offers that sign-in, the same flow, in one press. */}
+          {next && ended?.kind === 'install' && ended.status === 'installed' ? <button type="button" id="harness-install-next" className="button primary" onClick={() => onNext(next)}>Sign in to <Untrusted text={next.name} /></button> : null}
+          <button type="button" id="harness-install-close" className={next && ended?.kind === 'install' && ended.status === 'installed' ? 'button secondary' : 'button primary'} onClick={close}>Close</button>
           {ended && ended.status !== 'installed' ? <button type="button" id="harness-install-again" className="button secondary" onClick={() => void run()}>Run again</button> : null}
         </>}
       </div>
@@ -411,6 +416,10 @@ function HarnessesBody({ shown: onPage }: { shown: boolean }) {
     if (command) setInstalling({ id, name: harness.name, command, word: kind === 'sign_in' ? 'Sign in to' : installWord(harness), kind, method });
   };
   const install = state?.install ?? null;
+  // A harness that was just installed and now needs a sign-in Agentflow can run: the dialog offers it.
+  const signing = installing && install?.harness === installing.id && install.kind === 'install' && install.status === 'installed' ? state?.harnesses.find((item) => item.id === installing.id) : undefined;
+  const next: RunTarget | null = signing && runsSignIn(signing, state?.detector ?? false) && signing.fix
+    ? { id: signing.id, name: signing.name, command: signing.fix.runs, word: 'Sign in to', kind: 'sign_in', method: '' } : null;
   // The dialog's clock runs while its install does.
   useTicker(!!installing && install?.status === 'running');
 
@@ -482,7 +491,6 @@ function HarnessesBody({ shown: onPage }: { shown: boolean }) {
   const checked = state?.checked ? 'Checked at ' + clock(state.checked, now) + '.' : '';
   const noProbe = !state?.detector || !state.harnesses.some((harness) => harness.probeable && found(harness));
   const attentionTitle = useRef<HTMLHeadingElement>(null);
-  const command = (line: string): ReactNode => <CommandBox prefix="hn" scrolls command={line} what="Command" onSaid={announce} />;
   return (
     <div className="live-harnesses-page" tabIndex={-1}>
       <section id="page-harnesses" aria-labelledby="harnesses-title">
@@ -493,8 +501,7 @@ function HarnessesBody({ shown: onPage }: { shown: boolean }) {
           <div id="harnesses-body" hidden={!state} ref={body}>
             <div id="harnesses-detector" className="notice error hn-off" hidden={!state || state.detector}>
               <p><strong>This console daemon does not detect harnesses, so the page has nothing live to show.</strong></p>
-              <p>Update Agentflow, then stop the console and open it again with <code>agentflow ui</code>. Until then, list your harnesses in a terminal.</p>
-              {command('agentflow ai harnesses')}
+              <p>This console was started by an older Agentflow, and this page cannot restart it. Update Agentflow, then close the console and open it again.</p>
             </div>
             <section className="panel hn-header" aria-labelledby="harnesses-detection-title">
               <div className="hn-bar">
@@ -549,16 +556,17 @@ function HarnessesBody({ shown: onPage }: { shown: boolean }) {
             </section>
             <section id="harnesses-empty" className="panel hn-empty" aria-labelledby="harnesses-empty-title" hidden={!!total || !state?.detector}>
               <div className="section-heading"><h2 id="harnesses-empty-title">No ACP harnesses found on your PATH</h2></div>
-              <p>Install a harness yourself, for example Gemini CLI, or an ACP adapter for a CLI you already use. This page shows it as soon as it is on the PATH of the console daemon. To see every harness Agentflow knows and how to install each one, run this in a terminal.</p>
-              {command('agentflow ai harnesses --all')}
-              <p>If a harness is installed and does not show here, this lists what Agentflow checked and what it skipped.</p>
-              {command('agentflow ai doctor')}
+              <p>This page lists every harness in Agentflow's copy of the ACP registry, installed or not, and installs one when you press Install. It lists none now, so detection has nothing to show. A harness you installed yourself appears as soon as it is on the PATH of the console daemon.</p>
+              <p className="hn-empty-actions"><button type="button" id="harnesses-recheck" className="button primary small" onClick={() => { void Promise.resolve().then(() => part.check({})).then(() => announce('Asked the console to look again.')).catch(() => announce('The console could not be reached to look again.')); }}>Look again</button>
+                <span className="muted"> Agentflow looks at your PATH again. A change arrives here by itself.</span></p>
+              <p className="muted">If a harness is installed and does not show, the skipped PATH entries above say what Agentflow did not look at, and <a href={SETTINGS_ROUTE} data-settings>Harness overrides in Settings</a> names a harness by its full path.</p>
             </section>
           </div>
           {state ? state.harnesses.map((harness) => createPortal(
             <HarnessCard harness={harness} state={state} host={hostOf(harness.id)} now={now} waits={waits} blocked={blocked} onProbe={(id) => void requestProbe([id])} onInstall={openInstall} />, hostOf(harness.id), harness.id)) : null}
         </LiveUpdateProvider>
-        <InstallDialog target={installing} install={install} now={now} onClose={() => setInstalling(null)} />
+        <InstallDialog target={installing} install={install} now={now} next={next} onClose={() => setInstalling(null)}
+          onNext={(to) => { void Promise.resolve().then(() => part.dismissInstall({})).catch(() => undefined).then(() => setInstalling(to)); }} />
       </section>
     </div>
   );
