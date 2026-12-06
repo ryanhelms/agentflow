@@ -77,6 +77,7 @@ func runBrowserFixtureWithin(t *testing.T, limit time.Duration, path string, con
 	emulate := newEmulation()
 	mux.HandleFunc("POST /fixture/emulate", emulate.serve)
 	mux.HandleFunc("POST /fixture/shot", emulate.shot)
+	mux.HandleFunc("POST /fixture/input", emulate.input)
 	srv.Start()
 	// Chrome's start has its own allowance, apart from the fixture's limit: the
 	// first start on a CI runner is cold and has taken more than 30 s, which

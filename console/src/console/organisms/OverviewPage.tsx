@@ -186,7 +186,7 @@ export function OverviewPage() {
   if (EXAMPLES && !open) return null;
   return (
     <div className="pg">
-      <div className="pb ov" id="page-overview">
+      <div className="pb ov" id="page-overview" tabIndex={-1}>
         <div className="page-heading"><h1 id="overview-title" tabIndex={-1}>Overview</h1></div>
         {loaded ? <><Checkout /><Attention />{panels.map(({ id, Panel }) => <Panel key={id} />)}<Roles /></> : <p className="muted" role="status" aria-live="polite">Opening the checkout…</p>}
       </div>

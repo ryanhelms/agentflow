@@ -164,7 +164,7 @@ function ExampleFilesPage() {
         })}
       </nav>
       <div className="fed">
-        <div className="fform" ref={form} key={f.id}>
+        <div className="fform" tabIndex={-1} ref={form} key={f.id}>
           <Head f={f} />
           {(FORMS[f.id] || (() => <ExampleForm id={f.id} />))()}
         </div>

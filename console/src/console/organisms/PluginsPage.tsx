@@ -32,7 +32,7 @@ export function PluginsPage() {
           <span className="su" data-tip="Turn every plugin off for this session">Safe mode</span>
         </div>
       </div>
-      <div className="pb">
+      <div className="pb" tabIndex={-1}>
         <Note tone="warn"><b>A plugin runs as you and is not sandboxed. </b>Install only what you trust. Each one is checked against its published hash and build attestation, and starts off.</Note>
         <table className="tbl plg">
           <thead><tr><th>Plugin</th><th>Kind</th><th className="opt">Version</th><th className="opt">Adds</th><th className="opt">Permissions</th><th /></tr></thead>
