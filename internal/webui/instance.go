@@ -302,9 +302,8 @@ func serveRegisteredAs(ctx context.Context, registry string, port int, op daemon
 	go func() { done <- srv.Serve(l) }()
 	ready(launch, false)
 	err = <-done
-	// A session the Assistant hosts ends with the daemon: no harness is left
-	// running with nobody to answer it.
-	ShutdownAssistants(assistantHostGrace)
+	// A chat with a live session ends with the console: its host goroutines return first.
+	d.drainAssistants(10 * time.Second)
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}

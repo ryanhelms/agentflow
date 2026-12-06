@@ -63,7 +63,6 @@ func newAssistantRigIn(t *testing.T, script *acptest.SessionScript, set aisessio
 		wt = main
 	}
 	c := webui.NewAssistantConsoleForTest(t, wt)
-	t.Cleanup(func() { webui.ShutdownAssistants(10 * time.Second) })
 	return &assistantRig{c: c, home: home, wt: wt, log: log}
 }
 
@@ -750,7 +749,7 @@ func TestAssistantShutdownEndsTheSession(t *testing.T) {
 	r := newAssistantRig(t, &acptest.SessionScript{Steps: []acptest.Step{chunk(acp.UpdateAgentMessageChunk, "working"), {Sleep: "24h"}, {Stop: acp.StopEndTurn}}}, aisessiontest.Settings{})
 	s := r.run(t, thread, "go")
 	s.until(func(e event) bool { return e.str("type") == "TEXT_MESSAGE_CONTENT" })
-	webui.ShutdownAssistants(15 * time.Second)
+	r.c.Drain(t, 15*time.Second)
 	rest := s.rest()
 	if last := rest[len(rest)-1]; last.str("type") != "RUN_ERROR" {
 		t.Fatalf("events %s", types(rest))

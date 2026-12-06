@@ -55,7 +55,6 @@ const (
 	assistantMaxBody     = 256 << 10
 	assistantCallTime    = 30 * time.Second
 	assistantWriteTime   = 20 * time.Second
-	assistantHostGrace   = 10 * time.Second
 	assistantResetWait   = 8 * time.Second
 	assistantFailedStart = "The assistant did not start."
 )
@@ -86,67 +85,73 @@ var AssistantBackend assistantBackend
 
 var assistantRunIDRule = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-// ---- hosts: the sessions this process runs, stopped when it exits ----
+// ---- hosts: the sessions this server runs, stopped when it exits ----
 
-var assistantHosts struct {
-	mu      sync.Mutex
-	cancels map[int]context.CancelFunc
-	n       int
-	// busy counts the hosted sessions and the starts on their way to one.
-	busy int
+// assistantCount counts the hosted sessions and the starts on their way to
+// one. It is a counter under a mutex, not a WaitGroup: a start may begin while
+// a drain waits, which a WaitGroup does not allow.
+type assistantCount struct {
+	mu sync.Mutex
+	n  int
 }
 
-// trackAssistant counts a piece of work a shutdown waits for.
-func trackAssistant() func() {
-	assistantHosts.mu.Lock()
-	assistantHosts.busy++
-	assistantHosts.mu.Unlock()
+func (c *assistantCount) add() func() {
+	c.mu.Lock()
+	c.n++
+	c.mu.Unlock()
 	return func() {
-		assistantHosts.mu.Lock()
-		assistantHosts.busy--
-		assistantHosts.mu.Unlock()
+		c.mu.Lock()
+		c.n--
+		c.mu.Unlock()
 	}
 }
 
-// startAssistantHost returns the context a hosted session runs under and what
-// releases it. ShutdownAssistants cancels every such context.
-func startAssistantHost() (context.Context, func()) {
-	ctx, cancel := context.WithCancel(context.Background())
-	done := trackAssistant()
-	assistantHosts.mu.Lock()
-	if assistantHosts.cancels == nil {
-		assistantHosts.cancels = map[int]context.CancelFunc{}
-	}
-	assistantHosts.n++
-	id := assistantHosts.n
-	assistantHosts.cancels[id] = cancel
-	assistantHosts.mu.Unlock()
-	return ctx, func() {
-		assistantHosts.mu.Lock()
-		delete(assistantHosts.cancels, id)
-		assistantHosts.mu.Unlock()
-		cancel()
-		done()
-	}
+func (c *assistantCount) busy() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
 }
 
-// ShutdownAssistants ends every session the daemon hosts for the Assistant,
-// so that the daemon leaves no harness running, and waits up to grace for
-// them and for the starts on their way. The daemon calls it as it stops.
-func ShutdownAssistants(grace time.Duration) {
-	deadline := time.Now().Add(grace)
-	for {
-		assistantHosts.mu.Lock()
-		for _, cancel := range assistantHosts.cancels {
-			cancel()
-		}
-		busy := assistantHosts.busy
-		assistantHosts.mu.Unlock()
-		if busy == 0 || time.Now().After(deadline) {
-			return
+// drainAssistant ends every session this console hosts (a live session is
+// cancelled with the server's context) and waits until each host and each
+// start on its way has returned, so that nothing writes into the session home
+// afterwards. It is what the daemon does as it stops with a live session, and
+// what the tests' rig does before the test's directories are removed. It
+// reports work that does not end within timeout.
+func (s *server) drainAssistant(timeout time.Duration) error {
+	s.chat()
+	s.assistantStop()
+	deadline := time.Now().Add(timeout)
+	for s.assistantWork.busy() > 0 {
+		if time.Now().After(deadline) {
+			return fmt.Errorf("an Assistant chat did not end within %s", timeout)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+	return nil
+}
+
+// drainAssistants drains every console of the daemon.
+func (d *daemon) drainAssistants(timeout time.Duration) {
+	d.mu.Lock()
+	var servers []*server
+	for _, ws := range d.live {
+		servers = append(servers, ws.server)
+	}
+	d.mu.Unlock()
+	for _, s := range servers {
+		if err := s.drainAssistant(timeout); err != nil {
+			fmt.Fprintln(os.Stderr, "agentflow:", err)
+		}
+	}
+}
+
+// startAssistantHost returns the context a hosted session runs under, a child
+// of the server's, and what releases it.
+func (s *server) startAssistantHost() (context.Context, func()) {
+	ctx, cancel := context.WithCancel(s.assistantCtx)
+	done := s.assistantWork.add()
+	return ctx, func() { cancel(); done() }
 }
 
 // ---- the chat of this console ----
@@ -160,6 +165,7 @@ func (s *server) chat() *assistant.Chat {
 			dir = r
 		}
 		s.assistantChat = assistant.NewChat(assistant.ThreadFor(dir))
+		s.assistantCtx, s.assistantStop = context.WithCancel(context.Background())
 	})
 	return s.assistantChat
 }
@@ -389,7 +395,7 @@ func (s *server) assistantRun(w http.ResponseWriter, r *http.Request) {
 	// It counts for the session that runs now: a message that starts a new
 	// session is followed from that session's start.
 	sinceSess, since := chat.Session(), chat.LastSeq()
-	released := trackAssistant()
+	released := s.assistantWork.add()
 	go func() { defer released(); s.assistantDispatch(chat, seq, prompt) }()
 	st := &assistantStream{s: s, chat: chat, sub: sub, thread: in.ThreadID, runID: runID, seq: seq, since: since, pageSession: sinceSess}
 	st.serve(w, r)
@@ -458,7 +464,7 @@ func (s *server) assistantDispatch(chat *assistant.Chat, seq int, prompt string)
 		return
 	}
 	chat.SetSession(string(started.Session))
-	hostCtx, release := startAssistantHost() // registered before this call returns, so a shutdown waits for it
+	hostCtx, release := s.startAssistantHost() // registered before this call returns, so a shutdown waits for it
 	go s.assistantHost(hostCtx, release, chat, a, started.Session)
 }
 

@@ -575,7 +575,8 @@ func checkTopics(sc *panelScan, sources map[string]jsSource) error {
 		reader := regexp.MustCompile(`useWireState\(\s*'` + name + `'|\blive\.` + name + `\b`)
 		read := name == "tabs" && strings.Contains(snapshot, "tabs.receive(live.tabs)") && strings.Contains(delta, "tabs.receive(")
 		for file, source := range sources {
-			if file != hostFile && file != "console/daemon.ts" && reader.MatchString(source.text) {
+			// The cheap checks are what the pattern needs to match at all; the pattern decides.
+			if file != hostFile && file != "console/daemon.ts" && (strings.Contains(source.text, "useWireState(") || strings.Contains(source.text, "live."+name)) && reader.MatchString(source.text) {
 				read = true
 			}
 		}

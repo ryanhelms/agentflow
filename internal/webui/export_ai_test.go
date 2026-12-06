@@ -119,6 +119,14 @@ func NewAssistantConsoleForTest(t *testing.T, dir string) *AssistantConsoleForTe
 	s := aiServer(dir)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.handler().ServeHTTP(w, r) }))
 	t.Cleanup(srv.Close)
+	// Registered after the test's directories exist, so it runs before they are removed (cleanups run
+	// last in, first out): a chat the test left open is ended and its session host has returned, so
+	// nothing is still writing into the rig's home when t.TempDir removes it.
+	t.Cleanup(func() {
+		if err := s.drainAssistant(30 * time.Second); err != nil {
+			t.Error(err)
+		}
+	})
 	s.origin = srv.URL
 	oldHarness := assistantHarness
 	assistantHarness = "demo"
@@ -174,4 +182,12 @@ func (c *AssistantConsoleForTest) Get(t *testing.T, path string) *http.Response 
 	}
 	t.Cleanup(func() { resp.Body.Close() })
 	return resp
+}
+
+// Drain ends the chat's session and waits for its host, as the daemon does as it stops.
+func (c *AssistantConsoleForTest) Drain(t *testing.T, timeout time.Duration) {
+	t.Helper()
+	if err := c.s.drainAssistant(timeout); err != nil {
+		t.Error(err)
+	}
 }

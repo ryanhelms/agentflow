@@ -46,9 +46,14 @@ type server struct {
 	lateEvents  atomic.Pointer[repoEvents]
 	streams     *streamLimit
 	streamsOnce sync.Once
-	// The Assistant's chat (assistant.go), made on first use.
+	// The Assistant's chat (assistant.go), made on first use. assistantCtx is the
+	// parent of every hosted session and assistantStop ends them all; assistantWork
+	// counts them and the starts on their way (drainAssistant waits for it).
 	assistantOnce sync.Once
 	assistantChat *assistant.Chat
+	assistantCtx  context.Context
+	assistantStop context.CancelFunc
+	assistantWork assistantCount
 }
 
 func randomKey() string {
