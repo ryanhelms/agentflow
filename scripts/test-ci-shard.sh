@@ -11,7 +11,10 @@ trap 'rm -rf "$tmp"' EXIT
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-pkg_shards=6 webui_shards=4
+# The shard counts are the workflow's own, so the two cannot drift apart.
+pkg_shards="$(sed -nE 's/.*scripts\/ci-shard\.sh pkgs "[$]SHARD" ([0-9]+).*/\1/p' .github/workflows/ci.yml | head -1)"
+webui_shards="$(sed -nE 's/.*scripts\/ci-shard\.sh webui "[$]SHARD" ([0-9]+).*/\1/p' .github/workflows/ci.yml | head -1)"
+[ -n "$pkg_shards" ] && [ -n "$webui_shards" ] || fail "the shard counts are not in .github/workflows/ci.yml"
 
 : >"$tmp/got-pkgs"
 i=1

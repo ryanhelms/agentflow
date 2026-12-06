@@ -1,0 +1,36 @@
+# Seconds each internal/webui test took in CI with -race (the go-console shards of PR #332's
+# run), used by scripts/ci-shard.sh to balance the shards. A test that is not listed counts
+# as 0.3. Only tests of 2 s or more are listed. A wrong weight only skews the speed, never
+# what runs.
+TestNextUIReviewBrowser 67.4
+TestNextAIRouteConfirm 29.9
+TestNextScrollBrowser 18.2
+TestNextAIPhase11 16.4
+TestNextAIDelegate 13.9
+TestNextPluginsBrowser 12.8
+TestNextTimelineBrowser 12.3
+TestNextEventStreamBrowser 11.8
+TestNextAIFullPanel 10.3
+TestNextAIPanelBrowser 8.8
+TestNextAIFullDraft 8.8
+TestNextPanelsBrowser 8.3
+TestNextSettingsFullBrowser 6.7
+TestHarnessProductionWiring 6.4
+TestCommanderLongTranscriptHistory 5.3
+TestDraftConsoleFlow 4.6
+TestNextHarnessesBrowser 4.2
+TestNextAIHistory 4.2
+TestEveryConsoleScreenIsEventDriven 4.2
+TestDaemonHarnessSource 4.0
+TestTabsOverEventStream 3.3
+TestNextOverviewBrowser 3.3
+TestNextConnectionBrowser 3.3
+TestNextConsoleBrowser 3.1
+TestNextTabsFlowBrowser 2.8
+TestNextConsoleAsksNoOtherHost 2.7
+TestNextAICompare 2.5
+TestAssistantSecondRunAsksAgain 2.5
+TestNextFlowFieldsBrowser 2.4
+TestHarnessSignInProductionWiring 2.1
+TestHarnessFixProductionWiring 2.1
+TestUnansweredNavigationFallsBack 2.0

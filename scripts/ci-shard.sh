@@ -5,8 +5,8 @@
 #   scripts/ci-shard.sh webui INDEX TOTAL   a -run regex for the internal/webui tests of that shard
 #
 # pkgs balances every package except internal/webui by the seconds in
-# scripts/ci-weights.txt (heaviest first, each to the lightest shard). webui deals the
-# test names out in turn. Both are computed from the source, so a new package or test is
+# scripts/ci-weights.txt (heaviest first, each to the lightest shard); webui does the same
+# with its tests and scripts/ci-webui-weights.txt. Both are computed from the source, so a new package or test is
 # in exactly one shard without editing anything; scripts/test-ci-shard.sh checks that.
 set -euo pipefail
 
@@ -41,8 +41,18 @@ case "$kind" in
   webui)
     grep -h '^func Test[A-Za-z0-9_]*(t \*testing\.T)' internal/webui/*_test.go |
       sed -E 's/^func (Test[A-Za-z0-9_]*)\(.*/\1/' | sort -u |
+      awk '
+        FNR == NR { if ($0 !~ /^#/ && NF == 2) w[$1] = $2; next }
+        { print (($0 in w) ? w[$0] : 0.3), $0 }
+      ' scripts/ci-webui-weights.txt - |
+      sort -k1,1nr -k2,2 |
       awk -v total="$total" -v index_="$index" '
-        (NR - 1) % total == index_ - 1 { names = names (names == "" ? "" : "|") $0 }
+        {
+          best = 1
+          for (s = 2; s <= total; s++) if (load[s] < load[best]) best = s
+          load[best] += $1
+          if (best == index_) names = names (names == "" ? "" : "|") $2
+        }
         END { if (names == "") names = "NoTestInThisShard"; print "^(" names ")$" }'
     ;;
 esac
