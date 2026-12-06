@@ -2,75 +2,96 @@ package assistant_test
 
 import (
 	"errors"
-	"fmt"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/ryanhelms/agentflow/internal/assistant"
 )
 
-func TestValidThread(t *testing.T) {
-	for id, want := range map[string]bool{
-		"3f2b8a9e-1c4d-4e6f-9a0b-1234567890ab": true, "thread_0001": true, "abc": false, "": false,
-		"a/b/c/d/e/f/g": false, "has space 123": false, "a\nb123456": false,
-	} {
-		if assistant.ValidThread(id) != want {
-			t.Errorf("ValidThread(%q) = %v", id, !want)
+func TestThreadForIsStableAndValid(t *testing.T) {
+	a := assistant.ThreadFor("/repo/main")
+	if a != assistant.ThreadFor("/repo/main") || a == assistant.ThreadFor("/repo/other") {
+		t.Errorf("thread ids %q %q", a, assistant.ThreadFor("/repo/other"))
+	}
+	if !assistant.ValidThread(a) || strings.Contains(a, "repo") {
+		t.Errorf("%q is not a plain thread id", a)
+	}
+	for _, bad := range []string{"", "short", "../../etc/passwd", "a b c d e f g h", strings.Repeat("a", 65)} {
+		if assistant.ValidThread(bad) {
+			t.Errorf("%q accepted", bad)
 		}
 	}
-	if assistant.ValidConfirm("cf_nope") || !assistant.ValidConfirm("cf_00000000000000000000000000000000") {
-		t.Error("ValidConfirm")
+}
+
+func TestOneTurnAtATime(t *testing.T) {
+	c := assistant.NewChat("chat_0123456789")
+	n, err := c.BeginTurn()
+	if err != nil || n != 1 {
+		t.Fatalf("first turn: %d %v", n, err)
+	}
+	if _, err := c.BeginTurn(); !errors.Is(err, assistant.ErrBusy) {
+		t.Errorf("a second turn while one runs: %v", err)
+	}
+	if _, ok := c.Outcome(n); ok {
+		t.Error("an outcome before the turn ended")
+	}
+	c.Finish(n, assistant.Outcome{Turn: 1, Code: "end_turn"})
+	if o, ok := c.Outcome(n); !ok || o.Code != "end_turn" || o.RunSeq != n {
+		t.Errorf("outcome %+v %v", o, ok)
+	}
+	// A stale run cannot end the next one.
+	m, err := c.BeginTurn()
+	if err != nil || m != 2 {
+		t.Fatalf("next turn: %d %v", m, err)
+	}
+	c.Finish(n, assistant.Outcome{Code: "cancelled"})
+	if running, _ := c.Running(); !running {
+		t.Error("a stale run ended the turn that runs")
 	}
 }
 
-func TestChatConfirmIsUsedOnce(t *testing.T) {
-	now := time.Now()
-	c := &assistant.Chat{Thread: "thread-0001"}
-	if !c.Begin(now) || c.Begin(now) {
-		t.Fatal("Begin")
-	}
-	id := c.Keep("tok", now)
-	if err := c.Decide("cf_00000000000000000000000000000000", true, now); err == nil {
-		t.Error("another ID decided")
-	}
-	if err := c.Decide(id, true, now.Add(assistant.ConfirmTTL+time.Second)); err == nil {
-		t.Error("an expired confirmation decided")
-	}
-	if err := c.Decide(id, true, now); err != nil {
-		t.Fatal(err)
-	}
-	if !<-c.Decision() || c.Token() != "tok" {
-		t.Error("decision or token")
-	}
-	if err := c.Decide(id, true, now); err == nil {
-		t.Error("used twice")
-	}
-	c.End(now)
-	if c.Token() != "" || c.Running() {
-		t.Error("End keeps the token")
-	}
-}
-
-func TestRegistryBoundsChats(t *testing.T) {
-	r := assistant.NewRegistry()
-	now := time.Now()
-	var running []*assistant.Chat
-	for i := range assistant.MaxChats {
-		c, err := r.Get(fmt.Sprintf("thread-%02d-0001", i))
+func TestSubscribersAreBoundedAndWakeNeverBlocks(t *testing.T) {
+	c := assistant.NewChat("chat_0123456789")
+	var subs []*assistant.Sub
+	for i := 0; i < assistant.MaxViewers; i++ {
+		s, err := c.Subscribe()
 		if err != nil {
 			t.Fatal(err)
 		}
-		c.Begin(now.Add(time.Duration(i) * time.Second))
-		running = append(running, c)
+		subs = append(subs, s)
 	}
-	if _, err := r.Get("thread-new-00001"); !errors.Is(err, assistant.ErrFull) {
-		t.Fatalf("every chat running: %v", err)
+	if _, err := c.Subscribe(); !errors.Is(err, assistant.ErrViewers) {
+		t.Errorf("a stream past the bound: %v", err)
 	}
-	running[3].End(now)
-	if _, err := r.Get("thread-new-00001"); err != nil {
-		t.Fatalf("an ended chat makes room: %v", err)
+	// A reader that never reads costs the writer nothing.
+	for i := 0; i < 10000; i++ {
+		c.Wake()
 	}
-	if _, ok := r.Lookup(running[3].Thread); ok {
-		t.Error("the ended chat is still held")
+	for _, s := range subs {
+		if len(s.C) != 1 {
+			t.Errorf("signals held %d, want one", len(s.C))
+		}
+	}
+	subs[0].Close()
+	if _, err := c.Subscribe(); err != nil {
+		t.Errorf("after a stream left: %v", err)
+	}
+}
+
+func TestAsksAreHeldUntilAnsweredOrTheTurnEnds(t *testing.T) {
+	c := assistant.NewChat("chat_0123456789")
+	n, _ := c.BeginTurn()
+	c.AddAsk(assistant.Ask{ID: "ask_1", Fingerprint: "f1"})
+	c.AddAsk(assistant.Ask{ID: "ask_2", Fingerprint: "f2"})
+	if got := c.OpenAsks(); len(got) != 2 || got[0].ID != "ask_1" {
+		t.Fatalf("open asks %+v", got)
+	}
+	c.CloseAsk("ask_1")
+	if _, ok := c.Ask("ask_1"); ok {
+		t.Error("an answered ask still waits")
+	}
+	c.Finish(n, assistant.Outcome{Code: "end_turn"})
+	if got := c.OpenAsks(); len(got) != 0 {
+		t.Errorf("asks after the turn ended: %+v", got)
 	}
 }

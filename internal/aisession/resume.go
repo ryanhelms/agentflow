@@ -114,6 +114,10 @@ func (m *manager) resumeFrom(ctx context.Context, r StartRequest, req Requester)
 		}
 		return Session{}, err
 	}
+	if chat := AssistantFrom(ctx); chat != "" && (old.Chat != chat || old.ChatClosed || req.Kind != RequesterPerson || req.Surface != SurfaceConsole) {
+		// The Assistant continues its own chat only.
+		return Session{}, refuse(AnswerNotFound, "There is no such session.", "")
+	}
 	switch {
 	case req.Kind == RequesterAgent && old.StartedBy.Kind != RequesterAgent:
 		return Session{}, refuse(AnswerNeedsPerson, "An agent may resume only a session an agent started.", "Ask the person to run agentflow ai resume in their own terminal.")
@@ -128,9 +132,11 @@ func (m *manager) resumeFrom(ctx context.Context, r StartRequest, req Requester)
 // resumeChecks runs the checks that need the caller's worktree and the
 // located harness: resume_scope, harness_changed (R17) and
 // resume_unavailable.
-func (m *manager) resumeChecks(old Session, root, branch, harnessID, identity string) error {
+func (m *manager) resumeChecks(old Session, root, branch, harnessID, identity string, chat bool) error {
 	// session.json keeps the branch sanitized and cut, so compare the same.
-	if !sameDir(root, old.Worktree) || SanitizeLine(branch, 256) != old.Branch {
+	// The Assistant's chat belongs to the checkout, not a branch: it resumes
+	// after the person switched branches (the next turn says so).
+	if !sameDir(root, old.Worktree) || (!chat && SanitizeLine(branch, 256) != old.Branch) {
 		return refuse(CodeResumeScope, "A session is resumed only from its own worktree, on the branch it ran on.", "Run agentflow ai resume in "+tilde(old.Worktree)+" on "+SanitizeLine(old.Branch, 256)+".")
 	}
 	if harnessID != old.Harness || identity != old.Identity {
@@ -140,7 +146,9 @@ func (m *manager) resumeChecks(old Session, root, branch, harnessID, identity st
 	if err != nil {
 		return err
 	}
-	if _, _, ok := st.readAgentSession(old.ID); !ok {
+	// The Assistant falls back to a summary of the earlier turns when the
+	// harness's own ID was not kept or cannot be loaded.
+	if _, _, ok := st.readAgentSession(old.ID); !ok && !chat {
 		return refuse(CodeResumeUnavailable, "agentflow did not keep the harness's ID for this session (it ran before resume existed, or its ID was too long), so it cannot be resumed.",
 			"Start a new session with agentflow ai run.")
 	}
@@ -290,7 +298,9 @@ func (h *host) resume(ctx context.Context, init acp.InitializeResponse, servers 
 			if old, err := h.st.Get(sess.Resumes); err == nil && old.Home == config.AISessionHomeIsolated {
 				isolated = true
 			}
-			h.record(ctx, Item{Kind: ItemInfo, Text: resumeUnavailableText(isolated)})
+			if sess.Chat == "" { // the Assistant's chat goes on with a summary instead
+				h.record(ctx, Item{Kind: ItemInfo, Text: resumeUnavailableText(isolated)})
+			}
 			return CodeResumeUnavailable
 		case errors.Is(lctx.Err(), context.DeadlineExceeded):
 			return CodeLimitDuration

@@ -2,6 +2,6 @@
 import './jitless';
 export { assistantPart, runEnded, runStarted } from './part';
 export type { AssistantApi, AssistantHost, AssistantState } from './part';
-export { planOf, pretty, rowsOf } from './model';
-export type { Ask, AskOption, Confirm, PlanItem, Problem, Row, ToolStatus } from './model';
+export { contextLine, planOf, pretty, readCheckout, rowsOf } from './model';
+export type { Ask, AskOption, Checkout, PlanItem, Problem, Row, ToolStatus } from './model';
 export { AssistantProvider, useAssistantAgent } from './provider';

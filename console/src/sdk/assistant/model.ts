@@ -9,19 +9,15 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const record = (value: unknown): Record<string, unknown> | null => (value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null);
 
-/** The start of a chat, as the daemon summarises it (`agentflow.confirm`). */
-export interface Confirm {
-  token: string;
-  harness: string;
-  worktree: string;
+/** Where the assistant runs, as the daemon says (`agentflow.context`, `api/assistant/chat`). */
+export interface Checkout {
+  /** "" for a detached HEAD. */
   branch: string;
-  /** True when the session runs in the primary checkout, not a task worktree. */
+  detached: boolean;
+  head: string;
+  /** True for the repository's main checkout, not a task worktree. */
   primary: boolean;
-  prompt: string;
-  /** open: waits for the person. sending: the answer is on its way. */
-  state: 'open' | 'sending' | 'approved' | 'declined';
-  /** How many messages the agent held when the card arrived: the card is drawn after them. */
-  at: number;
+  harness: string;
 }
 
 export interface AskOption { id: string; label: string; kind: string }
@@ -50,7 +46,6 @@ export type Row =
   | { kind: 'text'; id: string; text: string; streaming: boolean }
   | { kind: 'thinking'; id: string; text: string; streaming: boolean }
   | { kind: 'tool'; id: string; name: string; status: ToolStatus; args: string; result: string }
-  | { kind: 'confirm'; id: string; confirm: Confirm }
   | { kind: 'ask'; id: string; ask: Ask };
 
 /** A message's content as plain text. Parts that are not text are left out. */
@@ -66,14 +61,12 @@ export function pretty(raw: string): string {
 }
 
 /**
- * The rows of a conversation. Cards (the start confirmation and permission requests) are not
- * messages: each is placed after the messages the agent held when it arrived.
+ * The rows of a conversation. A permission request is not a message: it is placed after the messages the agent held when it arrived.
  */
-export function rowsOf(messages: readonly Message[], running: boolean, confirm: Confirm | null, asks: readonly Ask[]): Row[] {
+export function rowsOf(messages: readonly Message[], running: boolean, asks: readonly Ask[]): Row[] {
   const results = new Map<string, { content: string; error: string }>();
   for (const m of messages) if (m.role === 'tool') results.set(m.toolCallId, { content: contentText(m.content), error: text(m.error) });
   const cards: Array<{ at: number; row: Row }> = [];
-  if (confirm) cards.push({ at: confirm.at, row: { kind: 'confirm', id: 'confirm-' + confirm.token, confirm } });
   for (const a of asks) cards.push({ at: a.at, row: { kind: 'ask', id: 'ask-' + a.askId, ask: a } });
   const rows: Row[] = [];
   const flush = (upTo: number) => { while (cards.length && (cards[0] as { at: number }).at <= upTo) rows.push((cards.shift() as { row: Row }).row); };
@@ -106,12 +99,19 @@ export function planOf(state: unknown): PlanItem[] {
   });
 }
 
-/** An `agentflow.confirm` value, or null when it is not one. */
-export function readConfirm(value: unknown, at: number): Confirm | null {
-  const v = record(value), s = record(v?.summary);
-  const token = text(v?.confirmId);
-  if (!token || !s) return null;
-  return { token, harness: text(s.harness), worktree: text(s.worktree), branch: text(s.branch), primary: s.primary === true, prompt: text(s.prompt), state: 'open', at };
+/** An `agentflow.context` value or the chat's info, or null when it is not one. */
+export function readCheckout(value: unknown): Checkout | null {
+  const v = record(value);
+  if (!v || typeof v.branch !== 'string') return null;
+  return { branch: v.branch, detached: v.detached === true, head: text(v.head), primary: v.primary === true, harness: text(v.harness) };
+}
+
+/** The one line under the chat's title: where the assistant runs and what it asks before. */
+export function contextLine(c: Checkout | null): string {
+  if (!c) return 'Claude Agent. It asks before changing files or running commands.';
+  const where = c.primary ? 'in your main checkout' : 'in a worktree';
+  const branch = c.detached ? 'on a detached HEAD' + (c.head ? ' at ' + c.head : '') : 'branch ' + c.branch;
+  return `Claude Agent ${where}, ${branch}. It asks before changing files or running commands.`;
 }
 
 /** An `agentflow.ask` value, or null when it is not one. Options without an id are dropped. */

@@ -39,7 +39,7 @@ export function Rail() {
       {con.screens().map((v, i) => <RailEntry key={v.id} screen={v} index={i} current={view === v.id} />)}
       <span className="sp" />
       {assistant ? (
-        <button type="button" id="railchat" aria-label="Assistant" data-tip={docks ? 'Assistant' : 'The assistant is in the side panel of the other pages'} data-key={docks ? 'A' : undefined} aria-pressed={chat} disabled={!docks} onClick={() => con.toggleTab({ side: 'right', tab: 'assistant' })}>
+        <button type="button" id="railchat" aria-label="Assistant" data-tip={docks ? 'Assistant' : 'The assistant is in the side panel of the other pages'} data-key={docks ? 'A' : undefined} aria-pressed={chat} disabled={!docks} onClick={() => { const opening = !chat; con.toggleTab({ side: 'right', tab: 'assistant' }); if (opening) setTimeout(() => document.getElementById('chatin')?.focus(), 60); }}>
           <Glyph name="chat" size={18} /><span className="lbl">Assistant</span>
         </button>
       ) : null}

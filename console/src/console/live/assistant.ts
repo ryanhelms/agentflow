@@ -1,113 +1,133 @@
 /**
  * The assistant on example data. The demo build has no daemon, so this answers
- * `api/assistant/run` with a scripted AG-UI event stream, and `confirm`, `answer` and `cancel`
- * move that script on, as the daemon would. Nothing leaves the browser.
+ * `api/assistant/run`, `attach` and `chat` as the daemon does, with a scripted AG-UI event stream,
+ * and `answer`, `cancel` and `reset` move that script on. Nothing leaves the browser.
+ *
+ * There is no start confirmation: the first message starts the chat's one session. The chat keeps
+ * a log of items (a message, a tool call, a plan), each followed by an `agentflow.cursor` event,
+ * so a stream that is lost, or a page that is reloaded, attaches again and gets what it missed.
  *
  * The script follows the last message:
  *   - "not ready" ends at once with RUN_ERROR not_ready and a fix;
- *   - the first turn of a chat asks first (`agentflow.confirm`); Decline ends it with `declined`;
  *   - "permission" or "write" asks for a permission (`agentflow.ask`) before its tool call ends;
  *   - "slow" writes until it is stopped, then ends with `cancelled`;
  *   - anything else thinks, plans, reads a file and answers.
  */
 
 /** One request the example received, for the browser tests. */
-export interface AssistantCall { url: string; headers: Record<string, string>; threadId: string; prompt: string }
+export interface AssistantCall { url: string; headers: Record<string, string>; threadId: string; prompt: string; mode: 'run' | 'attach'; since: number }
 
 type Frame = Record<string, unknown>;
+interface Item { seq: number; frames: Frame[] }
 const enc = new TextEncoder();
+const THREAD = 'chat_example0000000000000000';
 
 class Stopped extends Error {}
 
 export function createAssistantDemo() {
   const calls: AssistantCall[] = [];
   const posts: Array<{ path: string; body: unknown }> = [];
-  const started = new Set<string>();
-  const confirms = new Map<string, (approve: boolean) => void>();
   const asks = new Map<string, (option: string) => void>();
-  const cancels = new Map<string, () => void>();
+  let cancelRun: (() => void) | null = null;
+  let loseStream: (() => void) | null = null;
+  let log: Item[] = [];
   let seq = 0;
+  let run = 0;
+  let session = '';
+  let running = false;
+  const checkout = () => ({ branch: 'develop', detached: false, head: 'a1b2c3d', primary: true, harness: 'demo' });
 
   function stream(input: { threadId: string; runId: string; prompt: string }, signal: AbortSignal | null | undefined): ReadableStream<Uint8Array> {
     let cancelled = false;
     let wake: (() => void) | null = null;
-    cancels.set(input.threadId, () => { cancelled = true; wake?.(); });
+    cancelRun = () => { cancelled = true; wake?.(); };
+    running = true;
     return new ReadableStream<Uint8Array>({
       start(controller) {
         let open = true;
-        const emit = (frame: Frame) => { if (open) controller.enqueue(enc.encode('data: ' + JSON.stringify(frame) + '\n\n')); };
-        const close = () => { if (open) { open = false; controller.close(); } cancels.delete(input.threadId); };
-        const fail = () => { if (open) { open = false; controller.error(new DOMException('The run was aborted.', 'AbortError')); } cancels.delete(input.threadId); };
+        const send = (frame: Frame) => { if (open) controller.enqueue(enc.encode('data: ' + JSON.stringify(frame) + '\n\n')); };
+        loseStream = () => { if (open) { open = false; controller.error(new TypeError('network error')); } };
+        const close = () => { running = false; cancelRun = null; loseStream = null; if (open) { open = false; controller.close(); } };
+        const fail = () => { running = false; cancelRun = null; if (open) { open = false; controller.error(new DOMException('The run was aborted.', 'AbortError')); } };
         signal?.addEventListener('abort', () => { cancelled = true; wake?.(); fail(); });
-        /** Wait, or stop when the run is cancelled. */
         const pause = (ms: number) => new Promise<void>((resolve, reject) => {
           const timer = setTimeout(() => { wake = null; resolve(); }, ms);
           wake = () => { clearTimeout(timer); wake = null; reject(new Stopped()); };
           if (cancelled) wake();
         });
-        /** Wait for the person, or stop when the run is cancelled. */
         const until = <T,>(table: Map<string, (v: T) => void>, key: string) => new Promise<T>((resolve, reject) => {
           table.set(key, (v) => { table.delete(key); wake = null; resolve(v); });
           wake = () => { table.delete(key); wake = null; reject(new Stopped()); };
           if (cancelled) wake();
         });
+        /** An item is kept whole in the log, and sent with its cursor after it. */
+        const record = (frames: Frame[]) => { const item = { seq: ++seq, frames }; log.push(item); return item; };
+        const cursor = (item: Item) => send({ type: 'CUSTOM', name: 'agentflow.cursor', value: { seq: item.seq } });
+        const whole = (frames: Frame[]) => { const item = record(frames); frames.forEach(send); cursor(item); };
         const say = async (id: string, words: string, every = 45) => {
-          emit({ type: 'TEXT_MESSAGE_START', messageId: id, role: 'assistant' });
-          for (const piece of words.match(/\S+\s*|\n/g) || []) { await pause(every); emit({ type: 'TEXT_MESSAGE_CONTENT', messageId: id, delta: piece }); }
-          emit({ type: 'TEXT_MESSAGE_END', messageId: id });
+          const frames: Frame[] = [{ type: 'TEXT_MESSAGE_START', messageId: id, role: 'assistant' }];
+          send(frames[0] as Frame);
+          for (const piece of words.match(/\S+\s*|\n/g) || []) {
+            await pause(every);
+            const f = { type: 'TEXT_MESSAGE_CONTENT', messageId: id, delta: piece };
+            frames.push(f); send(f);
+          }
+          const end = { type: 'TEXT_MESSAGE_END', messageId: id };
+          frames.push(end); send(end);
+          cursor(record(frames));
         };
         const think = async (id: string, words: string) => {
-          emit({ type: 'REASONING_MESSAGE_START', messageId: id, role: 'reasoning' });
-          for (const piece of words.match(/\S+\s*/g) || []) { await pause(20); emit({ type: 'REASONING_MESSAGE_CONTENT', messageId: id, delta: piece }); }
-          emit({ type: 'REASONING_MESSAGE_END', messageId: id });
+          const frames: Frame[] = [{ type: 'REASONING_MESSAGE_START', messageId: id, role: 'reasoning' }];
+          for (const piece of words.match(/\S+\s*/g) || []) { await pause(20); frames.push({ type: 'REASONING_MESSAGE_CONTENT', messageId: id, delta: piece }); }
+          frames.push({ type: 'REASONING_MESSAGE_END', messageId: id });
+          frames.forEach(send); cursor(record(frames));
         };
-        const tool = (id: string, name: string, args: unknown, parent: string) => {
-          emit({ type: 'TOOL_CALL_START', toolCallId: id, toolCallName: name, parentMessageId: parent });
-          emit({ type: 'TOOL_CALL_ARGS', toolCallId: id, delta: JSON.stringify(args) });
-          emit({ type: 'TOOL_CALL_END', toolCallId: id });
-        };
-        const result = (id: string, content: string) => emit({ type: 'TOOL_CALL_RESULT', messageId: id + '-r', toolCallId: id, content, role: 'tool' });
-        const plan = (done: number) => emit({ type: 'STATE_SNAPSHOT', snapshot: { plan: [
+        const tool = (id: string, name: string, args: unknown, parent: string) => whole([
+          { type: 'TOOL_CALL_START', toolCallId: id, toolCallName: name, parentMessageId: parent },
+          { type: 'TOOL_CALL_ARGS', toolCallId: id, delta: JSON.stringify(args) },
+          { type: 'TOOL_CALL_END', toolCallId: id },
+        ]);
+        const result = (id: string, content: string) => whole([{ type: 'TOOL_CALL_RESULT', messageId: id + '-r', toolCallId: id, content, role: 'tool' }]);
+        const plan = (done: number) => whole([{ type: 'STATE_SNAPSHOT', snapshot: { plan: [
           { content: 'Read README.md', status: done > 0 ? 'completed' : 'in_progress' },
           { content: 'Summarise what agentflow does', status: done > 1 ? 'completed' : done === 1 ? 'in_progress' : 'pending' },
-        ] } });
+        ] } }]);
+        const finish = (turn: number) => {
+          send({ type: 'RUN_FINISHED', threadId: input.threadId, runId: input.runId, result: { turn, stopReason: 'end_turn' } });
+          close();
+        };
 
-        const n = ++seq, p = input.prompt.toLowerCase();
+        const n = ++run, p = input.prompt.toLowerCase();
         const script = async () => {
-          emit({ type: 'RUN_STARTED', threadId: input.threadId, runId: input.runId });
+          send({ type: 'RUN_STARTED', threadId: input.threadId, runId: input.runId });
+          send({ type: 'CUSTOM', name: 'agentflow.context', value: checkout() });
           if (p.includes('not ready')) {
-            emit({ type: 'RUN_ERROR', code: 'not_ready', message: 'Claude Agent is not installed on this machine.', metadata: { fix: 'agentflow harness install claude-acp' } });
+            send({ type: 'RUN_ERROR', code: 'not_ready', message: 'Claude Agent is not installed on this machine.', metadata: { fix: 'agentflow harness install claude-acp' } });
             return close();
           }
-          if (!started.has(input.threadId)) {
-            emit({ type: 'CUSTOM', name: 'agentflow.confirm', value: { confirmId: 'cf_example_' + n, summary: {
-              harness: 'Claude Agent (claude-acp)', worktree: '.agentflow/worktrees/assistant-' + n, branch: 'agentflow/assistant-' + n, prompt: input.prompt,
-            } } });
-            const approve = await until(confirms, input.threadId);
-            if (!approve) {
-              emit({ type: 'RUN_ERROR', code: 'declined', message: 'You declined. The assistant did not start.' });
-              return close();
-            }
-            started.add(input.threadId);
-            emit({ type: 'CUSTOM', name: 'agentflow.session', value: { id: 'acp_example_' + n, state: 'running' } });
-          }
+          // The prompt is an item of the transcript; the page that sent it already shows it.
+          record([
+            { type: 'TEXT_MESSAGE_START', messageId: 'u' + n, role: 'user' },
+            { type: 'TEXT_MESSAGE_CONTENT', messageId: 'u' + n, delta: input.prompt },
+            { type: 'TEXT_MESSAGE_END', messageId: 'u' + n },
+          ]);
+          if (!session) session = 'acp_example_' + n;
+          send({ type: 'CUSTOM', name: 'agentflow.session', value: { id: session, state: 'running' } });
           if (p.includes('slow')) {
             await say('m' + n, 'This answer is long on purpose. '.repeat(60), 120);
-            emit({ type: 'RUN_FINISHED', threadId: input.threadId, runId: input.runId });
-            return close();
+            return finish(n);
           }
           if (p.includes('permission') || p.includes('write')) {
             await say('m' + n, 'I will add a line to NOTES.md.');
             tool('t' + n, 'Write', { path: 'NOTES.md', content: 'Checked by the assistant.\n' }, 'm' + n);
             const askId = 'ask_' + n;
-            emit({ type: 'CUSTOM', name: 'agentflow.ask', value: { askId, title: 'Write NOTES.md', options: [
+            send({ type: 'CUSTOM', name: 'agentflow.ask', value: { askId, title: 'Write NOTES.md', options: [
               { id: 'allow_once', label: 'Allow once', kind: 'allow_once' }, { id: 'reject_once', label: 'Reject', kind: 'reject_once' },
             ] } });
             const option = await until(asks, askId);
             result('t' + n, option === 'allow_once' ? 'Wrote 1 line to NOTES.md.' : 'You rejected the write.');
             await say('m' + n + 'b', option === 'allow_once' ? 'Done. NOTES.md has the new line.' : 'I left NOTES.md as it was.');
-            emit({ type: 'RUN_FINISHED', threadId: input.threadId, runId: input.runId });
-            return close();
+            return finish(n);
           }
           await think('r' + n, 'The question is about this repository. README.md is the place to start.');
           plan(0);
@@ -118,43 +138,81 @@ export function createAssistantDemo() {
           plan(1);
           await say('m' + n, 'agentflow runs the delivery loop for a repository.\nIt checks commits, opens pull requests and releases versions.\n\nAsk me about any part of it.');
           plan(2);
-          emit({ type: 'RUN_FINISHED', threadId: input.threadId, runId: input.runId });
-          close();
+          finish(n);
         };
         script().catch((err) => {
           if (!(err instanceof Stopped)) { fail(); return; }
           if (signal?.aborted) return;
-          emit({ type: 'RUN_ERROR', code: 'cancelled', message: 'You stopped this turn. The session is still there for your next message.' });
+          // A stop ends the session: the next message continues the chat in a new one.
+          session = '';
+          send({ type: 'RUN_ERROR', code: 'cancelled', message: 'You stopped this turn. Your next message continues the chat in a new session.' });
           close();
         });
       },
     });
   }
 
+  /** The items after since, whole, then the end: it follows a turn that runs, as the daemon does. */
+  function attach(input: { threadId: string; runId: string; since: number }): ReadableStream<Uint8Array> {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    return new ReadableStream<Uint8Array>({
+      start(controller) {
+        const send = (frame: Frame) => controller.enqueue(enc.encode('data: ' + JSON.stringify(frame) + '\n\n'));
+        send({ type: 'RUN_STARTED', threadId: input.threadId, runId: input.runId });
+        send({ type: 'CUSTOM', name: 'agentflow.context', value: checkout() });
+        if (session) send({ type: 'CUSTOM', name: 'agentflow.session', value: { id: session, state: running ? 'running' : 'idle' } });
+        let at = input.since;
+        const drain = () => {
+          for (const item of log) {
+            if (item.seq <= at) continue;
+            item.frames.forEach(send);
+            send({ type: 'CUSTOM', name: 'agentflow.cursor', value: { seq: item.seq } });
+            at = item.seq;
+          }
+          if (running) return;
+          clearInterval(timer);
+          send({ type: 'RUN_FINISHED', threadId: input.threadId, runId: input.runId, result: { turn: run, stopReason: 'end_turn' } });
+          controller.close();
+        };
+        drain();
+        if (running) timer = setInterval(drain, 40);
+      },
+      cancel() { clearInterval(timer); },
+    });
+  }
+
+  const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
   return {
     calls,
     posts,
-    /** `fetch` for `api/assistant/run`: a scripted event stream. */
+    /** `fetch` for `api/assistant/run`, `attach` and `chat`. */
     send(url: string, init: RequestInit): Promise<Response> {
-      if (!/\/api\/assistant\/run$/.test(new URL(url).pathname)) return Promise.resolve(new Response('{"error":"not found"}', { status: 404 }));
-      const body = JSON.parse(String(init.body || '{}')) as { threadId?: string; runId?: string; messages?: Array<{ role?: string; content?: unknown }> };
+      const path = new URL(url).pathname;
+      if (/\/api\/assistant\/chat$/.test(path)) return json({ threadId: THREAD, session, running, continues: log.length > 0, ...checkout() });
+      const isAttach = /\/api\/assistant\/attach$/.test(path);
+      if (!isAttach && !/\/api\/assistant\/run$/.test(path)) return Promise.resolve(new Response('{"error":"not found"}', { status: 404 }));
+      const body = JSON.parse(String(init.body || '{}')) as { threadId?: string; runId?: string; since?: number; messages?: Array<{ role?: string; content?: unknown }> };
       const users = (body.messages || []).filter((m) => m.role === 'user');
       const last = users[users.length - 1];
       const prompt = typeof last?.content === 'string' ? last.content : '';
       const headers: Record<string, string> = {};
       new Headers(init.headers).forEach((v, k) => { headers[k] = v; });
       const input = { threadId: body.threadId || '', runId: body.runId || '', prompt };
-      calls.push({ url, headers, threadId: input.threadId, prompt });
-      return Promise.resolve(new Response(stream(input, init.signal), { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
+      calls.push({ url, headers, threadId: input.threadId, prompt, mode: isAttach ? 'attach' : 'run', since: body.since || 0 });
+      const out = isAttach ? attach({ ...input, since: body.since || 0 }) : stream(input, init.signal);
+      return Promise.resolve(new Response(out, { status: 200, headers: { 'Content-Type': 'text/event-stream' } }));
     },
-    /** The answer to `api/assistant/confirm`, `answer` and `cancel`, or undefined for any other request. */
+    /** The stream of the run that is running is lost, as a network drop would: the script goes on. */
+    drop() { loseStream?.(); },
+    /** The answer to `api/assistant/answer`, `cancel` and `reset`, or undefined for any other request. */
     request(path: string, body: unknown): Record<string, never> | undefined {
       if (!path.startsWith('api/assistant/')) return undefined;
       posts.push({ path, body });
-      const b = (body || {}) as { threadId?: string; approve?: boolean; askId?: string; option?: string };
-      if (path === 'api/assistant/confirm') { confirms.get(b.threadId || '')?.(b.approve === true); return {}; }
+      const b = (body || {}) as { askId?: string; option?: string };
       if (path === 'api/assistant/answer') { asks.get(b.askId || '')?.(b.option || ''); return {}; }
-      if (path === 'api/assistant/cancel') { cancels.get(b.threadId || '')?.(); return {}; }
+      if (path === 'api/assistant/cancel') { cancelRun?.(); return {}; }
+      if (path === 'api/assistant/reset') { cancelRun?.(); log = []; session = ''; return {}; }
       return undefined;
     },
   };

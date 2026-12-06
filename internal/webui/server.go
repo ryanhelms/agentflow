@@ -46,14 +46,14 @@ type server struct {
 	lateEvents  atomic.Pointer[repoEvents]
 	streams     *streamLimit
 	streamsOnce sync.Once
-	// The Assistant's chats (assistant.go), made on first use.
-	assistantOnce  sync.Once
-	assistantChats *assistant.Registry
-	// assistantCtx is the parent of every chat's session and assistantStop ends them all;
-	// assistantRuns counts the goroutines of the chats (drainAssistant waits for them).
+	// The Assistant's chat (assistant.go), made on first use. assistantCtx is the
+	// parent of every hosted session and assistantStop ends them all; assistantWork
+	// counts them and the starts on their way (drainAssistant waits for it).
+	assistantOnce sync.Once
+	assistantChat *assistant.Chat
 	assistantCtx  context.Context
 	assistantStop context.CancelFunc
-	assistantRuns sync.WaitGroup
+	assistantWork assistantCount
 }
 
 func randomKey() string {
@@ -126,7 +126,9 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /api/ai/draft", s.aiDraft)
 	mux.HandleFunc("POST /api/ai/draft/confirm", s.aiDraftConfirm)
 	mux.HandleFunc("POST /api/assistant/run", s.assistantRun)
-	mux.HandleFunc("POST /api/assistant/confirm", s.assistantConfirm)
+	mux.HandleFunc("GET /api/assistant/chat", s.assistantInfo)
+	mux.HandleFunc("POST /api/assistant/attach", s.assistantAttach)
+	mux.HandleFunc("POST /api/assistant/reset", s.assistantReset)
 	mux.HandleFunc("POST /api/assistant/answer", s.assistantAnswer)
 	mux.HandleFunc("POST /api/assistant/cancel", s.assistantCancel)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
