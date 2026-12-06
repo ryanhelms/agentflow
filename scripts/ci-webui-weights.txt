@@ -1,36 +1,40 @@
 # Seconds each internal/webui test took in CI with -race (the go-console shards of PR #332's
 # run), used by scripts/ci-shard.sh to balance the shards. A test that is not listed counts
-# as 0.3. Only tests of 2 s or more are listed. A wrong weight only skews the speed, never
-# what runs.
-TestNextUIReviewBrowser 67.4
-TestNextAIRouteConfirm 29.9
-TestNextScrollBrowser 18.2
-TestNextAIPhase11 16.4
-TestNextAIDelegate 13.9
-TestNextPluginsBrowser 12.8
-TestNextTimelineBrowser 12.3
-TestNextEventStreamBrowser 11.8
-TestNextAIFullPanel 10.3
-TestNextAIPanelBrowser 8.8
-TestNextAIFullDraft 8.8
+# as 0.3. Only tests of 2 s or more are listed, and TestConsoleEventScan: its parallel
+# subtests take about 78 s of wall time although it reports 0.00 s. A wrong weight only
+# skews the speed, never what runs.
+TestConsoleEventScan 78
+TestNextUIReviewBrowser 68.0
+TestNextScrollBrowser 17.9
+TestNextAIPhase11 17.0
+TestNextAIRouteConfirm 16.5
+TestNextAIDelegate 14.0
+TestNextPluginsBrowser 13.7
+TestNextAIFullPanel 11.1
+TestNextAIPanelBrowser 10.4
+TestNextEventStreamBrowser 10.0
+TestNextAIFullDraft 9.3
 TestNextPanelsBrowser 8.3
-TestNextSettingsFullBrowser 6.7
-TestHarnessProductionWiring 6.4
-TestCommanderLongTranscriptHistory 5.3
+TestNextSettingsFullBrowser 7.2
+TestEveryConsoleScreenIsEventDriven 7.0
+TestHarnessProductionWiring 6.5
+TestCommanderLongTranscriptHistory 5.5
+TestNextHarnessesBrowser 4.7
+TestNextTimelineBrowser 4.6
 TestDraftConsoleFlow 4.6
-TestNextHarnessesBrowser 4.2
 TestNextAIHistory 4.2
-TestEveryConsoleScreenIsEventDriven 4.2
+TestNextConsoleBrowser 4.1
 TestDaemonHarnessSource 4.0
+TestNextConnectionBrowser 3.8
+TestNextOverviewBrowser 3.5
 TestTabsOverEventStream 3.3
-TestNextOverviewBrowser 3.3
-TestNextConnectionBrowser 3.3
-TestNextConsoleBrowser 3.1
-TestNextTabsFlowBrowser 2.8
-TestNextConsoleAsksNoOtherHost 2.7
-TestNextAICompare 2.5
+TestNextTabsFlowBrowser 3.0
+TestNextFlowFieldsBrowser 2.9
+TestNextAICompare 2.9
 TestAssistantSecondRunAsksAgain 2.5
-TestNextFlowFieldsBrowser 2.4
-TestHarnessSignInProductionWiring 2.1
-TestHarnessFixProductionWiring 2.1
+TestNextConsoleAsksNoOtherHost 2.4
+TestHarnessSignInProductionWiring 2.2
+TestHarnessFixProductionWiring 2.2
+TestSoakSSEOverflow 2.1
+TestNextHarnessInstallBrowser 2.1
 TestUnansweredNavigationFallsBack 2.0
