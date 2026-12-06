@@ -19,3 +19,10 @@ coverage.html
 /.vscode/*
 !/.vscode/extensions.json
 .DS_Store
+
+# Generated, never committed (see console/README.md). next/ is embedded by go:embed, so one
+# empty tracked file keeps it present on a fresh clone.
+/internal/webui/next/*
+!/internal/webui/next/.gitkeep
+/console/src/levels.gen.ts
+/console/src/console/contracts/wire.gen.ts

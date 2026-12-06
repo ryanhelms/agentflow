@@ -4,8 +4,4 @@
 * text=auto eol=lf
 # The Windows batch launcher is committed with CRLF and must stay byte for byte as it is.
 *.cmd -text
-# The React console's embedded build is written by Vite from console/ (`make console`).
-# GitHub folds it in pull requests; review the source in console/ instead.
-/internal/webui/next/** linguist-generated=true
-/console/src/levels.gen.ts linguist-generated=true
 *.woff2 binary

@@ -3,12 +3,13 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "The agentflow console: React, React Flow and the agentflow design system, in five atomic levels. Built into internal/webui/next and embedded in the agentflow binary.",
+  "description": "The agentflow console: React, React Flow and the agentflow design system, in five atomic levels. Built into internal/webui/next (never committed) and embedded in the agentflow binary.",
   "scripts": {
     "dev": "vite --mode demo",
-    "build": "vite build && vite build --config vite.picker.config.ts",
-    "build:demo": "vite build --mode demo && vite build --mode demo --config vite.picker.config.ts",
-    "typecheck": "tsc --noEmit",
+    "gen": "node scripts/gen-contracts.mjs && node scripts/check-levels.mjs",
+    "build": "npm run gen && node scripts/clean-next.mjs && vite build && vite build --config vite.picker.config.ts",
+    "build:demo": "npm run gen && vite build --mode demo && vite build --mode demo --config vite.picker.config.ts",
+    "typecheck": "npm run gen && tsc --noEmit",
     "levels": "node scripts/check-levels.mjs",
     "test": "npm run build:demo && node scripts/browser-tests.cjs",
     "check": "npm run typecheck && npm run levels && npm run build && npm run test"

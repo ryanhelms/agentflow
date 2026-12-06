@@ -15,6 +15,7 @@ import (
 // dropped stream, resync after lost events, a session that ends and is
 // renewed, and tabs that share one stream.
 func TestNextEventStreamBrowser(t *testing.T) {
+	requireConsoleBuild(t)
 	reader, err := nextAssets.ReadFile("next/assets/event-worker.js")
 	if err != nil {
 		t.Fatal(err)
