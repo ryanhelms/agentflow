@@ -305,7 +305,11 @@ func (s *server) assistantDrive(chat *assistant.Chat, run *assistantRunState, ru
 	b, _ := json.Marshal(p.Summary)
 	_ = json.Unmarshal(b, &plan)
 	id := chat.Keep(p.ConfirmToken, aiNow())
-	run.send(assistant.Confirm(id, assistant.ConfirmSummary{Harness: plan.Harness, Worktree: plan.Worktree, Branch: plan.Branch, Prompt: plan.Prompt}))
+	branch := plan.Branch
+	if branch == "" {
+		branch = "detached HEAD"
+	}
+	run.send(assistant.Confirm(id, assistant.ConfirmSummary{Harness: plan.Harness, Worktree: plan.Worktree, Branch: branch, Primary: plan.Primary, Prompt: plan.Prompt}))
 
 	expiry := time.NewTimer(assistant.ConfirmTTL)
 	defer expiry.Stop()

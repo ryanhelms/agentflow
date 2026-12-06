@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"net/http"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -380,7 +381,6 @@ func TestAssistantRefusalIsARunError(t *testing.T) {
 		code            string
 	}{
 		"harness not ready": {false, false, aisession.RefuseNotReady},
-		"primary checkout":  {true, true, aisession.RefusePrimaryCheckout},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newAssistantRigIn(t, happyScript(), aisessiontest.Settings{}, c.probed, c.primary)
@@ -393,6 +393,77 @@ func TestAssistantRefusalIsARunError(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The Assistant runs in the primary checkout on any branch (ADR "Assistant in
+// the primary checkout"). The card says so and names the branch; a write still
+// asks even when the person's own settings would allow it.
+func TestAssistantRunsInThePrimaryCheckoutOnDevelop(t *testing.T) {
+	ask := acptest.Step{Ask: &acptest.Ask{Permission: acptest.JSON(map[string]any{
+		"toolCall": map[string]any{"toolCallId": "e1", "title": "Write src/a.txt", "kind": "edit", "status": "pending",
+			"locations": []map[string]any{{"path": "{cwd}/src/a.txt"}}},
+		"options": []map[string]any{
+			{"optionId": "allow-once", "name": "Allow once", "kind": "allow_once"},
+			{"optionId": "allow-always", "name": "Always allow", "kind": "allow_always"},
+			{"optionId": "reject-once", "name": "Reject", "kind": "reject_once"},
+		},
+	})}}
+	set := aisessiontest.Settings{Autonomy: config.Autonomy{Local: config.Auto, Remote: config.Auto,
+		Actions: map[string]config.Level{aisession.ActionFSWrite: config.Auto, aisession.ActionRun: config.Confirm}}}
+	r := newAssistantRigIn(t, &acptest.SessionScript{Steps: []acptest.Step{
+		chunk(acp.UpdateAgentMessageChunk, "Asking."), ask, chunk(acp.UpdateAgentMessageChunk, "Thanks."), {Stop: acp.StopEndTurn},
+	}}, set, true, true)
+	if out, err := exec.Command("git", "-C", r.wt, "checkout", "-q", "-b", "develop").CombinedOutput(); err != nil {
+		t.Fatalf("git checkout: %v: %s", err, out)
+	}
+	s := r.run(t, thread, "write it")
+	conf, _ := s.untilCustom("agentflow.confirm")
+	raw, _ := json.Marshal(conf["value"])
+	var v struct {
+		Summary struct {
+			Worktree, Branch string
+			Primary          bool
+		}
+	}
+	if err := json.Unmarshal(raw, &v); err != nil || !v.Summary.Primary || v.Summary.Branch != "develop" || v.Summary.Worktree == "" {
+		t.Fatalf("confirm value %s", raw)
+	}
+	r.confirm(t, conf, true)
+	askEv, _ := s.untilCustom("agentflow.ask")
+	raw, _ = json.Marshal(askEv["value"])
+	var a struct {
+		AskID   string `json:"askId"`
+		Options []struct{ ID string }
+	}
+	if err := json.Unmarshal(raw, &a); err != nil || len(a.Options) != 2 || a.Options[0].ID != "allow-once" || a.Options[1].ID != "reject-once" {
+		t.Fatalf("ask %s (allow always is never offered)", raw)
+	}
+	b, _ := json.Marshal(map[string]any{"threadId": thread, "askId": a.AskID, "option": "allow-once"})
+	if code := r.status(t, "/api/assistant/answer", string(b), nil); code != 202 {
+		t.Fatalf("answer: %d", code)
+	}
+	if got := types(s.rest()); !strings.HasSuffix(got, "CUSTOM:agentflow.session RUN_FINISHED") {
+		t.Errorf("after the answer: %s", got)
+	}
+}
+
+// A linked worktree still runs the Assistant, and its card is not primary.
+func TestAssistantInALinkedWorktreeIsNotPrimary(t *testing.T) {
+	r := newAssistantRig(t, happyScript(), aisessiontest.Settings{})
+	s := r.run(t, thread, "say hi")
+	conf, _ := s.untilCustom("agentflow.confirm")
+	raw, _ := json.Marshal(conf["value"])
+	var v struct {
+		Summary struct {
+			Branch  string
+			Primary bool
+		}
+	}
+	if err := json.Unmarshal(raw, &v); err != nil || v.Summary.Primary || v.Summary.Branch != "task" {
+		t.Fatalf("confirm value %s", raw)
+	}
+	r.confirm(t, conf, false)
+	s.rest()
 }
 
 func TestAssistantRejectsBadRequests(t *testing.T) {

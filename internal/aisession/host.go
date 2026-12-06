@@ -373,7 +373,11 @@ func (h *host) setup(ctx context.Context) (string, error) {
 	root, gitDir, common, branch, err := worktreeOf(ctx, sess.Worktree)
 	// A draft may run for the primary checkout (phase 8 owner decision 4):
 	// it starts in an empty folder and can change nothing through agentflow.
-	if err != nil || (gitDir == common && !h.draft) || !sameDir(root, sess.Worktree) {
+	// The console's Assistant may run in the primary checkout, but only with
+	// the confirm ceiling it was started with.
+	primaryOK := sess.Ceiling == CeilingConfirm && sess.StartedBy.Kind == RequesterPerson && sess.StartedBy.Surface == SurfaceConsole &&
+		sess.Kind == "" && sess.Resumes == "" && sess.Origin == "" && sess.Delegation == "" && sess.Compare == ""
+	if err != nil || (gitDir == common && !h.draft && !primaryOK) || !sameDir(root, sess.Worktree) {
 		return fail(CodeLaunch)
 	}
 	if h.w, err = newWorktree(root); err != nil {
@@ -524,7 +528,7 @@ func (h *host) setup(ctx context.Context) (string, error) {
 
 	servers := []acp.MCPServer{}
 	// A draft never gets agentflow's MCP server.
-	if mc := h.m.mcpServer(h.id, root, s.AgentflowMCPOn()); mc.ok && !h.draft {
+	if mc := h.m.mcpServer(h.id, root, s.AgentflowMCPOn()); mc.ok && !h.draft && gitDir != common {
 		servers = append(servers, *h.m.o.MCPServer(h.id))
 	}
 	// Phase 10A: a resume replaces session/new with session/load.

@@ -19,12 +19,16 @@ export function ConfirmCard({ confirm, onAnswer }: { confirm: Confirm; onAnswer:
       <h3 id={'cf-' + confirm.token} className="as-card-t">Start a Claude Agent session for this chat?</h3>
       <dl className="as-facts">
         <div><dt>Harness</dt><dd><Untrusted text={confirm.harness || 'not reported'} /></dd></div>
-        <div><dt>Worktree</dt><dd className="mono"><Untrusted text={confirm.worktree || 'not reported'} /></dd></div>
+        <div><dt>{confirm.primary ? 'Runs in' : 'Worktree'}</dt><dd className="mono"><Untrusted text={confirm.worktree || 'not reported'} />{confirm.primary ? ' (your main checkout)' : null}</dd></div>
         <div><dt>Branch</dt><dd className="mono"><Untrusted text={confirm.branch || 'not reported'} /></dd></div>
       </dl>
       <p className="as-lab">Prompt it receives</p>
       <blockquote className="as-quote"><Untrusted text={confirm.prompt} block /></blockquote>
-      <p className="as-fine">It works in that task worktree, never in your checkout, and asks before it changes a file or runs a command.</p>
+      {confirm.primary ? (
+        <p className="as-fine">It runs in your main checkout, on the branch shown. It can read files freely, and asks before every file change and every command. It has no agentflow tools, and nothing is allowed without your answer.</p>
+      ) : (
+        <p className="as-fine">It works in that task worktree, never in your main checkout, and asks before it changes a file or runs a command.</p>
+      )}
       {state === 'open' || state === 'sending' ? (
         <div className="as-acts">
           <Button size="sm" variant="primary" disabled={busy} onClick={() => onAnswer(true)}>Approve</Button>

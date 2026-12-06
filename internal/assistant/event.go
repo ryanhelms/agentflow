@@ -99,5 +99,8 @@ type ConfirmSummary struct {
 	Harness  string `json:"harness"`
 	Worktree string `json:"worktree"`
 	Branch   string `json:"branch"`
-	Prompt   string `json:"prompt"`
+	// Primary is set when the session runs in the primary checkout, not a
+	// task worktree: the card says so.
+	Primary bool   `json:"primary,omitempty"`
+	Prompt  string `json:"prompt"`
 }
