@@ -50,8 +50,9 @@ directory where you run `ai run`, or the directory of the MCP server for
 `agentflow_ai_run`. No flag, tool input, file or variable chooses another
 directory or repository. To run a session somewhere else, start agentflow there.
 
-`ai run` refuses in the primary checkout (`primary_checkout`). Start a task
-worktree first:
+`ai run` refuses in the primary checkout (`primary_checkout`); only the
+console's Assistant may run there (see [The console's Assistant](#the-consoles-assistant)).
+Start a task worktree first:
 
 ```text
 agentflow start <task> --worktree
@@ -90,8 +91,13 @@ console's daemon hosts the session in its own process, as `ai run` does in a ter
 streams what it records to the page as AG-UI events (`POST /api/assistant/run`, answered
 and cancelled through `/api/assistant/confirm`, `answer` and `cancel`). It runs the same
 `ai.run`, `ai.respond` and `ai.cancel` commands as everything else, as you at the console,
-so every rule on this page holds: it always asks first, it never runs in the primary
-checkout, its writes and commands ask you, and the limits are the same.
+so every rule on this page holds: it always asks first, its writes and commands ask you,
+and the limits are the same. It works on any branch, in a task worktree or in your
+primary checkout. In the primary checkout it is held to the strictest rules: its card says
+"your main checkout" with the branch (or "detached HEAD"), every write and every command
+asks you whatever your autonomy settings or allow rules say, "allow always" is never
+offered, and it gets no agentflow tools. No other start may run there: `ai run`, agents,
+delegation and routed work are still refused `primary_checkout`.
 
 - **You approve the start.** The panel shows the summary (harness, worktree, branch,
   prompt) as a card. Approve starts the session; Decline, Cancel or leaving the card for 5
@@ -130,7 +136,7 @@ checkout, its writes and commands ask you, and the limits are the same.
 | `nested` | it runs inside an AI session: a session can never start a session |
 | `agent_start_off` | an agent asked, and you turned off **Let agents start sessions** (`ai.sessions.agent_start`) |
 | `repo_disabled` | the repository turned sessions off (`ai.sessions.disabled`) |
-| `primary_checkout` | it runs in the primary checkout |
+| `primary_checkout` | it runs in the primary checkout (only the console's Assistant may) |
 | `not_ready` | the harness is not ready; the fix says what to do |
 | `plugin_launch` | an agent asked for a harness a plugin chose how to start |
 | `unsafe_environment`, `home_unsafe` | your home, a configuration folder or the agentflow home is not safe to use |

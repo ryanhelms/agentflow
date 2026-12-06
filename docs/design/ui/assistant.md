@@ -16,7 +16,12 @@ the repository's tools. It replaces the scripted assistant (removed in #330).
 - **Start is the person's decision.** `ai.run` always asks. Every run answers with a
   `CUSTOM` event `agentflow.confirm` carrying the summary; the console shows it as a
   card; Approve posts to `/api/assistant/confirm`; Decline ends the run.
-  The session runs in a task worktree, never the primary checkout.
+  The session runs in the checkout the console serves, on any branch: a task worktree, or
+  the primary checkout (on `develop` or `main` too). In the primary checkout the card says
+  "your main checkout" and names the branch (or "detached HEAD"), the session has the
+  confirm ceiling (every write and command asks, no "allow always") and no agentflow tools.
+  Only the console's Assistant may run there; `ai run` and every other start is still
+  refused `primary_checkout` (ADR "Assistant in the primary checkout").
 - **Session limits are agentflow's:** the existing limits, idle timeout and ask timeout.
 - **A console-only surface.** There is no MCP tool and no CLI command for the chat, like
   `ai.harnesses.fix`: a chat is a person typing in the console, and an agent must not
@@ -68,7 +73,7 @@ the confirm card waits declines it.
 Errors are `RUN_ERROR {message, code, metadata?: {fix}}`. `code` is agentflow's own refusal code,
 `message` and `metadata.fix` are its words (the fix goes in `metadata` because `@ag-ui/client`
 drops top-level fields that AG-UI does not define): `not_ready`
-(harness missing), `primary_checkout`, `limit_worktree`, `limit_running`, `limit_rate`,
+(harness missing), `limit_worktree`, `limit_running`, `limit_rate`,
 `agent_start_off`, `feature_off_account` and the others `ai.run` refuses with. Besides
 those: `declined` (the person declined, or the confirmation expired), `cancelled`,
 `refused` (the autonomy settings do not let the console start it, or what it would start
