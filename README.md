@@ -822,6 +822,12 @@ only: use a window at least 1280 pixels wide. The former address `next/` under
 a worktree's address redirects to the worktree's address.
 [The console](docs/repository-console.md#the-console)
 
+The console's side panel (Inspector, Assistant) and bottom panel (Changes, Checks, Events
+and the rest) keep a strip of tabs on their edge. A pinned panel sits beside the page; an
+unpinned one opens over the page from its tab and closes when you click away or press
+`Esc`. Pin, tab and size stay as you left them after a reload.
+[Docks design](docs/design/ui/docks.md)
+
 The side panel's **Assistant** tab (rail button or `A`) is a chat with a Claude Agent. The daemon hosts one
 ACP session of the harness `claude-acp` for each message, on any branch (in a task worktree or in
 your main checkout), and streams it to the panel (`POST /api/assistant/run`). You approve each

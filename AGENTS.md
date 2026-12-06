@@ -147,8 +147,9 @@ else. Do not make the owner wait on a slow check.
 - **How CI stays fast** (`.github/workflows/ci.yml`): the `changes` job skips the checks a
   PR cannot affect (a docs-only PR builds nothing); the Go tests run as shards
   (`scripts/ci-shard.sh`), balanced by `scripts/ci-weights.txt` and
-  `scripts/ci-webui-weights.txt`; `scripts/test-ci-shard.sh` fails when a package or test
-  would run in no shard; the goreleaser snapshot runs only when packaging changes; `go vet`
+  `scripts/ci-webui-weights.txt`; a package too heavy for one job is listed in
+  `scripts/ci-split.txt` and divided by test name using `scripts/ci-test-weights.txt`;
+  `scripts/test-ci-shard.sh` fails when a package or test would run in no shard; the goreleaser snapshot runs only when packaging changes; `go vet`
   is not a separate step because golangci-lint runs it. When you add a slow package or test,
   or a run passes 3 minutes, read the per-job times (`gh run view`, the jobs API), find the
   slowest shard and update the weights or split it. A test that reports 0.00 s but runs long

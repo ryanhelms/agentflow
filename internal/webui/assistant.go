@@ -67,8 +67,44 @@ var AssistantBackend struct {
 var assistantRunIDRule = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 func (s *server) chats() *assistant.Registry {
-	s.assistantOnce.Do(func() { s.assistantChats = assistant.NewRegistry() })
+	s.assistantOnce.Do(func() {
+		s.assistantChats = assistant.NewRegistry()
+		s.assistantCtx, s.assistantStop = context.WithCancel(context.Background())
+	})
 	return s.assistantChats
+}
+
+// drainAssistant ends every chat that is running (a confirmation that waits is declined, a
+// session is cancelled) and waits until each chat's goroutines, the session hosts among them,
+// have returned, so that nothing writes into the session home afterwards. It is what the daemon
+// does as it stops with a live session, and what the tests' rig does before the test's
+// directories are removed. It reports a chat that does not end within timeout.
+func (s *server) drainAssistant(timeout time.Duration) error {
+	s.chats()
+	s.assistantStop()
+	done := make(chan struct{})
+	go func() { s.assistantRuns.Wait(); close(done) }()
+	select {
+	case <-done:
+		return nil
+	case <-time.After(timeout):
+		return fmt.Errorf("an Assistant chat did not end within %s", timeout)
+	}
+}
+
+// drainAssistants drains every console of the daemon.
+func (d *daemon) drainAssistants(timeout time.Duration) {
+	d.mu.Lock()
+	var servers []*server
+	for _, ws := range d.live {
+		servers = append(servers, ws.server)
+	}
+	d.mu.Unlock()
+	for _, s := range servers {
+		if err := s.drainAssistant(timeout); err != nil {
+			fmt.Fprintln(os.Stderr, "agentflow:", err)
+		}
+	}
 }
 
 // assistantRunInput is the part of AG-UI's RunAgentInput the console uses.
@@ -199,7 +235,11 @@ func (s *server) assistantRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	run := newAssistantRunState()
-	go s.assistantDrive(chat, run, jc, runID, prompt)
+	s.assistantRuns.Add(1)
+	go func() {
+		defer s.assistantRuns.Done()
+		s.assistantDrive(chat, run, jc, runID, prompt)
+	}()
 	s.assistantStream(w, r, run)
 }
 
@@ -283,7 +323,7 @@ func (s *server) assistantDrive(chat *assistant.Chat, run *assistantRunState, ru
 	defer close(run.fin)
 	defer chat.End(aiNow())
 	run.send(assistant.Started(chat.Thread, runID))
-	ctx := consoleRequester(context.Background())
+	ctx := consoleRequester(s.assistantCtx)
 	input, _ := json.Marshal(map[string]string{"harness": assistantHarness, "prompt": prompt})
 
 	a, err := app.Open(ctx, s.repo.Dir, aiClient)
@@ -327,6 +367,10 @@ func (s *server) assistantDrive(chat *assistant.Chat, run *assistantRunState, ru
 	case <-run.gone:
 		_ = p.Cancel()
 		return
+	case <-ctx.Done():
+		_ = p.Cancel()
+		run.send(assistant.Failed("cancelled", "The console is stopping; nothing started.", ""))
+		return
 	}
 
 	res = s.assistantCall(ctx, a, runJC, input, chat.Token())
@@ -362,7 +406,9 @@ func (s *server) assistantHost(ctx context.Context, a *app.App, chat *assistant.
 	if AssistantBackend.State != nil {
 		if cancelCmd, ok := aiCommands().Lookup(AICancelCommand); ok {
 			if jc, isJSON := cancelCmd.(command.JSONCommand); isJSON {
+				s.assistantRuns.Add(1)
 				go func() {
+					defer s.assistantRuns.Done()
 					tick := time.NewTicker(assistantPoll)
 					defer tick.Stop()
 					for {

@@ -34,6 +34,8 @@ export function StatusBar() {
     { group: 'Current' }, { key: 'save', label: 'Save this layout', icon: 'plus', run: () => con.open({ dialog: 'layout' }) },
   ];
   const e = ss.last;
+  // the AI sessions page has no docks
+  const docks = cs.view !== 'ai';
   return (
     <footer className="status" id="status">
       <button type="button" id="stlive" className={up ? undefined : 'wrn'} data-tip={up ? 'Event stream. Click to pause or resume' : host.note || 'The console is not connected to the daemon'} onClick={() => stream.toggle()}>
@@ -53,8 +55,8 @@ export function StatusBar() {
           </button>
         ) : null}
         <MenuButton small right items={items} glyph="layout" tip="Panel layouts" label="Panel layouts" className="stlay" id="stlay">{cs.layout}</MenuButton>
-        <button type="button" id="stb" aria-label="Bottom panel" data-tip="Bottom panel" data-key="B" aria-pressed={cs.bottom.open && !cs.focus} onClick={() => con.toggleDock({ side: 'bottom' })}><Glyph name="pbottom" size={14} /></button>
-        <button type="button" id="str" aria-label="Side panel" data-tip="Side panel" data-key="I" aria-pressed={cs.right.open && !cs.focus} onClick={() => con.toggleDock({ side: 'right' })}><Glyph name="pright" size={14} /></button>
+        <button type="button" id="stb" aria-label="Bottom panel" data-tip={docks ? 'Bottom panel' : 'This page has no panels'} data-key={docks ? 'B' : undefined} aria-pressed={docks && cs.bottom.open && !cs.focus} disabled={!docks} onClick={() => con.toggleDock({ side: 'bottom' })}><Glyph name="pbottom" size={14} /></button>
+        <button type="button" id="str" aria-label="Side panel" data-tip={docks ? 'Side panel' : 'This page has no panels'} aria-pressed={docks && cs.right.open && !cs.focus} disabled={!docks} onClick={() => con.toggleDock({ side: 'right' })}><Glyph name="pright" size={14} /></button>
         <button type="button" aria-label="Focus mode" data-tip="Focus mode" data-key="." onClick={() => con.focus({})}><Glyph name="focus" size={14} /></button>
       </div>
     </footer>
