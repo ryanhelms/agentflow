@@ -1,17 +1,29 @@
-# Seconds each package took in CI with -race (the "go" job of PR #331), used by
-# scripts/ci-shard.sh to balance the shards. A package that is not listed counts
-# as 5. Update it when the balance drifts; a wrong weight only skews the speed,
-# never what runs.
-internal/aisession 185
-internal/settings 124
-internal/command/ops 105
-internal/cli 79
-internal/ai/features 55
-internal/ai 51
-internal/app 46
-internal/watch 39
-internal/aicompare 39
-internal/hooks 31
-internal/gitx 26
-internal/harness 26
-internal/boundary 26
+# Seconds each package took in CI with -race (the "go-packages" jobs of PR #333's run), used by
+# scripts/ci-shard.sh to balance the shards. A package that is not listed counts as 2. The
+# packages that scripts/ci-split.txt divides are balanced by scripts/ci-test-weights.txt
+# instead; their lines here only record the whole package's time. Update it when the balance
+# drifts; a wrong weight only skews the speed, never what runs.
+internal/aisession 112
+internal/settings 104
+internal/command/ops 82
+internal/cli 61
+internal/watch 41
+internal/ai 27
+internal/app 26
+internal/aicompare 25
+internal/jsonrpc 25
+internal/harness 24
+internal/ai/features 23
+internal/gitx 19
+internal/hooks 18
+internal/provider/codexhost 18
+internal/boundary 17
+internal/bus/store 9
+internal/provider/rovohost 8
+internal/mcpserver 8
+internal/plugin 6
+internal/setup 6
+internal/policy 6
+internal/gh 5
+internal/provider/rovooauth 5
+internal/worktree 5

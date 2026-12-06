@@ -273,7 +273,7 @@ function HelpDialog({ close }: { close: () => void }) {
   return (
     <Dialog id="help" title="Keyboard and pointer" onClose={close} width={480}>
       <div className="keys">{keys.map(([k, t]) => <KeyHint key={k} keys={k}>{t}</KeyHint>)}</div>
-      <Note>Panels pin, float or collapse from their header. Drag a panel edge to resize it.</Note>
+      <Note>Each panel has tabs on its edge. A pinned panel sits beside the page; unpin it and its tabs open it over the page until you click away or press Esc. Drag a panel edge to resize it and double-click it for the default size; from the keyboard, use the grip in the panel's header.</Note>
     </Dialog>
   );
 }
