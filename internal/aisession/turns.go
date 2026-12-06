@@ -14,6 +14,17 @@ import (
 // turnPoll is how often an idle session looks for a queued turn.
 var turnPoll = 100 * time.Millisecond
 
+// assistantStay is AssistantStay, a variable for tests.
+var assistantStay = AssistantStay
+
+// SetAssistantStayForTest sets how long an idle Assistant session waits and
+// returns what restores it. For tests of other packages only.
+func SetAssistantStayForTest(d time.Duration) (restore func()) {
+	old := assistantStay
+	assistantStay = d
+	return func() { assistantStay = old }
+}
+
 // followUps runs queued turns after a turn that ended with end_turn, on
 // the same harness process and ACP session, and returns the session's end
 // code. Only an ai run session takes follow-ups: a draft, a delegated
@@ -46,6 +57,12 @@ func (h *host) nextTurn(ctx context.Context) (FollowUp, string, string) {
 	stay, maxTurns := time.Duration(0), DefaultMaxTurns
 	if h.user != nil {
 		stay, maxTurns = h.user.AI.Sessions.EffectiveStay(), h.user.AI.Sessions.EffectiveMaxTurns()
+	}
+	if h.isChat() {
+		// The console Assistant's chat waits for the next message on its own
+		// bound, not the person's ai.sessions.stay (default 0, which would
+		// end the session after every answer).
+		stay = assistantStay
 	}
 	until := h.now().Add(stay)
 	t := time.NewTicker(turnPoll)
@@ -114,6 +131,13 @@ func (h *host) runTurn(ctx context.Context, f FollowUp, text string) string {
 		h.overflow = false
 		h.mu.Unlock()
 	}
+	if h.isChat() {
+		// The person may have switched branches since the last turn: say so.
+		if note, now := h.checkoutNote(ctx); note != "" {
+			h.recordCheckout(ctx, note, now)
+			text = joinPrompt(note, text)
+		}
+	}
 	h.touch()
 	h.ev.turn(ctx, h.id, f, bus.TurnStarted, "")
 	code := h.prompt(ctx, h.now(), text)
@@ -121,6 +145,7 @@ func (h *host) runTurn(ctx context.Context, f FollowUp, text string) string {
 		h.finishTurnDraft(ctx, f, code)
 	}
 	h.ev.turn(ctx, h.id, f, bus.TurnEnded, code)
+	h.turnEnded(f.Turn, code)
 	return code
 }
 

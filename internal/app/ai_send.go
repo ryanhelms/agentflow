@@ -47,11 +47,21 @@ func sendRefusal(code, msg, fix string) error {
 
 // sendCheck refuses a session caller and the console, which has no free
 // prompts.
-func (a *App) sendCheck(ctx context.Context) error {
+//
+// One exception, for the console's Assistant (ADR "Assistant keeps its
+// memory"): a person at the console, with ctx marked by
+// aisession.WithAssistant, may send a turn to the session of that chat, and
+// to no other session.
+func (a *App) sendCheck(ctx context.Context, o aisession.Options, id aisession.ID) error {
 	if a.inSession(ctx) {
 		return sendRefusal(aisession.RefuseNested, "an AI session cannot send a turn to a session", "")
 	}
 	if r, ok := aisession.RequesterFrom(ctx); ok && r.Surface == aisession.SurfaceConsole {
+		if chat := aisession.AssistantFrom(ctx); chat != "" && r.Kind == aisession.RequesterPerson {
+			if s, _, err := a.AISession(ctx, o, id); err == nil && s.Chat == chat && !s.ChatClosed {
+				return nil
+			}
+		}
 		return sendRefusal(aisession.RefuseNested, "the console sends no free prompts", "Run agentflow ai send in a terminal.")
 	}
 	return nil
@@ -60,7 +70,7 @@ func (a *App) sendCheck(ctx context.Context) error {
 // AISendPrepare runs every ai send check and returns the summary. Nothing
 // is written.
 func (a *App) AISendPrepare(ctx context.Context, o aisession.Options, id aisession.ID, prompt string) (AISendPlan, error) {
-	if err := a.sendCheck(ctx); err != nil {
+	if err := a.sendCheck(ctx, o, id); err != nil {
 		return AISendPlan{}, err
 	}
 	s, _, err := a.AISession(ctx, o, id)
@@ -89,7 +99,7 @@ func (a *App) AISendPrepare(ctx context.Context, o aisession.Options, id aisessi
 // written by others, in the turn's record and events; only agentflow's own
 // callers set it (ai review --send), never a tool input.
 func (a *App) AISend(ctx context.Context, o aisession.Options, id aisession.ID, prompt string, untrusted bool) (AISendResult, error) {
-	if err := a.sendCheck(ctx); err != nil {
+	if err := a.sendCheck(ctx, o, id); err != nil {
 		return AISendResult{}, err
 	}
 	ctx, err := a.aiScope(ctx)

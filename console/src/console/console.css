@@ -318,6 +318,7 @@
  * 2px edge (accent to start, warn for a permission) and are the only boxed things in the log. */
 .agentflow-ui .as { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--sh-panel); }
 .agentflow-ui .as-hd { display: flex; align-items: center; gap: var(--s-2); flex: none; min-height: 32px; padding: 0 var(--s-2) 0 var(--s-4); border-bottom: var(--keyline) solid var(--border); font-size: var(--fs-xs); color: var(--text-muted); }
+.agentflow-ui .as-ctx { flex: none; margin: 0; padding: var(--s-1) var(--s-4); border-bottom: var(--keyline) solid var(--border); font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.4; overflow-wrap: anywhere; }
 .agentflow-ui .as-state { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agentflow-ui .as-dot { width: 6px; height: 6px; flex: none; background: var(--border-strong); }
 .agentflow-ui .as-dot.run { background: var(--sh-mark); animation: agentflow-blink 1.2s steps(2, start) infinite; }
@@ -359,19 +360,12 @@
 
 /* cards: the only boxes in the log, because they wait for the person */
 .agentflow-ui .as-card { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); border: var(--keyline) solid var(--border-strong); border-left-width: 2px; background: var(--surface); }
-.agentflow-ui .as-confirm { border-left-color: var(--accent); }
 .agentflow-ui .as-ask { border-left-color: var(--warn); }
 .agentflow-ui .as-card.approved, .agentflow-ui .as-card.declined, .agentflow-ui .as-card.answered { border-left-color: var(--border-strong); }
 .agentflow-ui .as-eyebrow { display: inline-flex; align-items: center; gap: var(--s-1); font-size: var(--fs-2xs); color: var(--text-subtle); text-transform: uppercase; letter-spacing: .06em; }
-.agentflow-ui .as-confirm.open .as-eyebrow, .agentflow-ui .as-confirm.sending .as-eyebrow { color: var(--accent); }
 .agentflow-ui .as-ask.open .as-eyebrow, .agentflow-ui .as-ask.sending .as-eyebrow { color: var(--warn); }
 .agentflow-ui .as-card-t { font-size: var(--fs-sm); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-.agentflow-ui .as-facts { display: grid; gap: 2px; margin: 0; font-size: var(--fs-xs); }
-.agentflow-ui .as-facts > div { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); gap: var(--s-2); align-items: baseline; }
-.agentflow-ui .as-facts dt { color: var(--text-subtle); }
-.agentflow-ui .as-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .agentflow-ui .as-card .as-lab { margin-top: 0; }
-.agentflow-ui .as-quote { max-height: 132px; overflow: auto; margin: -4px 0 0; padding: var(--s-1) var(--s-2); border-left: 2px solid var(--border-strong); background: var(--surface-2); font-size: var(--fs-xs); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .agentflow-ui .as-fine { font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.45; }
 .agentflow-ui .as-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: 2px; }
 .agentflow-ui .as-done { display: flex; align-items: center; gap: var(--s-1); font-size: var(--fs-xs); color: var(--text-muted); }

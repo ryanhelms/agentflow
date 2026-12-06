@@ -1,22 +1,25 @@
 /**
  * SDK part "assistant": a chat in the side panel with a Claude Agent session that the daemon
  * hosts (docs/design/ui/assistant.md). The console speaks AG-UI to the daemon: an `HttpAgent`
- * posts each turn to `api/assistant/run` and reads the event stream it answers with. The answers
- * to the daemon's own questions (start the session, a permission) go to `api/assistant/confirm`,
- * `answer` and `cancel` through the daemon part's request client.
+ * posts each message to `api/assistant/run` and reads the event stream it answers with. There is
+ * no start confirmation: sending the message is the confirmation, and every write and command
+ * inside the session still asks (a permission card). The chat belongs to the checkout the console
+ * serves, so a reload or a lost stream attaches again at `api/assistant/attach` with the cursor of
+ * the last transcript item the page holds, and the daemon sends exactly what was missed.
  *
  * The messages, the plan and the run state live in the agent, read through CopilotKit's headless
  * hooks (provider.tsx). The store below holds only what the stream says that is not a message:
- * the start card, permission cards and why the last run ended.
+ * where the assistant runs, permission cards and why the last run ended.
  *
- * GoF: Facade (the commands), Observer (the agent subscriber). EIP: Request-Reply, Message
- * Translator (AG-UI CUSTOM events to cards).
+ * GoF: Facade (the commands), Observer (the agent subscriber), Memento (the checkpoint a dropped
+ * stream goes back to). EIP: Request-Reply, Message Translator (AG-UI CUSTOM events to cards),
+ * Idempotent Receiver (the cursor).
  */
 // first: it sets zod up before AG-UI loads it
 import './jitless';
-import { HttpAgent, randomUUID, type AgentSubscriber, type HttpAgentFetchFn } from '@ag-ui/client';
+import { HttpAgent, randomUUID, type AgentSubscriber, type HttpAgentFetchFn, type Message } from '@ag-ui/client';
 import { command, createStore, definePart, event, t, type PartContext } from '../core';
-import { readAsk, readConfirm, type Ask, type Confirm, type Problem } from './model';
+import { readAsk, readCheckout, type Ask, type Checkout, type Problem } from './model';
 import { createAssistantCore } from './provider';
 
 /** What the assistant needs from the daemon part. Both the real host and the simulated daemon offer it. */
@@ -34,27 +37,32 @@ export interface AssistantHost {
 }
 
 export interface AssistantState {
-  /** The chat's thread id, as the daemon knows it. */
+  /** The chat's thread id, as the daemon knows it (one chat for each checkout). */
   thread: string;
-  confirm: Confirm | null;
+  /** Where the assistant runs now: the context line under the title. */
+  checkout: Checkout | null;
   asks: Ask[];
   /** Why the last run ended early. Cleared when the next run starts. */
   problem: Problem | null;
-  /** The person declined the start: the next message starts a new chat. */
-  ended: boolean;
   /** The daemon's session for this chat (`agentflow.session`). */
   session: { id: string; state: string } | null;
+  /** How the last turn ended (RUN_FINISHED's result). */
+  turn: { turn: number; stopReason: string } | null;
   /** Stop was pressed and the run has not ended yet. */
   stopping: boolean;
+  /** The stream was lost and the page is attaching again. */
+  reconnecting: boolean;
 }
 
-const fresh = (thread: string): AssistantState => ({ thread, confirm: null, asks: [], problem: null, ended: false, session: null, stopping: false });
+const fresh = (thread: string, checkout: Checkout | null = null): AssistantState => ({ thread, checkout, asks: [], problem: null, session: null, turn: null, stopping: false, reconnecting: false });
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const RETRY = [500, 1000, 2000, 4000, 8000];
+const REFRESH = 20_000;
 
 export const runStarted = event('assistant.run.started', {}, {
   title: 'The assistant started a turn', visibility: 'private', delivery: 'transient', example: {},
 });
-export const runEnded = event('assistant.run.ended', { outcome: t.doc(t.string, 'finished, or the RUN_ERROR code: not_ready, declined, limit, cancelled, refused.') }, {
+export const runEnded = event('assistant.run.ended', { outcome: t.doc(t.string, 'finished, or the RUN_ERROR code: not_ready, limit, cancelled, refused.') }, {
   title: 'An assistant turn ended', visibility: 'private', delivery: 'transient', example: { outcome: 'finished' },
 });
 
@@ -67,9 +75,20 @@ function failure(err: unknown): string {
   return `The assistant could not start (HTTP ${http[1]}).`;
 }
 
+/** What a stream that is lost goes back to: the messages as of the last cursor. */
+interface Checkpoint { messages: Message[]; cursor: number; session: string }
+
 function setup(ctx: PartContext) {
   const { port } = ctx;
   const host = ctx.use<AssistantHost>('daemon');
+  const runUrl = new URL('api/assistant/run', host.base).href;
+  const attachUrl = new URL('api/assistant/attach', host.base).href;
+
+  // The cursor: the last transcript item of the session the page holds whole, and its session.
+  let checkpoint: Checkpoint = { messages: [], cursor: 0, session: '' };
+  let session = '';
+  // The next request is an attach: it names what the page holds.
+  let attaching = false;
 
   /** Each request carries what every console request carries: the marker of a console write and the session. */
   const transport: HttpAgentFetchFn = async (url, init) => {
@@ -77,14 +96,21 @@ function setup(ctx: PartContext) {
       const headers = new Headers(init.headers);
       headers.set('X-Agentflow-Request', 'console');
       if (credential) headers.set('Authorization', 'Bearer ' + credential);
-      return host.send(url, { ...init, headers, cache: 'no-store', credentials: 'omit', redirect: 'error' });
+      let body = init.body;
+      if (attaching && typeof body === 'string') {
+        const o = JSON.parse(body) as Record<string, unknown>;
+        o.since = checkpoint.cursor;
+        o.session = checkpoint.session;
+        body = JSON.stringify(o);
+      }
+      return host.send(url, { ...init, body, headers, cache: 'no-store', credentials: 'omit', redirect: 'error' });
     };
     const credential = host.session();
     const res = await once(credential);
     if (res.status === 401 && await host.renew(credential)) return once(host.session());
     return res;
   };
-  const agent = new HttpAgent({ url: new URL('api/assistant/run', host.base).href, agentId: 'assistant', fetch: transport });
+  const agent = new HttpAgent({ url: runUrl, agentId: 'assistant', fetch: transport });
   const core = createAssistantCore(agent);
   const store = createStore<AssistantState>(fresh(agent.threadId));
 
@@ -92,42 +118,89 @@ function setup(ctx: PartContext) {
   const mine = (input: { threadId: string }) => input.threadId === store.get().thread;
   // Stop was pressed during this run: an abort that follows is the stop, not a failure.
   let stopped = false;
+  let retry = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let gone = false;
+  const snapshot = (messages: readonly Message[]): Message[] => structuredClone(messages as Message[]);
+
   const sub: AgentSubscriber = {
     onRunInitialized({ input }) { if (!mine(input)) return; stopped = false; store.patch({ problem: null, stopping: false }); port.publish(runStarted, {}); },
     onCustomEvent({ event: e, messages, input }) {
       if (!mine(input)) return;
-      if (e.name === 'agentflow.confirm') {
-        const c = readConfirm(e.value, messages.length);
-        if (c) store.patch({ confirm: c });
-      } else if (e.name === 'agentflow.ask') {
+      const v = (e.value || {}) as Record<string, unknown>;
+      if (e.name === 'agentflow.ask') {
         const a = readAsk(e.value, messages.length);
         if (a && !store.get().asks.some((x) => x.askId === a.askId)) store.patch({ asks: [...store.get().asks, a] });
       } else if (e.name === 'agentflow.session') {
-        const v = (e.value || {}) as Record<string, unknown>;
-        store.patch({ session: { id: str(v.id), state: str(v.state) } });
+        session = str(v.id);
+        store.patch({ session: { id: session, state: str(v.state) } });
+      } else if (e.name === 'agentflow.context') {
+        const c = readCheckout(e.value);
+        if (c) store.patch({ checkout: c });
+      } else if (e.name === 'agentflow.cursor' && typeof v.seq === 'number') {
+        // Everything up to this item is whole: a lost stream goes back to here.
+        retry = 0;
+        checkpoint = { messages: snapshot(messages), cursor: v.seq, session };
+        if (store.get().reconnecting) store.patch({ reconnecting: false });
       }
+    },
+    onRunFinishedEvent({ event: e, input }) {
+      if (!mine(input)) return;
+      const r = (e.result || {}) as Record<string, unknown>;
+      store.patch({ turn: typeof r.turn === 'number' ? { turn: r.turn, stopReason: str(r.stopReason) } : null });
     },
     onRunErrorEvent({ event: e, input }) {
       if (!mine(input)) return;
       const code = str(e.code);
       const fix = str((e.metadata as Record<string, unknown> | undefined)?.fix);
-      store.patch({ problem: { code, message: str(e.message), fix }, ...(code === 'declined' ? { ended: true } : {}) });
+      store.patch({ problem: { code, message: str(e.message), fix } });
     },
     onRunFailed({ error, input }) {
       if (!mine(input) || store.get().problem) return;
       const aborted = stopped || (error as { name?: string }).name === 'AbortError';
-      store.patch({ problem: aborted ? { code: 'cancelled', message: 'You stopped this turn.', fix: '' } : { code: 'failed', message: failure(error), fix: '' } });
+      if (aborted) { store.patch({ problem: { code: 'cancelled', message: 'You stopped this turn.', fix: '' } }); return; }
+      // A stream that was lost (no HTTP answer) is picked up again; a refused request is shown.
+      if (!/^HTTP \d+/.test(error instanceof Error ? error.message : '') && !gone) { follow(); return; }
+      store.patch({ problem: { code: 'failed', message: failure(error), fix: '' } });
     },
     onRunFinalized({ input }) {
       if (!mine(input)) return;
       const s = store.get();
+      if (s.reconnecting) return;
       port.publish(runEnded, { outcome: s.problem ? s.problem.code || 'error' : 'finished' });
       store.patch({ stopping: false, asks: s.asks.map((a) => (a.state === 'answered' ? a : { ...a, state: 'answered' as const })) });
     },
   };
   ctx.onStop(agent.subscribe(sub).unsubscribe);
+  ctx.onStop(() => { gone = true; if (timer) clearTimeout(timer); window.clearInterval(refresher); });
 
-  const run = () => { agent.runAgent().catch(() => { /* the subscriber reports it */ }); };
+  const run = () => {
+    attaching = false;
+    agent.url = runUrl;
+    agent.runAgent().catch(() => { /* the subscriber reports it */ });
+  };
+
+  /** Attach to the chat: what the page lacks, then the turn that runs. Used on load and after a lost stream. */
+  function attach() {
+    if (gone || agent.isRunning) return;
+    agent.setMessages(snapshot(checkpoint.messages));
+    attaching = true;
+    agent.url = attachUrl;
+    agent.runAgent().catch(() => { /* the subscriber reports it */ });
+  }
+
+  /** The stream was lost: go back to the last cursor and attach again, with a growing wait. */
+  function follow() {
+    if (retry >= RETRY.length) {
+      retry = 0;
+      store.patch({ reconnecting: false, problem: { code: 'failed', message: 'The connection to the daemon was lost.', fix: 'Reload the page to try again.' } });
+      return;
+    }
+    store.patch({ reconnecting: true });
+    const wait = RETRY[retry++] as number;
+    timer = setTimeout(attach, wait);
+  }
+
   const post = async (path: string, body: unknown) => {
     try { await host.request(path, body); return true; } catch (err) {
       store.patch({ problem: { code: 'request', message: err instanceof Error ? err.message : String(err), fix: '' } });
@@ -135,34 +208,51 @@ function setup(ctx: PartContext) {
     }
   };
 
+  /** The chat's thread and where it runs, read from the daemon. */
+  async function info() {
+    const res = await transport(new URL('api/assistant/chat', host.base).href, { method: 'GET', headers: {} });
+    if (!res.ok) throw new Error('HTTP ' + res.status + ': ' + await res.text());
+    return await res.json() as { threadId?: string; running?: boolean } & Record<string, unknown>;
+  }
+
+  let opened = false;
+  const refresher = window.setInterval(() => {
+    if (gone || document.hidden) return;
+    void info().then((i) => { const c = readCheckout(i); if (c) store.patch({ checkout: c }); }).catch(() => { /* the next one tries again */ });
+  }, REFRESH);
+
   const api = ctx.commands({
+    open: command<Record<string, never>, Promise<void>>({
+      title: 'Open the assistant chat',
+      desc: 'Reads where the chat runs and attaches to it: the history of the chat, and the turn that is running, if any.',
+      fields: {},
+      async run() {
+        if (opened) return;
+        opened = true;
+        try {
+          const i = await info();
+          if (typeof i.threadId === 'string' && i.threadId) { agent.threadId = i.threadId; store.patch({ thread: i.threadId }); }
+          const c = readCheckout(i);
+          if (c) store.patch({ checkout: c });
+        } catch (err) {
+          store.patch({ problem: { code: 'failed', message: failure(err), fix: '' } });
+          opened = false;
+          return;
+        }
+        attach();
+      },
+    }),
     send: command<{ text: string }, boolean>({
       title: 'Send a message to the assistant',
-      desc: 'Adds it to the chat and runs a turn. The first turn of a chat asks first whether the session may start.',
+      desc: 'Adds it to the chat and runs a turn. Sending it is the confirmation: the first message starts a session and later ones continue it.',
       fields: { text: t.string },
       run({ text }) {
         const said = text.trim();
-        if (!said || agent.isRunning) return false;
-        if (store.get().ended) reset();
+        if (!said || agent.isRunning || store.get().reconnecting) return false;
+        if (timer) clearTimeout(timer);
         agent.addMessage({ id: randomUUID(), role: 'user', content: said });
         run();
         return true;
-      },
-    }),
-    confirm: command<{ approve: boolean }, Promise<void>>({
-      title: 'Answer the start of the assistant session',
-      desc: 'Approve starts the session in a task worktree or, from your main checkout, in that checkout with every change asked first; Decline ends the chat.',
-      fields: { approve: t.boolean },
-      async run({ approve }) {
-        const c = store.get().confirm;
-        if (!c || c.state !== 'open') return;
-        store.patch({ confirm: { ...c, state: 'sending' } });
-        const ok = await post('api/assistant/confirm', { threadId: agent.threadId, confirmId: c.token, approve });
-        const now = store.get().confirm;
-        if (!now || now.token !== c.token) return;
-        store.patch({ confirm: { ...now, state: ok ? (approve ? 'approved' : 'declined') : 'open' }, ...(ok && !approve ? { ended: true } : {}) });
-        // A daemon that ended the run to wait for the answer continues the turn in a new run.
-        if (ok && approve && !agent.isRunning) run();
       },
     }),
     answer: command<{ askId: string; option: string }, Promise<void>>({
@@ -180,7 +270,7 @@ function setup(ctx: PartContext) {
     }),
     stop: command<Record<string, never>, Promise<void>>({
       title: 'Stop the assistant',
-      desc: 'Cancels the running turn. The session stays for the next message.',
+      desc: 'Cancels the running turn. The next message continues the chat in a new session.',
       fields: {},
       async run() {
         if (!agent.isRunning || store.get().stopping) return;
@@ -193,21 +283,24 @@ function setup(ctx: PartContext) {
         if (agent.isRunning) agent.abortRun();
       },
     }),
-    reset: command<Record<string, never>, void>({
+    reset: command<Record<string, never>, Promise<void>>({
       title: 'Start a new chat with the assistant',
-      desc: 'Forgets this chat here. A running turn is stopped first.',
+      desc: 'The daemon ends the chat\'s session and forgets it: the next message starts a chat that remembers nothing.',
       fields: {},
-      run() { reset(); },
+      async run() {
+        if (agent.isRunning) { stopped = true; agent.abortRun(); }
+        if (timer) clearTimeout(timer);
+        const ok = await post('api/assistant/reset', { threadId: agent.threadId });
+        if (!ok) return;
+        checkpoint = { messages: [], cursor: 0, session: '' };
+        session = '';
+        retry = 0;
+        agent.setMessages([]);
+        agent.setState({});
+        store.set(fresh(agent.threadId, store.get().checkout));
+      },
     }),
   });
-
-  function reset() {
-    if (agent.isRunning) { void host.request('api/assistant/cancel', { threadId: agent.threadId }).catch(() => {}); agent.abortRun(); }
-    agent.threadId = randomUUID();
-    agent.setMessages([]);
-    agent.setState({});
-    store.set(fresh(agent.threadId));
-  }
 
   return { store, agent, core, ...api };
 }
@@ -217,8 +310,8 @@ export type AssistantApi = ReturnType<typeof setup>;
 export const assistantPart = definePart<AssistantApi>({
   id: 'assistant',
   title: 'Assistant',
-  version: '0.2.0',
-  desc: 'Chat with a Claude Agent session the daemon hosts, over AG-UI. It starts only when you approve, in the checkout the console serves, on any branch, and asks before every change.',
+  version: '0.3.0',
+  desc: 'Chat with a Claude Agent session the daemon hosts, over AG-UI. Sending a message starts it in the checkout the console serves, on any branch; every change and command still asks. The chat keeps its memory across messages, reloads and branch changes.',
   requires: ['daemon'],
   events: [runStarted, runEnded],
   setup,
