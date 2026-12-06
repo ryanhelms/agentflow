@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -14,47 +13,6 @@ import (
 	"testing"
 	"time"
 )
-
-// Drive the draft view of the AI sessions page from a scripted stream and
-// fake endpoints: the features and why one is off, the request, the list of
-// what would be sent and the reader's Send or Discard, a draft as it runs,
-// Cancel, the candidates with their commands, hostile model and repository
-// text, refusals, every draft state and a lost connection.
-//
-// The ai projection and the draft routes (lane 8.1) are replaced here: the
-// checks file writes AIState frames with the shapes of the ADR ("Phase 8 AI
-// projection and console routes"), and aiDraftEndpoints answers the two
-// requests. No test starts a harness, a session or a draft.
-func TestAIDraftBrowser(t *testing.T) {
-	runBrowserFixture(t, "/w/first/", func(mux *http.ServeMux, origin string) {
-		aiDraftConsoleFixture(t, mux, origin, "testdata/ai-draft/ai-draft-test.js")
-	})
-}
-
-// AGENTFLOW_AI_DRAFT_DEMO is an address such as 127.0.0.1:41737. With it
-// set, this test serves the console with scripted drafts
-// (testdata/ai-draft/demo.js) until the test is stopped, for a design
-// review in a browser:
-//
-//	AGENTFLOW_AI_DRAFT_DEMO=127.0.0.1:41737 go test ./internal/webui -run TestAIDraftDemo -timeout 0
-func TestAIDraftDemo(t *testing.T) {
-	addr := os.Getenv("AGENTFLOW_AI_DRAFT_DEMO")
-	if addr == "" {
-		t.Skip("set AGENTFLOW_AI_DRAFT_DEMO to an address to serve the draft view fixture")
-	}
-	listener, err := net.Listen("tcp", addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mux := http.NewServeMux()
-	aiDraftConsoleFixture(t, mux, "http://"+listener.Addr().String(), "testdata/ai-draft/demo.js")
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	go func() { <-t.Context().Done(); _ = srv.Close() }()
-	t.Logf("serving the draft view fixture at http://%s/w/first/", listener.Addr())
-	if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
-		t.Fatal(err)
-	}
-}
 
 // aiDraftEndpoints stands in for lane 8.1's POST /api/ai/draft and
 // /api/ai/draft/confirm. It records each request and answers what the

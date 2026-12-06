@@ -428,10 +428,25 @@ func TestBareCloneWorktreePickerRequiresBrowserGrant(t *testing.T) {
 	if code, _ := daemonBrowser(t, &cloneURL, "GET", "_agentflow/worktrees", "", ""); code != 401 {
 		t.Fatal("disclosed picker list without browser grant")
 	}
-	// The React picker is served beside the original one, from the embedded React build.
-	for path, want := range map[string]int{"_agentflow/next/": 200, "_agentflow/next/assets/picker.js": 200, "_agentflow/next/assets/index.css": 200, "_agentflow/next/index.html": 404, "_agentflow/next/assets/picker.html": 404, "_agentflow/next/assets/%2e%2e/index.html": 404} {
+	// The picker's page names its files under assets/ of the clone's address; nothing else of
+	// the embedded build is served there, and no file of the original picker is left.
+	for path, want := range map[string]int{"assets/picker.js": 200, "assets/index.css": 200, "index.html": 404, "picker.html": 404, "assets/picker.html": 404, "assets/%2e%2e/index.html": 404,
+		"_agentflow/picker.js": 404, "_agentflow/style.css": 404, "_agentflow/appearance.js": 404, "_agentflow/event-worker.js": 404} {
 		if code, _ := daemonBrowser(t, &cloneURL, "GET", path, "", ""); code != want {
 			t.Fatalf("%s answered %d, want %d", path, code, want)
+		}
+	}
+	// An address under the former one that names no file of the picker is not redirected:
+	// "//host" as a target would leave this origin.
+	for _, path := range []string{"_agentflow/next//example.invalid", "_agentflow/next/%2F%2Fexample.invalid", "_agentflow/next/\\example.invalid", "_agentflow/next/assets/missing.js"} {
+		if code, location := daemonBrowser(t, &cloneURL, "GET", path, "", ""); code != http.StatusNotFound || location != "" {
+			t.Fatalf("%s answered %d to %q, want 404", path, code, location)
+		}
+	}
+	// The address the picker had beside the original one redirects for good.
+	for path, to := range map[string]string{"_agentflow/next/": "/", "_agentflow/next/assets/picker.js": "/assets/picker.js"} {
+		if code, location := daemonBrowser(t, &cloneURL, "GET", path, "", ""); code != http.StatusPermanentRedirect || location != to {
+			t.Fatalf("%s answered %d to %q, want a permanent redirect to %q", path, code, location, to)
 		}
 	}
 	prefix, err := daemonPrefix(registry)

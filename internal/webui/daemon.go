@@ -478,10 +478,15 @@ func (d *daemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				redirectWorktree(w, main.ID)
 				return
 			}
-			pickerAsset(w, "workspace-picker.html", "text/html; charset=utf-8")
+			if !nextPicker(w, "/") {
+				http.Error(w, "worktree picker unavailable", http.StatusInternalServerError)
+			}
 			return
 		}
-		http.NotFound(w, r)
+		// The picker's page names its files under assets/ of the clone's address.
+		if first == nil || r.Method != http.MethodGet || !strings.HasPrefix(r.URL.Path, "/assets/") || !nextPicker(w, r.URL.Path) {
+			http.NotFound(w, r)
+		}
 		return
 	}
 	if len(parts) == 2 {

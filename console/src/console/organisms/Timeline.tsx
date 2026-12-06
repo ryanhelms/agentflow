@@ -11,10 +11,19 @@ import { sentence } from '../screens/overview/panels-model';
 import { useLast } from '../screens/overview/live';
 import type { OverviewApi } from '../screens/overview/part';
 import {
-  changes, className, clock, codeText, controls, defaultFilters, labelledSteps, linkLabel, matches, operationName, origin, PAGE_SIZE, placeOf, shownState, STATE_VIEWS, summary,
+  changes, className, clock, codeText, controls, defaultFilters, labelledSteps, linkLabel, stepLabel, matches, operationName, origin, PAGE_SIZE, placeOf, shownState, STATE_VIEWS, summary,
   timelineModel, usageText, waitingText,
   type Annotation, type Choice, type Filters, type Operation, type TimelineModel,
 } from '../screens/overview/timeline-model';
+import { decodeState } from '../contracts/states';
+
+// The browser fixture reads the timeline's readers through this, as it does for Settings.
+Object.assign(globalThis, {
+  AgentflowTimeline: {
+    read: (raw: unknown) => { const state = decodeState('timeline', raw); return state ? timelineModel(state) : null; },
+    origin, codeText, stepLabel, linkLabel,
+  },
+});
 
 const known = (action: string): string | undefined => ACTION_NAMES[action];
 

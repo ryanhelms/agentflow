@@ -19,31 +19,6 @@ import (
 	"time"
 )
 
-// AGENTFLOW_TEST_CHROME is an installed Chrome or Chromium executable. The test
-// loads the same embedded editor as the console and uses a private profile.
-func TestTypedEditorBrowser(t *testing.T) {
-	runBrowserFixture(t, "", func(mux *http.ServeMux, _ string) {
-		editor, err := assets.ReadFile("static/typed-editor.js")
-		if err != nil {
-			t.Fatal(err)
-		}
-		checks, err := os.ReadFile("testdata/typed-editor-test.js")
-		if err != nil {
-			t.Fatal(err)
-		}
-		mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = io.WriteString(w, `<!doctype html><html><body><main id="fixture"></main><script src="/editor.js"></script><script src="/checks.js"></script></body></html>`)
-		})
-		for route, script := range map[string][]byte{"/editor.js": editor, "/checks.js": checks} {
-			mux.HandleFunc("GET "+route, func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", "application/javascript")
-				_, _ = w.Write(script)
-			})
-		}
-	})
-}
-
 func runBrowserFixture(t *testing.T, path string, configure func(*http.ServeMux, string)) {
 	t.Helper()
 	runBrowserFixtureWithin(t, 30*time.Second, path, configure)
@@ -96,9 +71,9 @@ func runBrowserFixtureWithin(t *testing.T, limit time.Duration, path string, con
 		"--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-default-apps",
 		"--disable-extensions", "--enable-automation", "--use-mock-keychain", "--remote-debugging-port=0",
 		"--proxy-server=http://127.0.0.1:1", "--proxy-bypass-list=127.0.0.1", "--user-data-dir=" + profile}
-	// The React console is desktop only (Ryan's decision of 2026-12-05), so its
-	// tests open a desktop window. The original console's tests keep Chrome's
-	// own window size.
+	// The console is desktop only (the owner's decision of 2026-12-05), so its
+	// tests open a desktop window. A test of something else, such as the review
+	// audit's own rules, keeps Chrome's own window size.
 	if strings.HasPrefix(t.Name(), "TestNext") {
 		flags = append(flags, "--window-size=1440,900")
 	}

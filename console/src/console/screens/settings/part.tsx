@@ -71,7 +71,7 @@ function setup(ctx: PartContext) {
   const controller = new SettingsController({
     request: (path, body) => host.request(path, body),
     announce,
-    storageKey: 'agentflow.settings:' + new URL('../', location.href).pathname,
+    storageKey: 'agentflow.settings:' + new URL('./', location.href).pathname,
     focus: (id) => document.getElementById(id)?.focus({ preventScroll: true }),
     go: (group) => { location.hash = groupRoute(group); },
   });

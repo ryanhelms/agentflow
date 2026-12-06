@@ -9,7 +9,7 @@ export interface RealDocument { value: unknown; schema: Schema }
 export interface RealDraft { content: string; base_digest: string }
 interface Change { path: string; before: RealDraft | null; after: RealDraft | null }
 export interface RealState { root: string; files: ConfigurationFile[]; documents: Record<string, RealDocument>; originals: Record<string, RealDocument>; drafts: Record<string, RealDraft>; undo: Change[]; redo: Change[]; status: 'idle' | 'loading' | 'ready' | 'error'; error: string; busy: boolean }
-const storageKey = 'agentflow.drafts:' + new URL('../', location.href).pathname;
+const storageKey = 'agentflow.drafts:' + new URL('./', location.href).pathname;
 
 export function realConfig(host: HostApi) {
   const store = createStore<RealState>({ root: '', files: [], documents: {}, originals: {}, drafts: {}, undo: [], redo: [], status: 'loading', error: '', busy: false });

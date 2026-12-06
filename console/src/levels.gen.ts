@@ -350,7 +350,8 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
   {
    "file": "src/console/host.ts",
    "names": [
-    "HOST_EVENTS"
+    "HOST_EVENTS",
+    "PROVIDER_ROLES"
    ]
   },
   {
@@ -392,12 +393,6 @@ export const LEVEL_INDEX: Record<1 | 2 | 3 | 4 | 5, LevelEntry[]> = {
    "file": "src/console/organisms/Assistant.tsx",
    "names": [
     "AssistantPanel"
-   ]
-  },
-  {
-   "file": "src/console/organisms/ClassicPage.tsx",
-   "names": [
-    "ClassicPage"
    ]
   },
   {

@@ -85,10 +85,10 @@
   const entry = () => ({projection: "ai", repo, state: state()});
   const delta = type => emit(frame("delta", {event: {id: "e" + (seq + 1), type, repo, seq: seq + 1}, states: [entry()]}));
 
-  for (let tries = 0; document.getElementById("connection-options").hidden && tries < 200; tries++) await wait(25);
+  for (let tries = 0; !document.getElementById("connection-options") && tries < 200; tries++) await wait(25);
   const ticket = await (await fetch("/fixture/ticket", {method: "POST"})).text();
-  location.hash = new URLSearchParams({launch: ticket, screen: "overview", console: "classic"}).toString();
-  for (let tries = 0; document.getElementById("console-shell").hidden && tries < 200; tries++) await wait(25);
+  location.hash = new URLSearchParams({launch: ticket, screen: "overview"}).toString();
+  for (let tries = 0; (Boolean(document.getElementById("connection")) || !document.getElementById("repo-metadata")) && tries < 200; tries++) await wait(25);
   location.hash = "#ai";
   await emit(frame("snapshot", {cursor: "v1:" + repo + "=1", states: [overview, entry()]}));
   if (view !== "auto") await fetch("/fixture/draft/answer?route=draft&status=200", {method: "POST", body: JSON.stringify({confirm: "cf_" + "5a".repeat(16), manifest: commitManifest})});

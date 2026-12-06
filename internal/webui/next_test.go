@@ -9,8 +9,9 @@ import (
 	"testing"
 )
 
-// The React console is served beside the current one, under the same
-// headers, and its page asks only this origin for files.
+// The console is served at its worktree's address, under the console's
+// headers, and its page asks only this origin for files. The address it had
+// beside the original console, next/, redirects there for good.
 func TestNextConsoleIsServed(t *testing.T) {
 	s := testServer(t)
 	h := s.handler()
@@ -21,12 +22,12 @@ func TestNextConsoleIsServed(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		return rec
 	}
-	page := get("/next/")
+	page := get("/")
 	if page.Code != http.StatusOK || !strings.HasPrefix(page.Header().Get("Content-Type"), "text/html") {
-		t.Fatalf("GET /next/ = %d %s", page.Code, page.Header().Get("Content-Type"))
+		t.Fatalf("GET / = %d %s", page.Code, page.Header().Get("Content-Type"))
 	}
 	if csp := page.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") || !strings.Contains(csp, "style-src 'self'") {
-		t.Errorf("the React console is served without the console's policy: %q", csp)
+		t.Errorf("the console is served without the console's policy: %q", csp)
 	}
 	if page.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("Cache-Control = %q, want no-store: the file names carry no hash", page.Header().Get("Cache-Control"))
@@ -50,7 +51,7 @@ func TestNextConsoleIsServed(t *testing.T) {
 			t.Errorf("the page asks for %q: every file must be under ./assets/ of this origin", ref[1])
 			continue
 		}
-		file := get("/next/" + strings.TrimPrefix(ref[1], "./"))
+		file := get("/" + strings.TrimPrefix(ref[1], "./"))
 		if file.Code != http.StatusOK || file.Body.Len() == 0 {
 			t.Errorf("GET %s = %d with %d bytes", ref[1], file.Code, file.Body.Len())
 		}
@@ -58,8 +59,21 @@ func TestNextConsoleIsServed(t *testing.T) {
 			t.Errorf("%s is served as %q: a module script needs a JavaScript type", ref[1], file.Header().Get("Content-Type"))
 		}
 	}
-	if other := get("/next/assets/missing.js"); other.Code != http.StatusNotFound {
+	if other := get("/assets/missing.js"); other.Code != http.StatusNotFound {
 		t.Errorf("a missing file = %d, want 404", other.Code)
+	}
+	// No file of the original console is left at the worktree's address.
+	for _, gone := range []string{"/app.js", "/style.css", "/event-worker.js", "/workspace-picker.html"} {
+		if old := get(gone); old.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404: the original console is removed", gone, old.Code)
+		}
+	}
+	s.worktreePath = "/w/first/"
+	for from, to := range map[string]string{"/next/": "/w/first/", "/next/assets/console.js": "/w/first/assets/console.js", "/next/?a=b": "/w/first/?a=b", "/next/anything/else": "/w/first/anything/else"} {
+		moved := get(from)
+		if moved.Code != http.StatusPermanentRedirect || moved.Header().Get("Location") != to {
+			t.Errorf("GET %s = %d to %q, want a permanent redirect to %q", from, moved.Code, moved.Header().Get("Location"), to)
+		}
 	}
 	// The api stays behind the session, whatever page asks.
 	if state := get("/api/state"); state.Code != http.StatusUnauthorized {

@@ -71,11 +71,11 @@
     github: {state: "ok"}, handoff: "Pull 40 — ready https://github.com/example/agentflow-console/pull/40\n"};
 
   // A stored session opens the console by itself; otherwise launch one.
-  while (byID("connection-options").hidden && byID("console-shell").hidden) await wait(20);
-  if (byID("console-shell").hidden) {
+  while (!document.getElementById("connection-options") && (Boolean(document.getElementById("connection")) || !document.getElementById("repo-metadata"))) await wait(20);
+  if ((Boolean(document.getElementById("connection")) || !document.getElementById("repo-metadata"))) {
     const ticket = await (await fetch("/fixture/ticket", {method: "POST"})).text();
-    location.hash = new URLSearchParams({launch: ticket, screen: "overview", console: "classic"}).toString();
-    while (byID("console-shell").hidden) await wait(20);
+    location.hash = new URLSearchParams({launch: ticket, screen: "overview"}).toString();
+    while ((Boolean(document.getElementById("connection")) || !document.getElementById("repo-metadata"))) await wait(20);
   }
   location.hash = "#plugins";
   await emit(frame("snapshot", {cursor: "v1:" + repo + "=1", states: [overview, {projection: "plugins", repo, state: plugins(42000)}, {projection: "timeline", repo, state: timeline}, ...(view ? [] : [{projection: "activity", repo, state: activity}]), {projection: "approvals", repo, state: {open: view && view !== "held" ? [] : [{operation_id: "op_5f0e1d2c3b4a59687766554433221100", action: "notify", class: "remote", policy_source: "plugin ceiling", issued_at: at(-30000), expires_at: at(270000), state: "pending", requested_by: "plugin:ci-notify", daemon_restarted: view === "held"}], recent: []}}]}));

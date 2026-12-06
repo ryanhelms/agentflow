@@ -78,11 +78,11 @@
   ]};
 
   // A stored session opens the console by itself; otherwise launch one.
-  while (byID("connection-options").hidden && byID("console-shell").hidden) await wait(20);
-  if (byID("console-shell").hidden) {
+  while (!document.getElementById("connection-options") && (Boolean(document.getElementById("connection")) || !document.getElementById("repo-metadata"))) await wait(20);
+  if ((Boolean(document.getElementById("connection")) || !document.getElementById("repo-metadata"))) {
     const ticket = await (await fetch("/fixture/ticket", {method: "POST"})).text();
-    location.hash = new URLSearchParams({launch: ticket, screen: "overview", console: "classic"}).toString();
-    while (byID("console-shell").hidden) await wait(20);
+    location.hash = new URLSearchParams({launch: ticket, screen: "overview"}).toString();
+    while ((Boolean(document.getElementById("connection")) || !document.getElementById("repo-metadata"))) await wait(20);
   }
   location.hash = view === "timeline" ? "#overview" : "#ai";
   await emit(frame("snapshot", {cursor: "v1:" + repo + "=" + (seq + 1), states: [overview, {projection: "ai", repo, state: ai}, {projection: "timeline", repo, state: timeline}]}));

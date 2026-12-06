@@ -150,7 +150,7 @@ function Attention() {
   );
 }
 
-/** The provider each role resolves to. Providers are managed in Settings, which is still in the classic console. */
+/** The provider each role resolves to. Providers are managed on the Settings page. */
 function Roles() {
   const hs = useStore(usePart<HostApi>('daemon').store);
   const roles = hs.loaded?.config?.providers?.roles || [];

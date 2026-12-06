@@ -12,8 +12,9 @@ import (
 	"github.com/ryanhelms/agentflow/internal/bus/store/storetest"
 )
 
-// consoleTopics are exactly the console's stream topics today
-// (static/app.js liveTopics).
+// consoleTopics are the stream topics the console had before plugins. The
+// console now follows more (console/src/console/host.ts): the test shows that
+// the plugins state needs none of them.
 var consoleTopics = []string{"*/main/git.**", "*/main/config.**", "*/*/gh.**", "*/*/commit.created", "*/*/hook.ran",
 	"*/*/git.head.changed", "*/*/git.worktrees.changed", "*/*/approval.**", "*/*/op.**", "*/*/ui.**"}
 
@@ -21,7 +22,7 @@ var consoleTopics = []string{"*/main/git.**", "*/main/config.**", "*/*/gh.**", "
 // annotation is a repository event, and the stream sends a repository
 // event's states only to a stream that follows its type. It is not a
 // global plugin topic (ADR decision 10). Cross-lane dependency: the
-// console's liveTopics must add it for annotations to arrive live; without
+// console's topics include it so that annotations arrive live; without
 // it they appear on the next op.* event or snapshot.
 const annotationTopic = "*/*/plugin.annotation.added"
 

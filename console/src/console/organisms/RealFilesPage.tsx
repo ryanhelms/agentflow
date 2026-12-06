@@ -18,13 +18,25 @@ function Values({ real, path, keys, schema, value, original, disabled }: { real:
   const record = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
   const object = schema.type === 'object' || (!!value && typeof value === 'object' && !Array.isArray(value));
   const label = keys[keys.length - 1] || 'Document';
-  const widget: FieldDef['w'] = Array.isArray(value) || object || value === null || schema.nullable || schema.type === 'number' || (typeof value === 'string' && /[\r\n]/.test(value)) ? 'json' : schema.type === 'boolean' ? 'toggle' : schema.type === 'integer' ? 'stepper' : schema.enum?.every((v) => typeof v === 'string') ? 'select' : 'text';
-  const f: FieldDef = { p: path + ':' + keys.join('/'), label, w: widget, opts: schema.enum?.filter((x): x is string => typeof x === 'string') };
+  // The configuration policy of the repository: a locked value cannot change, and an allow list
+  // replaces the schema's choices. The daemon refuses a draft that breaks a rule; this says so first.
+  const rule = schema.constraint;
+  const locked = rule?.lock === true;
+  const choices = rule?.allow?.length ? rule.allow : schema.enum;
+  const widget: FieldDef['w'] = Array.isArray(value) || object || value === null || schema.nullable || schema.type === 'number' || (typeof value === 'string' && /[\r\n]/.test(value)) ? 'json' : schema.type === 'boolean' ? 'toggle' : schema.type === 'integer' ? 'stepper' : schema.type !== 'array' && choices?.every((v) => typeof v === 'string') ? 'select' : 'text';
+  const f: FieldDef = { p: path + ':' + keys.join('/'), label, w: widget, opts: choices?.filter((x): x is string => typeof x === 'string') };
+  const rules = [
+    locked ? 'This value is locked by its configuration policy.' : '',
+    rule?.lock === 'append' ? 'Entries can be added to this list, not removed.' : '',
+    rule?.allow?.length && widget !== 'select' ? 'Allowed values: ' + rule.allow.map((v) => typeof v === 'string' ? v : JSON.stringify(v)).join(', ') + '.' : '',
+    rule?.pattern ? 'The value must match ' + rule.pattern : '',
+  ].filter(Boolean);
   const apply = (next: unknown) => { void real.edit(path, keys, next).catch(() => {}); };
   const children = object ? [...new Set([...Object.keys(schema.properties || {}), ...Object.keys(record)])] : [];
   return <section className="real-file-field">
-    <ConfigField f={f} o={{ path: keys.join('.') || '(document)', file: path, disabled, get: () => value, saved: () => original, isSet: () => value !== undefined, apply, revert: () => apply(original) }} />
-    {keys.length && value !== undefined && !schema.required ? <Button size="sm" disabled={disabled} aria-label={'Remove ' + keys.join('.')} onClick={() => apply(undefined)}>Remove</Button> : null}
+    <ConfigField f={f} o={{ path: keys.join('.') || '(document)', file: path, disabled: disabled || locked, get: () => value, saved: () => original, isSet: () => value !== undefined, apply, revert: () => apply(original) }} />
+    {rules.length ? <p className="fh" data-rule={keys.join('.')}>{rules.join(' ')}</p> : null}
+    {keys.length && value !== undefined && !schema.required ? <Button size="sm" disabled={disabled || locked} aria-label={'Remove ' + keys.join('.')} onClick={() => apply(undefined)}>Remove</Button> : null}
     {children.map((key) => <Values key={key} real={real} path={path} keys={[...keys, key]} schema={schema.properties?.[key] || (typeof schema.additional_properties === 'object' ? schema.additional_properties : infer(record[key]))} value={record[key]} original={get(original, [key])} disabled={disabled} />)}
     {object && schema.additional_properties ? <div className="real-file-add"><label>Property name<input value={newKey} disabled={disabled} onChange={(e) => setNewKey(e.target.value)} /></label><Button size="sm" disabled={disabled || !newKey || Object.hasOwn(record, newKey)} onClick={() => { void real.edit(path, [...keys, newKey], '').catch(() => {}); setNewKey(''); }}>Add property</Button></div> : null}
   </section>;

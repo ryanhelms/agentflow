@@ -41,7 +41,7 @@
     const folders = [...hebrew.querySelectorAll("bdi")];
     if (folders.length !== 3 || folders[0].getBoundingClientRect().left >= folders[1].getBoundingClientRect().left || folders[1].getBoundingClientRect().left >= folders[2].getBoundingClientRect().left) throw new Error("the folders of a right-to-left path are not drawn in their order");
     if (!links.every(link => link.getBoundingClientRect().height >= 24 && getComputedStyle(link).display === "block")) throw new Error("a worktree's row is not one link of at least 24 pixels");
-    if (links[0].getAttribute("href") !== "/w/first/next/#launch=abc" || !document.getElementById("picker-message").hidden) throw new Error("the first worktree does not open, or the loading line stayed");
+    if (links[0].getAttribute("href") !== "/w/first/#launch=abc" || !document.getElementById("picker-message").hidden) throw new Error("the first worktree does not open, or the loading line stayed");
     if (document.querySelector("main").getBoundingClientRect().width !== innerWidth || document.title !== "Choose a worktree · agentflow") throw new Error("the picker does not fill the window, or has no title");
     await fetch("/fixture/shot?" + new URLSearchParams({name:"picker-worktrees",width:"1440",scheme:"dark",clip:".conn-card"}),{method:"POST"});
   } catch (error) {
