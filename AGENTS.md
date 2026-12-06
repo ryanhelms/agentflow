@@ -306,6 +306,10 @@ These are used by other repos and clients. Changing them is a breaking change:
   and `console/src/levels.gen.ts` with the change. CI fails when they differ from what the
   source builds. The page must work under the daemon's Content-Security-Policy
   (`internal/webui/server.go`): same-origin files only, no inline script or style element.
+  To bring a branch up to date with `develop`, run `scripts/sync-develop.sh`: it merges
+  `origin/develop` and regenerates the built console itself, so the generated files never
+  need hand-resolving. Use it after every merge of another console PR; never resolve a
+  conflict in `internal/webui/next/` by hand and never force-push.
 - Blueprint: edit `docs/artifact/agentflow-delivery-loop.html`, then run
   `scripts/build-blueprint.sh` to regenerate `docs/blueprint.html`.
 - Templates and adapters are embedded in the binary (`templates/embed.go`,
