@@ -341,12 +341,141 @@ const T = {
     const v = await S(p, () => window.__violations || []);
     return v.length === 0 || 'violations: ' + v.join(' | ');
   }],
+  // The docks (docs/design/ui/docks.md): strips of tabs on their edges, pinned beside the page or open over it.
+  dockStrips: ['Docks: each edge has a strip of tabs; pinned docks take space; the tabs are one tab stop', async (p) => {
+    await p.click('#rail button[data-view="flow"]'); await wait(500);
+  }, async (p) => {
+    const r = await p.evaluate(() => {
+      const box = (id) => document.getElementById(id).getBoundingClientRect();
+      // the strips hold the tab lists
+      const strip = (id) => document.getElementById(id).parentElement.getBoundingClientRect();
+      const c = box('center'), dr = box('dockr'), rt = strip('rtabs'), db = box('dockb'), bt = strip('btabs');
+      const tab = (id) => document.getElementById(id);
+      return {
+        edges: Math.round(rt.right) === innerWidth && rt.width <= 30 && Math.round(dr.right) === Math.round(rt.left) && Math.round(db.bottom) === Math.round(bt.top) && Math.round(c.right) === Math.round(dr.left) && Math.round(db.right) <= Math.round(dr.left),
+        orient: [document.getElementById('rtabs').getAttribute('aria-orientation'), document.getElementById('btabs').getAttribute('aria-orientation')],
+        sel: [...document.querySelectorAll('#rtabs [aria-selected="true"], #btabs [aria-selected="true"]')].map((t) => t.dataset.id),
+        controls: [tab('rtab-inspector').getAttribute('aria-controls'), tab('btab-changes').getAttribute('aria-controls')],
+        panel: [document.getElementById('rbody').getAttribute('role'), document.getElementById('rbody').getAttribute('aria-labelledby')],
+        stops: [...document.querySelectorAll('#rtabs [role="tab"], #btabs [role="tab"]')].filter((t) => t.tabIndex === 0).length,
+        title: document.querySelector('#dockb .dh .dt').textContent,
+      };
+    });
+    const ok = r.edges && r.orient.join() === 'vertical,horizontal' && r.sel.sort().join() === 'changes,inspector' && r.controls.join() === 'rbody,bbody' && r.panel.join() === 'tabpanel,rtab-inspector' && r.stops === 2 && r.title === 'Changes';
+    return (ok && await fits(p)) || JSON.stringify(r);
+  }],
+  dockUnpin: ['Docks: unpinning collapses the side panel to its strip; the page takes the space; the focus goes to its tab', async (p) => {
+    p._w = (await p.locator('#center').boundingBox()).width;
+    await p.click('#dockr .acts button[aria-label="Pin"]'); await wait(500);
+  }, async (p) => {
+    const c = await con(p), w = (await p.locator('#center').boundingBox()).width;
+    const r = await p.evaluate(() => ({ focus: document.activeElement?.id, hidden: document.getElementById('dockr').getAttribute('aria-hidden'), strip: !!document.getElementById('rtabs').offsetWidth,
+      sel: document.querySelectorAll('#rtabs [aria-selected="true"]').length, said: document.getElementById('live-announcer')?.textContent }));
+    return (!c.right.open && !c.right.pin && Math.round(w - p._w) === c.right.size && r.focus === 'rtab-inspector' && r.hidden === 'true' && r.strip && r.sel === 0 && /unpinned/.test(r.said)) || JSON.stringify({ right: c.right, grew: w - p._w, ...r });
+  }],
+  dockFlyout: ['Docks: a strip tab opens the unpinned panel over the page without moving it; a click outside closes it', async (p) => {
+    p._box = await p.locator('#center').boundingBox();
+    await p.click('#rtabs .tab[data-id="inspector"]'); await wait(400);
+    p._open = await p.evaluate(() => ({ open: window.__sdk.use('console').store.get().right.open, focus: document.activeElement?.id, over: document.getElementById('dockr').getBoundingClientRect().left < document.getElementById('center').getBoundingClientRect().right }));
+    p._after = await p.locator('#center').boundingBox();
+    await p.click('#ticker', { position: { x: 5, y: 5 } }).catch(() => {}); await wait(400);
+  }, async (p) => {
+    const c = await con(p), o = p._open;
+    const still = p._box.width === p._after.width && p._box.height === p._after.height;
+    return (o.open && o.focus === 'rbody' && o.over && still && !c.right.open && c.bottom.tab === 'events') || JSON.stringify({ o, still, right: c.right });
+  }],
+  dockEsc: ['Docks: I opens the flyout with the focus in it; Esc closes it and gives the focus back to its tab', async (p) => {
+    await S(p, () => document.activeElement?.blur());
+    await p.keyboard.press('i'); await wait(400);
+    p._in = await p.evaluate(() => document.activeElement?.id);
+    await p.keyboard.press('Escape'); await wait(400);
+  }, async (p) => {
+    const c = await con(p), f = await p.evaluate(() => document.activeElement?.id);
+    return (p._in === 'rbody' && !c.right.open && f === 'rtab-inspector') || JSON.stringify({ in: p._in, right: c.right, focus: f });
+  }],
+  dockTrigger: ['Docks: a flyout opened from the status bar takes the focus, so Tab moves through it', async (p) => {
+    await p.focus('#str'); await p.keyboard.press('Enter'); await wait(400);
+    await p.keyboard.press('Tab'); await wait(200);
+  }, async (p) => {
+    const c = await con(p), inside = await p.evaluate(() => !!document.activeElement?.closest('#dockr'));
+    return (c.right.open && !c.right.pin && inside) || JSON.stringify({ right: c.right, inside });
+  }, async (p) => { await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await wait(300); }],
+  dockNode: ['Docks: selecting a step while the flyout is open shows it there without closing it', async (p) => {
+    await p.click('#rtabs .tab[data-id="inspector"]'); await wait(400);
+    await p.click('.node[data-id="commit"]'); await wait(500);
+  }, async (p) => {
+    const c = await con(p), t = await p.textContent('#rbody .ih h2').catch(() => '');
+    return (c.right.open && !c.right.pin && c.sel && c.sel.id === 'commit' && /Commit/.test(t)) || JSON.stringify({ right: c.right, sel: c.sel, t });
+  }],
+  dockPin: ['Docks: Pin on the flyout pins it beside the page; the page gives the space back', async (p) => {
+    p._w = (await p.locator('#center').boundingBox()).width;
+    await p.click('#dockr .acts button[aria-label="Pin"]'); await wait(500);
+  }, async (p) => {
+    const c = await con(p), w = (await p.locator('#center').boundingBox()).width;
+    const pressed = await p.getAttribute('#dockr .acts button[aria-label="Pin"]', 'aria-pressed');
+    return (c.right.open && c.right.pin && Math.round(p._w - w) === c.right.size && pressed === 'true') || JSON.stringify({ right: c.right, shrank: p._w - w, pressed });
+  }],
+  dockKeys: ['Docks: arrow keys move along a strip; Enter shows that panel; the selected tab closes it', async (p) => {
+    await p.focus('#btab-events'); await p.keyboard.press('ArrowRight'); await wait(100);
+    p._moved = await p.evaluate(() => document.activeElement?.id);
+    await p.keyboard.press('End'); await p.keyboard.press('Home'); await p.keyboard.press('ArrowRight'); await p.keyboard.press('Enter'); await wait(400);
+    p._shown = (await con(p)).bottom;
+    await p.keyboard.press('Enter'); await wait(400);
+  }, async (p) => {
+    const c = await con(p), f = await p.evaluate(() => document.activeElement?.id);
+    return (p._moved === 'btab-history' && p._shown.open && p._shown.tab === 'yaml' && !c.bottom.open && f === 'btab-yaml') || JSON.stringify({ moved: p._moved, shown: p._shown, bottom: c.bottom, f });
+  }],
+  dockOverlap: ['Docks: an unpinned bottom panel opens over the page and stops at the pinned side panel', async (p) => {
+    await p.click('#btabs .tab[data-id="checks"]'); await wait(300);
+    await p.click('#dockb .acts button[aria-label="Pin"]'); await wait(400);
+    await p.click('#btabs .tab[data-id="checks"]'); await wait(400);
+  }, async (p) => {
+    const c = await con(p);
+    const r = await p.evaluate(() => { const b = document.getElementById('dockb').getBoundingClientRect(), d = document.getElementById('dockr').getBoundingClientRect(), s = document.getElementById('btabs').parentElement.getBoundingClientRect();
+      return { right: Math.round(b.right), side: Math.round(d.left), bottom: Math.round(b.bottom), strip: Math.round(s.top), float: document.getElementById('dockb').classList.contains('float') }; });
+    return (c.bottom.open && !c.bottom.pin && r.float && r.right <= r.side && r.bottom === r.strip) || JSON.stringify({ bottom: c.bottom, ...r });
+  }, async (p) => { await p.keyboard.press('Escape'); await wait(300); }],
+  dockResize: ['Docks: the header grip is a separator: arrow keys resize, End is the largest; a double-click on the edge gives the default', async (p) => {
+    await p.focus('#dockr .grip'); await p.keyboard.press('ArrowLeft'); await wait(100);
+    p._step = (await con(p)).right.size;
+    await p.keyboard.press('End'); await wait(200);
+    p._max = await p.evaluate(() => { const r = document.querySelector('#dockr .grip'); return [window.__sdk.use('console').store.get().right.size, +r.getAttribute('aria-valuemax'), +r.getAttribute('aria-valuenow'), Math.round(document.getElementById('center').getBoundingClientRect().width)]; });
+    await p.dblclick('#dockr .rz'); await wait(300);
+  }, async (p) => {
+    const c = await con(p), m = p._max;
+    return (p._step === 344 && m[0] === m[1] && m[2] === m[1] && m[3] >= 200 && c.right.size === 328 && await fits(p)) || JSON.stringify({ step: p._step, max: m, size: c.right.size });
+  }],
+  dockFocusMode: ['Docks: focus mode hides the docks and their strips', async (p) => { await p.keyboard.press('.'); await wait(900); }, async (p) => {
+    const c = await p.locator('#center').boundingBox(), vp = p.viewportSize();
+    const s = await p.evaluate(() => [document.getElementById('rtabs').offsetWidth, document.getElementById('btabs').offsetWidth]);
+    return (c.width >= vp.width - 2 && c.height >= vp.height - 2 && s[0] === 0 && s[1] === 0) || JSON.stringify({ c, s });
+  }, async (p) => { await p.keyboard.press('Escape'); await wait(600); }],
+  dockAiPage: ['Docks: the AI sessions page has none; its keys do nothing and the panel buttons are off', async (p) => {
+    await p.click('#rail button[data-view="ai"]'); await wait(500);
+    p._before = await con(p);
+    await p.keyboard.press('b'); await p.keyboard.press('i'); await wait(200);
+  }, async (p) => {
+    const c = await con(p);
+    const r = await p.evaluate(() => ({ strips: !!document.getElementById('rtabs') || !!document.getElementById('btabs'), off: ['stb', 'str', 'railchat'].map((id) => document.getElementById(id)?.disabled) }));
+    return (!r.strips && r.off.every(Boolean) && JSON.stringify([c.right, c.bottom]) === JSON.stringify([p._before.right, p._before.bottom])) || JSON.stringify({ ...r, before: [p._before.right, p._before.bottom], after: [c.right, c.bottom] });
+  }, async (p) => { await p.click('#rail button[data-view="flow"]'); await wait(500); }],
+  // last in its suite: a reload starts the demo again
+  dockReload: ['Docks: a reload keeps pin, tab and size; an open flyout comes back collapsed', async (p) => {
+    await S(p, () => { const c = window.__sdk.use('console'); c.applyLayout({ name: 'Edit' }); c.resize({ side: 'bottom', size: 300 }); c.openDock({ side: 'bottom', tab: 'history' }); c.pin({ side: 'right' }); c.openDock({ side: 'right', tab: 'inspector' }); });
+    await wait(300);
+    await p.reload(); await wait(1600);
+  }, async (p) => {
+    const c = await con(p);
+    const sel = await p.evaluate(() => [...document.querySelectorAll('#rtabs [aria-selected="true"], #btabs [aria-selected="true"]')].map((t) => t.dataset.id));
+    return (c.bottom.open && c.bottom.pin && c.bottom.tab === 'history' && c.bottom.size === 300 && !c.right.open && !c.right.pin && sel.join() === 'history') || JSON.stringify({ right: c.right, bottom: c.bottom, sel });
+  }],
 };
 
 const SUITES = [
   { name: 'desk', w: 1440, h: 900, list: ['load', 'select', 'edit', 'undo', 'trunk', 'gitflow', 'drag', 'jira', 'site', 'dry', 'search', 'save', 'history', 'cidry', 'job', 'conflicts', 'files', 'plugin', 'install', 'focus', 'theme', 'sdkParts', 'creator', 'reach', 'screen', 'packages', 'components', 'draft'] },
   // the smallest supported window
   { name: 'assistant', w: 1280, h: 800, list: ['chatOpen', 'chatConfirm', 'chatTool', 'chatAsk', 'chatStop', 'chatError', 'chatDecline', 'chatTheme', 'chatPolicy'] },
+  { name: 'docks', w: 1280, h: 800, list: ['dockStrips', 'dockUnpin', 'dockFlyout', 'dockEsc', 'dockTrigger', 'dockNode', 'dockPin', 'dockKeys', 'dockOverlap', 'dockResize', 'dockFocusMode', 'dockAiPage', 'dockReload'] },
 ];
 
 (async () => {
