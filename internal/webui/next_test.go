@@ -7,12 +7,14 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // The console is served at its worktree's address, under the console's
 // headers, and its page asks only this origin for files. The address it had
 // beside the original console, next/, redirects there for good.
 func TestNextConsoleIsServed(t *testing.T) {
+	requireConsoleBuild(t)
 	s := testServer(t)
 	h := s.handler()
 	get := func(path string) *httptest.ResponseRecorder {
@@ -85,6 +87,7 @@ func TestNextConsoleIsServed(t *testing.T) {
 // are files of the build. A stylesheet or script that names another host
 // would be refused by the policy and would say where the console is used.
 func TestNextConsoleAsksNoOtherHost(t *testing.T) {
+	requireConsoleBuild(t)
 	files, err := fs.Sub(nextAssets, "next")
 	if err != nil {
 		t.Fatal(err)
@@ -113,5 +116,36 @@ func TestNextConsoleAsksNoOtherHost(t *testing.T) {
 	}
 	if seen < 3 {
 		t.Fatalf("the embedded build holds %d files: run `make console`", seen)
+	}
+}
+
+// A binary compiled without the console build (a fresh clone, `go install`)
+// serves the placeholder page at every address instead of failing.
+func TestConsoleWithoutBuildServesPlaceholder(t *testing.T) {
+	h := consoleHandler(fstest.MapFS{".gitkeep": {}})
+	for _, path := range []string{"/", "/index.html", "/assets/console.js", "/anything"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+			t.Errorf("GET %s = %d %s, want the placeholder page", path, rec.Code, rec.Header().Get("Content-Type"))
+		}
+		if !strings.Contains(rec.Body.String(), "make console") {
+			t.Errorf("GET %s does not say how to build the console: %q", path, rec.Body.String())
+		}
+	}
+	built := consoleHandler(fstest.MapFS{"index.html": {Data: []byte("<!doctype html>real")}})
+	rec := httptest.NewRecorder()
+	built.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if !strings.Contains(rec.Body.String(), "real") {
+		t.Errorf("a build is served as it is, got %q", rec.Body.String())
+	}
+}
+
+// requireConsoleBuild stops a test that needs the real console bundle with
+// the command that makes it. CI downloads the build before these tests run.
+func requireConsoleBuild(t *testing.T) {
+	t.Helper()
+	if _, err := fs.Stat(nextAssets, "next/index.html"); err != nil {
+		t.Fatal("the React console is not built: run `make console` (Node 22 or later), then run this test again")
 	}
 }

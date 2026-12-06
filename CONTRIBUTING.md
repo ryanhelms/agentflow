@@ -59,9 +59,9 @@ PRs that change it.
 ## Local development
 
 ```bash
-make build         # build ./agentflow
-make test          # unit tests
-make check         # everything CI runs (needs golangci-lint, shellcheck, actionlint)
+make build         # build ./agentflow (builds the console first, so it needs Node 22+)
+make test          # unit tests (builds the console first when it changed)
+make check         # everything CI runs (needs Node, golangci-lint, shellcheck, actionlint)
 make soak          # soak tests at full scale, up to 30 minutes (make test runs them small)
 make snapshot      # goreleaser --snapshot --clean
 ```
@@ -88,9 +88,12 @@ it with your change.
 
 ### Console
 
-The console's source is in `console/`. `make console` rebuilds the files the binary
-embeds (`internal/webui/next/`); commit them with your change. `make console-test` runs
-its browser tests. Both need Node 22 or later. See [console/README.md](console/README.md).
+The console's source is in `console/`. `make console` builds the files the binary embeds
+(`internal/webui/next/`); build output is never committed, so commit only the source.
+`make console-test` runs its browser tests. Both need Node 22 or later. Without Node,
+`go build ./...`, `go vet` and the lint still work: a binary built that way serves a
+placeholder page instead of the console. Released binaries carry the console; one built
+with `go install` or `go build` needs `make console` first. See [console/README.md](console/README.md).
 
 ### Website
 

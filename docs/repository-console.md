@@ -571,8 +571,9 @@ launch link opens in the worktree you pick. The list's former address
 
 ### Source and design tokens
 
-The source is in [`console/`](../console/README.md). `make console` rebuilds the
-files the binary embeds (`internal/webui/next/`).
+The source is in [`console/`](../console/README.md). `make console` builds the
+files the binary embeds (`internal/webui/next/`); they are output and are not committed.
+A binary built without them serves a placeholder page; released binaries carry the console.
 
 The console takes its design tokens from the `@agentflow/design-tokens` package.
 `console/package.json` installs it by path from
