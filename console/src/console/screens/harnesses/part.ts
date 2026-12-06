@@ -21,11 +21,11 @@ function setup(ctx: PartContext) {
       fields: {},
       async run() { await host.request('api/harnesses/check', {}); },
     }),
-    install: command<{ id: string; command: string }, void>({
-      title: 'Install a harness',
-      desc: 'Run the install of one harness that is not installed. The command is the line the page showed: the daemon refuses when it is not what it would run. Its output arrives over the stream.',
+    install: command<{ id: string; command: string; kind?: string; method?: string }, void>({
+      title: 'Install a harness, or run its sign-in',
+      desc: 'Run the install of one harness, or its sign-in command (kind sign_in, with the method it came from). The command is the line the page showed: the daemon refuses when it is not what it would run. Its output arrives over the stream.',
       fields: { id: t.string, command: t.string },
-      async run({ id, command: line }) { await host.request('api/harnesses/fix', { id, command: line }); },
+      async run({ id, command: line, kind, method }) { await host.request('api/harnesses/fix', kind === 'sign_in' ? { id, command: line, kind, ...(method ? { method } : {}) } : { id, command: line }); },
     }),
     stopInstall: command<Record<string, never>, void>({
       title: 'Stop the running install',

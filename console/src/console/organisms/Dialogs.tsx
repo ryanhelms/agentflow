@@ -268,7 +268,7 @@ function LayoutDialog({ close }: { close: () => void }) {
 /* ── keyboard help ── */
 function HelpDialog({ close }: { close: () => void }) {
   const keys: Array<[string, string]> = [['⌘K', 'Search settings and commands'], ['⌘S', 'Review and save'], ['⌘Z, ⇧⌘Z', 'Undo, redo'], ['1 to 6', 'Flow, Pipeline, Files, Plugins, SDK, Components'],
-    ['I, B, A', 'Inspector, bottom panel, assistant'], ['F', 'Fit the graph'], ['R', 'Walk one task through the draft'], ['.', 'Focus mode'], ['Arrow keys', 'Move between steps and providers'],
+    ['I, B', 'Inspector, bottom panel'], ['F', 'Fit the graph'], ['R', 'Walk one task through the draft'], ['.', 'Focus mode'], ['Arrow keys', 'Move between steps and providers'],
     ['Esc', 'Close, then clear the selection'], ['Wheel', 'Pan. Hold Ctrl or ⌘ to zoom'], ['Drag Merge', 'Change the branch work merges into']];
   return (
     <Dialog id="help" title="Keyboard and pointer" onClose={close} width={480}>
@@ -310,7 +310,6 @@ function Palette() {
     C('Switch light and dark', '', () => ui.toggleTheme());
     C('Resolve CI conflicts', 'agentflow ci resolve', () => con.open({ dialog: 'conflicts' }));
     C('Load a preset', 'agentflow config preset', () => con.open({ dialog: 'presets' }));
-    if (sdk.has('assistant')) C('Open the assistant', 'A', () => con.openDock({ side: 'right', tab: 'assistant' }));
     C('Save this panel layout', '', () => con.open({ dialog: 'layout' }));
     C('Keyboard shortcuts', '?', () => con.open({ dialog: 'help' }));
     C('Start the demo again', '', () => { cfg.reset(); con.select({}); });

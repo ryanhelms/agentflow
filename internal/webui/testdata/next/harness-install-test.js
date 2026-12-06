@@ -105,7 +105,7 @@
     // The stream brings the running install and its output, shown as text.
     await post("emit", delta(2, "harness.fix.changed", state([claude, codex, pi], run())));
     await until(() => open("claude-acp").textContent === "Installing… Show progress", "the card does not show the running install");
-    check(open("codex-acp").getAttribute("aria-disabled") === "true" && card("codex-acp").querySelector(".hn-run-line").textContent === "Another install is running.", "another harness's Install does not wait");
+    check(open("codex-acp").getAttribute("aria-disabled") === "true" && card("codex-acp").querySelector(".hn-run-line").textContent === "Another install or sign-in is running.", "another harness's Install does not wait");
     const lines = ["npm warn deprecated example@1.0.0: use something else", "<img src=x onerror=alert(1)> <b>bold</b>", "  indented line", "added 108 packages in 6s"];
     await post("emit", delta(3, "harness.fix.output", state([claude, codex, pi], run({lines, lines_total: 520}))));
     await until(() => output().includes("added 108 packages in 6s"), "the output did not arrive");
@@ -121,7 +121,7 @@
     check((await sent("fix-dismiss")).length + (await sent("fix-cancel")).length === 0, "hiding a running install stopped or dismissed it");
     byID("live-announcer").textContent = "";
     open("codex-acp").click();
-    await until(() => said().includes("Another install is running"), "a waiting Install does not say why: " + said());
+    await until(() => said().includes("Another install or sign-in is running"), "a waiting Install does not say why: " + said());
     check(!dialog().open && (await sent("fix")).length === 1, "a second install was started");
 
     // The card opens the running install again, with its output.
@@ -175,6 +175,55 @@
     await post("emit", delta(7, "harness.fix.changed", state([installed, codex, pi], failed)));
     dialog().close();
     await until(async () => !dialog().open && (await sent("fix-dismiss")).length === 2, "closing the dialog did not dismiss the ended install");
+
+    // Signing in: the fix of a harness that needs it, and a method the harness advertised.
+    const loginRuns = "gemini login", methodRuns = "kimi --cli auth login";
+    const needs = {id: "gemini", name: "Gemini CLI", kind: "native", state: "needs_auth", code: "signed_out", sources: ["registry"], command: "gemini", path: "~/.local/bin/gemini", version: "1.0.0",
+      probe: {status: "ok", code: "ok", probed_at: at(-1000), duration_ms: 90}, auth: {status: "signed_out", code: "signed_out", checked_at: at(-900)},
+      fix: {text: "Sign in to Gemini CLI, then probe again.", command: loginRuns, runs: loginRuns, kind: "sign_in"},
+      sign_in: [{method: "google", type: "terminal", name: "Log in with Google", command: loginRuns, runs: loginRuns}]};
+    const kimi = {id: "kimi", name: "Kimi", kind: "native", state: "native", code: "ok", sources: ["registry"], command: "kimi", path: "~/.local/bin/kimi", version: "1.0.0",
+      probe: {status: "ok", code: "ok", probed_at: at(-1000), duration_ms: 90}, auth: {status: "unknown", code: "no_check"},
+      sign_in: [{method: "cli-login", type: "terminal", name: "Log in", command: methodRuns, runs: methodRuns}, {method: "other", type: "terminal", name: "By hand", command: "kimi login --manual"}]};
+    await post("emit", delta(8, "harness.changed", state([installed, codex, pi, needs, kimi])));
+    await until(() => card("gemini") && card("kimi"), "the sign-in harnesses did not show");
+    const signButton = key => card(key)?.querySelector('[data-part="install-open"], [data-part="sign-in-open"]');
+    check(signButton("gemini").textContent === "Sign in" && signButton("gemini").getAttribute("aria-label") === "Sign in: Gemini CLI" && card("gemini").querySelector(".hn-run-line").textContent === "Runs " + loginRuns,
+      "the card of a harness that needs a sign-in has no Sign in button: " + signButton("gemini")?.outerHTML);
+    check([...card("gemini").querySelectorAll(".hn-command code")].some(code => code.textContent === loginRuns), "the sign-in command can no longer be copied");
+    const methodButtons = [...card("kimi").querySelectorAll('[data-part="sign-in-open"]')];
+    check(methodButtons.length === 1 && methodButtons[0].getAttribute("aria-label") === "Sign in: Log in", "only the advertised method that can run has a Sign in button: " + methodButtons.length);
+    check([...card("kimi").querySelectorAll(".hn-command code")].map(code => code.textContent).join("|") === methodRuns + "|kimi login --manual", "the methods lost their copy boxes");
+
+    signButton("gemini").click();
+    await until(() => dialog().open && byID("harness-install-title").textContent === "Sign in to Gemini CLI", "Sign in did not open the dialog");
+    check(byID("harness-install-output").textContent.startsWith("$ " + loginRuns) && dialog().querySelector(".hn-install-about").textContent.includes("cannot type into it"), "the sign-in dialog does not say what it does");
+    check(byID("harness-install-output").getAttribute("aria-label") === "Sign-in output", "the log is not named for a sign-in");
+    byID("harness-install-run").click();
+    await until(async () => (await sent("fix")).length === 5, "Run did not ask for the sign-in");
+    check((await sent("fix"))[4].body === JSON.stringify({id: "gemini", command: loginRuns, kind: "sign_in"}), "the sign-in request is wrong: " + (await sent("fix"))[4].body);
+    const signing = (status, extra = {}) => ({harness: "gemini", kind: "sign_in", command: loginRuns, status, exit_code: 0, lines: [], lines_total: 0, started_at: at(-3000), ...extra});
+    const printed = ["Open https://example.invalid/sign-in?code=abc123 to continue", "waiting"];
+    await post("emit", delta(9, "harness.fix.output", state([installed, codex, pi, needs, kimi], signing("running", {lines: printed, lines_total: 2}))));
+    await until(() => byID("harness-install-link"), "the sign-in page is not offered as a link");
+    check(byID("harness-install-link").href === "https://example.invalid/sign-in?code=abc123" && byID("harness-install-link").rel === "noopener noreferrer" && byID("harness-install-link").target === "_blank", "the link is wrong: " + byID("harness-install-link").outerHTML);
+    check(byID("harness-install-output").textContent.includes(printed[0]), "the printed address is not in the output as text");
+    await picture("harness-sign-in-running", "#harness-install");
+    // A method's button asks for that method.
+    await post("emit", delta(10, "harness.fix.changed", state([installed, codex, pi, needs, kimi], signing("installed", {message: "Signed in. Gemini CLI is ready.", ended_at: at(0)}))));
+    await until(() => byID("harness-install-state").textContent === "Signed in" && byID("harness-install-result").textContent === "Signed in. Gemini CLI is ready." && !byID("harness-install-link"), "a finished sign-in is not shown, or its link stayed");
+    byID("harness-install-close").click();
+    await until(async () => !dialog().open && (await sent("fix-dismiss")).length === 3, "Close did not dismiss the sign-in");
+    await post("emit", delta(11, "harness.fix.changed", state([installed, codex, pi, needs, kimi])));
+    methodButtons[0].click();
+    await until(() => dialog().open && byID("harness-install-title").textContent === "Sign in to Kimi" && byID("harness-install-output").textContent.startsWith("$ " + methodRuns), "a method's Sign in did not open its dialog");
+    byID("harness-install-run").click();
+    await until(async () => (await sent("fix")).length === 6, "Run did not ask for the method's sign-in");
+    check((await sent("fix"))[5].body === JSON.stringify({id: "kimi", command: methodRuns, kind: "sign_in", method: "cli-login"}), "the method's request is wrong: " + (await sent("fix"))[5].body);
+    await post("emit", delta(12, "harness.fix.changed", state([installed, codex, pi, needs, kimi], {harness: "kimi", kind: "sign_in", command: methodRuns, status: "failed", code: "failed", exit_code: 1, message: "kimi ended with an error. Its output says why. If it needs you to type something, run it in your own terminal: " + methodRuns, lines: [], lines_total: 0, started_at: at(-2000), ended_at: at(0)})));
+    await until(() => byID("harness-install-state").textContent === "Did not sign in" && byID("harness-install-result").classList.contains("error"), "a failed sign-in is not shown");
+    dialog().close();
+    await until(async () => !dialog().open && (await sent("fix-dismiss")).length === 4, "closing the failed sign-in did not dismiss it");
 
     // A damaged install in the state is not read as one.
     const H = window.AgentflowHarnesses;

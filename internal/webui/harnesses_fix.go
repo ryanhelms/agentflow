@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"regexp"
 	"sync"
 	"time"
 
 	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/bus"
 	"github.com/ryanhelms/agentflow/internal/command"
+	"github.com/ryanhelms/agentflow/internal/harness"
 	"github.com/ryanhelms/agentflow/internal/watch"
 )
 
@@ -46,6 +48,8 @@ const (
 // one, or the last that ended until the person dismisses it.
 type HarnessFixState struct {
 	Harness string `json:"harness"`
+	// Kind is harness.FixInstall or harness.FixSignIn.
+	Kind string `json:"kind"`
 	// Command is the command line that runs, as the person saw it.
 	Command string `json:"command"`
 	// Status is running, installed, failed or cancelled.
@@ -108,14 +112,22 @@ func publishHarnessFix(ctx context.Context, src *watch.HarnessSource, t bus.Type
 type harnessFixRequest struct {
 	ID      string `json:"id"`
 	Command string `json:"command"`
+	// Kind is "" (an install) or harness.FixSignIn; Method the sign-in
+	// method's ID, "" for agentflow's own login command.
+	Kind   string `json:"kind,omitempty"`
+	Method string `json:"method,omitempty"`
 }
+
+var harnessMethodRule = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`)
 
 func (s *server) harnessesFix(w http.ResponseWriter, r *http.Request) {
 	var in harnessFixRequest
 	if !readHarnessBody(w, r, &in) {
 		return
 	}
-	if !harnessIDRule.MatchString(in.ID) || in.Command == "" || len(in.Command) > 4<<10 {
+	signIn := in.Kind == harness.FixSignIn
+	if !harnessIDRule.MatchString(in.ID) || in.Command == "" || len(in.Command) > 4<<10 || (in.Kind != "" && !signIn) ||
+		(in.Method != "" && (!signIn || !harnessMethodRule.MatchString(in.Method))) {
 		problem(w, http.StatusBadRequest, "invalid harness install request")
 		return
 	}
@@ -139,10 +151,14 @@ func (s *server) harnessesFix(w http.ResponseWriter, r *http.Request) {
 	if harnessFix.state != nil && harnessFix.state.Status == bus.HarnessFixRunning {
 		harnessFix.mu.Unlock()
 		cancel()
-		problem(w, http.StatusConflict, "another install is running")
+		problem(w, http.StatusConflict, "another install or sign-in is running")
 		return
 	}
-	run := &HarnessFixState{Harness: in.ID, Command: in.Command, Status: bus.HarnessFixRunning, Lines: []string{}, StartedAt: harnessNow().UTC()}
+	kind := harness.FixInstall
+	if signIn {
+		kind = harness.FixSignIn
+	}
+	run := &HarnessFixState{Harness: in.ID, Kind: kind, Command: in.Command, Status: bus.HarnessFixRunning, Lines: []string{}, StartedAt: harnessNow().UTC()}
 	harnessFix.state, harnessFix.cancel, harnessFix.pending, harnessFix.said = run, cancel, false, time.Time{}
 	harnessFix.mu.Unlock()
 	publishHarnessFix(ctx, rt.source, bus.TypeHarnessFixChanged, bus.HarnessFixChanged{Harness: in.ID, Status: bus.HarnessFixRunning})
@@ -190,6 +206,10 @@ func (s *server) harnessesFix(w http.ResponseWriter, r *http.Request) {
 	dir := s.repo.Dir
 	go func() {
 		defer cancel()
+		verb := "install"
+		if signIn {
+			verb = "sign-in"
+		}
 		status, code, exit, message := bus.HarnessFixFailed, "error", -1, ""
 		a, err := app.Open(ctx, dir, harnessesClient)
 		if err != nil {
@@ -206,9 +226,9 @@ func (s *server) harnessesFix(w http.ResponseWriter, r *http.Request) {
 			case errors.As(res.Err, &refusal):
 				code, message = refusal.Refusal.Code, refusal.Refusal.Message
 			case errors.Is(res.Err, context.Canceled):
-				status, code, message = bus.HarnessFixCancelled, "cancelled", "The install was stopped."
+				status, code, message = bus.HarnessFixCancelled, "cancelled", "The "+verb+" was stopped."
 			default:
-				message = "The install could not start."
+				message = "The " + verb + " could not start."
 				fmt.Fprintln(os.Stderr, "agentflow: harness install failed")
 			}
 		}
@@ -216,6 +236,11 @@ func (s *server) harnessesFix(w http.ResponseWriter, r *http.Request) {
 		harnessFix.mu.Lock()
 		if harnessFix.state == run {
 			run.Status, run.Code, run.ExitCode, run.Message, run.EndedAt = status, code, exit, message, &ended
+			if signIn && status == bus.HarnessFixInstalled {
+				// Sign-in output holds links and codes meant for this one
+				// attempt; once it worked there is no reason to keep them.
+				run.Lines, run.LinesTotal = []string{}, 0
+			}
 			harnessFix.cancel = nil
 		}
 		harnessFix.mu.Unlock()

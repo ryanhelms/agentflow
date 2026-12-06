@@ -81,7 +81,24 @@ The report's `fix.runs` holds the exact command when an install is offered, and
 `fix.command` stays the plain command for doing it by hand. To remove what agentflow
 installed, delete `~/.agentflow/tools`.
 
-Signing in is not part of this yet: a sign-in command is still shown for you to run.
+## Sign in to a harness
+
+A harness that needs you to sign in shows **Sign in** on its card, and so does each
+terminal method it advertised, when the command passes the sign-in command rules (a plain
+word list that starts with the harness's own command, with no environment prefix).
+
+```text
+agentflow ai harnesses fix ID --sign-in [--method M] [--yes] [--json]
+```
+
+| | |
+| --- | --- |
+| What runs | The command the card shows: agentflow's own login for Claude Code and Codex (`claude auth login`, `codex login`, run from the base CLI agentflow found), or the advertised method's command, run from the harness agentflow found. No shell is used |
+| Who may start it | Only you, as for an install. An agent is refused, the never-list blocks the command in an agent's shell, and there is no MCP tool |
+| What it cannot do | Type. Its standard input is closed, so a command that asks a question fails and the dialog says to run it in your own terminal. Copy stays beside Run for that. Not offered on Windows |
+| Its environment | The install's list, plus where the harness keeps its sign-in (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) and what a browser needs (`BROWSER`, `DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`). Credential variables are not passed |
+| The result | After the command ends, agentflow runs the harness's sign-in check as you and reports its answer: "Signed in", "still signed out", or, where there is no check or `sign_in_check` is off, "cannot check". The exit code alone is never the answer |
+| Its output | Shown in the dialog (a page to open becomes a link), kept in memory only, cleared once the sign-in worked, and never in events or logs |
 
 ## What a probe runs
 

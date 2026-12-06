@@ -1099,7 +1099,19 @@ its own folder (`~/.agentflow/tools`), not into your global packages, so it need
 administrator rights, and then probes the harness. Only you can start an install: an
 AI agent is refused, there is no MCP tool for it, and the page never runs a command
 that it did not show you. It needs `npm` and `node` (or `uv`) on your PATH and is not
-offered on Windows. Signing in and binary downloads are still yours to do.
+offered on Windows. Binary downloads are still yours to do.
+
+**Sign in to a harness.** When a harness needs you to sign in, its card has **Sign in**,
+and so does each terminal method the harness advertised, and `agentflow ai harnesses fix
+ID --sign-in [--method M]` does the same in a terminal. It runs the command the card
+shows (for Claude Code and Codex, their own login command), with the same dialog, stop
+button and confirmation as an install. Agentflow cannot type into the command: it
+closes the command's input, so one that asks you a question fails and tells you to run
+it in your own terminal, where **Copy** still gives you the line. If the command prints
+a page to open, the dialog links it. When it ends, agentflow asks the harness whether
+you are signed in and reports that answer, not the command's exit code; where it has no
+sign-in check it says it cannot tell. The output may hold a one-time link or code, so
+it is cleared once the sign-in worked and never goes into events or logs.
 
 Each harness from the ACP registry shows its own mark on its card. The icons come
 with agentflow's pinned copy of the registry, are checked to be plain drawings, and
@@ -1110,7 +1122,7 @@ A probe runs an installed harness's version command, sends one ACP `initialize`
 request and, for Claude Code and Codex, runs their sign-in status command. Probes
 are on by default. Turn off `ai.harnesses.auto_probe` and only you can ask for one:
 you, in a terminal outside an AI agent, or with the console's Probe button. Turn
-off `ai.harnesses.sign_in_check` and no sign-in command runs for anyone. A harness
+off `ai.harnesses.sign_in_check` and no sign-in status command runs for anyone (a sign-in you start yourself still runs). A harness
 that a plugin added runs only when you probe it by name; `ai harnesses` and its card
 show the version command and the command that probe runs. Package runners,
 interpreters and shells are never run, also with a version in the name (`python3.12`).
