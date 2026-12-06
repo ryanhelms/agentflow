@@ -145,7 +145,8 @@ func TestHarnessFixEndpoint(t *testing.T) {
 	src := runSource(t, det)
 	src.Bus = pub
 	calls, results := fakeFixSpec(t)
-	for _, bad := range []string{`{}`, `{"id":"Bad","command":"x"}`, `{"id":"claude-acp"}`, `{"id":"claude-acp","command":"x","program":"sh"}`, `[]`,
+	for _, bad := range []string{`{}`, `{"id":"Bad","command":"x"}`, `{"id":"claude-acp"}`, `{"id":"claude-acp","command":"x","program":"sh"}`, `{"id":"claude-acp","command":"x","kind":"shell"}`,
+		`{"id":"claude-acp","command":"x","method":"login"}`, `{"id":"claude-acp","command":"x","kind":"sign_in","method":"a b"}`, `[]`,
 		`{"id":"claude-acp","command":"` + strings.Repeat("x", 5000) + `"}`} {
 		if w := harnessRequest(t, s, "/api/harnesses/fix", bad, nil); w.Code != 400 {
 			t.Errorf("%.60s: %d", bad, w.Code)
@@ -423,3 +424,99 @@ func TestHarnessFixProductionWiring(t *testing.T) {
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// TestHarnessSignInProductionWiring signs in to a harness end to end with the
+// production Detector over a fake adapter in a temporary directory: only a
+// person, only the method the harness advertised, the exact command, closed
+// stdin, a scrubbed environment, the output, and an honest end.
+func TestHarnessSignInProductionWiring(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake adapter is a /bin/sh script")
+	}
+	bin := t.TempDir()
+	home := harnesstest.PATH(t, bin)
+	t.Setenv("ANTHROPIC_API_KEY", "never-passed-to-a-sign-in")
+	t.Setenv("CLAUDE_CONFIG_DIR", "/somewhere/claude")
+	logs := t.TempDir()
+	agents := t.TempDir()
+	acptest.Install(t, agents, "claude-agent-acp", acptest.Script{})
+	// The adapter answers ACP like the fake agent, and runs a login when asked to.
+	script := "#!/bin/sh\nif [ \"$1\" = login ]; then\n" +
+		"  env > " + shellQuote(filepath.Join(logs, "env")) + "\n  if read -r line; then echo stdin-was-open > " + shellQuote(filepath.Join(logs, "stdin")) + "; fi\n" +
+		"  echo 'Open https://example.invalid/sign-in?code=abc123 to continue'\n  printf '\\033[32mwaiting\\033[0m\\n'\n  " + "exit 0\nfi\n" +
+		"exec " + shellQuote(filepath.Join(agents, "claude-agent-acp")) + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "claude-agent-acp"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a := &app.App{Home: home, Repo: &gitx.Repo{Dir: t.TempDir()}}
+	person := app.WithHarnessRequester(context.Background(), harness.RequesterPerson)
+	var refusal *app.AIRefusal
+
+	// A probe stores what the adapter advertises; the plan reads it.
+	if _, err := a.Harnesses(person, app.HarnessQuery{All: true, Probe: true, IDs: []string{"claude-acp"}}); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := a.Harnesses(person, app.HarnessQuery{All: true, IDs: []string{"claude-acp"}})
+	if err != nil || len(rep.Harnesses) != 1 {
+		t.Fatalf("report %v %v", rep.Harnesses, err)
+	}
+	var runs string
+	for _, m := range rep.Harnesses[0].SignIn {
+		if m.Method == "login" {
+			runs = m.Runs
+		}
+	}
+	if runs != "claude-agent-acp login" {
+		t.Fatalf("the terminal method is not runnable: %+v", rep.Harnesses[0].SignIn)
+	}
+	// Only a person.
+	for _, requester := range []string{harness.RequesterAgent, harness.RequesterDaemon} {
+		ctx := app.WithHarnessRequester(context.Background(), requester)
+		if _, err := a.HarnessSignInPlan(ctx, "claude-acp", "login"); !errors.As(err, &refusal) || refusal.Refusal.Code != aisession.AnswerNeedsPerson {
+			t.Fatalf("%s plan: %v", requester, err)
+		}
+		if _, err := a.HarnessSignIn(ctx, "claude-acp", "login", runs); !errors.As(err, &refusal) || refusal.Refusal.Code != aisession.AnswerNeedsPerson {
+			t.Fatalf("%s sign-in: %v", requester, err)
+		}
+	}
+	// Nothing the harness did not advertise, and nothing but the line that was shown.
+	for _, method := range []string{"", "no-such-method", "../x"} {
+		if _, err := a.HarnessSignInPlan(person, "claude-acp", method); !errors.As(err, &refusal) || refusal.Refusal.Code != "no_sign_in" {
+			t.Errorf("method %q: %v", method, err)
+		}
+	}
+	if _, err := a.HarnessSignIn(person, "claude-acp", "login", runs+" --extra"); !errors.As(err, &refusal) || refusal.Refusal.Code != "plan_changed" {
+		t.Fatalf("a changed command: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(logs, "env")); err == nil {
+		t.Fatal("a refused sign-in started the program")
+	}
+
+	var mu sync.Mutex
+	var lines []string
+	res, err := a.HarnessSignIn(app.WithHarnessFixOutput(person, func(l string) { mu.Lock(); lines = append(lines, l); mu.Unlock() }), "claude-acp", "login", runs)
+	if err != nil || res.Kind != harness.FixSignIn || res.Command != runs || res.Code != harness.InstallOK {
+		t.Fatalf("sign-in: %+v %v", res, err)
+	}
+	// With the sign-in check off agentflow cannot tell, and says so instead of claiming success.
+	if res.Status != app.HarnessFixInstalled || !strings.Contains(res.Message, "cannot check") || strings.Contains(res.Message, "Signed in") {
+		t.Errorf("an unchecked sign-in is reported as %q (%s)", res.Message, res.Status)
+	}
+	if got := strings.Join(lines, "|"); got != "Open https://example.invalid/sign-in?code=abc123 to continue|waiting" {
+		t.Errorf("output %q", got)
+	}
+	env, _ := os.ReadFile(filepath.Join(logs, "env"))
+	for _, want := range []string{"CLAUDE_CONFIG_DIR=/somewhere/claude", "HOME=", "NO_COLOR=1"} {
+		if !strings.Contains(string(env), want) {
+			t.Errorf("the sign-in's environment lacks %s", want)
+		}
+	}
+	for _, never := range []string{"ANTHROPIC_API_KEY", "AGENTFLOW_HOME", "never-passed"} {
+		if strings.Contains(string(env), never) {
+			t.Errorf("the sign-in's environment has %s", never)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(logs, "stdin")); err == nil {
+		t.Error("the sign-in's standard input was open: it could wait for typing")
+	}
+}
