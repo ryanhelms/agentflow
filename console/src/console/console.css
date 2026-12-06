@@ -285,34 +285,6 @@
 .agentflow-ui .cli code { font: inherit; overflow-wrap: anywhere; }
 .agentflow-ui .rw.chg { animation: agentflow-rise var(--t-med) var(--ease-out); }
 
-/* ── assistant ── */
-.agentflow-ui .chat { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.agentflow-ui .chat .hd { display: grid; gap: var(--s-2); padding: var(--s-2) var(--s-4); border-bottom: var(--keyline) solid var(--border); }
-.agentflow-ui .chat .rowc { display: flex; gap: var(--s-2); }
-.agentflow-ui .chat .rowc > * { flex: 1 1 0; min-width: 0; }
-.agentflow-ui .chat .ctx { font-size: var(--fs-xs); color: var(--text-subtle); }
-.agentflow-ui .chat .log { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-3) var(--s-4); scrollbar-width: thin; }
-.agentflow-ui .msg { max-width: 100%; font-size: var(--fs-sm); line-height: 1.45; overflow-wrap: anywhere; animation: agentflow-rise var(--t-med) var(--ease-out); }
-.agentflow-ui .msg.u, .agentflow-ui .msg.you { align-self: flex-end; max-width: 90%; padding: var(--s-1) var(--s-3); background: var(--surface-2); border: var(--keyline) solid var(--border); }
-.agentflow-ui .msg.warn { padding: var(--s-2) var(--s-3); border: var(--keyline) solid var(--warn); background: color-mix(in srgb, var(--warn) 11%, transparent); }
-.agentflow-ui .msg.caret::after { content: ''; display: inline-block; width: 6px; height: 13px; margin-left: 2px; vertical-align: -2px; background: var(--ok); animation: agentflow-blink 1s steps(2, start) infinite; }
-.agentflow-ui .tool { display: flex; align-items: center; gap: var(--s-2); font: 400 var(--fs-2xs)/16px var(--mono); color: var(--text-subtle); animation: agentflow-rise var(--t-med) var(--ease-out); }
-.agentflow-ui .tool .ok { display: grid; color: var(--ok); }
-.agentflow-ui .links { display: flex; flex-wrap: wrap; gap: var(--s-1); }
-.agentflow-ui .prop { border: var(--keyline) solid var(--border-strong); background: var(--bg); animation: agentflow-rise var(--t-med) var(--ease-out); }
-.agentflow-ui .prop.applied { border-color: var(--ok); }
-.agentflow-ui .prop.dismissed, .agentflow-ui .prop.undone { opacity: 0.7; }
-.agentflow-ui .prop .ph2 { display: flex; gap: var(--s-2); padding: var(--s-1) var(--s-3); border-bottom: var(--keyline) solid var(--border); font-size: var(--fs-xs); color: var(--text-subtle); }
-.agentflow-ui .prop .pl { padding: 4px var(--s-3); border-bottom: var(--keyline) solid var(--border); font: 400 var(--fs-xs)/17px var(--mono); overflow-wrap: anywhere; }
-.agentflow-ui .prop .pa { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); }
-.agentflow-ui .sugs { display: flex; flex-wrap: wrap; gap: var(--s-1); padding: 0 var(--s-4) var(--s-2); }
-.agentflow-ui .sug { padding: var(--s-1) var(--s-2); border: var(--keyline) solid var(--ctl-edge); background: var(--ctl-fill); box-shadow: var(--ctl-raise); color: var(--text-muted); font: inherit; font-size: var(--fs-xs); text-align: left; cursor: pointer; transition: border-color var(--t-fast), color var(--t-fast), background var(--t-fast), transform var(--t-fast); }
-.agentflow-ui .sug:hover:not(:disabled) { border-color: var(--accent); background: var(--ctl-hover); color: var(--text); }
-.agentflow-ui .sug:active:not(:disabled) { background: var(--ctl-well); box-shadow: var(--ctl-sink); transform: translateY(1px); }
-.agentflow-ui .sug:disabled { background: var(--ctl-off); border-color: var(--border); box-shadow: none; color: var(--text-subtle); cursor: not-allowed; }
-.agentflow-ui .chat form.ask, .agentflow-ui form.ask { display: flex; gap: var(--s-2); padding: var(--s-2) var(--s-4) var(--s-3); border-top: var(--keyline) solid var(--border); }
-.agentflow-ui form.ask .input { flex: 1; min-width: 0; }
-
 /* ── pages ── */
 .agentflow-ui .pg { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .agentflow-ui .ph { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); flex: none; min-height: 44px; padding: var(--s-2) var(--s-4); background: var(--sh-top); border-bottom: var(--keyline) solid var(--sh-line); }

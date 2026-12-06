@@ -82,7 +82,7 @@ src/
   main.tsx              starts the SDK with its parts and draws the page
   base.css              fonts and the page background
   sdk/core/             event bus, contract catalog, message store, job queues, part loader
-  sdk/<part>/           ui, config, diagram, store, stream, assistant, plugins, creator
+  sdk/<part>/           ui, config, diagram, store, stream, plugins, creator
   console/              the console: atoms, molecules, organisms, templates, pages
   console/host.ts       the real daemon: session, api client, event stream
   console/events/       the event stream reader and its SharedWorker (built as assets/event-worker.js)

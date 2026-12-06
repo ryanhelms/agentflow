@@ -100,15 +100,6 @@ const T = {
   search: ['Search finds a provider by name: "slack"', async (p) => {
     await p.click('#find'); await wait(300); await p.keyboard.type('slack', { delay: 30 }); await wait(300); await p.keyboard.press('Enter'); await wait(800);
   }, async (p) => { const c = await con(p); return (c.sel && c.sel.kind === 'role' && c.sel.id === 'notifications') || 'selection ' + JSON.stringify(c.sel); }],
-  propose: ['Assistant drafts "Require two approvals on main" as a proposal', async (p) => {
-    await p.click('#rtabs .tab[data-id="assistant"]'); await wait(400);
-    await p.click('#chat .sug:has-text("Require two approvals on main")');
-    await p.locator('#chat .prop .btn-primary').last().waitFor({ timeout: 9000 }); await wait(600);
-  }, async (p) => { const t = await p.locator('#chat .prop').last().textContent(); return /approvals/.test(t) || 'no proposal'; }],
-  apply: ['Apply the proposal: it lands in the draft, not in the repository', async (p) => { await p.locator('#chat .prop .btn-primary').last().click(); await wait(900); }, async (p) => {
-    const ok = await S(p, () => window.__sdk.use('config').model().changes().some((c) => /approvals/.test(c.label)));
-    return ok || 'no approvals change in the draft';
-  }],
   save: ['Review and save: grouped by file, then a draft pull request', async (p) => {
     await p.click('#save'); await wait(900);
     const cb = p.locator('.modal input[type=checkbox]'); if (await cb.count() && !(await cb.isChecked())) await cb.click();
@@ -132,15 +123,14 @@ const T = {
     const sel = await p.$eval('#v-pipeline .job[data-name="build"]', (e) => e.classList.contains('sel'));
     return (c.sel && c.sel.kind === 'job' && sel && r.width < 200 && r.height > 70 && inside) || `card ${Math.round(r.width)}x${Math.round(r.height)}, inside ${inside}, sel ${sel}`;
   }],
-  conflicts: ['Resolve two CI conflicts in the modal, with the assistant beside it', async (p) => {
+  conflicts: ['Resolve two CI conflicts in the modal', async (p) => {
     await p.click('#v-pipeline .ph .chip'); await wait(1200);
     await p.locator('.cf3 button:has-text("GitHub")').nth(1).click(); await wait(900);
     await p.locator('.cf3 button:has-text("Merged")').nth(1).click(); await wait(600);
     await p.locator('.modal .modal-foot .btn-primary').click(); await wait(800);
   }, async (p) => {
     const n = await S(p, () => window.__sdk.use('config').store.get().conflicts.length), t = await p.textContent('#v-pipeline .ph');
-    const log = await S(p, () => document.querySelectorAll('.modal .log .msg').length);
-    return (n === 0 && /Save writes ci\.yml/.test(t)) || `conflicts left ${n}, header "${t}", assistant lines ${log}`;
+    return (n === 0 && /Save writes ci\.yml/.test(t)) || `conflicts left ${n}, header "${t}"`;
   }],
   files: ['Files: releases.yml has the same form and a live YAML view', async (p) => {
     await p.click('#rail button[data-view="files"]'); await wait(700);
@@ -184,14 +174,14 @@ const T = {
     const bg = await p.evaluate(() => getComputedStyle(document.querySelector('.af-app')).backgroundColor);
     return (bg !== p._bg && await fits(p)) || `background ${p._bg} then ${bg}`;
   }, async (p) => { await p.click('#rail button[aria-label="Switch light and dark"]'); await wait(500); }],
-  sdkParts: ['SDK: turn the assistant part off and on; what it added leaves and comes back', async (p) => {
+  sdkParts: ['SDK: turn the gateway part off and on; the SDK stops and starts it', async (p) => {
     await p.click('#rail button[data-view="sdk"]'); await wait(600);
-    await p.click('button[role="switch"][aria-label="Turn assistant on or off"]'); await wait(600);
-    p._chat = await p.locator('#railchat').count();
-    await p.click('button[role="switch"][aria-label="Turn assistant on or off"]'); await wait(600);
+    await p.click('button[role="switch"][aria-label="Turn gateway on or off"]'); await wait(600);
+    p._off = await S(p, () => window.__sdk.has('gateway'));
+    await p.click('button[role="switch"][aria-label="Turn gateway on or off"]'); await wait(600);
   }, async (p) => {
-    const back = await p.locator('#railchat').count();
-    return (p._chat === 0 && back === 1) || `assistant button while off ${p._chat}, after on ${back}`;
+    const back = await S(p, () => window.__sdk.has('gateway'));
+    return (p._off === false && back === true) || `gateway running while off ${p._off}, after on ${back}`;
   }],
   creator: ['Plugin creator: try a plugin live, its panel and its event work', async (p) => {
     await p.click('#v-sdk .ph .segc button:has-text("Plugin creator")'); await wait(500);
@@ -253,7 +243,7 @@ const T = {
 };
 
 const SUITES = [
-  { name: 'desk', w: 1440, h: 900, list: ['load', 'select', 'edit', 'undo', 'trunk', 'gitflow', 'drag', 'jira', 'site', 'dry', 'search', 'propose', 'apply', 'save', 'history', 'cidry', 'job', 'conflicts', 'files', 'plugin', 'install', 'focus', 'theme', 'sdkParts', 'creator', 'reach', 'screen', 'packages', 'components', 'draft'] },
+  { name: 'desk', w: 1440, h: 900, list: ['load', 'select', 'edit', 'undo', 'trunk', 'gitflow', 'drag', 'jira', 'site', 'dry', 'search', 'save', 'history', 'cidry', 'job', 'conflicts', 'files', 'plugin', 'install', 'focus', 'theme', 'sdkParts', 'creator', 'reach', 'screen', 'packages', 'components', 'draft'] },
 ];
 
 (async () => {

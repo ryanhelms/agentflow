@@ -217,7 +217,7 @@ export const COST: Record<string, number> = { start: 0, commit: 0, pr: 1, checks
 export const HISTORY: HistoryRow[] = [
   { id: 'v12', when: 'Today 09:14', who: 'you', sum: 'Subject length 100 to 72', pr: '#236', patch: { 'commit/subject_max': 100 } },
   { id: 'v11', when: 'Yesterday 16:40', who: 'you', sum: 'Strategy trunk to GitFlow, base develop', pr: '#231', strategy: 'trunk' },
-  { id: 'v10', when: '28 Nov 11:02', who: 'assistant, approved by you', sum: 'Security blocks at high, was critical', pr: '#224', patch: { 'secops/settings/min_severity': 'critical' } },
+  { id: 'v10', when: '28 Nov 11:02', who: 'you', sum: 'Security blocks at high, was critical', pr: '#224', patch: { 'secops/settings/min_severity': 'critical' } },
   { id: 'v9', when: '21 Nov 15:27', who: 'you', sum: 'Slack channel #plat-eng to #releases', pr: '#219', patch: { 'notifications/settings/destination': '#plat-eng' } },
 ];
 
