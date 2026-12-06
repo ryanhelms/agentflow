@@ -296,7 +296,8 @@ function setup(ctx: PartContext) {
   ctx.onStop(store.subscribe(() => {
     const x = s();
     if (x.right === stored.right && x.bottom === stored.bottom && x.layout === stored.layout) return;
-    stored = { right: x.right, bottom: x.bottom, layout: x.layout };
+    // focus mode is not stored, and neither is the name of the layout that turned it on
+    stored = { right: x.right, bottom: x.bottom, layout: x.focus ? stored.layout : x.layout };
     writeDocks(stored);
   }));
 

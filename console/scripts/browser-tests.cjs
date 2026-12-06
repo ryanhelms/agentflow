@@ -392,6 +392,13 @@ const T = {
     const c = await con(p), f = await p.evaluate(() => document.activeElement?.id);
     return (p._in === 'rbody' && !c.right.open && f === 'rtab-inspector') || JSON.stringify({ in: p._in, right: c.right, focus: f });
   }],
+  dockTrigger: ['Docks: a flyout opened from the status bar takes the focus, so Tab moves through it', async (p) => {
+    await p.focus('#str'); await p.keyboard.press('Enter'); await wait(400);
+    await p.keyboard.press('Tab'); await wait(200);
+  }, async (p) => {
+    const c = await con(p), inside = await p.evaluate(() => !!document.activeElement?.closest('#dockr'));
+    return (c.right.open && !c.right.pin && inside) || JSON.stringify({ right: c.right, inside });
+  }, async (p) => { await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await wait(300); }],
   dockNode: ['Docks: selecting a step while the flyout is open shows it there without closing it', async (p) => {
     await p.click('#rtabs .tab[data-id="inspector"]'); await wait(400);
     await p.click('.node[data-id="commit"]'); await wait(500);
@@ -427,11 +434,11 @@ const T = {
       return { right: Math.round(b.right), side: Math.round(d.left), bottom: Math.round(b.bottom), strip: Math.round(s.top), float: document.getElementById('dockb').classList.contains('float') }; });
     return (c.bottom.open && !c.bottom.pin && r.float && r.right <= r.side && r.bottom === r.strip) || JSON.stringify({ bottom: c.bottom, ...r });
   }, async (p) => { await p.keyboard.press('Escape'); await wait(300); }],
-  dockResize: ['Docks: the edge is a separator: arrow keys resize, End is the largest, a double-click the default', async (p) => {
-    await p.focus('#dockr .rz'); await p.keyboard.press('ArrowLeft'); await wait(100);
+  dockResize: ['Docks: the header grip is a separator: arrow keys resize, End is the largest; a double-click on the edge gives the default', async (p) => {
+    await p.focus('#dockr .grip'); await p.keyboard.press('ArrowLeft'); await wait(100);
     p._step = (await con(p)).right.size;
     await p.keyboard.press('End'); await wait(200);
-    p._max = await p.evaluate(() => { const r = document.querySelector('#dockr .rz'); return [window.__sdk.use('console').store.get().right.size, +r.getAttribute('aria-valuemax'), +r.getAttribute('aria-valuenow'), Math.round(document.getElementById('center').getBoundingClientRect().width)]; });
+    p._max = await p.evaluate(() => { const r = document.querySelector('#dockr .grip'); return [window.__sdk.use('console').store.get().right.size, +r.getAttribute('aria-valuemax'), +r.getAttribute('aria-valuenow'), Math.round(document.getElementById('center').getBoundingClientRect().width)]; });
     await p.dblclick('#dockr .rz'); await wait(300);
   }, async (p) => {
     const c = await con(p), m = p._max;
@@ -467,7 +474,7 @@ const SUITES = [
   { name: 'desk', w: 1440, h: 900, list: ['load', 'select', 'edit', 'undo', 'trunk', 'gitflow', 'drag', 'jira', 'site', 'dry', 'search', 'save', 'history', 'cidry', 'job', 'conflicts', 'files', 'plugin', 'install', 'focus', 'theme', 'sdkParts', 'creator', 'reach', 'screen', 'packages', 'components', 'draft'] },
   // the smallest supported window
   { name: 'assistant', w: 1280, h: 800, list: ['chatOpen', 'chatConfirm', 'chatTool', 'chatAsk', 'chatStop', 'chatError', 'chatDecline', 'chatTheme', 'chatPolicy'] },
-  { name: 'docks', w: 1280, h: 800, list: ['dockStrips', 'dockUnpin', 'dockFlyout', 'dockEsc', 'dockNode', 'dockPin', 'dockKeys', 'dockOverlap', 'dockResize', 'dockFocusMode', 'dockAiPage', 'dockReload'] },
+  { name: 'docks', w: 1280, h: 800, list: ['dockStrips', 'dockUnpin', 'dockFlyout', 'dockEsc', 'dockTrigger', 'dockNode', 'dockPin', 'dockKeys', 'dockOverlap', 'dockResize', 'dockFocusMode', 'dockAiPage', 'dockReload'] },
 ];
 
 (async () => {

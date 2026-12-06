@@ -204,14 +204,16 @@
 .agentflow-ui .db { position: relative; flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .agentflow-ui .db:focus-visible { outline-offset: -2px; }
 .agentflow-ui .db.flush { overflow: hidden; display: flex; flex-direction: column; }
-/* the edge is a 24 px target centred on the keyline; only its middle 4 px light up */
-.agentflow-ui .rz { position: absolute; z-index: 6; touch-action: none; outline: none; }
-.agentflow-ui .rz::after { content: ''; position: absolute; background: transparent; transition: background var(--t-fast); }
-.agentflow-ui .rz:hover::after, .agentflow-ui .rz.on::after, .agentflow-ui .rz:focus-visible::after { background: var(--accent); }
-.agentflow-ui .dock.r .rz { left: -12px; top: 0; bottom: 0; width: 24px; cursor: col-resize; }
-.agentflow-ui .dock.r .rz::after { top: 0; bottom: 0; left: 10px; width: 4px; }
-.agentflow-ui .dock.b .rz { top: -12px; left: 0; right: 0; height: 24px; cursor: row-resize; }
-.agentflow-ui .dock.b .rz::after { left: 0; right: 0; top: 10px; height: 4px; }
+.agentflow-ui .rz { position: absolute; z-index: 6; background: transparent; touch-action: none; transition: background var(--t-fast); }
+.agentflow-ui .rz:hover, .agentflow-ui .rz.on { background: var(--accent); }
+.agentflow-ui .dock.r .rz { left: -3px; top: 0; bottom: 0; width: 5px; cursor: col-resize; }
+.agentflow-ui .dock.b .rz { top: -3px; left: 0; right: 0; height: 5px; cursor: row-resize; }
+/* the size control for the keyboard, at the start of the header; it drags too */
+.agentflow-ui .grip { display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin-left: calc(var(--s-1) - var(--s-3)); color: var(--sh-ink-2); touch-action: none; transition: color var(--t-fast), background var(--t-fast); }
+.agentflow-ui .dock.r .grip { cursor: col-resize; }
+.agentflow-ui .dock.b .grip { cursor: row-resize; }
+.agentflow-ui .grip:hover, .agentflow-ui .grip.on { color: var(--sh-ink); background: var(--ctl-hover); }
+.agentflow-ui .grip:focus-visible { outline-offset: -2px; }
 .agentflow-ui .stage.rzing .center, .agentflow-ui .stage.rzing .dock { transition: none; }
 /* the strips: the docks' tabs on their edges, always there, so nothing moves when a dock opens, closes or pins */
 .agentflow-ui .strip { position: absolute; z-index: 9; display: flex; min-width: 0; min-height: 0; background: var(--sh-head); }

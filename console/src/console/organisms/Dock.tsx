@@ -1,13 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Part, useCatalog, useHasPart, usePart, useSdk, useStore } from '../../sdk/core';
 import type { ConfigApi } from '../../sdk/config';
-import { IconButton, TabBar, type TabItem } from '../../sdk/ui';
+import { Glyph, IconButton, TabBar, type TabItem } from '../../sdk/ui';
 import { cx } from '../../sdk/ui/cx';
 import { announce } from '../live/announce';
 
 /** React 18 has no `inert` prop; the attribute still works. */
 const inertIf = (on: boolean) => (on ? ({ inert: '' } as Record<string, string>) : {});
-import { DOCK_DEFAULT, STRIP, clampDock, dockBounds, type ConsoleApi, type Side } from '../part';
+import { DOCK_DEFAULT, clampDock, dockBounds, type ConsoleApi, type Side } from '../part';
 import { Inspector } from './Inspector';
 import { AssistantPanel } from './Assistant';
 
@@ -23,7 +23,7 @@ const IDS = {
 } as const;
 
 /** What a press or a focus outside a flyout may land on without closing it: its own triggers and the layers above the page. */
-const KEEP = '.pop, .tip, .modal, .modal-backdrop, .pal, .palbg, .toaster, [role="dialog"], [role="alertdialog"], #railchat, #str, #stb';
+const KEEP = '.pop, .tip, .modal, .scrim, .pal, .palbg, .toaster, [role="dialog"], [role="alertdialog"], #railchat, #str, #stb';
 
 /** The size of the stage, followed as the window changes. */
 export function useStageSize(): { w: number; h: number } {
@@ -45,20 +45,45 @@ export function focusDock(side: Side): void {
   requestAnimationFrame(() => document.getElementById(IDS[side].body)?.focus({ preventScroll: true }));
 }
 
-/** The edge of a panel: drag it, or focus it and use the arrow keys. A double-click or Enter gives the default size back. */
-function Resizer({ side, size, stage }: { side: Side; size: number; stage: { w: number; h: number } }) {
+/** Dragging a panel's edge or grip: the size follows the pointer, and the page follows without its transition. */
+function useDrag(side: Side, size: number, set: (v: number) => void) {
+  return (e: ReactPointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const el = e.currentTarget, st = el.closest('.stage') as HTMLElement, x0 = e.clientX, y0 = e.clientY;
+    el.setPointerCapture(e.pointerId);
+    el.classList.add('on'); st.classList.add('rzing');
+    // the side panel grows to the left, the bottom panel upwards
+    const move = (ev: PointerEvent) => set(side === 'right' ? size + x0 - ev.clientX : size + y0 - ev.clientY);
+    const up = () => { el.classList.remove('on'); st.classList.remove('rzing'); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  };
+}
+
+/** The edge of a panel, for the pointer: drag it, double-click it for the default size. Thin, so it covers nothing beside it. */
+function Edge({ side, size, stage }: { side: Side; size: number; stage: { w: number; h: number } }) {
   const con = usePart<ConsoleApi>('console');
-  const ref = useRef<HTMLDivElement>(null);
+  const set = (v: number) => con.resize({ side, size: clampDock(side, v, stage) });
+  const drag = useDrag(side, size, set);
+  return <div className="rz" aria-hidden="true" onDoubleClick={() => set(DOCK_DEFAULT[side])} onPointerDown={drag} />;
+}
+
+/**
+ * The panel's size control in its header: a separator with its value, for the keyboard (arrow keys,
+ * Shift for bigger steps, Home, End, Enter for the default) and the pointer (drag, double-click).
+ */
+function Grip({ side, size, stage }: { side: Side; size: number; stage: { w: number; h: number } }) {
+  const con = usePart<ConsoleApi>('console');
   const { min, max } = dockBounds(side, stage);
   const set = (v: number) => con.resize({ side, size: clampDock(side, v, stage) });
+  const drag = useDrag(side, size, set);
   return (
-    <div ref={ref} className="rz" role="separator" tabIndex={0} aria-orientation={side === 'right' ? 'vertical' : 'horizontal'}
+    <div className="grip" role="separator" tabIndex={0} aria-orientation={side === 'right' ? 'vertical' : 'horizontal'}
       aria-label={'Resize the ' + IDS[side].name.toLowerCase()} aria-valuenow={size} aria-valuemin={min} aria-valuemax={max}
-      data-tip={'Drag or use the arrow keys to resize. Double-click for ' + DOCK_DEFAULT[side] + ' pixels'}
-      onDoubleClick={() => set(DOCK_DEFAULT[side])}
+      data-tip={'Resize: drag, or use the arrow keys. Double-click for ' + DOCK_DEFAULT[side] + ' pixels'}
+      onDoubleClick={() => set(DOCK_DEFAULT[side])} onPointerDown={drag}
       onKeyDown={(e) => {
         const step = e.shiftKey ? 64 : 16;
-        // the side panel grows to the left, the bottom panel upwards
         const grow = side === 'right' ? ['ArrowLeft', 'ArrowUp'] : ['ArrowUp', 'ArrowLeft'];
         const shrink = side === 'right' ? ['ArrowRight', 'ArrowDown'] : ['ArrowDown', 'ArrowRight'];
         let v: number | null = null;
@@ -70,18 +95,9 @@ function Resizer({ side, size, stage }: { side: Side; size: number; stage: { w: 
         if (v === null) return;
         e.preventDefault();
         set(v);
-      }}
-      onPointerDown={(e) => {
-        if (e.button !== 0) return;
-        e.preventDefault();
-        const el = ref.current as HTMLDivElement, st = el.closest('.stage') as HTMLElement, r = st.getBoundingClientRect();
-        el.setPointerCapture(e.pointerId);
-        el.classList.add('on'); st.classList.add('rzing');
-        // the dock ends where its edge's strip begins
-        const move = (ev: PointerEvent) => set(side === 'right' ? r.right - STRIP - ev.clientX : r.bottom - STRIP - ev.clientY);
-        const up = () => { el.classList.remove('on'); st.classList.remove('rzing'); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
-        el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
-      }} />
+      }}>
+      <Glyph name="grip" size={13} />
+    </div>
   );
 }
 
@@ -119,9 +135,15 @@ function Dock({ side, tabs, cur, children, flush }: { side: Side; tabs: TabItem[
     };
     const down = (e: PointerEvent) => { if (!inside(e.target)) con.hideFloating({ side }); };
     const focus = (e: FocusEvent) => { if (e.target !== document.body && !inside(e.target)) con.hideFloating({ side }); };
+    // whatever opened it (a strip tab, a key, the rail, the status bar, the palette), the focus goes in, so Tab
+    // moves through the flyout instead of closing it; a step selected on the diagram keeps its focus there
+    const frame = requestAnimationFrame(() => {
+      const a = document.activeElement;
+      if (!ref.current?.contains(a) && !a?.closest('.react-flow__node')) document.getElementById(ids.body)?.focus({ preventScroll: true });
+    });
     document.addEventListener('pointerdown', down, true);
     document.addEventListener('focusin', focus);
-    return () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('focusin', focus); };
+    return () => { cancelAnimationFrame(frame); document.removeEventListener('pointerdown', down, true); document.removeEventListener('focusin', focus); };
   }, [flyout, side]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // a panel that closes with the focus inside gives it to its tab, so a keyboard user is not dropped on the page
@@ -149,8 +171,9 @@ function Dock({ side, tabs, cur, children, flush }: { side: Side; tabs: TabItem[
       aria-hidden={!open} {...inertIf(!open)}
       onFocus={() => { focusIn.current = true; }}
       onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) focusIn.current = false; }}>
-      <Resizer side={side} size={size} stage={stage} />
+      <Edge side={side} size={size} stage={stage} />
       <div className="dh">
+        <Grip side={side} size={size} stage={stage} />
         <h2 className="dt">{item?.label}{item && item.count != null && item.count !== 0 && item.count !== '' ? <span className={cx('tab-count n', item.tone === 'hot' && 'hot', item.tone === 'bad' && 'badn')}>{item.count}</span> : null}</h2>
         <div className="acts">
           <IconButton small icon="pin" label="Pin" pressed={d.pin}
