@@ -123,7 +123,7 @@ make console-test    # browser tests of the React console on example data
 make snapshot     # local multi-platform GoReleaser build, no publish
 make e2e          # drives the Claude Code plugin with `claude -p` (uses your Claude account)
 go test ./internal/app ./internal/cli -run Golden -update   # rewrite golden files after an intended output change
-scripts/build-blueprint.sh   # rebuild docs/blueprint.html from docs/artifact/
+scripts/build-blueprint.sh   # build docs/blueprint.html (git-ignored output) from docs/artifact/
 ```
 
 Run `make e2e` when you change the MCP server, hooks, the Claude Code adapter or
@@ -313,8 +313,10 @@ These are used by other repos and clients. Changing them is a breaking change:
   console once in `console-build` and passes it to the jobs that need it, and the release
   workflow builds it before GoReleaser. The page must work under the daemon's Content-Security-Policy
   (`internal/webui/server.go`): same-origin files only, no inline script or style element.
-- Blueprint: edit `docs/artifact/agentflow-delivery-loop.html`, then run
-  `scripts/build-blueprint.sh` to regenerate `docs/blueprint.html`.
+- Blueprint: edit `docs/artifact/agentflow-delivery-loop.html`, the committed source that
+  README and docs link to. `docs/blueprint.html` is output: `scripts/build-blueprint.sh`
+  builds it locally (and `scripts/check-doc-links.sh` builds it to check its links); it is
+  git-ignored and never committed.
 - Templates and adapters are embedded in the binary (`templates/embed.go`,
   `adapters/embed.go`). After changing them, run `go test ./internal/setup/`.
 - `adapters/claude-code/bin/agentflow` is a copy of `templates/repo/.agentflow/bin/agentflow`

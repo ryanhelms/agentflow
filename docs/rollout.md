@@ -1,7 +1,7 @@
 # agentflow rollout checklist
 
 Phases are gated by outcomes, not dates. Start a phase only when the previous one has
-passed its exit check. The full plan is in [blueprint.html](blueprint.html#rollout).
+passed its exit check. The full plan is in [the blueprint](artifact/agentflow-delivery-loop.html#rollout).
 
 Foundations and verification:
 - [x] `ryanhelms/agentflow` repo with CLI, MCP server, hooks, workflows, adapters and templates
