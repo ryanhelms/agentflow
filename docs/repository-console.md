@@ -562,19 +562,30 @@ The side panel has an **Assistant** tab: press `A`, use the chat button on the
 rail, or choose **Open the assistant** in the command palette. You ask; a Claude
 Agent session that the daemon hosts answers and may use the repository's tools.
 
-- The first message of a chat asks first. A card shows the harness, the task
-  worktree and branch the session would run in, and the prompt it would
-  receive. **Approve** starts it; **Decline** ends the chat, and your next
-  message starts a new one. The session never runs in your checkout.
-- Answers arrive as they are written. The agent's reasoning is folded under
-  **Thinking**. Each tool call is one row with its name and state; open it to
-  read its input and result. The agent's plan is a checklist above the field.
+- Sending a message starts the session: there is no card to approve. A line
+  under the title says where it runs (your main checkout or a task worktree,
+  and the branch).
+- Answers arrive as they are written, at a steady pace, with a caret after
+  the last character; three dots show while the agent has not written yet.
+  With reduced motion the text appears as it arrives, with no animation.
+- An answer is drawn as markdown: headings, emphasis, lists, quotes, tables,
+  links and code blocks. A code block names its language and has a **Copy**
+  button; a finished answer has a Copy button under it.
+- The agent's reasoning is folded under **Thinking**. Each tool call is one
+  quiet row with its state, its name and what it is about; open it to read
+  its input and result. The agent's plan is a checklist above the field.
+- The conversation follows new text while you are at its end. Scroll up and it
+  stays where you put it; **Jump to latest** takes you back. A message you
+  send always scrolls to the end.
+- Enter sends, Shift+Enter starts a new line, and the field grows to six lines.
 - When the agent asks for a permission, a card shows its request and one
   button for each option it offers. Only those options are sent back.
-- **Stop** cancels the running turn. The session stays for your next message.
-  **New chat** forgets the chat in this tab.
-- Everything the agent writes is shown as text: no formatting, no links, and
-  hidden characters are drawn as marks.
+- **Stop** cancels the running turn; your next message continues the chat in
+  a new session. **New chat** ends the session and forgets the chat.
+- Nothing the agent writes is read as HTML: markup in an answer is shown as
+  the characters it wrote. A link is a link only for an `http`, `https` or
+  `mailto` address and opens in a new tab; any other address stays text.
+  Hidden characters are drawn as marks.
 
 The console talks to the daemon over AG-UI at `api/assistant/run`, with the
 same session and request header as every other console request. The design and

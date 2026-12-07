@@ -118,13 +118,16 @@ function setup(ctx: PartContext) {
   const mine = (input: { threadId: string }) => input.threadId === store.get().thread;
   // Stop was pressed during this run: an abort that follows is the stop, not a failure.
   let stopped = false;
+  // The turns this page has seen start, and who waits for the one that runs to end (Stop).
+  let turns = 0;
+  let ended: (() => void) | null = null;
   let retry = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let gone = false;
   const snapshot = (messages: readonly Message[]): Message[] => structuredClone(messages as Message[]);
 
   const sub: AgentSubscriber = {
-    onRunInitialized({ input }) { if (!mine(input)) return; stopped = false; store.patch({ problem: null, stopping: false }); port.publish(runStarted, {}); },
+    onRunInitialized({ input }) { if (!mine(input)) return; turns++; stopped = false; store.patch({ problem: null, stopping: false }); port.publish(runStarted, {}); },
     onCustomEvent({ event: e, messages, input }) {
       if (!mine(input)) return;
       const v = (e.value || {}) as Record<string, unknown>;
@@ -164,6 +167,8 @@ function setup(ctx: PartContext) {
       store.patch({ problem: { code: 'failed', message: failure(error), fix: '' } });
     },
     onRunFinalized({ input }) {
+      ended?.();
+      ended = null;
       if (!mine(input)) return;
       const s = store.get();
       if (s.reconnecting) return;
@@ -276,11 +281,15 @@ function setup(ctx: PartContext) {
         if (!agent.isRunning || store.get().stopping) return;
         stopped = true;
         store.patch({ stopping: true });
-        const ended = new Promise<void>((resolve) => { const s = agent.subscribe({ onRunFinalized() { s.unsubscribe(); resolve(); } }); });
+        // A subscriber added while the turn ran was not called at its end (seen in the browser tests), so the
+        // part's own subscriber says when it is over.
+        const turn = turns;
+        const over = new Promise<void>((resolve) => { ended = resolve; });
         await post('api/assistant/cancel', { threadId: agent.threadId });
-        // The daemon ends the stream with RUN_ERROR cancelled. If that does not come soon, stop reading it.
-        await Promise.race([ended, new Promise((resolve) => setTimeout(resolve, 1500))]);
-        if (agent.isRunning) agent.abortRun();
+        // The daemon ends the stream with RUN_ERROR cancelled. If that does not come soon, stop reading it:
+        // this turn only, never one the person started since.
+        await Promise.race([over, new Promise((resolve) => setTimeout(resolve, 1500))]);
+        if (agent.isRunning && turns === turn) agent.abortRun();
       },
     }),
     reset: command<Record<string, never>, Promise<void>>({

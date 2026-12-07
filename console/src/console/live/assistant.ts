@@ -11,6 +11,10 @@
  *   - "not ready" ends at once with RUN_ERROR not_ready and a fix;
  *   - "permission" or "write" asks for a permission (`agentflow.ask`) before its tool call ends;
  *   - "slow" writes until it is stopped, then ends with `cancelled`;
+ *   - "markdown" answers with every kind of markdown the panel draws;
+ *   - "unsafe" answers with markup, a script and links that must stay text;
+ *   - "burst" sends its text in two large pieces, the second just before the end, as a model's bursts do;
+ *   - "tall" writes many short paragraphs, enough to scroll the log;
  *   - anything else thinks, plans, reads a file and answers.
  */
 
@@ -23,6 +27,49 @@ const enc = new TextEncoder();
 const THREAD = 'chat_example0000000000000000';
 
 class Stopped extends Error {}
+
+/** An answer with every kind of markdown the panel draws. */
+export const MARKDOWN = `## Release flow
+
+agentflow releases from **one branch**. Each push to \`main\` *may* publish a version, and ~~nothing~~ little is manual.
+
+1. Read the commit types
+2. Derive the next version
+   - \`feat\` is a minor
+   - \`fix\` is a patch
+3. Tag and publish
+
+- [x] Changelog written
+- [ ] Release announced
+
+> The pull request title is the commit on main.
+
+\`\`\`bash
+make check
+agentflow release version --unit cli
+\`\`\`
+
+| Type | Bump | Released |
+| :--- | :---: | ---: |
+| feat | minor | yes |
+| docs | none | no |
+
+---
+
+See [the contributing guide](https://example.com/contributing) or https://example.com/releases.`;
+
+/** What must never become markup or a link: it is all text in the panel. */
+export const UNSAFE = `Markup stays text: <script>window.__pwned = 1</script> and <img src=x onerror="window.__pwned = 1"> and <b>bold</b>.
+
+[a script link](javascript:window.__pwned=1) and [a data link](data:text/html,<script>window.__pwned=1</script>) and [a relative one](/api/assistant/reset) and <a href="javascript:window.__pwned=1">an anchor</a>.
+
+[disguised](JaVaScRiPt:window.__pwned=1) and [credentials](https://example.com@evil.example/) and ![a picture](javascript:window.__pwned=1).
+
+A real one: [the docs](https://example.com/docs "title").`;
+
+const SENTENCE = 'The pacing buffer shows a burst of text at a steady pace, not all at once. ';
+/** Two bursts: the first while the turn runs, the second right before it ends. */
+export const BURST: readonly [string, string] = [SENTENCE.repeat(12), SENTENCE.repeat(8) + 'The end of the burst.'];
 
 export function createAssistantDemo() {
   const calls: AssistantCall[] = [];
@@ -76,6 +123,19 @@ export function createAssistantDemo() {
           frames.push(end); send(end);
           cursor(record(frames));
         };
+        /** Text in large pieces, each followed by a wait: the bursts a model's stream arrives in. */
+        const pieces = async (id: string, parts: ReadonlyArray<readonly [string, number]>) => {
+          const frames: Frame[] = [{ type: 'TEXT_MESSAGE_START', messageId: id, role: 'assistant' }];
+          send(frames[0] as Frame);
+          for (const [delta, wait] of parts) {
+            const f = { type: 'TEXT_MESSAGE_CONTENT', messageId: id, delta };
+            frames.push(f); send(f);
+            if (wait) await pause(wait);
+          }
+          const end = { type: 'TEXT_MESSAGE_END', messageId: id };
+          frames.push(end); send(end);
+          cursor(record(frames));
+        };
         const think = async (id: string, words: string) => {
           const frames: Frame[] = [{ type: 'REASONING_MESSAGE_START', messageId: id, role: 'reasoning' }];
           for (const piece of words.match(/\S+\s*/g) || []) { await pause(20); frames.push({ type: 'REASONING_MESSAGE_CONTENT', messageId: id, delta: piece }); }
@@ -115,6 +175,13 @@ export function createAssistantDemo() {
           send({ type: 'CUSTOM', name: 'agentflow.session', value: { id: session, state: 'running' } });
           if (p.includes('slow')) {
             await say('m' + n, 'This answer is long on purpose. '.repeat(60), 120);
+            return finish(n);
+          }
+          if (p.includes('markdown')) { await say('m' + n, MARKDOWN, 12); return finish(n); }
+          if (p.includes('unsafe')) { await pieces('m' + n, [[UNSAFE, 0]]); return finish(n); }
+          if (p.includes('burst')) { await pieces('m' + n, [[BURST[0], 1500], [BURST[1], 0]]); return finish(n); }
+          if (p.includes('tall')) {
+            await pieces('m' + n, Array.from({ length: 60 }, (_, k) => [`Paragraph ${k + 1} of a tall answer.\n\n`, 80] as const));
             return finish(n);
           }
           if (p.includes('permission') || p.includes('write')) {

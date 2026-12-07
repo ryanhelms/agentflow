@@ -836,6 +836,9 @@ commands still ask you like any session's, and in your main checkout every one a
 settings say. It remembers the conversation across messages, reloads and branch switches (a branch
 change is noted to it), and a session that ended is continued by the next message. Closing the panel
 does not cancel it.
+Answers stream in at a steady pace and are drawn as markdown (lists, tables, links, code blocks with a
+Copy button), never as HTML. The conversation follows the stream until you scroll up; **Jump to latest**
+goes back, and **Stop** cancels the turn.
 It stores no API key and sends nothing but what the harness itself sends. It has no MCP
 tool or command of its own: it is the console's way of running `agentflow ai run`.
 [The Assistant](docs/ai-sessions.md#the-consoles-assistant)
