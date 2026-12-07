@@ -162,13 +162,13 @@ message has a pacing buffer (`console/src/console/text/pacer.ts`, the hook `useP
 - When the message ends (its `TEXT_MESSAGE_END`, or the end of the run) the rest is shown
   within 150 ms. A turn that is stopped or fails shows what arrived at once. `RUN_FINISHED`
   is never delayed: the field, Stop and the status line follow the run, not the buffer.
-- A cut never splits a character (a surrogate pair). A message that arrives whole (history
-  after a reload, an attach) is shown whole, with no animation.
+- A cut never splits a character (a surrogate pair). A message that had ended when it first
+  appeared (history after a reload) is shown whole, with no animation.
 - `prefers-reduced-motion: reduce` turns the buffer off: text is shown as it arrives, and
   the caret and the waiting dots do not blink.
 - While the turn runs and no text is arriving (before the first token, between a tool call
   and the next words) three quiet dots hold the place of the next row. While text arrives,
-  a caret follows the last character. Both are `aria-hidden`.
+  a caret follows the last character, until the last one is shown. Both are `aria-hidden`.
 - Text only grows at the end, in place, so nothing above it moves.
 
 ### Markdown
@@ -218,8 +218,15 @@ text.
 - The log follows new text only while the person is at its end (within 24 px). Scrolling up
   stops it, and a **Jump to latest** pill appears over the log's lower edge; the pill,
   scrolling back to the end, or sending a message follows again.
+- Only a scroll the person makes (wheel, keys, touch, a held pointer) stops the following. A
+  scroll event can arrive after more text did, so the distance from the end alone does not
+  say the person left it.
+- The log is moved in the same draw as the text that grew, so no frame shows the text
+  below the edge.
 - A message the person sends always scrolls to the end.
-- **Stop** takes the place of Send while a turn runs and calls `api/assistant/cancel`.
+- **Stop** takes the place of Send while a turn runs and calls `api/assistant/cancel`. It
+  has Send's height, so the field does not move. If the stream does not end within 1.5 s the
+  page stops reading that turn, and only that turn: a message sent in the meantime runs on.
 - Enter sends, Shift+Enter starts a new line; the field grows to six lines, then scrolls.
   The panel never takes focus when it mounts on its own.
 - The empty chat names what the assistant is and offers three prompts. Choosing one fills

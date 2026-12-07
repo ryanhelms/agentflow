@@ -100,6 +100,7 @@ src/
   sdk/assistant/provider.tsx   the only file that touches CopilotKit (headless hooks, no runtime)
   console/              the console: atoms, molecules, organisms, templates, pages
   console/host.ts       the real daemon: session, api client, event stream
+  console/text/         pure text logic: untrusted text, the chat's markdown parser and its pacer
   console/events/       the event stream reader and its SharedWorker (built as assets/event-worker.js)
   console/daemon.ts     the simulated daemon of the demo build
   console/live/example.ts   example data for the screens that read the daemon (demo build only):
