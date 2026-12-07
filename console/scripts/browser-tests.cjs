@@ -37,6 +37,15 @@ const bad = (p) => p.evaluate(() => window.__sdk.use('config').diags().filter((d
 const con = (p) => p.evaluate(() => { const s = window.__sdk.use('console').store.get(); return { view: s.view, sel: s.sel, ro: s.ro, focus: s.focus, right: s.right, bottom: s.bottom, mode: s.mode, dialog: s.dialog && s.dialog.id }; });
 const fits = (p) => p.evaluate(() => { const d = document.documentElement; return d.scrollWidth <= innerWidth && d.scrollHeight <= innerHeight; });
 const vis = (p, sel) => p.locator(sel).filter({ visible: true });
+// the assistant chat: open its panel, start a new chat, send a message and wait for the end of the turn
+const openChat = async (p) => { await p.locator('body').click({ position: { x: 5, y: 300 }, timeout: 2000 }).catch(() => {}); await p.keyboard.press('Escape'); await p.keyboard.press('a'); await p.locator('#chatin').waitFor({ timeout: 5000 }); await wait(400); };
+const newChat = async (p) => { const b = p.locator('#chat button[aria-label="New chat"]'); if (await b.isEnabled()) { await b.click(); await wait(300); } };
+const ask = async (p, text) => {
+  await p.fill('#chatin', text); await p.keyboard.press('Enter');
+  await p.waitForFunction(() => document.getElementById('chatin').disabled, null, { timeout: 3000 }).catch(() => {});
+  // the turn ended and everything that arrived is shown
+  await p.waitForFunction(() => !document.getElementById('chatin').disabled && !document.querySelector('#chat .as-caret') && !!document.querySelector('#chat .as-msg-acts'), null, { timeout: 15000 });
+};
 
 const T = {
   load: ['Page loads: 8 steps, 8 providers, nothing scrolls', async () => {}, async (p) => {
@@ -354,6 +363,272 @@ const T = {
     const v = await S(p, () => window.__violations || []);
     return v.length === 0 || 'violations: ' + v.join(' | ');
   }],
+  // The chat view (docs/design/ui/assistant.md, "The chat view"): pace, markdown, following the stream. The pure
+  // logic (the parser and the pacer) is offered by the demo build as window.__chatText.
+  chatParser: ['Chat: the markdown parser returns text and safe links only, and never fails', async () => {}, async (p) => {
+    const r = await p.evaluate(() => {
+      const { parseMarkdown: md, safeHref, plainText } = window.__chatText;
+      const bad = [];
+      const eq = (name, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(name + ': ' + JSON.stringify(got)); };
+      const kinds = (text, o) => md(text, o).map((b) => b.t).join(',');
+      const inl = (text, o) => { const b = md(text, o)[0]; return b && b.c ? b.c.map((n) => n.t + (n.v !== undefined ? ':' + n.v : n.href ? ':' + n.href : '')).join('|') : ''; };
+      const links = (nodes, out = []) => { for (const n of nodes || []) { if (n.t === 'link') out.push(n.href); links(n.c, out); links(n.items && n.items.flatMap((i) => i.c), out); } return out; };
+      eq('blocks', kinds('# T\n\ntext\n\n- a\n- b\n\n1. c\n\n> q\n\n```js\nx\n```\n\n---\n\n| a | b |\n|---|---|\n| 1 | 2 |'), 'h,p,list,list,quote,code,hr,table');
+      eq('inline', inl('a **b** *c* _d_ ~~e~~ `f`'), 'text:a |strong|text: |em|text: |em|text: |del|text: |code:f');
+      eq('literal marks', inl('2 * 3 * 4 and snake_case_name and a ** b'), 'text:2 * 3 * 4 and snake_case_name and a ** b');
+      eq('escape', inl('\\*not em\\*'), 'text:*not em*');
+      eq('html is text', md('<script>alert(1)</script>'), [{ t: 'p', c: [{ t: 'text', v: '<script>alert(1)</script>' }] }]);
+      eq('html block is text', kinds('<div onclick="x()">\n<img src=x onerror=alert(1)>\n</div>'), 'p');
+      eq('script link', links(md('[x](javascript:alert(1)) [y](data:text/html,x) [z](/rel) ![i](javascript:x) <javascript:alert(1)>')), []);
+      eq('script link text', plainText(md('[x](javascript:alert(1))')), '[x](javascript:alert(1))');
+      eq('links', links(md('[a](https://a.example/x_(y)) <https://b.example> http://c.example/p. [m](mailto:a@b.example) (https://d.example/q)')),
+        ['https://a.example/x_(y)', 'https://b.example/', 'http://c.example/p', 'mailto:a@b.example', 'https://d.example/q']);
+      for (const ok of ['https://a.example/c', 'http://a.example', 'mailto:a@b.example', 'HTTPS://A.example']) if (!safeHref(ok)) bad.push('refused ' + ok);
+      for (const no of ['javascript:alert(1)', ' JaVaScRiPt:alert(1)', 'java\tscript:alert(1)', 'data:text/html,x', 'vbscript:x', 'file:///etc/passwd', '/rel', '//evil.example', 'evil.example', 'https://a@evil.example', 'https://a:b@evil.example', 'https://exa‮mple.com', 'blob:https://a.example/1', ''])
+        if (safeHref(no)) bad.push('allowed ' + JSON.stringify(no));
+      eq('fence', md('```c++ title\nint a;\n  b\n```'), [{ t: 'code', lang: 'c++', v: 'int a;\n  b', open: false }]);
+      eq('open fence', md('```\n<b>x</b>'), [{ t: 'code', lang: '', v: '<b>x</b>', open: true }]);
+      eq('fence language', md('```<script>\nx\n```')[0].lang, '');
+      const list = md('3. a\n   - b\n   - c\n4. d')[0];
+      eq('ordered', [list.ordered, list.start, list.items.length, list.items[0].c.map((b) => b.t).join(), list.items[0].c[1].items.length], [true, 3, 2, 'p,list', 2]);
+      eq('tasks', md('- [x] a\n- [ ] b\n- c')[0].items.map((i) => i.task), [true, false, null]);
+      const table = md('| a | b | c |\n| :-- | :-: | --: |\n| 1 | `x|y` | 3 |\n| 4 |')[0];
+      eq('table', [table.align, table.head.length, table.rows.length, table.rows[0][1][0], table.rows[1].length], [['left', 'center', 'right'], 3, 2, { t: 'code', v: 'x|y' }, 3]);
+      eq('table after text', kinds('Here:\n| a | b |\n|---|---|\n| 1 | 2 |'), 'p,table');
+      eq('line break', inl('a  \nb'), 'text:a|br|text:b');
+      // while a message streams, a span that is not closed yet is drawn closed, and a marker with nothing after it is not drawn
+      eq('open strong', inl('a **bo', { open: true }), 'text:a |strong');
+      eq('closed strong', inl('a **bo'), 'text:a **bo');
+      eq('open code', inl('a `co', { open: true }), 'text:a |code:co');
+      eq('open marker', inl('a **', { open: true }), 'text:a ');
+      eq('open link', inl('see [the docs](https://exa', { open: true }), 'text:see the docs');
+      eq('open only at the end', inl('a **b\n\nc', { open: true }), 'text:a **b');
+      eq('plain', plainText(md('# T\n\na **b** [c](https://c.example)\n\n- d\n- e')), 'T\na b c\nd\ne');
+      // any text is some tree, quickly: markers that never close, deep nesting, long runs
+      const hard = ['*'.repeat(20000), '['.repeat(20000), '`'.repeat(9999) + 'x', '> '.repeat(5000) + 'x', ('- '.repeat(50) + 'x\n').repeat(50), '**a '.repeat(8000), '[a]('.repeat(8000), '_a_ '.repeat(8000), ('|a'.repeat(50) + '\n').repeat(200), '\u0000\ud800<￿'];
+      const t0 = performance.now();
+      for (const h of hard) { try { md(h); md(h, { open: true }); } catch (e) { bad.push('threw on ' + h.slice(0, 12) + ': ' + e.message); } }
+      const ms = performance.now() - t0;
+      if (ms > 1500) bad.push('slow: ' + Math.round(ms) + ' ms');
+      return bad;
+    });
+    return r.length === 0 || r.join(' ; ');
+  }],
+  chatPacer: ['Chat: the pacer is steady, never passes the text, and ends fast once the message ended', async () => {}, async (p) => {
+    const r = await p.evaluate(() => {
+      const { step, cut } = window.__chatText;
+      const bad = [];
+      const run = (total, done, frames, from = 0) => { let pace = { shown: from, rate: 0 }, seen = [from]; for (let i = 0; i < frames; i++) { pace = step(pace, total, 1 / 60, done); seen.push(pace.shown); } return seen; };
+      // a burst of 900 characters while the message streams: it grows on every frame, by less each time, and is whole in about 2 seconds
+      const burst = run(900, false, 150);
+      if (!burst.every((v, i) => i === 0 || (v >= burst[i - 1] && v <= 900))) bad.push('not monotonic or past the text');
+      if (!(burst[1] > 0 && burst[1] < 60)) bad.push('first frame showed ' + burst[1]);
+      if (!(burst[21] > 450 && burst[21] < 900)) bad.push('after 0.35 s: ' + burst[21]);
+      if (burst[150] !== 900) bad.push('not whole after 2.5 s: ' + burst[150]);
+      // a few characters: the slowest pace, 40 a second
+      const slow = run(12, false, 6);
+      if (Math.abs(slow[6] - 4) > 0.01) bad.push('minimum pace: ' + slow[6]);
+      // the message ended with 600 characters to go: whole within 150 ms (9 frames), at one rate
+      const end = run(900, true, 10, 300);
+      if (end[9] !== 900 || end[5] >= 900) bad.push('end: ' + end[5] + ' ' + end[9]);
+      const steps = end.slice(1, 8).map((v, i) => Math.round(v - end[i]));
+      if (new Set(steps).size !== 1) bad.push('end rate changes: ' + steps.join());
+      // a long gap between frames (a hidden tab) shows everything; no time shows nothing more
+      if (step({ shown: 10, rate: 0 }, 5000, 30, false).shown !== 5000) bad.push('long gap');
+      if (step({ shown: 10, rate: 0 }, 50, 0, false).shown !== 10 || step({ shown: 10, rate: 0 }, 50, -1, false).shown !== 10) bad.push('no time');
+      // a text that became shorter is followed at once
+      if (step({ shown: 80, rate: 0 }, 50, 0.016, false).shown !== 50) bad.push('shorter text');
+      // a cut never splits a surrogate pair
+      const s = 'ab😀cd';
+      if ([cut(s, 2.9), cut(s, 3), cut(s, 4), cut(s, 99), cut(s, -1)].join() !== '2,2,4,6,0') bad.push('cut: ' + [cut(s, 2.9), cut(s, 3), cut(s, 4), cut(s, 99), cut(s, -1)].join());
+      return bad;
+    });
+    return r.length === 0 || r.join(' ; ');
+  }],
+  chatMarkdown: ['Chat: the answer is drawn as markdown: headings, emphasis, lists, a quote, code, a table, links', async (p) => {
+    await openChat(p);
+    await ask(p, 'Show me markdown');
+  }, async (p) => {
+    const r = await p.evaluate(() => {
+      const a = document.querySelector('#chat .as-agent'), q = (s) => [...a.querySelectorAll(s)];
+      const t = (s) => q(s).map((e) => e.textContent);
+      return {
+        h: t('h4.md-h2'), strong: t('strong'), em: t('em'), del: t('del'), ic: t('code.md-ic').slice(0, 2), ol: q('.md > ol > li').length, start: q('.md > ol')[0]?.start, nested: q('.md > ol > li > ul > li').length,
+        tasks: q('li.md-task').map((e) => e.classList.contains('done') + ':' + e.querySelector('.sr-only').textContent), boxes: q('input').length, quote: t('blockquote'),
+        lang: t('.md-code .md-lang'), code: t('.md-code pre code'), th: t('th'), right: q('td.md-al-right').length, center: q('td.md-al-center').length, hr: q('hr').length,
+        links: q('a').map((e) => [e.textContent, e.getAttribute('href'), e.target, e.rel].join(' ')), marks: /\*\*|##|```|\| :-|~~/.test(a.innerText),
+        live: a.getAttribute('aria-live'), wide: a.scrollWidth <= a.clientWidth, caret: document.querySelectorAll('#chat .as-caret').length,
+      };
+    });
+    const ok = r.h.join() === 'Release flow' && r.strong.join() === 'one branch' && r.em.join() === 'may' && r.del.join() === 'nothing' && r.ic.join() === 'main,feat' && r.ol === 3 && r.start === 1 && r.nested === 2
+      && r.tasks.join() === 'true:Done: ,false:To do: ' && r.boxes === 0 && /pull request title/.test(r.quote.join()) && r.lang.join() === 'bash' && r.code.join() === 'make check\nagentflow release version --unit cli'
+      && r.th.join() === 'Type,Bump,Released' && r.right === 2 && r.center === 2 && r.hr === 1
+      && r.links.join('|') === 'the contributing guide https://example.com/contributing _blank noopener noreferrer|https://example.com/releases https://example.com/releases _blank noopener noreferrer'
+      && !r.marks && r.live === 'off' && r.wide && r.caret === 0 && await fits(p);
+    return ok || JSON.stringify(r);
+  }],
+  chatCopy: ['Chat: Copy on a code block copies the code; Copy under the answer copies its markdown', async (p) => {
+    await S(p, () => { window.__copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copied.push(t); } } }); });
+    await p.click('#chat .md-code .md-copy'); await wait(300);
+    p._code = await S(p, () => ({ label: document.querySelector('#chat .md-copy').textContent, name: document.querySelector('#chat .md-copy').getAttribute('aria-label'), said: document.getElementById('live-announcer').textContent }));
+    await p.focus('#chat .as-act'); await p.keyboard.press('Enter'); await wait(300);
+  }, async (p) => {
+    const r = await S(p, () => ({ copied: window.__copied, source: window.__sdk.use('assistant').agent.messages.at(-1).content, name: document.querySelector('#chat .as-act').getAttribute('aria-label'),
+      said: document.getElementById('live-announcer').textContent, latest: document.querySelector('#chat .as-msg-acts').classList.contains('latest') }));
+    const ok = r.copied.length === 2 && r.copied[0] === 'make check\nagentflow release version --unit cli' && r.copied[1] === r.source && /^## Release flow/.test(r.source)
+      && p._code.label === 'Copied' && p._code.name === 'Copied' && /Code copied\./.test(p._code.said) && r.name === 'Copied' && /Answer copied\./.test(r.said) && r.latest;
+    return ok || JSON.stringify({ code: p._code, ...r, copied: r.copied.map((c) => c.slice(0, 40)), source: r.source.slice(0, 40) });
+  }],
+  chatUnsafe: ['Chat: markup, a script and script links from the agent stay text; only an https link is a link', async (p) => {
+    await newChat(p);
+    await ask(p, 'Show unsafe text');
+  }, async (p) => {
+    const r = await p.evaluate(() => {
+      const a = document.querySelector('#chat .as-agent');
+      return { pwned: window.__pwned, raw: a.querySelectorAll('script, img, b, iframe, object, embed, style, link, form, [onerror], [onclick]').length,
+        links: [...a.querySelectorAll('a')].map((e) => e.getAttribute('href') + ' ' + e.textContent + ' ' + e.target + ' ' + e.rel), text: a.innerText, violations: (window.__violations || []).length };
+    });
+    const shown = ['<script>window.__pwned = 1</script>', '<img src=x onerror="window.__pwned = 1">', '<b>bold</b>', '[a script link](javascript:window.__pwned=1)', '[a data link](data:text/html,<script>window.__pwned=1</script>)',
+      '[a relative one](/api/assistant/reset)', '<a href="javascript:window.__pwned=1">an anchor</a>', '[disguised](JaVaScRiPt:window.__pwned=1)', '[credentials](https://example.com@evil.example/)', '![a picture](javascript:window.__pwned=1)'];
+    const missing = shown.filter((s) => !r.text.includes(s));
+    const ok = r.pwned === undefined && r.raw === 0 && r.links.join('|') === 'https://example.com/docs the docs _blank noopener noreferrer' && missing.length === 0 && r.violations === 0;
+    return ok || JSON.stringify({ ...r, missing });
+  }],
+  // The first burst is 900 characters at once; the second, 621 more, arrives with the end of the turn.
+  chatPace: ['Chat: a burst is revealed steadily; the end of the turn is not delayed and the rest follows at once', async (p) => {
+    await newChat(p);
+    await p.fill('#chatin', 'Send a burst'); await p.keyboard.press('Enter');
+    const read = () => { const got = (window.__sdk.use('assistant').agent.messages.findLast((m) => m.role === 'assistant')?.content || '').length;
+      return { got, shown: (document.querySelector('#chat .as-agent .md')?.textContent || '').length, top: document.querySelector('#chat .as-user').offsetTop, caret: document.querySelectorAll('#chat .as-caret').length, off: document.getElementById('chatin').disabled, at: performance.now() }; };
+    p._read = read;
+    await p.waitForFunction(() => (window.__sdk.use('assistant').agent.messages.findLast((m) => m.role === 'assistant')?.content || '').length >= 900, null, { timeout: 5000, polling: 'raf' });
+    p._a = await p.evaluate(read); await wait(250);
+    p._b = await p.evaluate(read); await wait(900);
+    p._c = await p.evaluate(read);
+    // the turn ends: the field is back at that moment, whatever the buffer still holds
+    p._d = await (await p.waitForFunction(() => { const i = document.getElementById('chatin'); if (i.disabled) return false;
+      return { shown: (document.querySelector('#chat .as-agent .md')?.textContent || '').length, at: performance.now(), stop: !!document.querySelector('#chat .as-stop'), state: document.querySelector('#chat .as-state').textContent }; }, null, { timeout: 6000, polling: 'raf' })).jsonValue();
+    await p.waitForFunction(() => (document.querySelector('#chat .as-agent .md')?.textContent || '').length === window.__sdk.use('assistant').agent.messages.at(-1).content.length, null, { timeout: 3000, polling: 'raf' });
+    p._e = await p.evaluate(read);
+  }, async (p) => {
+    const { _a: a, _b: b, _c: c, _d: d, _e: e } = p;
+    const full = e.got;
+    const paced = a.got === 900 && a.shown < 600 && b.shown > a.shown && b.shown < 900 && c.shown > b.shown && a.caret + b.caret >= 1;
+    const still = a.top === b.top && b.top === c.top && c.top === e.top;
+    // with 600 characters still to show at the end, the streaming pace would need over a second
+    const ended = full === 900 + 621 && d.shown < full && !d.stop && /Ready/.test(d.state) && e.at - d.at < 500 && e.shown === full && e.caret === 0 && !e.off;
+    return (paced && still && ended) || JSON.stringify({ a, b, c, d, e });
+  }],
+  chatReduced: ['Chat: with reduced motion the text is shown as it arrives, with no pacing', async (p) => {
+    await p.emulateMedia({ reducedMotion: 'reduce' });
+    await newChat(p);
+    await p.fill('#chatin', 'Send a burst'); await p.keyboard.press('Enter');
+    // every frame from the first words to the end of the turn: what is shown is what arrived
+    p._frames = await p.evaluate(() => new Promise((resolve) => {
+      const seen = [];
+      const look = () => {
+        const got = (window.__sdk.use('assistant').agent.messages.findLast((m) => m.role === 'assistant')?.content || '').length;
+        const el = document.querySelector('#chat .as-agent .md');
+        if (el) seen.push([got, el.textContent.length]);
+        if (seen.length && !document.getElementById('chatin').disabled) resolve(seen); else requestAnimationFrame(look);
+      };
+      look();
+    }));
+  }, async (p) => {
+    const f = p._frames;
+    const r = await S(p, () => ({ blink: getComputedStyle(document.querySelector('#chat .as-dot')).animationDuration, full: document.querySelector('#chat .as-agent .md').textContent.length }));
+    const behind = f.filter(([got, shown]) => shown !== got);
+    return (f.length > 30 && behind.length === 0 && f[0][1] === 900 && r.full === 1521) || JSON.stringify({ frames: f.length, first: f[0], behind: behind.slice(0, 4), r });
+  }, async (p) => { await p.emulateMedia({ reducedMotion: 'no-preference' }); }],
+  chatScroll: ['Chat: the log follows the stream at its end; scrolling up holds it and offers Jump to latest; sending goes to the end', async (p) => {
+    await newChat(p);
+    await p.fill('#chatin', 'Write a tall answer'); await p.keyboard.press('Enter');
+    // read after a frame is drawn: new text is followed before the frame, not when it arrives
+    const read = async () => { await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); const l = document.querySelector('#chat .as-log'); return { far: Math.round(l.scrollHeight - l.scrollTop - l.clientHeight), top: Math.round(l.scrollTop), tall: l.scrollHeight, pill: !!document.getElementById('chatjump'), focus: document.activeElement?.className, running: document.getElementById('chatin').disabled }; };
+    await p.waitForFunction(() => { const l = document.querySelector('#chat .as-log'); return l.scrollHeight > l.clientHeight + 300; }, null, { timeout: 8000 });
+    p._follow = await p.evaluate(read);
+    // the person scrolls up with the wheel: the log stays where they put it while the answer grows
+    await p.hover('#chat .as-log'); await p.mouse.wheel(0, -400); await wait(400);
+    p._up = await p.evaluate(read); await wait(600);
+    p._held = await p.evaluate(read);
+    await p.click('#chatjump'); await wait(500);
+    p._back = await p.evaluate(read);
+    // the turn ended and its last words are shown (a key scrolls smoothly, and text that still grows would move its target)
+    await p.waitForFunction(() => !document.getElementById('chatin').disabled && !document.querySelector('#chat .as-caret'), null, { timeout: 9000 });
+    p._end = await p.evaluate(read);
+    // away from the end again, with the keyboard this time; then a message the person sends goes to the end
+    await p.focus('#chat .as-log'); await p.keyboard.press('Home'); await wait(400);
+    p._home = await p.evaluate(read);
+    await p.fill('#chatin', 'What does this repository do?'); await p.keyboard.press('Enter'); await wait(250);
+    p._sent = await p.evaluate(read);
+    await p.waitForFunction(() => /Ask me about any part of it/.test(document.querySelector('#chat .as-log').textContent) && !document.getElementById('chatin').disabled, null, { timeout: 8000 });
+    p._done = await p.evaluate(read);
+  }, async (p) => {
+    const { _follow: f, _up: u, _held: h, _back: b, _end: e, _home: o, _sent: s, _done: d } = p;
+    const ok = f.running && f.far < 24 && !f.pill && u.pill && u.far > 300 && h.running && h.top === u.top && h.tall > u.tall && h.pill
+      && b.far < 24 && !b.pill && /as-log/.test(b.focus) && e.far < 24 && !e.pill && o.top === 0 && o.pill && s.far < 24 && !s.pill && d.far < 24 && !d.pill;
+    return ok || JSON.stringify({ f, u, h, b, e, o, s, d });
+  }],
+  chatKeys: ['Chat: Shift+Enter starts a new line, the field grows to six lines, Enter sends; dots wait for the first words; Stop cancels', async (p) => {
+    await newChat(p);
+    const runs = () => window.__sdk.use('daemon').assistantCalls().filter((x) => x.mode === 'run').length;
+    p._runs = await p.evaluate(runs);
+    await p.focus('#chatin');
+    p._h1 = await S(p, () => document.getElementById('chatin').offsetHeight);
+    await p.keyboard.type('Tell me something slow'); await p.keyboard.press('Shift+Enter'); await p.keyboard.type('on two lines');
+    p._two = await S(p, () => ({ value: document.getElementById('chatin').value, h: document.getElementById('chatin').offsetHeight }));
+    for (let i = 0; i < 9; i++) await p.keyboard.press('Shift+Enter');
+    p._many = await S(p, () => { const t = document.getElementById('chatin'); return { h: t.offsetHeight, scrolls: t.scrollHeight > t.clientHeight, lines: t.value.split('\n').length }; });
+    for (let i = 0; i < 9; i++) await p.keyboard.press('Backspace');
+    p._unsent = await p.evaluate(runs);
+    await p.keyboard.press('Enter');
+    p._sent = await p.evaluate(() => ({ runs: window.__sdk.use('daemon').assistantCalls().filter((x) => x.mode === 'run'), value: document.getElementById('chatin').value, h: document.getElementById('chatin').offsetHeight,
+      dots: document.querySelectorAll('#chat .as-wait').length, hidden: document.querySelector('#chat .as-wait')?.getAttribute('aria-hidden'), stop: !!document.querySelector('#chat .as-stop'), send: !!document.querySelector('#chat button[aria-label="Send"]') }));
+    await p.waitForFunction(() => (document.querySelector('#chat .as-agent .md')?.textContent || '').length > 60, null, { timeout: 6000 });
+    p._mid = await S(p, () => ({ dots: document.querySelectorAll('#chat .as-wait').length, caret: document.querySelectorAll('#chat .as-agent .md .as-caret').length, acts: document.querySelectorAll('#chat .as-msg-acts').length }));
+    await p.focus('#chat .as-stop'); await p.keyboard.press('Enter');
+    await p.waitForFunction(() => !document.getElementById('chatin').disabled, null, { timeout: 5000 });
+  }, async (p) => {
+    const r = await p.evaluate(() => ({ cancels: window.__sdk.use('daemon').assistantPosts().filter((x) => x.path === 'api/assistant/cancel').length, note: document.querySelector('#chat .as-problem.quiet')?.textContent || '',
+      got: window.__sdk.use('assistant').agent.messages.findLast((m) => m.role === 'assistant').content.length, shown: document.querySelector('#chat .as-agent .md').textContent.length,
+      caret: document.querySelectorAll('#chat .as-caret').length, send: !!document.querySelector('#chat button[aria-label="Send"]'), focus: document.activeElement?.id }));
+    const { _two: two, _many: many, _sent: sent, _mid: mid } = p;
+    const typed = two.value === 'Tell me something slow\non two lines' && two.h > p._h1 && many.lines === 11 && many.h <= 132 && many.h > two.h && many.scrolls && p._unsent === p._runs;
+    const went = sent.runs.length === p._runs + 1 && sent.runs.at(-1).prompt === 'Tell me something slow\non two lines' && sent.value === '' && sent.h === p._h1 && sent.dots === 1 && sent.hidden === 'true' && sent.stop && !sent.send;
+    const stopped = mid.dots === 0 && mid.caret === 1 && mid.acts === 0 && r.cancels >= 1 && /Stopped/.test(r.note) && r.shown === r.got && r.caret === 0 && r.send && r.focus === 'chatin';
+    return (typed && went && stopped) || JSON.stringify({ h1: p._h1, two, many, sent: { ...sent, runs: sent.runs.length }, mid, r, runs: p._runs, unsent: p._unsent });
+  }],
+  chatRows: ['Chat: thinking and tool calls are quiet folded rows; the answer is announced once, when the turn ends', async (p) => {
+    await newChat(p);
+    await S(p, () => { document.getElementById('live-announcer').textContent = ''; window.__said = []; new MutationObserver(() => { const t = document.getElementById('live-announcer').textContent; if (t) window.__said.push(t); }).observe(document.getElementById('live-announcer'), { childList: true, characterData: true, subtree: true }); });
+    await ask(p, 'What does this repository do?');
+    await wait(400);
+    p._rows = await p.evaluate(() => { const t = document.querySelector('#chat .as-tool'), k = document.querySelector('#chat details.as-think');
+      return { exp: t.querySelector('.as-tool-hd').getAttribute('aria-expanded'), body: !!t.querySelector('.as-tool-body'), name: t.querySelector('.as-tool-name').textContent, about: t.querySelector('.as-tool-sum')?.textContent, st: t.querySelector('.as-tool-st').textContent,
+        boxed: getComputedStyle(t).borderTopColor, think: k.open, thought: k.querySelector('summary').textContent, said: window.__said,
+        live: [document.querySelector('#chat .as-log').getAttribute('role'), document.querySelector('#chat .as-log').getAttribute('aria-live'), document.querySelector('#chat .as-agent').getAttribute('aria-live')].join() }; });
+    // by keyboard: the row opens and closes; thinking opens
+    await p.focus('#chat .as-tool-hd'); await p.keyboard.press('Enter'); await wait(200);
+    p._open = await S(p, () => ({ exp: document.querySelector('#chat .as-tool-hd').getAttribute('aria-expanded'), body: document.querySelector('#chat .as-tool-body')?.innerText || '' }));
+    await p.keyboard.press('Enter'); await wait(200);
+    p._shut = await S(p, () => !!document.querySelector('#chat .as-tool-body'));
+    await p.focus('#chat .as-think summary'); await p.keyboard.press('Enter'); await wait(200);
+  }, async (p) => {
+    const r = p._rows, think = await S(p, () => ({ open: document.querySelector('#chat details.as-think').open, text: document.querySelector('#chat .as-think-body').textContent }));
+    const ok = r.exp === 'false' && !r.body && r.name === 'Read' && r.about === 'README.md' && r.st === 'Done' && /rgba\(0, 0, 0, 0\)/.test(r.boxed) && r.think === false && r.thought === 'Thought'
+      && r.said.length === 1 && r.said[0] === 'Assistant: agentflow runs the delivery loop for a repository. It checks commits, opens pull requests and releases versions. Ask me about any part of it.'
+      && r.live === 'log,polite,off' && p._open.exp === 'true' && /README\.md/.test(p._open.body) && /# agentflow/.test(p._open.body) && p._shut === false && think.open && /README\.md is the place to start/.test(think.text);
+    return ok || JSON.stringify({ r, open: p._open, shut: p._shut, think });
+  }],
+  chatLook: ['Chat: a whole conversation fits the panel in light and dark, with a visible focus ring', async (p) => {
+    await p.keyboard.press('Tab');
+    p._ring = await S(p, () => { const e = document.activeElement, c = getComputedStyle(e); return { in: !!e.closest('#chat'), outline: c.outlineStyle + ' ' + c.outlineWidth }; });
+    await p.click('#rail button[aria-label="Switch light and dark"]'); await wait(500);
+  }, async (p) => {
+    const r = await p.evaluate(() => { const c = document.getElementById('chat'), d = document.getElementById('dockr'); const R = c.getBoundingClientRect(), D = d.getBoundingClientRect();
+      return { theme: document.querySelector('.af-app').dataset.theme, inside: R.right <= D.right + 1 && R.bottom <= D.bottom + 1, wide: c.scrollWidth <= c.clientWidth, violations: (window.__violations || []).length }; });
+    return (r.theme === 'light' && r.inside && r.wide && r.violations === 0 && p._ring.in && /solid/.test(p._ring.outline) && !/ 0px/.test(p._ring.outline) && await fits(p)) || JSON.stringify({ r, ring: p._ring });
+  }, async (p) => { await p.click('#rail button[aria-label="Switch light and dark"]'); await wait(400); }],
   // The docks (docs/design/ui/docks.md): strips of tabs on their edges, pinned beside the page or open over it.
   dockStrips: ['Docks: each edge has a strip of tabs; pinned docks take space; the tabs are one tab stop', async (p) => {
     await p.click('#rail button[data-view="flow"]'); await wait(500);
@@ -488,6 +763,7 @@ const SUITES = [
   { name: 'desk', w: 1440, h: 900, list: ['load', 'select', 'edit', 'undo', 'trunk', 'gitflow', 'drag', 'jira', 'site', 'dry', 'search', 'save', 'history', 'cidry', 'job', 'conflicts', 'files', 'plugin', 'install', 'focus', 'theme', 'sdkParts', 'creator', 'reach', 'screen', 'packages', 'components', 'draft'] },
   // the smallest supported window
   { name: 'assistant', w: 1280, h: 800, list: ['chatOpen', 'chatRestore', 'chatSend', 'chatTool', 'chatAsk', 'chatStop', 'chatError', 'chatReattach', 'chatTheme', 'chatPolicy'] },
+  { name: 'chat', w: 1280, h: 800, list: ['chatParser', 'chatPacer', 'chatMarkdown', 'chatCopy', 'chatUnsafe', 'chatPace', 'chatReduced', 'chatScroll', 'chatKeys', 'chatRows', 'chatLook'] },
   { name: 'docks', w: 1280, h: 800, list: ['dockStrips', 'dockUnpin', 'dockFlyout', 'dockEsc', 'dockTrigger', 'dockNode', 'dockPin', 'dockKeys', 'dockOverlap', 'dockResize', 'dockFocusMode', 'dockAiPage', 'dockReload'] },
 ];
 
