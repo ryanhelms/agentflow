@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const src = join(root, 'src');
 const NAMES = ['base', 'atoms', 'molecules', 'organisms', 'templates', 'pages'];
-const BASE = ['sdk/config/model.ts', 'sdk/config/yaml.ts', 'sdk/config/types.ts', 'sdk/config/data.ts', 'sdk/ui/cx.ts', 'sdk/ui/overlay.ts', 'console/screens/settings/model.ts', 'console/text/untrusted.ts', 'console/live/announce.ts',
+const BASE = ['sdk/config/model.ts', 'sdk/config/yaml.ts', 'sdk/config/types.ts', 'sdk/config/data.ts', 'sdk/ui/cx.ts', 'sdk/ui/overlay.ts', 'console/screens/settings/model.ts', 'console/text/untrusted.ts', 'console/text/markdown.ts', 'console/text/pacer.ts', 'console/live/announce.ts',
   'console/screens/observed.ts', 'console/screens/ai/model.ts', 'console/screens/ai/written.ts', 'console/screens/ai/draft-model.ts', 'console/screens/ai/delegate-model.ts',
   'console/screens/ai/compare-model.ts', 'console/screens/ai/history-model.ts', 'console/screens/ai/history.ts', 'console/screens/ai/report.ts', 'console/screens/ai/cancel.ts', 'console/screens/ai/compare.ts', 'console/screens/ai/delegate.ts', 'console/screens/ai/draft.ts', 'console/screens/ai/sessions.ts', 'console/screens/ai/stream.ts', 'levels.gen.ts'];
 
