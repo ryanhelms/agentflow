@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { unstaged } from '../screens/flow/unstaged';
 import { usePart, useStore } from '../../sdk/core';
 import type { RealConfig } from '../../sdk/config/real';
@@ -34,8 +34,10 @@ export function RealSaveDialog({ real, close }: { real: RealConfig; close: () =>
   useEffect(() => { real.activate(); }, [real]);
   const reviewCurrent = !!review && draft?.content === review.intent.content && draft.base_digest === review.intent.base_digest && file?.digest === review.intent.base_digest;
   const invalidate = () => { sequence.current++; setReview(null); setReceipt(null); setMessage(''); };
-  useEffect(() => { if (review) reviewTitle.current?.focus(); }, [review]);
-  useEffect(() => { if (receipt) receiptNode.current?.focus(); }, [receipt]);
+  // Focus moves in the commit that draws the review or the receipt, not in a later task: a reader, or a
+  // check, that sees the new text then also finds the focus on it.
+  useLayoutEffect(() => { if (review) reviewTitle.current?.focus(); }, [review]);
+  useLayoutEffect(() => { if (receipt) receiptNode.current?.focus(); }, [receipt]);
   useEffect(() => {
     const hold = (event: Event) => { if (publishing.current) { event.preventDefault(); setMessage('A publication is in progress. Resync after it finishes.'); } };
     window.addEventListener('agentflow-before-config-reload', hold);

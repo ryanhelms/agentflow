@@ -12,7 +12,7 @@ in a terminal or by an AI agent in Claude Code, Codex, Grok, Cursor, Copilot or 
 | --- | --- |
 | **Status** | Public and MIT-licensed. The repository moved to `ryanhelms/agentflow` on 2026-11-25, and issue and PR numbers restarted at #1; repositories that still pin the previous location move with `agentflow pin`. The plugin marketplace is now `agentflow`: [reinstall plugins installed before the rename](#reinstall-plugins-after-the-marketplace-rename). agentflow uses a Git-backed OKF knowledge bundle. The ACP platform program's phases are delivered ([docs/plans/acp-platform/](docs/plans/acp-platform/)); changes still merge into the `develop` integration branch first. |
 | **Owner** | Ryan Helms |
-| **Architecture** | [docs/blueprint.html](docs/blueprint.html): architecture and rollout plan |
+| **Architecture** | [docs/artifact/agentflow-delivery-loop.html](docs/artifact/agentflow-delivery-loop.html): architecture and rollout plan |
 | **Support** | Open an issue in this repo · security issues: see [SECURITY.md](SECURITY.md) |
 | **Current release** | <!-- agentflow:version -->`v0.72.0`<!-- /agentflow:version --> · [CHANGELOG.md](CHANGELOG.md) · [all releases](https://github.com/ryanhelms/agentflow/releases) |
 
@@ -95,7 +95,7 @@ agentflow has two halves that share one status map and one set of rules:
 
 Responsibilities are split deliberately: the GitHub for Jira app links development data,
 agentflow Actions handle everything that starts in code, and Jira Automation handles
-everything that starts in Jira. See [the blueprint](docs/blueprint.html#architecture).
+everything that starts in Jira. See [the blueprint](docs/artifact/agentflow-delivery-loop.html#architecture).
 
 ## Getting started
 
@@ -1828,7 +1828,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. AI agents working on this repo fo
 
 | Document | For |
 | --- | --- |
-| [docs/blueprint.html](docs/blueprint.html) | Architecture, automations, plugin, rollout and decisions |
+| [docs/artifact/agentflow-delivery-loop.html](docs/artifact/agentflow-delivery-loop.html) | Architecture, automations, plugin, rollout and decisions |
 | [docs/releases.md](docs/releases.md) | Semantic versioning, GitHub Releases, release guard |
 | [docs/worktrees.md](docs/worktrees.md) | Task worktrees, `go.work`, `finish`, `sweep`, `promote` and the hooks |
 | [docs/plugins.md](docs/plugins.md) | Add, turn on and remove plugins, what a plugin may do, and how to write one |

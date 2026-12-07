@@ -96,3 +96,24 @@ Real flakes, with the evidence. A test that fails once is recorded here, not ret
   unchanged. Every Assistant test goes through this rig.
 - **Status:** fixed; the Assistant tests pass 30 of 30 with `-race -count=30`. The failure was
   not reproduced before the fix, so there is no before number.
+
+## TestNextFlowBrowser: "the receipt does not say what was published"
+
+- **Seen:** 2026-12-06, go-console (8/8) of the run for branch `chore/untrack-blueprint-2`
+  (a docs-only PR, so the failure is on `develop`): `next_flow_browser_test.go:46`, from
+  `testdata/next/flow-test.js:83`, with the receipt text `Draft pull request opened.agentflow/config.yml
+  · chore: raise the subject limit · PLAT-8Branch agentflow/config-7 · View pull req...`.
+- **What the text shows:** the receipt was drawn and its text is exactly what the check expects
+  (what was published, the branch, the link). The one condition of that long check that the text
+  does not prove is `document.activeElement === #published`. The wait before it only waits for the
+  text, and `RealSaveDialog` moved focus to the receipt in a passive `useEffect`, a later task than
+  the commit that drew it. A poll that lands between the two sees the text without the focus.
+- **Not reproduced:** 25 runs with `-race` beside 40 busy loops passed, and a probe showed focus
+  already on the receipt when the DOM changed in an unloaded run, so the gap needs a loaded
+  runner. This cause is therefore the one condition left after reading the text, not a captured
+  failure.
+- **Fix (product, accessibility-sound):** the review and the receipt take focus in
+  `useLayoutEffect`, in the same commit that draws them, so a reader or a check that sees the new
+  text also finds the focus on it. The check is unchanged.
+- **Status:** fixed on that reading; a second failure with a different condition should be added
+  here with its run link.
