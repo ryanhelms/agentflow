@@ -10,6 +10,7 @@ import (
 
 	"github.com/ryanhelms/agentflow/internal/bus"
 	"github.com/ryanhelms/agentflow/internal/harness"
+	"github.com/ryanhelms/agentflow/internal/harness/acpregistry"
 )
 
 // The harnesses projection (lane 6.2; ADR "Phase 6 harnesses projection").
@@ -37,6 +38,8 @@ func (p *harnessesProjection) Topics() []bus.Topic {
 		{Repo: bus.GlobalRepo, Worktree: bus.Any, Types: bus.Pattern(bus.TypeHarnessChanged)},
 		{Repo: bus.GlobalRepo, Worktree: bus.Any, Types: bus.Pattern(bus.TypeHarnessRemoved)},
 		{Repo: bus.GlobalRepo, Worktree: bus.Any, Types: bus.Pattern(bus.TypeConfigLayerChanged)},
+		{Repo: bus.GlobalRepo, Worktree: bus.Any, Types: bus.Pattern(bus.TypeHarnessFixChanged)},
+		{Repo: bus.GlobalRepo, Worktree: bus.Any, Types: bus.Pattern(bus.TypeHarnessFixOutput)},
 	}
 }
 
@@ -53,7 +56,9 @@ func (p *harnessesProjection) State(_ context.Context, key ProjectionKey) (json.
 	if key.Repo != p.repo.id || key.Worktree != "" {
 		return jsonNull, nil
 	}
-	return json.Marshal(harnessesStateOf(p.runtime(), p.probing(), osHome()))
+	st := harnessesStateOf(p.runtime(), p.probing(), osHome())
+	st.Fix = currentHarnessFix()
+	return json.Marshal(st)
 }
 
 // harnessesStateOf builds the state from the source's last Report: found
@@ -80,6 +85,12 @@ func harnessesStateOf(rt harnessesRuntime, probing []string, home string) Harnes
 			h.Base = &b
 		}
 		st.Harnesses = append(st.Harnesses, h)
+		// Only a harness the registry describes carries the registry's
+		// icon: a personal or plugin harness that reuses an ID does not
+		// get another product's mark.
+		if _, ok := acpregistry.Icon(h.ID); ok && slices.Contains(h.Sources, harness.SourceRegistry) {
+			st.Icons = append(st.Icons, h.ID)
+		}
 	}
 	for _, d := range rep.SkippedPath {
 		d.Dir = tildePath(d.Dir, home)

@@ -48,6 +48,7 @@ var laneWrites = []string{
 	"ai.send",          // phase 10A (lane 10A.1)
 	"ai.resume",        // phase 10A (lane 10A.3)
 	"ai.harnesses.add", // phase 10B (lane 10B.4)
+	"ai.harnesses.fix", // CLI and console only, a person's
 }
 
 // unregisteredWrites lists the CLI commands of this lane that write and are

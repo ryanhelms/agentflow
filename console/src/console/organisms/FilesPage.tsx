@@ -113,7 +113,7 @@ function PipelineForm() {
 function PersonalForm() {
   return (
     <>
-      <Section><Note icon="lock">Only you see this file. The assistant reads your effective autonomy, never this file.</Note></Section>
+      <Section><Note icon="lock">Only you see this file.</Note></Section>
       <Section title="Autonomy">{PERSONAL_FIELDS.slice(0, 3).map((x) => <ConfigField key={x.p} f={x} />)}</Section>
       <Section title="This machine">{PERSONAL_FIELDS.slice(3).map((x) => <ConfigField key={x.p} f={x} />)}</Section>
     </>

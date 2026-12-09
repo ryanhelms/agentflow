@@ -144,7 +144,8 @@
     check(byID("harnesses-registry").textContent.startsWith("commit 4273056f03b9 · from ") && byID("harnesses-registry").textContent.endsWith(" · 46 agents"),"the registry copy is wrong: " + byID("harnesses-registry").textContent);
     check(byID("harnesses-auto").textContent === "On" && byID("harnesses-auto").dataset.state === "on" && byID("harnesses-auto-detail").textContent.includes("starts a new or changed harness once"),"automatic probes are not shown as on");
     const links = [...document.querySelectorAll("#page-harnesses a[data-settings]")];
-    check(links.length === 2 && links.every(link => link.getAttribute("href") === "#settings?group=ai"),"the page does not link to the Settings group ai");
+    // Two in the header and the problems, one in the empty state, one in the timed-out card (its fix is a setting).
+    check(links.length === 4 && links.every(link => link.getAttribute("href") === "#settings?group=ai"),"the page does not link to the Settings group ai");
     check(!document.querySelector("#page-harnesses input, #page-harnesses select, #page-harnesses textarea, #page-harnesses form"),"the page has a control that edits a setting");
     check(!byID("harnesses-skipped").hidden && byID("harnesses-skipped-title").textContent === "2 PATH entries skipped" && byID("harnesses-skipped-list").children.length === 2
       && byID("harnesses-skipped-list").children[0].textContent === "~/GitHub/agentflow/bin inside a repository Agentflow is working in","the skipped PATH entries are wrong: " + byID("harnesses-skipped-list").textContent);
@@ -375,18 +376,23 @@
     check(!byID("harnesses-attention-none").hidden && byID("harnesses-attention-list").hidden && byID("harnesses-attention-count").textContent === "" && byID("harnesses-summary").textContent.startsWith("2 harnesses found · 2 ready. "),"an empty group is not explained");
     await until(() => said() === "Harness Codex CLI is no longer found. Harness My agent is no longer found. Harness Cursor is no longer found. and 7 more changes.","the shrunk groups are not announced: " + said());
 
-    // Nothing found: the empty state with the commands to copy.
+    // Nothing found: the empty state has a button and no command to copy.
     await post("emit",delta(10,"harness.removed",[entry(state([]))]));
     await until(() => !byID("harnesses-empty").hidden,"the empty state does not show");
-    check(byID("harnesses-ready").hidden && byID("harnesses-attention").hidden && byID("harnesses-probe").parentNode.hidden && byID("harnesses-probe-hint").hidden && commands(byID("harnesses-empty")).join() === "agentflow ai harnesses --all,agentflow ai doctor"
+    check(byID("harnesses-ready").hidden && byID("harnesses-attention").hidden && byID("harnesses-probe").parentNode.hidden && byID("harnesses-probe-hint").hidden && commands(byID("harnesses-empty")).length === 0 && !byID("harnesses-empty").textContent.includes("Copy") && byID("harnesses-recheck").textContent === "Look again"
       && byID("harnesses-empty-title").textContent === "No ACP harnesses found on your PATH" && byID("harnesses-summary").textContent.startsWith("Checked at "),"the empty state is wrong");
     await until(() => said() === "Harness Gemini CLI is no longer found. Harness Claude Agent is no longer found.","the empty list is not announced: " + said());
 
+    // Look again asks the daemon to check, which it answers with no data.
+    const checksBefore = (await sent("check")).length;
+    byID("harnesses-recheck").click();
+    await until(async () => (await sent("check")).length === checksBefore + 1,"Look again did not send a check");
+    await until(() => said() === "Asked the console to look again.","Look again is not announced: " + said());
     await picture("harnesses-empty","#harnesses-empty");
     // A daemon without harness detection: a notice, no probe button and no check.
     await post("emit",delta(11,"config.layer.changed",[entry({detector:false,registry,auto_probe:true,harnesses:[],checked_at:""})]));
     await until(() => !byID("harnesses-detector").hidden,"a daemon without detection is not explained");
-    check(byID("harnesses-detector").textContent.includes("open it again with agentflow ui") && commands(byID("harnesses-detector")).join() === "agentflow ai harnesses","the page without detection does not say what to do");
+    check(byID("harnesses-detector").textContent.includes("close the console and open it again") && commands(byID("harnesses-detector")).length === 0,"the page without detection does not say what to do");
     check(byID("harnesses-empty").hidden && byID("harnesses-probe").parentNode.hidden && byID("harnesses-summary").hidden && byID("harnesses-auto-detail").textContent.includes("does not detect harnesses"),"the page without detection is wrong");
     await until(() => said() === "Harness detection stopped.","the end of detection is not announced: " + said());
 

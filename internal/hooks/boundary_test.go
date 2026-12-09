@@ -30,11 +30,15 @@ func twoRepos(t *testing.T) (home, wt, other string) {
 		runGit(t, dir, "commit", "-q", "--allow-empty", "-m", "init")
 	}
 	runGit(t, home, "worktree", "add", "-q", "-b", "issue-1", wt)
-	if err := os.MkdirAll(filepath.Join(home, ".agentflow"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, ".agentflow", "config.yml"), []byte("policy: {protected_branches: [main, develop], coordinator_merge: true}\n"), 0o644); err != nil {
-		t.Fatal(err)
+	// The hook reads policy from the folder a command runs in, so the worktree
+	// carries the same configuration, as a committed one would.
+	for _, dir := range []string{home, wt} {
+		if err := os.MkdirAll(filepath.Join(dir, ".agentflow"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, ".agentflow", "config.yml"), []byte("policy: {protected_branches: [main, develop], coordinator_merge: true}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("CLAUDE_PROJECT_DIR", home)
 	t.Setenv(boundary.SessionEnv, "")

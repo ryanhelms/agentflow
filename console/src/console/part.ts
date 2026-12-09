@@ -17,8 +17,6 @@ import type { StreamApi } from '../sdk/stream';
 import type { DaemonApi } from './daemon';
 import { activityLine, autonomyLine, rulesLine } from './graph';
 import { stepFacts } from './walk';
-import { configResponder } from './brain';
-import { responderSeam } from '../sdk/assistant';
 import { BUILT_IN_PANELS } from './organisms/panels';
 import { addNavigationGuard, draftGuard } from './navigation/guard';
 
@@ -140,18 +138,64 @@ export const layoutApplied = event('console.layout.applied', { name: t.string, s
 
 const RIGHT: DockState = { open: true, pin: true, tab: 'inspector', size: 328 };
 const BOTTOM: DockState = { open: true, pin: true, tab: 'changes', size: 232 };
+/** The size a double-click on a panel's edge goes back to. */
+export const DOCK_DEFAULT: Record<Side, number> = { right: RIGHT.size, bottom: BOTTOM.size };
+/** The thickness of the strip of tabs on each edge. */
+export const STRIP = 28;
+
+/**
+ * The smallest and largest size of a dock on a stage of this size: the side panel leaves the page
+ * 200 pixels, the bottom panel 120. Sizes are stored as chosen and drawn clamped, so a window
+ * that grows again gives the chosen size back.
+ */
+export function dockBounds(side: Side, stage: { w: number; h: number }): { min: number; max: number } {
+  if (side === 'right') { const min = 280; return { min, max: Math.max(min, Math.min(620, stage.w - STRIP - 200)) }; }
+  const min = 120;
+  return { min, max: Math.max(min, stage.h - STRIP - 120) };
+}
+export const clampDock = (side: Side, size: number, stage: { w: number; h: number }): number => {
+  const b = dockBounds(side, stage);
+  return Math.round(Math.max(b.min, Math.min(b.max, size)));
+};
 export const BUILT_IN: Layout[] = [
   { name: 'Edit', scope: 'built-in', right: RIGHT, bottom: BOTTOM },
   { name: 'Review', scope: 'built-in', right: { ...RIGHT, open: false }, bottom: { ...BOTTOM, size: 340 } },
   { name: 'Focus', scope: 'built-in', focus: true },
 ];
 const SHARED: Layout[] = [
-  { name: 'Release day', scope: 'shared', right: { open: true, pin: true, tab: 'assistant', size: 340 }, bottom: { open: true, pin: true, tab: 'events', size: 260 } },
+  { name: 'Release day', scope: 'shared', right: { open: true, pin: true, tab: 'inspector', size: 340 }, bottom: { open: true, pin: true, tab: 'events', size: 260 } },
 ];
 
 const KEY = 'af.layouts';
 const readMine = (): Layout[] => { try { const l = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
 const writeMine = (l: Layout[]) => { try { localStorage.setItem(KEY, JSON.stringify(l)); } catch { /* private window: layouts last for this visit */ } };
+
+/**
+ * The docks as they were left, in this browser. An unpinned dock is stored closed: a reload
+ * never opens a flyout over the page.
+ */
+const DOCKS = 'af.docks';
+/** An unpinned dock is a strip of tabs until one is clicked, so it is never stored or applied open. */
+const settled = (d: DockState): DockState => (d.pin ? { ...d } : { ...d, open: false });
+const dockOf = (v: unknown, fallback: DockState): DockState => {
+  const d = (v && typeof v === 'object' ? v : {}) as Partial<DockState>;
+  return settled({
+    open: typeof d.open === 'boolean' ? d.open : fallback.open,
+    pin: typeof d.pin === 'boolean' ? d.pin : fallback.pin,
+    tab: typeof d.tab === 'string' && d.tab ? d.tab : fallback.tab,
+    size: typeof d.size === 'number' && Number.isFinite(d.size) && d.size > 0 ? Math.round(d.size) : fallback.size,
+  });
+};
+const readDocks = (): { right: DockState; bottom: DockState; layout: string } => {
+  try {
+    const v = JSON.parse(localStorage.getItem(DOCKS) || 'null') as { right?: unknown; bottom?: unknown; layout?: unknown } | null;
+    if (v && typeof v === 'object') return { right: dockOf(v.right, RIGHT), bottom: dockOf(v.bottom, BOTTOM), layout: typeof v.layout === 'string' && v.layout ? v.layout : 'Edit' };
+  } catch { /* unreadable: start from the default layout */ }
+  return { right: RIGHT, bottom: BOTTOM, layout: 'Edit' };
+};
+const writeDocks = (v: { right: DockState; bottom: DockState; layout: string }) => {
+  try { localStorage.setItem(DOCKS, JSON.stringify({ right: settled(v.right), bottom: settled(v.bottom), layout: v.layout })); } catch { /* private window: the docks last for this visit */ }
+};
 const clock = () => new Date().toTimeString().slice(0, 8);
 const builtIn = (v: string): boolean => VIEWS.some((x) => x.id === v);
 
@@ -167,9 +211,10 @@ function setup(ctx: PartContext) {
   // Providers and autonomy are addresses within Settings.
   const initialHash = location.hash.slice(1).split('?')[0];
   const start = initialHash === 'providers' || initialHash === 'autonomy' ? 'settings' : (initialHash || HOME);
+  const docks = readDocks();
   const store = createStore<ConsoleState>({
-    view: builtIn(start) ? start : HOME, sel: null, focus: false, layout: 'Edit',
-    right: RIGHT, bottom: BOTTOM, last: 'right', dialog: null, palette: false, flash: null,
+    view: builtIn(start) ? start : HOME, sel: null, focus: false, layout: docks.layout,
+    right: docks.right, bottom: docks.bottom, last: 'right', dialog: null, palette: false, flash: null,
     shared: SHARED, mine: readMine(), cli: [], walk: null,
     file: 'config', yfile: 'config', ydiff: false, evf: 'all', plugTab: 'installed', sdkTab: 'parts',
   });
@@ -189,16 +234,6 @@ function setup(ctx: PartContext) {
   port.contribute(lensSeam, 'rules', { id: 'rules', name: 'Rules', from: 'console', line: (id: string) => rulesLine(cfg.model(), id) });
   port.contribute(lensSeam, 'activity', { id: 'activity', name: 'Activity', from: 'console', line: (id: string) => activityLine(dg.store.get().activity[id]) });
   port.contribute(lensSeam, 'autonomy', { id: 'autonomy', name: 'Autonomy', from: 'console', line: (id: string) => autonomyLine(cfg.model(), id) });
-
-  /* the assistant is optional: when it runs, the console teaches it about configuration */
-  let taught = false;
-  const teach = () => {
-    const on = sdk.has('assistant');
-    if (on && !taught) { taught = true; port.contribute(responderSeam, 'configuration', configResponder(cfg, () => ({ sel: s().sel, view: s().view }))); }
-    if (!on) taught = false;
-  };
-  ctx.onStop(sdk.subscribe(teach));
-  teach();
 
   /* the console's own panels go into the same seam plugins use */
   BUILT_IN_PANELS.forEach((p) => port.contribute(panelSeam, p.id, p));
@@ -236,19 +271,35 @@ function setup(ctx: PartContext) {
     if (step && STEPS.some((x) => x.id === step)) dg.pulse({ node: step });
   }));
 
-  /* docks */
+  /* docks: a pinned dock takes space beside the page; an unpinned one is a strip of tabs on its edge and opens as a flyout */
   function openDock(side: Side, tab?: string) {
-    put({ [side]: { ...s()[side], open: true, tab: tab || s()[side].tab }, focus: false, last: side } as Partial<ConsoleState>);
+    const d = s()[side], next = { ...d, open: true, tab: tab || d.tab };
+    // a pinned dock is part of the layout; a flyout over the page is not
+    const custom = d.pin && (!d.open || d.tab !== next.tab || s().focus);
+    put({ [side]: next, focus: false, last: side, ...(custom ? { layout: 'Custom' } : {}) } as Partial<ConsoleState>);
   }
-  function hideFloating(): boolean {
+  function closeDock(side: Side) {
+    const d = s()[side];
+    put({ [side]: { ...d, open: false }, last: side, ...(d.pin ? { layout: 'Custom' } : {}) } as Partial<ConsoleState>);
+  }
+  function hideFloating(only?: Side): boolean {
     let changed = false;
     (['right', 'bottom'] as Side[]).forEach((k) => {
       const d = s()[k];
-      if (d.open && !d.pin) { put({ [k]: { ...d, open: false } } as Partial<ConsoleState>); changed = true; }
+      if ((!only || only === k) && d.open && !d.pin) { put({ [k]: { ...d, open: false } } as Partial<ConsoleState>); changed = true; }
     });
     return changed;
   }
   port.subscribe('diagram.pane.clicked', () => { hideFloating(); });
+  // the docks as they are left are there after a reload
+  let stored = { right: s().right, bottom: s().bottom, layout: s().layout };
+  ctx.onStop(store.subscribe(() => {
+    const x = s();
+    if (x.right === stored.right && x.bottom === stored.bottom && x.layout === stored.layout) return;
+    // focus mode is not stored, and neither is the name of the layout that turned it on
+    stored = { right: x.right, bottom: x.bottom, layout: x.focus ? stored.layout : x.layout };
+    writeDocks(stored);
+  }));
 
   /* the walk-through: one example task, step by step, under the draft settings */
   let walkTimer: ReturnType<typeof setTimeout> | null = null;
@@ -331,8 +382,7 @@ function setup(ctx: PartContext) {
       title: 'Open or close a panel', fields: { side: t.enum('right', 'bottom') },
       run({ side }) {
         const open = !(s()[side].open && !s().focus);
-        if (open) openDock(side); else put({ [side]: { ...s()[side], open: false }, layout: 'Custom', last: side } as Partial<ConsoleState>);
-        if (open) put({ layout: 'Custom' });
+        if (open) openDock(side); else closeDock(side);
         return open;
       },
     }),
@@ -340,17 +390,28 @@ function setup(ctx: PartContext) {
       title: 'Show a panel tab, or close the panel when it is showing', fields: { side: t.enum('right', 'bottom'), tab: t.string },
       run({ side, tab }) {
         const d = s()[side];
-        if (d.open && d.tab === tab && !s().focus) put({ [side]: { ...d, open: false } } as Partial<ConsoleState>);
+        if (d.open && d.tab === tab && !s().focus) closeDock(side);
         else openDock(side, tab);
       },
     }),
     pin: command<{ side: Side }, boolean>({
-      title: 'Pin a panel, or let it float over the page', fields: { side: t.enum('right', 'bottom') },
-      run({ side }) { const pin = !s()[side].pin; put({ [side]: { ...s()[side], pin }, layout: 'Custom' } as Partial<ConsoleState>); return pin; },
+      title: 'Pin a panel beside the page, or unpin it to the tabs on its edge',
+      desc: 'A pinned panel is open and takes space. Unpinning collapses it to its edge, where its tabs open it over the page.',
+      fields: { side: t.enum('right', 'bottom') },
+      run({ side }) {
+        const pin = !s()[side].pin;
+        put({ [side]: { ...s()[side], pin, open: pin }, layout: 'Custom', ...(pin ? { focus: false } : {}) } as Partial<ConsoleState>);
+        return pin;
+      },
     }),
     resize: command<{ side: Side; size: number }, void>({
       title: 'Resize a panel', fields: { side: t.enum('right', 'bottom'), size: t.number },
-      run({ side, size }) { put({ [side]: { ...s()[side], size: Math.round(size) }, layout: 'Custom' } as Partial<ConsoleState>); },
+      run({ side, size }) {
+        if (!Number.isFinite(size)) return;
+        // the page draws it no larger than the stage allows; the smallest size holds everywhere
+        const min = side === 'right' ? 280 : 120;
+        put({ [side]: { ...s()[side], size: Math.max(min, Math.round(size)) }, layout: 'Custom' } as Partial<ConsoleState>);
+      },
     }),
     focus: command<{ on?: boolean }, boolean>({
       title: 'Focus mode', desc: 'Hides everything but the page.', fields: { on: t.opt(t.boolean) },
@@ -361,14 +422,18 @@ function setup(ctx: PartContext) {
         return next;
       },
     }),
-    hideFloating: command<void, boolean>({ title: 'Close panels that float over the page', run: () => hideFloating() }),
+    hideFloating: command<{ side?: Side } | void, boolean>({
+      title: 'Close panels that are open over the page', desc: 'Unpinned panels collapse to their edge. With a side, only that panel.',
+      fields: { side: t.opt(t.enum('right', 'bottom')) },
+      run: (i) => hideFloating(i ? i.side : undefined),
+    }),
     applyLayout: command<{ name: string }, boolean>({
       title: 'Apply a panel layout', fields: { name: t.string },
       run({ name }) {
         const l = [...BUILT_IN, ...s().shared, ...s().mine].find((x) => x.name === name);
         if (!l) return false;
         if (l.focus) put({ focus: true, layout: l.name });
-        else put({ focus: false, right: { ...(l.right as DockState) }, bottom: { ...(l.bottom as DockState) }, layout: l.name });
+        else put({ focus: false, right: settled(l.right as DockState), bottom: settled(l.bottom as DockState), layout: l.name });
         port.publish(layoutApplied, { name: l.name, scope: l.scope });
         return true;
       },
@@ -380,7 +445,7 @@ function setup(ctx: PartContext) {
       run({ name, scope }) {
         const n = name.trim();
         if (!n) return false;
-        const l: Layout = { name: n, scope, right: { ...s().right }, bottom: { ...s().bottom } };
+        const l: Layout = { name: n, scope, right: settled(s().right), bottom: settled(s().bottom) };
         if (scope === 'shared') put({ shared: [...s().shared.filter((x) => x.name !== n), l] });
         else { const mine = [...s().mine.filter((x) => x.name !== n), l]; writeMine(mine); put({ mine }); }
         put({ layout: n });

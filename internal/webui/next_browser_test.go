@@ -276,8 +276,44 @@ func TestNextPickerBrowser(t *testing.T) {
 // of the console: each page of reviewPages, filled by its demo script, at 1280 and 1440
 // pixels (the console is desktop only), in light, dark and forced colours, against the
 // audit's rules (accessible names, live regions, focus order, tap targets, contrast, no
-// sideways scroll). No test starts a harness, a session or the console daemon.
-func TestNextUIReviewBrowser(t *testing.T) {
+// sideways scroll). No test starts a harness, a session or the console daemon. The pages are
+// run by three tests (the console's own pages, the plugin pages and the AI pages) so that CI
+// can put them in different shards; reviewGroup says which test runs a page.
+func TestNextUIReviewBrowser(t *testing.T) { runUIReview(t, "console") }
+
+// TestNextUIReviewPluginsBrowser is the UI review of the plugin pages (see TestNextUIReviewBrowser).
+func TestNextUIReviewPluginsBrowser(t *testing.T) { runUIReview(t, "plugins") }
+
+// TestNextUIReviewAIBrowser is the UI review of the AI pages (see TestNextUIReviewBrowser).
+func TestNextUIReviewAIBrowser(t *testing.T) { runUIReview(t, "ai") }
+
+// reviewGroup is the review test that runs a page of reviewPages: every page is in exactly one.
+func reviewGroup(page reviewPage) string {
+	switch {
+	case strings.HasPrefix(page.name, "ai-"):
+		return "ai"
+	case strings.HasPrefix(page.name, "plugins"):
+		return "plugins"
+	}
+	return "console"
+}
+
+// Every review test has pages to run, so a rename cannot leave one running nothing.
+func TestNextUIReviewGroupsHavePages(t *testing.T) {
+	for _, group := range []string{"console", "plugins", "ai"} {
+		n := 0
+		for _, page := range reviewPages {
+			if reviewGroup(page) == group {
+				n++
+			}
+		}
+		if n == 0 {
+			t.Errorf("no page of reviewPages is in the %q review", group)
+		}
+	}
+}
+
+func runUIReview(t *testing.T, group string) {
 	audit, err := os.ReadFile("testdata/review/audit.js")
 	if err != nil {
 		t.Fatal(err)
@@ -287,6 +323,9 @@ func TestNextUIReviewBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, page := range reviewPages {
+		if reviewGroup(page) != group {
+			continue
+		}
 		t.Run(page.name, func(t *testing.T) {
 			demo, err := os.ReadFile(page.demo)
 			if err != nil {

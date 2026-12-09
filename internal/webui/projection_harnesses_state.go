@@ -25,4 +25,10 @@ type HarnessesState struct {
 	CheckedAt   time.Time            `json:"checked_at"`
 	// Probing lists IDs being probed right now.
 	Probing []string `json:"probing,omitempty"`
+	// Icons lists the IDs in Harnesses that have a registry icon, which the
+	// page loads from harness-icons/<id>.svg.
+	Icons []string `json:"icons,omitempty"`
+	// Fix is the install a person started from the page: the running one,
+	// or the last that ended until it is dismissed.
+	Fix *HarnessFixState `json:"fix,omitempty"`
 }

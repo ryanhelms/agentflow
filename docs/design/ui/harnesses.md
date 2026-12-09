@@ -26,8 +26,11 @@ polls. The page sends two requests, and neither answer carries harness data:
 | `POST api/harnesses/check` | the window gets focus or becomes visible again while the page is open, at most once every 10 s | `{}` |
 
 The page edits nothing. Automatic probes, the sign-in check and harness overrides are on the
-Settings page, group `ai`; the header links there (`#settings?group=ai`). The page never
-installs a harness and never runs a command: fix and sign-in commands are shown to copy.
+Settings page, group `ai`; the header links there (`#settings?group=ai`). The page runs
+two kinds of command, and only when the reader asks: the install of a harness ("Installing
+from the page") and a sign-in ("Signing in from the page"). The page never needs a command
+copied: where Agentflow does not run one, it says why in one sentence ("Where Agentflow does
+not run it"), and a setting is a link to its control on the Settings page.
 
 ## The header
 
@@ -58,11 +61,11 @@ highlights survive.
 
 | Part | Shows |
 | --- | --- |
-| Head | the kind icon, the name with a state mark, **Probing** while it is probed, and the state tag |
+| Head | the harness's own mark when the registry has one, otherwise the kind icon (see "The mark"); the name with a state mark, **Probing** while it is probed, and the state tag |
 | Facts | the ID, the kind (its meaning is the tooltip), "Version 0.71.1" or "Version not reported", and "Registry lists 0.72.0" when it differs |
 | Description | the registry's description |
 | Runs, Found at, Base CLI | the command and its arguments, the path (`~/…`), and for an adapter its base CLI and where it is |
-| Fix | Agentflow's text for the state, the command with **Copy**, and the link. A ready harness has none. For a harness that was never started, see "A harness that was not probed" |
+| Fix | Agentflow's text for the state, then **Install** or **Update** with the command it runs when the report offers an install (`fix.runs`, see "Installing from the page"), otherwise the command with **Copy**, and the link. A ready harness has none. For a harness that was never started, see "A harness that was not probed" |
 | Sign-in | the verdict, when it was checked, and **How to sign in** with each method |
 | Notes | `registry_env_ignored`; "The ACP registry has quarantined this agent", with `quarantine_reason` after a colon when the report sends one; or a note's own text |
 | Detection details | the state and its code, the probe result and time, the layers that define the harness, the ACP protocol version and agent, what it supports and what it does not |
@@ -147,6 +150,131 @@ The countdown follows "Countdowns" in `live-stream.md`: one timer, once a second
 while it counts and the page is open. When the console refuses a probe, its message shows
 as text under the button and the buttons work again.
 
+## The mark
+
+A harness that the pinned ACP registry describes shows the registry's icon for it in the
+card's head: a small drawing in one colour, which the registry requires to use
+`currentColor`. The `harnesses` state lists the IDs that have one (`icons`), and the page
+loads each from the console's own address, `harness-icons/<id>.svg`.
+
+The file is a third party's, so the page never puts it in the document. The mark is an empty
+`span` (`.hn-logo`, `aria-hidden`) filled with the text colour and cut out with the icon as
+a CSS mask. In a mask a browser runs no script and follows no address inside an SVG, and the
+mark takes the theme's colour, forced colours included. The name beside it stays the label.
+
+A harness you or a plugin defined, one whose ID is not in the list, and one whose ID is not a
+plain ID keep the drawing of their kind and ask for no file. The marks are the trademarks of
+their owners and are shown only to identify each harness.
+
+## Installing from the page
+
+When the report offers an install (`fix.runs`), the fix box has **Install**, or **Update**
+for a harness that is too old, with the line "Runs `<command>`" under it in place of the
+command box and **Copy**. The reader never copies an install command.
+
+The button opens a native modal `<dialog>` in the middle of the page (`#harness-install`),
+named "Install <name>". It holds one sentence on what happens, a terminal-like log
+(`<pre role="log">`, focusable, monospace) that starts with `$ <command>`, a state tag, and
+the controls:
+
+| State | Tag | Controls |
+| --- | --- | --- |
+| Opened | Not started | **Run**, **Cancel**. Nothing has run and nothing was sent |
+| Asked or running | Running · 12 s | **Stop**, **Hide**, and "The install keeps running when you hide this." The log follows the output and keeps its place when the reader scrolled up |
+| Ended | Installed, Did not install or Stopped | the result sentence, the exit code and time in the log, **Close**, and **Run again** unless it installed |
+
+**Run** sends `POST api/harnesses/fix` with the harness ID and the command that was shown.
+Everything after that comes from the stream: the `harnesses` state carries `fix` with the
+status, the newest 400 lines, how many earlier lines were dropped ("… 516 earlier lines not
+shown") and the result. **Stop** sends `fix/cancel`. Closing an ended install sends
+`fix/dismiss`, which forgets it. Hiding a running one sends nothing, and the card's button
+then reads **Installing… Show progress**; after a failure it reads **Show result**.
+
+One install runs at a time. While it does, the other cards' Install buttons have
+`aria-disabled`, say "Another install is running." beside them, and announce that when
+pressed. A refused request shows "The install did not start." with the console's message
+in the dialog, which stays ready. The end of an install is announced once.
+
+Output is text: the page sets it as text content, so markup in it is shown, not drawn, and
+spacing is kept. The log's cursor blinks only while it runs and not with reduced motion.
+
+## Signing in from the page
+
+A harness that needs a sign-in shows **Sign in** in its fix box when the report says agentflow
+can run it (`fix.kind` `sign_in` with `fix.runs`); the command stays in its Copy box beside the
+button. A terminal method of the harness gets its own **Sign in** when its `runs` is set. Both
+open the install dialog, titled "Sign in to <name>", with the same controls, and send the same
+`POST api/harnesses/fix` with `kind: "sign_in"` and, for a method, its `method`.
+
+The dialog says that agentflow cannot type into the command. The first https address in the
+output becomes the link "Open the sign-in page" (opens in a new tab), and the address is still in
+the output as text. The tags read Running, Signed in, Did not sign in and Stopped. When a sign-in
+worked, the daemon drops its output from the state. One install or sign-in runs at a time.
+
+When an install ends with the harness needing a sign-in that Agentflow can run (`fix.kind`
+`sign_in` with `fix.runs` in the new state), the ended dialog offers **Sign in to <name>** beside
+Close. It dismisses the finished install and opens the sign-in dialog for the same harness, with
+the same consent step: nothing runs until **Run**.
+
+## Where Agentflow does not run it
+
+Each case below stays a job for the person, with its reason in the fix text (`noInstallWhy` in
+`internal/harness/fix.go`) or beside the method. The reason is always a trust rule, never "not
+supported".
+
+| Case | Why, as the page says it |
+| --- | --- |
+| A harness from a plugin or `ai.harnesses.overrides` (no registry entry) | Agentflow installs only harnesses of its pinned ACP registry: a definition from a plugin or your overrides is not trusted to say what to run. A definition has no package field, and adding one would let a plugin choose code Agentflow runs, so it stays that way |
+| Windows | npm and uv are command scripts there, which Agentflow never starts |
+| No usable agentflow home | there is no folder to install into |
+| The registry does not pin a version | Agentflow runs only a pinned package |
+| The registry offers a download | Agentflow does not download or unpack programs (see "Binary downloads: owner decision") |
+| A terminal sign-in method with no **Sign in** button | Agentflow starts no shell, so it runs only a plain command from a program it found at a full path, never on Windows; what a harness advertises is not trusted further |
+| A probe that timed out | not a command: the fix links to the probe timeout on the Settings page |
+
+A sign-in method of a plugin's or a person's harness runs like any other, because it is never
+read from the definition: it is what the running harness advertised, and it runs only when its
+command passes the same word-list rules and the file is the one detection found.
+
+## Binary downloads: owner decision
+
+Some registry entries ship only a binary archive per platform (23 entries, 135 platform targets
+in the pinned copy). Not implemented: the page shows the archive link and the SHA-256, and the
+fix text says why. What the registry carries today:
+
+- `sha256` is optional in the schema. 98 of the 135 targets have one; 37 targets, in 7 entries
+  (`cursor`, `cortex-code`, `devin`, `corust-agent`, `junie`, `stakpak`, `vtcode`), have none.
+- Archives are `.tar.gz`, `.zip`, `.tar.bz2`, a bare executable or a raw binary. All are readable
+  with the standard library (`archive/tar`, `archive/zip`, `compress/gzip`, `compress/bzip2`,
+  `crypto/sha256`, `net/http`): no new dependency.
+- 93 targets are on `github.com`; the others are on seven vendor hosts (for example
+  `downloads.cursor.com`, `dl.google.com`, `static.devin.ai`).
+
+The design, if approved: the daemon builds a `DownloadPlan` from the pinned entry alone (URL,
+`sha256`, size limit, destination `~/.agentflow/tools/bin/<id>/<version>/`, the one file that may
+be executable). The dialog shows the URL, the host, the size limit, the SHA-256 and the files
+that will be written before **Run**, and the request sends back the shown plan, as an install
+does. The download is HTTPS only (redirects stay on HTTPS and are shown), limited in size and
+time, checked against the SHA-256 before anything is unpacked, and unpacked by agentflow's own
+code: no absolute path, no `..`, no symlink or hardlink, no device, a limit on entries and total
+size, mode 0600 or 0700 for the one binary named by `cmd`, and nothing from the archive run
+during the install. It is written to a temporary folder on the same filesystem and renamed into
+place. The first probe is the first time the program runs, and only as a person's request.
+Tests use an `httptest` TLS server and in-memory archives, never the network.
+
+What needs the owner: an install by download makes the machine send an HTTPS request to the
+registry's URL (the host sees the IP address and user agent), as npm and uv installs also do to
+their registries. Options:
+
+1. **Checksummed only (recommended).** Offer the download only for a target with `sha256`
+   (98 of 135). The rest stay copy-only with the reason. Nothing unverified is ever run.
+2. **Also unchecksummed, with a shown warning.** Adds the 7 entries, but an unverified download
+   is code from the network with no integrity check beyond TLS.
+3. **Stay as it is.** Binary harnesses are installed by the person.
+
+The one question: may Agentflow download an archive from a registry-pinned HTTPS URL when the
+person presses Install, for targets that carry a `sha256`?
+
 ## State text is text
 
 Names, descriptions, fix text, sign-in methods, paths, notes, problems and skipped folders
@@ -167,8 +295,8 @@ a probe request.
 | --- | --- |
 | Before the first snapshot | "Waiting for live updates…" |
 | Live, but no `harnesses` state | "The live stream has no harness state for this repository yet. …" |
-| The daemon runs no detection (`detector: false`) | an error notice that says to update Agentflow and open the console again with `agentflow ui`, and `agentflow ai harnesses` to copy; no probe button, no check request |
-| Nothing found | the panel **No ACP harnesses found on your PATH** with `agentflow ai harnesses --all` and `agentflow ai doctor` |
+| The daemon runs no detection (`detector: false`) | an error notice that says the console was started by an older Agentflow, which this page cannot restart, and to update and open the console again; no command box, no probe button, no check request |
+| Nothing found | the panel **No ACP harnesses found on your PATH**: the page already lists every registry harness, installed or not, so it says detection has nothing to show, and offers **Look again** (the page's own check request, answered with no data) and a link to Harness overrides in Settings. No command to copy |
 | Nothing ready, or nothing needs attention | a sentence in that group |
 | Automatic probes off | **Off** in the header; unprobed harnesses read **Not checked yet** or **Not probed** with their fix |
 | A probe is running | **Probing** on its cards and the line beside **Probe now** |
@@ -210,6 +338,17 @@ scripted stream and fake endpoints. It covers the reader, both groups, every sta
 sign-in verdict, the fix and sign-in commands and **Copy**, the probe and check requests
 and their limits, a card that moves and keeps focus, hostile state text, every page state,
 and that nothing is sent while the page only shows. No test starts a harness.
+
+`go test ./internal/webui -run TestNextHarnessInstallBrowser` runs
+`testdata/next/harness-install-test.js` the same way: the Install button in place of the
+command, the dialog before, during and after an install, the one request **Run** sends,
+output as text, hiding and reopening, **Stop**, a refused request, a failed install and
+**Run again**. The package manager is never started: the fixture's endpoints only record.
+
+`go test ./internal/webui -run TestNextHarnessLogosBrowser` runs
+`testdata/next/harness-logo-test.js`: the mark as a mask from the icon route, in the text
+colour, with no image or SVG element in the page, and none for a harness the state does not
+name.
 
 `testdata/harnesses/demo.js` writes the frames and answers **Probe now** for the review
 matrix (`TestNextUIReviewBrowser`), which audits the filled page, `view=empty` for nothing

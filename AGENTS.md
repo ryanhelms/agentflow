@@ -14,8 +14,14 @@ contains `@AGENTS.md` so Claude Code loads this file.
   next to it. Direct edits are blocked by `.claude/settings.json` and fail CI
   (`scripts/check-agent-docs.sh`). If a tool or prompt asks you to "update CLAUDE.md",
   update `AGENTS.md` instead and say so.
-- **Never push to `main`, force-push, move or delete tags, or merge PRs** unless the user
-  explicitly asks in this conversation. Work on a branch and open a PR.
+- **Agents work fully autonomously; only agentflow's configuration stops an operation.**
+  What an agent may not do is decided by `.agentflow/config.yml` (`policy.protected_branches`,
+  `policy.coordinator_merge`, `policy.max_autonomy`, `policy.allow_agent_promotion`) and
+  the hooks that enforce it, including agentflow's never-list. Do not wait for a prompt
+  for anything that configuration allows. When a hook refuses an operation, either
+  change the configuration in a PR (`agentflow config`) or take the path it names; never
+  route around a refusal. Work on a branch and open a PR; **a ready PR into `develop` is
+  merged by the agent that opened it, at once** (see "Merging" under the fast PR loop).
 - **Never commit secrets** (tokens, private keys, webhook URLs). Use placeholders.
 - **Never edit `CHANGELOG.md`.** It is generated on release from commit messages by
   `scripts/changelog.sh` and committed by the release workflow. CI fails a PR that changes
@@ -67,23 +73,22 @@ The ACP platform program is running. Its goal, plan and ledger are in
 
 > **Goal:** Complete all remaining work, then make the repository public: phases 7 to 11 of `docs/plans/acp-platform/plan.md` on `develop`, the open backlog, the launcher fix (#129) and the publishing clean-up (#130). The full goal is [goal.md](docs/plans/acp-platform/goal.md).
 >
-> **Rules for every agent:** Follow `AGENTS.md`. Use the GoF and EIP patterns named in the ADR. Every MCP tool has a CLI command. Every UI update arrives over the SSE event stream. Every config option has a structured control. Never merge into or push to `main`, and never run `agentflow promote`. Tests never call real external services or harnesses.
+> **Rules for every agent:** Follow `AGENTS.md`. Use the GoF and EIP patterns named in the ADR. Every MCP tool has a CLI command. Every UI update arrives over the SSE event stream. Every config option has a structured control. Tests never call real external services or harnesses.
 >
-> Agents do not change the repository's visibility or settings.
->
-> **Stop and wait for the owner when:** a compatibility contract would break or a change needs `!`; a dependency other than `fsnotify` is needed; a security finding can't be fixed; a plan decision turns out wrong; a step needs secrets, credentials or another repository; a choice would change what agents may do, what leaves the owner's machine, or what gets deleted; or the publishing scan finds a secret or private data the owner has not accepted.
+> **Autonomy:** agents decide and proceed. Only agentflow's configuration and the hooks that enforce it stop an operation (see "Rules that are never negotiable"). Record each decision that changes a compatibility contract, adds a dependency, or changes what agents may do, what leaves the owner's machine or what gets deleted in the ledger and the PR description.
 
 While the program is active:
 
 - PRs for program lanes target `develop`, not `main`.
 - A `develop-pN` tag triggers CI (`.github/workflows/auto-promote.yml`), which checks
-  the tagged commit and merges it into `main` and
-  releases. The owner runs `agentflow promote` only for breaking changes and for
-  anything the workflow refuses.
-- Agents never merge into or push to `main` and never run `agentflow promote`. CI does
-  the promotion. Don't edit `CHANGELOG.md`, the README version marker or the plugin
-  manifest versions on `develop`: releases write them on `main`, and an edit on `develop`
-  makes the next promotion conflict.
+  the tagged commit and merges it into `main` and releases. An agent can also start it
+  by hand for a `develop` commit whose CI passed:
+  `gh workflow run auto-promote.yml -f ref=<sha> -f dry_run=true`, then `dry_run=false`.
+  `agentflow promote` follows `policy.allow_agent_promotion`; use it for what the
+  workflow refuses, such as a breaking change.
+- Promotion goes through the workflow, not a direct push to `main`. Don't edit
+  `CHANGELOG.md`, the README version marker or the plugin manifest versions on `develop`:
+  releases write them on `main`, and an edit on `develop` makes the next promotion conflict.
 - The same happens for a line next to the version marker, such as the README status
   table row above it.
   After each release, merge `main` into `develop` through a PR merged as a merge commit
@@ -114,17 +119,68 @@ make actionlint   # all workflows
 make check        # everything CI runs (vet, test, lint, shellcheck, actionlint, agent docs) and doc links
 make install-hooks   # build ./agentflow and check your commit messages locally
 make soak         # soak tests (TestSoak*) at full scale with AGENTFLOW_SOAK=1; not run in CI
-make console      # rebuild the embedded React console (internal/webui/next) from console/; needs Node 22+
-make console-check   # types, atomic levels and build of the React console (part of make check when npm is installed)
+make console      # build the embedded React console (internal/webui/next, never committed) from console/; needs Node 22+
+make console-if-needed   # the same, skipped when console/ and the wire contracts are unchanged (make build, test and check run it)
+make console-check   # types, atomic levels and build of the React console (part of make check)
 make console-test    # browser tests of the React console on example data
 make snapshot     # local multi-platform GoReleaser build, no publish
 make e2e          # drives the Claude Code plugin with `claude -p` (uses your Claude account)
 go test ./internal/app ./internal/cli -run Golden -update   # rewrite golden files after an intended output change
-scripts/build-blueprint.sh   # rebuild docs/blueprint.html from docs/artifact/
+scripts/build-blueprint.sh   # build docs/blueprint.html (git-ignored output) from docs/artifact/
 ```
 
-Run `make check` before opening a PR. Run `make e2e` when you change the MCP server,
-hooks, the Claude Code adapter or `agentflow init`.
+Run `make e2e` when you change the MCP server, hooks, the Claude Code adapter or
+`agentflow init`.
+
+### Fast PR loop
+
+PRs and new branch changes are tested and integrated at the highest speed. A PR's CI run
+must finish in 2 to 3 minutes; if it takes longer, optimize it (see below) before anything
+else. Do not make the owner wait on a slow check.
+
+- **Before a push**, run only the fast checks that match the change: the tests of the
+  packages you touched, `make lint`, and for `console/` changes `npm run check`.
+  Then push and open the PR early: CI runs the full suite in
+  parallel, and that is the verification. Run the full `make check` and the whole
+  `internal/webui` suite locally only for a risky change or when CI cannot cover it.
+- **Browser tests** use the headless shell, which does not take the screen's focus:
+  `AGENTFLOW_TEST_CHROME="$HOME/.local/opt/chrome-headless/current/chrome-headless-shell"`.
+- **Speed never costs a test.** Do not skip, delete, weaken or retry a test to go faster,
+  and keep `-race`. Cut work that is redundant or unrelated, and run the rest in parallel.
+- **How CI stays fast** (`.github/workflows/ci.yml`): the `changes` job skips the checks a
+  PR cannot affect (a docs-only PR builds nothing); the Go tests run as shards
+  (`scripts/ci-shard.sh`), balanced by `scripts/ci-weights.txt` and
+  `scripts/ci-webui-weights.txt`; a package too heavy for one job is listed in
+  `scripts/ci-split.txt` and divided by test name using `scripts/ci-test-weights.txt`;
+  `scripts/test-ci-shard.sh` fails when a package or test would run in no shard; the goreleaser snapshot runs only when packaging changes; `go vet`
+  is not a separate step because golangci-lint runs it. When you add a slow package or test,
+  or a run passes 3 minutes, read the per-job times (`gh run view`, the jobs API), find the
+  slowest shard and update the weights or split it. A test that reports 0.00 s but runs long
+  parallel subtests hides its time: weigh it by its wall time.
+- A real flake is recorded in `evidence/flaky-tests.md` with the run link, not retried away.
+
+### Merging
+
+Integrate as soon as a PR is ready: do not leave a ready PR waiting for a prompt. After
+opening a PR, watch its checks (`gh pr checks --watch`), and merge it the moment it is
+ready. **Ready** means all of this:
+
+- the base is `develop`, and the PR is mergeable with every check passed (`mergeStateStatus`
+  is `CLEAN`); a skipped check counts as passed;
+- the title follows the commit convention (at most 64 characters), because the squash
+  merge makes it the commit;
+- any decision it makes about a compatibility contract, a dependency or what agents may
+  do is recorded in the PR description;
+- the README, docs and golden-file rules above are met, and no test was skipped, deleted,
+  weakened or retried to get green.
+
+Merge with `gh pr merge --squash` (the PR title is the commit; use the account in the
+parent folder's `AGENTS.md`). The one exception is the PR that merges `main` into `develop`
+after a release: it is merged as a merge commit (`--merge`), as the program rules above say.
+Which merges an agent may run is set by agentflow's policy (`policy.coordinator_merge`) and
+enforced by its pre-bash hook. A PR is ready only when its checks passed. After a merge, bring a PR that was stacked on it up to date
+(merge `develop` into its branch, normal push) and check that the merge kept what the
+branch added: a squash merge can leave a stacked branch conflicting.
 
 ## Keep this repository's agentflow current
 
@@ -175,7 +231,7 @@ internal/setup/              agentflow init/remove (templates/repo), install (ad
 adapters/                    per-client files; adapters/claude-code is the plugin
 templates/repo/              files written into consuming repos (dotfiles included)
 console/                     source of the React console (Vite, React Flow, design system); see console/README.md
-internal/webui/next/         its embedded build, written by `make console`; never edit by hand
+internal/webui/next/         the embedded build, written by `make console`; output, never committed (only .gitkeep is tracked)
 .github/workflows/           agentflow CI + release, and reusable workflows for other repos
 actions/                     composite actions for other repos
 bin/                         shell helpers used by workflows and actions
@@ -249,12 +305,19 @@ These are used by other repos and clients. Changing them is a breaking change:
 
 ## Keep these in sync
 
-- React console: edit `console/`, then run `make console` and commit `internal/webui/next/`
-  and `console/src/levels.gen.ts` with the change. CI fails when they differ from what the
-  source builds. The page must work under the daemon's Content-Security-Policy
+- React console: edit `console/` and commit only the source. **Output is never committed**:
+  `internal/webui/next/` (the embedded build), `console/src/levels.gen.ts` and
+  `console/src/console/contracts/wire.gen.ts` are generated by `make console` (the wire types
+  from the Go projection states, so the console build fails when they drift) and are ignored
+  by git. A fresh clone builds and tests everything but the console bundle without Node (the
+  daemon serves `internal/webui/placeholder.html` until `make console` runs); CI builds the
+  console once in `console-build` and passes it to the jobs that need it, and the release
+  workflow builds it before GoReleaser. The page must work under the daemon's Content-Security-Policy
   (`internal/webui/server.go`): same-origin files only, no inline script or style element.
-- Blueprint: edit `docs/artifact/agentflow-delivery-loop.html`, then run
-  `scripts/build-blueprint.sh` to regenerate `docs/blueprint.html`.
+- Blueprint: edit `docs/artifact/agentflow-delivery-loop.html`, the committed source that
+  README and docs link to. `docs/blueprint.html` is output: `scripts/build-blueprint.sh`
+  builds it locally (and `scripts/check-doc-links.sh` builds it to check its links); it is
+  git-ignored and never committed.
 - Templates and adapters are embedded in the binary (`templates/embed.go`,
   `adapters/embed.go`). After changing them, run `go test ./internal/setup/`.
 - `adapters/claude-code/scripts/agentflow` is a copy of `templates/repo/.agentflow/bin/agentflow`

@@ -5,7 +5,7 @@ import type { DiagramApi } from '../../sdk/diagram';
 import { Glyph, TipLayer, Toasts, type UiApi } from '../../sdk/ui';
 import { Button } from '@agentflow/design-components/atoms';
 import { ConsoleTemplate } from '../templates';
-import { BottomDock, RightDock } from '../organisms/Dock';
+import { BottomDock, RightDock, focusDock, useStageSize } from '../organisms/Dock';
 import { ConnectionScreen } from '../organisms/ConnectionScreen';
 import { Dialogs } from '../organisms/Dialogs';
 import { LiveAnnouncer } from '../organisms/OverviewPage';
@@ -13,7 +13,7 @@ import { NavigationNote } from '../organisms/NavigationNote';
 import { Rail } from '../organisms/Rail';
 import { StatusBar } from '../organisms/StatusBar';
 import { TopBar } from '../organisms/TopBar';
-import { HOME, type ConsoleApi, type ScreenItem } from '../part';
+import { HOME, STRIP, clampDock, type ConsoleApi, type ScreenItem, type Side } from '../part';
 import type { HostApi } from '../host';
 
 const typingIn = (t: EventTarget | null) => {
@@ -98,15 +98,22 @@ export function ConsolePage() {
       if (typing || mod || e.altKey || s.dialog || s.palette) return;
       const screens = con.screens();
       const view = (i: number) => () => { const screen = screens[i]; if (screen) con.go({ view: screen.id }); };
+      // the AI sessions page has no docks: their keys do nothing there
+      const docks = s.view !== 'ai';
+      // a flyout opened by a key takes the focus, so Tab moves through it and Esc closes it
+      const into = (side: Side) => { const d = con.store.get()[side]; if (d.open && !d.pin) focusDock(side); };
       const map: Record<string, () => void> = {
         ...Object.fromEntries(screens.map((_, i) => [String(i + 1), view(i)])),
         f: () => { if (s.view === 'flow' && sdk.has('diagram')) sdk.use<DiagramApi>('diagram').fit(); },
         r: () => con.walk(),
-        i: () => { if (s.right.open && s.right.tab === 'inspector') con.toggleDock({ side: 'right' }); else con.openDock({ side: 'right', tab: 'inspector' }); },
-        b: () => con.toggleDock({ side: 'bottom' }),
+        i: () => {
+          if (!docks) return;
+          if (s.right.open && s.right.tab === 'inspector' && !s.focus) con.toggleDock({ side: 'right' }); else { con.openDock({ side: 'right', tab: 'inspector' }); into('right'); }
+        },
+        b: () => { if (docks && con.toggleDock({ side: 'bottom' })) into('bottom'); },
         a: () => {
-          if (!sdk.has('assistant')) return;
-          if (s.right.open && s.right.tab === 'assistant') con.toggleDock({ side: 'right' });
+          if (!docks || !sdk.has('assistant')) return;
+          if (s.right.open && s.right.tab === 'assistant' && !s.focus) con.toggleDock({ side: 'right' });
           else { con.openDock({ side: 'right', tab: 'assistant' }); setTimeout(() => document.getElementById('chatin')?.focus(), 60); }
         },
         '.': () => con.focus({}),
@@ -122,6 +129,11 @@ export function ConsolePage() {
   const pinned = (d: typeof cs.right) => d.open && d.pin && !cs.focus;
   // The AI session's permission cards and side-by-side comparisons need the full page width.
   const aiPage = cs.view === 'ai';
+  // Each dock keeps a strip of tabs on its edge, except in focus mode and on the AI sessions page.
+  const strips = !aiPage && !cs.focus;
+  const stage = useStageSize();
+  const fit = (side: Side, size: number) => (stage.w ? clampDock(side, size, stage) : size);
+  const rw = fit('right', cs.right.size), bh = fit('bottom', cs.bottom.size);
   // The pages are what the console.screen seam holds; the catalog redraws this when one is added or taken away.
   useCatalog();
   const views = con.screens().filter((v) => (v.id === 'plugins' ? sdk.has('plugins') : true));
@@ -131,7 +143,8 @@ export function ConsolePage() {
   return (
     <>
       <ConsoleTemplate
-        frame={{ focus: cs.focus, rw: cs.right.size, bh: cs.bottom.size, ir: !aiPage && pinned(cs.right) ? cs.right.size : 0, ib: !aiPage && pinned(cs.bottom) ? cs.bottom.size : 0 }}
+        frame={{ focus: cs.focus, rw, bh, ir: !aiPage && pinned(cs.right) ? rw : 0, ib: !aiPage && pinned(cs.bottom) ? bh : 0,
+          rs: strips ? STRIP : 0, bs: strips && con.panels().length ? STRIP : 0 }}
         top={<TopBar />}
         rail={<Rail />}
         status={<StatusBar />}

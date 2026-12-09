@@ -34,6 +34,8 @@ func init() {
 		bus.Topic{Repo: bus.GlobalRepo, Worktree: bus.Any, Types: bus.Pattern(bus.TypeHarnessDetected)},
 		bus.Topic{Repo: bus.GlobalRepo, Worktree: bus.Any, Types: bus.Pattern(bus.TypeHarnessChanged)},
 		bus.Topic{Repo: bus.GlobalRepo, Worktree: bus.Any, Types: bus.Pattern(bus.TypeHarnessRemoved)},
+		bus.Topic{Repo: bus.GlobalRepo, Worktree: bus.Any, Types: bus.Pattern(bus.TypeHarnessFixChanged)},
+		bus.Topic{Repo: bus.GlobalRepo, Worktree: bus.Any, Types: bus.Pattern(bus.TypeHarnessFixOutput)},
 	)
 }
 
@@ -244,6 +246,7 @@ func personalLayerChange(e bus.Event) bool {
 func (x *harnessesExtension) attached(*repoEvents, registeredWorktree) {}
 
 func (x *harnessesExtension) stop() {
+	resetHarnessFix()
 	if x.source == nil {
 		setHarnesses(harnessesRuntime{})
 		return

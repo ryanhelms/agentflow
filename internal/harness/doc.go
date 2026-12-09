@@ -6,7 +6,8 @@
 // docs/knowledge/engineering/decisions/event-driven-platform.md, section
 // "Phase 6").
 //
-// Phase 6 never installs anything and never starts a session. It starts
+// Detection never installs anything and never starts a session (install.go
+// holds the install a person asks for). It starts
 // only a binary the person put on their own PATH or named in their own
 // settings, through internal/jsonrpc with a scrubbed environment and a
 // timeout.

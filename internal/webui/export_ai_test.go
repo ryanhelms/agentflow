@@ -3,7 +3,9 @@ package webui
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -99,3 +101,93 @@ func (r *AIRuntimeForTest) WaitState(t *testing.T, ok func(AIState) bool) AIStat
 
 // AIAskRule is the ask ID format the routes accept.
 var AIAskRule = aiAskRule
+
+// AssistantConsoleForTest is a console for one worktree behind a real
+// listener, so a run's event stream can be read while other requests are
+// sent. The Assistant's harness is demo.
+type AssistantConsoleForTest struct {
+	s      *server
+	URL    string
+	client *http.Client
+}
+
+func NewAssistantConsoleForTest(t *testing.T, dir string) *AssistantConsoleForTest {
+	t.Helper()
+	aiLimits.mu.Lock()
+	aiLimits.seen = nil
+	aiLimits.mu.Unlock()
+	s := aiServer(dir)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.handler().ServeHTTP(w, r) }))
+	t.Cleanup(srv.Close)
+	// Registered after the test's directories exist, so it runs before they are removed (cleanups run
+	// last in, first out): a chat the test left open is ended and its session host has returned, so
+	// nothing is still writing into the rig's home when t.TempDir removes it.
+	t.Cleanup(func() {
+		if err := s.drainAssistant(30 * time.Second); err != nil {
+			t.Error(err)
+		}
+	})
+	s.origin = srv.URL
+	oldHarness := assistantHarness
+	assistantHarness = "demo"
+	t.Cleanup(func() { assistantHarness = oldHarness })
+	return &AssistantConsoleForTest{s: s, URL: srv.URL, client: srv.Client()}
+}
+
+// SetAssistantHeartbeatForTest shortens the stream's keep-alive.
+func SetAssistantHeartbeatForTest(t *testing.T, d time.Duration) {
+	old := assistantHeartbeat
+	assistantHeartbeat = d
+	t.Cleanup(func() { assistantHeartbeat = old })
+}
+
+// Post sends a request as the page does; headers override or, when empty,
+// remove the defaults.
+func (c *AssistantConsoleForTest) Post(t *testing.T, path, body string, headers map[string]string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest("POST", c.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Origin", c.s.origin)
+	req.Header.Set("Authorization", "Bearer "+grantToken(c.s.session, "tab/v1", time.Now().Add(time.Hour)))
+	req.Header.Set("X-Agentflow-Request", "console")
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		if v == "" {
+			req.Header.Del(k)
+		} else {
+			req.Header.Set(k, v)
+		}
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
+	return resp
+}
+
+// Get sends a GET as the page does, with a valid session.
+func (c *AssistantConsoleForTest) Get(t *testing.T, path string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest("GET", c.URL+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+grantToken(c.s.session, "tab/v1", time.Now().Add(time.Hour)))
+	resp, err := c.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
+	return resp
+}
+
+// Drain ends the chat's session and waits for its host, as the daemon does as it stops.
+func (c *AssistantConsoleForTest) Drain(t *testing.T, timeout time.Duration) {
+	t.Helper()
+	if err := c.s.drainAssistant(timeout); err != nil {
+		t.Error(err)
+	}
+}

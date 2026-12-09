@@ -186,12 +186,7 @@ func (c *Checker) Check(cmd string) *Refusal {
 	if c.Home.CommonDir == "" || c.Resolve == nil {
 		return nil
 	}
-	if c.Getenv == nil {
-		c.Getenv = os.Getenv
-	}
-	if c.UserHome == "" {
-		c.UserHome, _ = os.UserHomeDir()
-	}
+	c.defaults()
 	if len(cmd) > MaxLine {
 		return &Refusal{Command: "", Home: c.Home, Unparsed: fmt.Sprintf("longer than %d bytes", MaxLine)}
 	}
@@ -200,6 +195,58 @@ func (c *Checker) Check(cmd string) *Refusal {
 		return r
 	}
 	return st.over(cmd)
+}
+
+func (c *Checker) defaults() {
+	if c.Getenv == nil {
+		c.Getenv = os.Getenv
+	}
+	if c.UserHome == "" {
+		c.UserHome, _ = os.UserHomeDir()
+	}
+}
+
+// CommandDir returns the folder the command line's first real command runs
+// in: Cwd after the leading cd, pushd and popd commands joined by && or ;, as
+// in `cd ../other && git commit -m ...`. Folders resolve as Check resolves
+// them ($VAR, ~ and relative paths). It returns Cwd for a line it does not
+// follow, such as one longer than MaxLine.
+func (c *Checker) CommandDir(cmd string) string {
+	c.defaults()
+	if len(cmd) > MaxLine {
+		return c.Cwd
+	}
+	st := &state{c: c, cwd: c.Cwd, env: &scope{vars: map[string]string{}}, b: &budget{resolved: map[string]bool{}}}
+	var words []string
+	// step applies one simple command; it reports false at the first one that
+	// does not change folder.
+	step := func() bool {
+		w := words
+		words = nil
+		if len(w) == 0 {
+			return true
+		}
+		switch filepath.Base(w[0]) {
+		case "cd", "pushd", "popd":
+			_ = st.run(w, nil, "", false, level{})
+			return st.b.unparsed == ""
+		}
+		return false
+	}
+	for _, t := range lex(cmd).tokens {
+		switch t.op {
+		case "":
+			words = append(words, t.word)
+		case "&&", ";":
+			if !step() {
+				return st.cwd
+			}
+		default:
+			return st.cwd
+		}
+	}
+	step()
+	return st.cwd
 }
 
 // The limits below keep the work for one command line linear in its

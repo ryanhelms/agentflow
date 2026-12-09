@@ -49,7 +49,8 @@ var stockLaunchers = map[string][]string{
 	".githooks/commit-msg": {
 		"7e8c1307c1b51da8e82582779a12ac78da429b843f3cb13735debc76994b2116", // v0.53.0 - v0.60.0
 		"c70404c2e52342f461998ef3a9bd17f5ea58d6a4cf67fd296e44cbb15f7fcd0d", // v0.61.0 - v0.66.0
-		"3ca9e029107a21455a9df97967bdbc8aa00131950932e96b4662b1e9930837ed", // unreleased (#236): replace it, do not add one
+		"3ca9e029107a21455a9df97967bdbc8aa00131950932e96b4662b1e9930837ed", // v0.68.0 - v0.72.0
+		"633895db17f6e1394382d24e19e12c0394cc8a0d25d3418a3e0264e5c4d8b705", // unreleased (#348): replace it, do not add one
 	},
 	".githooks/pre-push": {
 		"3136cbec7ea3ea52b80ee8a95db7e7e7ac5d414dde12eda47a4a2364447cda5a", // v0.55.0 - v0.55.1

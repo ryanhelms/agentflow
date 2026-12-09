@@ -1,13 +1,17 @@
 ---
 name: ai
 description: List the AI coding agents (ACP harnesses) installed on this machine and check why one is missing, run one prompt through a harness in this worktree and follow, answer or cancel the session, or draft a commit message, PR, ticket, criteria check, review reply, standup summary or end-of-day notes, triage failed CI checks, or compare two to four harnesses on one prompt
-argument-hint: "[harnesses | doctor | run | status | respond | cancel | draft | compare | harnesses add | harnesses export | usage] ..."
+argument-hint: "[harnesses | harnesses fix | doctor | run | status | respond | cancel | draft | compare | harnesses add | harnesses export | usage] ..."
 ---
 Use `agentflow_ai_harnesses` to list the installed ACP harnesses, and
 `agentflow_ai_doctor` to check why one is missing or not ready. The CLI forms are
 `agentflow ai harnesses [--probe] [--all] [--id ID]... [--json]` and
-`agentflow ai doctor [--probe] [--json]`. Both only read. Agentflow never installs
-a harness.
+`agentflow ai doctor [--probe] [--json]`. Both only read.
+
+You cannot install a harness. When a harness's `fix` has `runs`, agentflow can
+install it for the user: tell them to press **Install** on the console's Harnesses
+page, or to run `agentflow ai harnesses fix ID` (`--sign-in` for a sign-in) in their own terminal. Agentflow
+refuses that command from an agent, so never run it yourself.
 
 Report each harness with its `state`, version and, when it has one, its `fix`:
 

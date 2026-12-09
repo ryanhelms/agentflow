@@ -3,20 +3,23 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "The agentflow console: React, React Flow and the agentflow design system, in five atomic levels. Built into internal/webui/next and embedded in the agentflow binary.",
+  "description": "The agentflow console: React, React Flow and the agentflow design system, in five atomic levels. Built into internal/webui/next (never committed) and embedded in the agentflow binary.",
   "scripts": {
     "dev": "vite --mode demo",
-    "build": "vite build && vite build --config vite.picker.config.ts",
-    "build:demo": "vite build --mode demo && vite build --mode demo --config vite.picker.config.ts",
-    "typecheck": "tsc --noEmit",
+    "gen": "node scripts/gen-contracts.mjs && node scripts/check-levels.mjs",
+    "build": "npm run gen && node scripts/clean-next.mjs && vite build && vite build --config vite.picker.config.ts",
+    "build:demo": "npm run gen && vite build --mode demo && vite build --mode demo --config vite.picker.config.ts",
+    "typecheck": "npm run gen && tsc --noEmit",
     "levels": "node scripts/check-levels.mjs",
     "test": "npm run build:demo && node scripts/browser-tests.cjs",
     "check": "npm run typecheck && npm run levels && npm run build && npm run test"
   },
   "dependencies": {
+    "@ag-ui/client": "1.0.5",
     "@agentflow/design-components": "file:../plugins/design-system/vendor/agentflow-design-components-0.1.1.tgz",
     "@agentflow/design-patterns": "file:../plugins/design-system/vendor/agentflow-design-patterns-0.1.1.tgz",
     "@agentflow/design-tokens": "file:../plugins/design-system/vendor/agentflow-design-tokens-0.1.0.tgz",
+    "@copilotkit/react-core": "1.91.0",
     "@fontsource-variable/dm-sans": "5.3.0",
     "@fontsource/dm-mono": "5.3.0",
     "@xyflow/react": "12.12.1",
@@ -30,5 +33,8 @@
     "playwright": "1.63.0",
     "typescript": "5.9.3",
     "vite": "8.3.8"
+  },
+  "scarfSettings": {
+    "enabled": false
   }
 }

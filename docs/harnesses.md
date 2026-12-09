@@ -5,7 +5,7 @@ A harness is an AI coding agent that speaks the
 CLI, or an ACP adapter for one, such as the adapter for Claude Code. Agentflow
 finds the harnesses installed on your machine and says what to do about each one.
 
-Agentflow never installs a harness and never downloads one. Detection never starts a session; [AI sessions](ai-sessions.md) explains `ai run`, which does.
+Detection never installs a harness and never starts a session. Agentflow installs one only when you ask it to ([Install a harness](#install-a-harness)); [AI sessions](ai-sessions.md) explains `ai run`, which does.
 
 ## List them, or check why one is missing
 
@@ -44,7 +44,62 @@ Finding a harness does not prove it works. The probe status says that:
 | `refused` | Agentflow did not run it; the code says why. |
 
 Each harness that needs something carries a fix: a sentence, and often a command or
-a link. **Agentflow shows the command and never runs it.**
+a link. **Agentflow shows the command and never runs it by itself.** The one kind it
+runs for you is an install, and only when you ask.
+
+## Install a harness
+
+When a harness or its ACP adapter is missing, or older than agentflow needs, and the
+pinned ACP registry names an npm or uv package for it, you can let agentflow install
+it:
+
+```text
+agentflow ai harnesses fix ID [--yes] [--json]
+```
+
+or press **Install** (**Update** for one that is too old) on its card on the
+Harnesses page. Both do the same thing:
+
+1. Show the exact command. Nothing has run yet.
+2. Run it after you confirm (**Run** in the console, `y` or `--yes` in a terminal).
+3. Show the package manager's output as it arrives. In the console you can hide the
+   dialog while it runs, open it again from the card, and stop the install.
+4. Probe the harness and report whether it is ready.
+
+| | |
+| --- | --- |
+| What runs | `npm install -g --prefix ~/.agentflow/tools/npm <package@version>`, or `uv tool install <package==version>` with uv's folders set under `~/.agentflow/tools/uv`. The package and its exact version come from agentflow's pinned copy of the registry; a package without a pinned version is never installed |
+| Where it goes | Agentflow's own tools folder in your agentflow home, not your global packages, so it needs no administrator rights. Detection looks in that folder before your PATH. For npm, agentflow adds a link to your `node` beside the adapter, since the adapter starts with it |
+| What it needs | `npm` and `node`, or `uv`, on the PATH agentflow may use (the same checks as for a harness). Without them the fix says what to install first |
+| Who may start it | Only you: the console's button, or the command in your own terminal. An AI agent is refused (`needs_person`), agentflow's never-list refuses the command in an agent's shell, and there is no MCP tool |
+| What the page may ask for | Only the install of the harness you chose. The request carries the command you were shown; if the plan differs by then, agentflow refuses (`plan_changed`) and runs nothing |
+| Its environment | Your home, language, proxy and package-manager settings (`npm_config_*`, `UV_*`), and a PATH of checked folders. No tokens or other credentials, and none of agentflow's own variables |
+| Limits | One install at a time, 10 minutes, and its output is cut at 256 KiB. Output is cleaned of control characters and shown as text |
+| Not offered | On Windows, for a harness that ships only as a download, and for harnesses you or a plugin defined. There the fix says why in one sentence (a plugin's or your own definition is not trusted to say what to run; agentflow does not unpack a download) and keeps the command to run yourself. Downloads await an owner decision: [the design](design/ui/harnesses.md#binary-downloads-owner-decision) |
+| After it | When the harness then needs a sign-in, the finished dialog offers **Sign in to NAME**, which opens the usual sign-in dialog |
+
+The report's `fix.runs` holds the exact command when an install is offered, and
+`fix.command` stays the plain command for doing it by hand. To remove what agentflow
+installed, delete `~/.agentflow/tools`.
+
+## Sign in to a harness
+
+A harness that needs you to sign in shows **Sign in** on its card, and so does each
+terminal method it advertised, when the command passes the sign-in command rules (a plain
+word list that starts with the harness's own command, with no environment prefix).
+
+```text
+agentflow ai harnesses fix ID --sign-in [--method M] [--yes] [--json]
+```
+
+| | |
+| --- | --- |
+| What runs | The command the card shows: agentflow's own login for Claude Code and Codex (`claude auth login`, `codex login`, run from the base CLI agentflow found), or the advertised method's command, run from the harness agentflow found. No shell is used |
+| Who may start it | Only you, as for an install. An agent is refused, the never-list blocks the command in an agent's shell, and there is no MCP tool |
+| What it cannot do | Type. Its standard input is closed, so a command that asks a question fails and the dialog says to run it in your own terminal. Copy stays beside Run for that. Not offered on Windows |
+| Its environment | The install's list, plus where the harness keeps its sign-in (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) and what a browser needs (`BROWSER`, `DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`). Credential variables are not passed |
+| The result | After the command ends, agentflow runs the harness's sign-in check as you and reports its answer: "Signed in", "still signed out", or, where there is no check or `sign_in_check` is off, "cannot check". The exit code alone is never the answer |
+| Its output | Shown in the dialog (a page to open becomes a link), kept in memory only, cleared once the sign-in worked, and never in events or logs |
 
 ## What a probe runs
 
@@ -185,7 +240,7 @@ ledger.
 
 Later layers win, field by field:
 
-1. A pinned copy of the official ACP registry, built into agentflow. It is never
+1. A pinned copy of the official ACP registry, built into agentflow, with each agent's icon. The Harnesses page shows the icon on the harness's card; the marks belong to their owners and only identify the harness. It is never
    fetched while agentflow runs.
 2. Agentflow's own corrections to it.
 3. Enabled declarative plugins, which can only add new harnesses. A plugin's harness

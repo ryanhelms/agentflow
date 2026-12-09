@@ -7,12 +7,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/ryanhelms/agentflow/adapters"
 	"github.com/ryanhelms/agentflow/internal/gitx"
 	"github.com/ryanhelms/agentflow/internal/version"
+	"github.com/ryanhelms/agentflow/templates"
 )
 
 func TestInitAndInstall(t *testing.T) {
@@ -94,7 +96,10 @@ func TestRemoveUndoesInit(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(dir, ".vscode"), 0o755)
 	_ = os.WriteFile(filepath.Join(dir, ".vscode", "mcp.json"), []byte(`{"servers":{"other":{"command":"x"}}}`), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "release-please-config.json"), []byte("{}\n"), 0o644)
-	if _, err := Init(ctx, dir, false); err != nil {
+	// Select Jira and Confluence so that init writes their files too.
+	before, _ := templates.Repo.ReadFile("repo/.agentflow/config.yml")
+	after := append(slices.Clone(before), "task_management: {provider: jira}\nknowledge_base: {provider: confluence}\n"...)
+	if _, err := InitWith(ctx, dir, InitOptions{Providers: &ProviderEdit{Before: before, After: after}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Install(dir, []string{"codex", "claude"}); err != nil {

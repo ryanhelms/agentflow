@@ -4,7 +4,6 @@ import {
   FILES, PRESET_LIST, STEPS, STRATS, conflictsOf, dot, eq, laneName, pls, presetPatch, savePlan,
   type ConfigApi, type Conflict,
 } from '../../sdk/config';
-import { HARNESSES, type AssistantApi } from '../../sdk/assistant';
 import type { DiagramApi } from '../../sdk/diagram';
 import type { PluginsApi } from '../../sdk/plugins';
 import { Code, Dialog, Flag, Glyph, IconButton, ListHead, SegSwitch, StepList, type StepRow, type UiApi } from '../../sdk/ui';
@@ -134,39 +133,12 @@ function PresetsDialog({ close }: { close: () => void }) {
   );
 }
 
-/* ── conflict resolver with its own assistant ── */
-type Line = { id: number; who: 'you' | 'bot'; text: string; warn?: boolean };
-const CQ: Array<[string, string]> = [
-  ['Why 20 minutes?', 'The job passed in 12 to 14 minutes for a month. With the race detector on a cold cache it took 16 and 17 minutes twice last week. 20 leaves room without hiding a hung test.'],
-  ['Is shuffle safe with the race detector?', 'Yes. Shuffle only changes the order of tests. It can expose tests that depend on each other. When one fails, the seed is printed so you can repeat that order.'],
-  ['What happens to the GitHub file?', 'On save, agentflow writes the chosen values to pipeline.yml and to .github/workflows/ci.yml in one draft pull request. A static dry run checks the workflow first.'],
-];
-function advice(c: Conflict, k: string): [string, boolean] {
-  if (c.id === 'run' && k === 'theirs') return ['That drops the race detector. policy.test_cmd and the last three releases relied on it. I would keep -race.', true];
-  if (c.id === 'run' && k === 'ours') return ['That keeps the race detector but loses the shuffle GitHub added on purpose. The merged command keeps both.', false];
-  if (c.id === 'timeout' && k === 'ours') return ['15 minutes timed out twice last week with the race detector on a cold cache. Expect that again.', true];
-  if (c.id === 'timeout' && k === 'theirs') return ['Same as the merged value. 20 minutes matches what GitHub runs today.', false];
-  return [c.id === 'run' ? 'Both flags stay. That is the safest of the three.' : '20 minutes leaves room without hiding a hung test.', false];
-}
+/* ── conflict resolver ── */
 function ConflictsDialog({ close }: { close: () => void }) {
   const cfg = usePart<ConfigApi>('config');
   const st = useStore(cfg.store);
-  const asst = useStore(usePart<AssistantApi>('assistant').store);
   const list = useMemo(() => conflictsOf(st.conflicts), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [pick, setPick] = useState<Record<string, 'ours' | 'theirs' | 'merged'>>(() => Object.fromEntries(list.map((c) => [c.id, c.pick])) as Record<string, 'ours' | 'theirs' | 'merged'>);
-  const [log, setLog] = useState<Line[]>([]);
-  const [q, setQ] = useState('');
-  const seq = useRef(0), box = useRef<HTMLDivElement>(null);
-  const say = (text: string, who: Line['who'] = 'bot', warn = false) => setLog((l) => [...l, { id: ++seq.current, who, text, warn }]);
-  useEffect(() => { say('Two settings of the test job changed on both sides. I suggest the merged value for each: a 20 minute limit, and a command that keeps both the race detector and the shuffle. Choose differently if you disagree, and I will say what it costs.'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { box.current?.scrollTo({ top: box.current.scrollHeight }); }, [log]);
-  const h = HARNESSES.find((x) => x.id === asst.harness) || HARNESSES[0];
-  const ask = (text: string) => {
-    say(text, 'you');
-    const words = text.toLowerCase().split(/\W+/).filter((w) => w.length > 3);
-    const hit = CQ.find((x) => words.some((w) => x[0].toLowerCase().includes(w)));
-    setTimeout(() => say(hit ? hit[1] : 'Here I only know these two conflicts: both files, the last sync and the run history. For anything else, use the assistant panel.'), reduced() ? 0 : 320);
-  };
   const same = list.every((c) => { const k = pick[c.id]; return eq(k ? c[k] : undefined, c.ours); });
   if (!list.length) return <Dialog id="conflicts" title="Resolve CI conflicts" onClose={close} width={460}><Note icon="check">GitHub and agentflow agree. Nothing to resolve.</Note></Dialog>;
   return (
@@ -180,7 +152,7 @@ function ConflictsDialog({ close }: { close: () => void }) {
               <p className="fh">{c.why}</p>
               <div className="cf3">
                 {([['ours', 'Agentflow'], ['theirs', 'GitHub'], ['merged', 'Merged']] as const).map(([k, l]) => (
-                  <button key={k} type="button" aria-pressed={pick[c.id] === k} onClick={() => { if (pick[c.id] === k) return; setPick({ ...pick, [c.id]: k }); const [t, w] = advice(c, k); say(t, 'bot', w); }}>
+                  <button key={k} type="button" aria-pressed={pick[c.id] === k} onClick={() => { if (pick[c.id] === k) return; setPick({ ...pick, [c.id]: k }); }}>
                     <span className="eyebrow">{l}{k === c.pick ? ', suggested' : ''}</span>
                     <pre>{String(c[k]) + c.unit}</pre>
                   </button>
@@ -189,17 +161,6 @@ function ConflictsDialog({ close }: { close: () => void }) {
             </div>
           ))}
         </div>
-        <aside className="col side chat mini">
-          <div className="ctx su">{h.name}, {asst.model}. Sees both files, the last sync and the run history.</div>
-          <div className="log" ref={box} aria-live="polite">
-            {log.map((l) => <div key={l.id} className={cx('msg', l.who === 'you' ? 'you' : 'bot', l.warn && 'warn')}>{l.text}</div>)}
-          </div>
-          <div className="sugs">{CQ.map(([x]) => <button key={x} type="button" className="sug" onClick={() => ask(x)}>{x}</button>)}</div>
-          <form className="ask" onSubmit={(e) => { e.preventDefault(); const t = q.trim(); if (t) { setQ(''); ask(t); } }}>
-            <Input value={q} placeholder="Ask about these conflicts" aria-label="Ask about these conflicts" onChange={(e) => setQ(e.target.value)} />
-            <IconButton icon="send" label="Send" type="submit" />
-          </form>
-        </aside>
       </div>
     </Dialog>
   );
@@ -312,7 +273,7 @@ function HelpDialog({ close }: { close: () => void }) {
   return (
     <Dialog id="help" title="Keyboard and pointer" onClose={close} width={480}>
       <div className="keys">{keys.map(([k, t]) => <KeyHint key={k} keys={k}>{t}</KeyHint>)}</div>
-      <Note>Panels pin, float or collapse from their header. Drag a panel edge to resize it.</Note>
+      <Note>Each panel has tabs on its edge. A pinned panel sits beside the page; unpin it and its tabs open it over the page until you click away or press Esc. Drag a panel edge to resize it and double-click it for the default size; from the keyboard, use the grip in the panel's header.</Note>
     </Dialog>
   );
 }

@@ -7,6 +7,7 @@ import { createStore, definePart, event, t, type PartContext, type Store } from 
 import type { ConfigApi } from '../sdk/config';
 import type { HostState } from './host';
 import { EXAMPLE_LOADED, EXAMPLE_REQUESTS, exampleStates } from './live/example';
+import { createAssistantDemo } from './live/assistant';
 import { createDraftDemo } from './screens/ai/demo';
 import { createSettingsDemo } from './screens/settings/demo';
 
@@ -69,6 +70,8 @@ function setup(ctx: PartContext) {
   store.patch({ live: { ...store.get().live, settings: settingsDemo.state() } });
   // Draft with AI answers on example data: the example drafts stand first in the ai state.
   const draftDemo = createDraftDemo(() => store.patch({ live: { ...store.get().live, ai: draftDemo.merge(exampleStates(frame).ai) } }));
+  // The assistant on example data: a scripted AG-UI stream.
+  const assistantDemo = createAssistantDemo();
   let demoHarnesses = store.get().live.harnesses as { harnesses: Array<{ id: string; [key: string]: unknown }>; [key: string]: unknown };
   let harnessTimer: ReturnType<typeof setTimeout> | undefined;
   // #connection shows the reconnect help; "Try again" goes back to the Overview
@@ -106,6 +109,16 @@ function setup(ctx: PartContext) {
     run,
     halt,
     worktree: 'main',
+    /** What the assistant needs besides request: a session, the console address and the network (here, the script). */
+    session: () => 'example-session',
+    renew: () => Promise.resolve(false),
+    base: new URL('./', location.href),
+    send: (url: string, init: RequestInit) => assistantDemo.send(url, init),
+    /** The requests the example assistant received, for the browser tests. */
+    assistantCalls: () => assistantDemo.calls,
+    assistantPosts: () => assistantDemo.posts,
+    /** Loses the stream of the assistant's running turn, as a network drop would. */
+    assistantDrop: () => assistantDemo.drop(),
     /** The example answers a reply as the daemon does: first a confirmation is asked, then the reply is delivered. */
     request<T>(path: string, body?: { approval?: string; content?: string; draft?: boolean; keys?: string[]; operation?: string; value?: unknown }): Promise<T> {
       // Flow editor actions use isolated example responses in the demo build.
@@ -134,6 +147,8 @@ function setup(ctx: PartContext) {
       }
       const settings = settingsDemo.request(path, body);
       if (settings !== undefined) return Promise.resolve(settings as T);
+      const assisted = assistantDemo.request(path, body);
+      if (assisted !== undefined) return Promise.resolve(assisted as T);
       const drafted = draftDemo.request(path, body);
       if (drafted !== undefined) return Promise.resolve(drafted as T);
       if (path !== 'api/reply') return Promise.reject(new Error('The demo has no daemon to ask.'));
