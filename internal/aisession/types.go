@@ -246,6 +246,27 @@ func TurnRequester(r Requester) string {
 
 type requesterKey struct{}
 
+type assistantKey struct{}
+
+// WithAssistant marks ctx as the console Assistant's own call for chat. Only
+// internal/webui/assistant.go sets it, after the console's checks; the
+// Manager honours it for a person at the console only, so an agent, the CLI
+// and the MCP tools can never carry it.
+func WithAssistant(ctx context.Context, chat string) context.Context {
+	return context.WithValue(ctx, assistantKey{}, chat)
+}
+
+// AssistantFrom returns the chat WithAssistant set, or "".
+func AssistantFrom(ctx context.Context) string {
+	c, _ := ctx.Value(assistantKey{}).(string)
+	return c
+}
+
+// AssistantStay is how long an idle Assistant session waits for the next
+// message before it ends (the chat then resumes in a new session). It does
+// not depend on ai.sessions.stay, whose default is 0.
+const AssistantStay = 30 * time.Minute
+
 // WithRequester carries r in ctx.
 func WithRequester(ctx context.Context, r Requester) context.Context {
 	return context.WithValue(ctx, requesterKey{}, r)
@@ -438,6 +459,9 @@ const (
 	ActionPermission = "ai.permission"
 )
 
+// KindPrimary is Plan.MCPSkipped for a session in the primary checkout.
+const KindPrimary = "primary_checkout"
+
 // CeilingConfirm is Session.Ceiling for a session an agent started: every
 // gate action except ai.fs.read is capped at confirm.
 const CeilingConfirm = "confirm"
@@ -614,6 +638,14 @@ type Session struct {
 	// stored.
 	Resumes  ID  `json:"resumes,omitempty"`
 	Replayed int `json:"replayed,omitempty"`
+	// Chat marks a session of the console's Assistant (ADR "Assistant keeps
+	// its memory"): the chat's ID, which the daemon derives from the
+	// checkout it serves. Only a person at the console starts one, and only
+	// such a session takes follow-up turns from the console. ChatClosed is
+	// set on the newest one when the person starts a new chat, so the next
+	// message does not continue it.
+	Chat       string `json:"chat,omitempty"`
+	ChatClosed bool   `json:"chat_closed,omitempty"`
 }
 
 type HostInfo struct {
@@ -925,6 +957,10 @@ type Plan struct {
 	ControlFiles []string `json:"control_files,omitempty"`
 	Prompt       string   `json:"prompt"` // the first 4 KiB
 	Detached     bool     `json:"detached"`
+	// Primary is set when the session runs in the repository's primary
+	// checkout (the console's Assistant only): on whatever branch is checked
+	// out, with the confirm ceiling and no agentflow tools.
+	Primary bool `json:"primary,omitempty"`
 	// WouldRefuse, on a preview only, is the refusal a real start would
 	// get from the account layer (feature_off_account).
 	WouldRefuse *Refusal `json:"would_refuse,omitempty"`
@@ -993,6 +1029,10 @@ type HostOptions struct {
 	// OnAsk is called when an ask is held, for the foreground terminal to
 	// prompt; the answer goes through Manager.Answer.
 	OnAsk func(AskRecord)
+	// OnTurn is called when a prompt turn ends, with the turn's number and
+	// its end code (end_turn, cancelled, a limit, ...), after the turn's
+	// items were passed to OnItems. It must not block for long.
+	OnTurn func(turn int, code string)
 	// ClaimToken is the secret Start made for this session: only a host
 	// that presents it may claim the record. Start passes it to a detached
 	// host on its standard input; a host in the starting process finds it

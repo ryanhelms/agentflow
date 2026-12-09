@@ -1,0 +1,8 @@
+# Packages that CI divides by test name across several jobs because one job could not run them
+# in time. Format: PACKAGE PARTS. scripts/ci-shard.sh deals the package's tests into PARTS
+# groups by the seconds in scripts/ci-test-weights.txt and places each group as its own
+# `go test -run` in a shard. Every test runs in exactly one group (scripts/test-ci-shard.sh).
+internal/aisession 3
+internal/settings 3
+internal/command/ops 2
+internal/cli 2

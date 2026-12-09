@@ -28,8 +28,9 @@ part calls `host.request`, which sends it to `api/` with the session in a header
 2. **The contract comes from the Go struct.** `wire.gen.ts` holds one interface and one
    decoder per Go struct, written by `internal/webui/console_contracts_test.go`. A decoder
    ignores unknown fields and gives a missing field its empty value, as the original
-   console does. `TestConsoleContractsAreCurrent` fails when a Go struct changes and the
-   file was not regenerated; `TestConsoleContractsDecode` sends every field through the
+   console does. The file is output and is not committed: `make console` writes it
+   (`TestConsoleContractsAreGenerated`) before the type check, so the build fails when a Go
+   struct changes and the console does not follow; `TestConsoleContractsDecode` sends every field through the
    decoders and compares the result with the Go value.
 3. **Logic is a pure function.** Sorting, grouping, labels and state marks live in the
    screen's `model.ts`: typed state in, typed view model out. It has no DOM and no React,

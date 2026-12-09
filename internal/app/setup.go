@@ -17,12 +17,19 @@ type InitResult struct {
 // InitRepo runs `agentflow init` for the repository containing dir: it writes the repo
 // templates, then detects deployable units and writes the release-please files.
 func InitRepo(ctx context.Context, dir, client string, force bool) (*InitResult, error) {
+	return InitRepoWith(ctx, dir, client, setup.InitOptions{Force: force})
+}
+
+// InitRepoWith is InitRepo with a provider selection. The selection is saved
+// with the repo files, before release setup, so a release setup failure
+// leaves the chosen providers in place.
+func InitRepoWith(ctx context.Context, dir, client string, opt setup.InitOptions) (*InitResult, error) {
 	repo, err := gitx.Open(ctx, dir)
 	if err != nil {
 		return nil, err
 	}
 	res := &InitResult{}
-	if res.Files, err = setup.Init(ctx, repo.Dir, force); err != nil {
+	if res.Files, err = setup.InitWith(ctx, repo.Dir, opt); err != nil {
 		return res, err
 	}
 	a, err := Open(ctx, repo.Dir, client)

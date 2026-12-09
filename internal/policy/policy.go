@@ -274,6 +274,9 @@ func forbiddenAlways(read boundary.Commands) string {
 	if hostsSession(inv) {
 		return "agentflow ai host is started by agentflow itself for a detached session; follow a session with agentflow ai status instead"
 	}
+	if installsHarness(inv) {
+		return "installing a harness or signing in to one is the user's decision; ask the user to press Install or Sign in on the console's Harnesses page, or to run agentflow ai harnesses fix in their own terminal"
+	}
 	if personOnlyAI(inv) {
 		return "removing a delegation's or compare's worktrees and running a compare's tests are the user's decisions; ask the user to run agentflow ai discard or agentflow ai compare test in their own terminal"
 	}
@@ -309,6 +312,17 @@ func signInCommand(inv [][]string) bool {
 func hostsSession(inv [][]string) bool {
 	for _, args := range inv {
 		if len(args) > 1 && args[0] == "ai" && args[1] == "host" {
+			return true
+		}
+	}
+	return false
+}
+
+// installsHarness reports agentflow ai harnesses fix: only a person runs
+// it, in every mode.
+func installsHarness(inv [][]string) bool {
+	for _, args := range inv {
+		if len(args) > 2 && args[0] == "ai" && args[1] == "harnesses" && args[2] == "fix" {
 			return true
 		}
 	}

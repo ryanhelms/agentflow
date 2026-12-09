@@ -110,6 +110,12 @@ type host struct {
 	resumed   bool
 	replaying bool
 	replayed  int
+
+	// The console Assistant's chat (chat.go): where the checkout stood at
+	// the last turn, and the summary of the earlier turns a continued chat
+	// starts with when the harness could not load its own record.
+	chatAt  checkout
+	summary string
 }
 
 // toolState is what the host follows of one tool call.
@@ -315,6 +321,7 @@ func (h *host) Run(ctx context.Context) (Session, error) {
 	if code != "" {
 		return h.end(ctx, code), nil
 	}
+	text = h.chatFirst(ctx, text)
 	h.mu.Lock()
 	h.turn, h.turnBy = 1, TurnRequester(h.sess.StartedBy)
 	h.mu.Unlock()
@@ -329,7 +336,16 @@ func (h *host) Run(ctx context.Context) (Session, error) {
 		// A draft's prompt lives only for its one turn.
 		_ = os.Remove(h.st.path(h.id, draftPromptFile))
 	}
+	h.turnEnded(1, code)
 	return h.end(ctx, h.followUps(ctx, code)), nil
+}
+
+// turnEnded tells the foreground caller (the console) that a prompt turn
+// ended with code.
+func (h *host) turnEnded(turn int, code string) {
+	if h.o.OnTurn != nil {
+		h.o.OnTurn(turn, code)
+	}
 }
 
 func (h *host) heartbeat(ctx context.Context) {
@@ -373,7 +389,11 @@ func (h *host) setup(ctx context.Context) (string, error) {
 	root, gitDir, common, branch, err := worktreeOf(ctx, sess.Worktree)
 	// A draft may run for the primary checkout (phase 8 owner decision 4):
 	// it starts in an empty folder and can change nothing through agentflow.
-	if err != nil || (gitDir == common && !h.draft) || !sameDir(root, sess.Worktree) {
+	// The console's Assistant may run in the primary checkout, but only with
+	// the confirm ceiling it was started with.
+	primaryOK := sess.Ceiling == CeilingConfirm && sess.StartedBy.Kind == RequesterPerson && sess.StartedBy.Surface == SurfaceConsole &&
+		sess.Kind == "" && (sess.Resumes == "" || sess.Chat != "") && sess.Origin == "" && sess.Delegation == "" && sess.Compare == ""
+	if err != nil || (gitDir == common && !h.draft && !primaryOK) || !sameDir(root, sess.Worktree) {
 		return fail(CodeLaunch)
 	}
 	if h.w, err = newWorktree(root); err != nil {
@@ -524,15 +544,26 @@ func (h *host) setup(ctx context.Context) (string, error) {
 
 	servers := []acp.MCPServer{}
 	// A draft never gets agentflow's MCP server.
-	if mc := h.m.mcpServer(h.id, root, s.AgentflowMCPOn()); mc.ok && !h.draft {
+	if mc := h.m.mcpServer(h.id, root, s.AgentflowMCPOn()); mc.ok && !h.draft && gitDir != common {
 		servers = append(servers, *h.m.o.MCPServer(h.id))
 	}
 	// Phase 10A: a resume replaces session/new with session/load.
 	if sess.Resumes != "" {
-		if code := h.resume(ctx, init, servers, cwd, s); code != "" {
+		code := h.resume(ctx, init, servers, cwd, s)
+		if code == "" {
+			return "", nil
+		}
+		// The console Assistant's chat does not end when the harness cannot
+		// load its own record of it (no loadSession, a home it cannot see):
+		// it starts a new ACP session and carries a bounded summary of the
+		// earlier turns in the first prompt (ADR "Assistant keeps its memory").
+		if sess.Chat == "" || (code != CodeResumeUnsupported && code != CodeResumeUnavailable) {
 			return fail(code)
 		}
-		return "", nil
+		h.mu.Lock()
+		h.resumed, h.replaying = false, false
+		h.mu.Unlock()
+		h.summary, _ = h.chatSummary()
 	}
 	callCtx, cancel = context.WithTimeout(ctx, SetupTimeout)
 	ns, err := acp.NewSession(callCtx, proc.Conn(), acp.NewSessionRequest{Cwd: cwd, MCPServers: servers})

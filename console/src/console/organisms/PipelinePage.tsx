@@ -46,8 +46,6 @@ export function PipelinePage() {
     { group: 'Templates' },
     ...left.map((t) => ({ key: t.name, label: t.name, note: t.why, detail: t.run, run: () => { if (cfg.addJob({ name: t.name }).ok) con.select({ kind: 'job', id: t.name }); } })),
     ...(left.length ? [] : [{ none: 'Every template is already in the pipeline.' }]),
-    { group: 'Or' },
-    { key: 'ask', label: 'Describe a job to the assistant', icon: 'chat', run: () => con.openDock({ side: 'right', tab: 'assistant' }) },
   ];
   return (
     <div className="pg">

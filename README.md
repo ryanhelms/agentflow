@@ -12,7 +12,7 @@ in a terminal or by an AI agent in Claude Code, Codex, Grok, Cursor, Copilot or 
 | --- | --- |
 | **Status** | Public and MIT-licensed. The repository moved to `ryanhelms/agentflow` on 2026-11-25, and issue and PR numbers restarted at #1; repositories that still pin the previous location move with `agentflow pin`. The plugin marketplace is now `agentflow`: [reinstall plugins installed before the rename](#reinstall-plugins-after-the-marketplace-rename). agentflow uses a Git-backed OKF knowledge bundle. The ACP platform program's phases are delivered ([docs/plans/acp-platform/](docs/plans/acp-platform/)); changes still merge into the `develop` integration branch first. |
 | **Owner** | Ryan Helms |
-| **Architecture** | [docs/blueprint.html](docs/blueprint.html): architecture and rollout plan |
+| **Architecture** | [docs/artifact/agentflow-delivery-loop.html](docs/artifact/agentflow-delivery-loop.html): architecture and rollout plan |
 | **Support** | Open an issue in this repo · security issues: see [SECURITY.md](SECURITY.md) |
 | **Current release** | <!-- agentflow:version -->`v0.72.0`<!-- /agentflow:version --> · [CHANGELOG.md](CHANGELOG.md) · [all releases](https://github.com/ryanhelms/agentflow/releases) |
 
@@ -95,7 +95,7 @@ agentflow has two halves that share one status map and one set of rules:
 
 Responsibilities are split deliberately: the GitHub for Jira app links development data,
 agentflow Actions handle everything that starts in code, and Jira Automation handles
-everything that starts in Jira. See [the blueprint](docs/blueprint.html#architecture).
+everything that starts in Jira. See [the blueprint](docs/artifact/agentflow-delivery-loop.html#architecture).
 
 ## Getting started
 
@@ -125,7 +125,9 @@ Both commands install the verified stable binary and run `agentflow init`.
 The interactive setup shows provider evidence, lets you change a selection and
 asks about roles it cannot determine. Choices are saved with the project.
 Agents can read the same suggestions with `agentflow init --detect-providers`
-and apply choices with `--non-interactive --provider ROLE=ID`.
+and apply choices with `--non-interactive --provider ROLE=ID`. The choices are saved
+with the template, before release setup runs, so a release setup error leaves them in
+place.
 Review and commit the generated project files. For integrations, configure the
 organization-level settings and the project's flow map.
 [Upgrade from Devflow](docs/agentflow-migration.md) · [Agent installation guide](docs/knowledge/engineering/guides/project-installation.md) · [Operations](docs/operations.md) · [Flow map](flow-map.yml)
@@ -135,15 +137,16 @@ releases:
 
 | File | Purpose |
 | --- | --- |
-| `.agentflow/config.yml` | Provider selections, task templates, commit rules, autonomy ceiling, update channel |
+| `.agentflow/config.yml` | Provider selections, task templates, commit rules, autonomy ceiling, update channel. `policy.test_cmd` and `policy.lint_cmd` come from the repository: `make test`/`make lint` targets, then `package.json` scripts (`test`; `lint`, `typecheck` or `check`, run with npm, pnpm, yarn or bun by lockfile), then `go.mod` or `Cargo.toml`; empty when none is found |
 | `.agentflow/installation.yml` | Pre-existing paths recorded by new installations for cleanup |
-| `.agentflow/releases.yml` + release-please files | Deployable units and branching strategy for semantic releases |
+| `.agentflow/releases.yml` + release-please files | Deployable units and branching strategy for semantic releases. Units that share a folder name, such as `core/worker` and `control-plane/worker`, are named after their path (`core-worker`, `control-plane-worker`) |
 | `.agentflow/bin/agentflow` (+ `.cmd`, `.ps1`) | Launcher: installs and verifies the binary, then runs it |
 | `.githooks/commit-msg` | Local commit convention check |
-| `.githooks/pre-commit` | Refuses commits in the primary checkout; use a task worktree |
+| `.githooks/pre-commit` | Refuses commits in the primary checkout; use a task worktree. With `policy.coordinator_merge: true` it allows finishing a merge on an integration branch other than `main` or `master` |
 | `.githooks/pre-push` | Blocks pushes to `policy.protected_branches` |
 | `.github/workflows/agentflow.yml` | The one caller workflow for every agentflow Action, pinned to the release commit (`@<sha> # vX.Y.Z`) |
-| `.jira/config.yml` | Maps GitHub Environments to Jira deployment environments |
+| `.jira/config.yml` | Maps GitHub Environments to Jira deployment environments. Written only when Jira is the task provider; after you select Jira later, `agentflow init` adds it |
+| `docs/confluence.yml` | Maps repository docs to Confluence pages. Written only when Confluence is the knowledge provider; after you select Confluence later, `agentflow init` adds it |
 | `.claude/`, `.codex/`, `.grok/`, `.cursor/`, `.vscode/`, `.gemini/` | AI client configuration |
 | `AGENTS.md` | Agentflow-managed instructions that direct agents to the effective provider configuration |
 
@@ -822,6 +825,27 @@ only: use a window at least 1280 pixels wide. The former address `next/` under
 a worktree's address redirects to the worktree's address.
 [The console](docs/repository-console.md#the-console)
 
+The console's side panel (Inspector, Assistant) and bottom panel (Changes, Checks, Events
+and the rest) keep a strip of tabs on their edge. A pinned panel sits beside the page; an
+unpinned one opens over the page from its tab and closes when you click away or press
+`Esc`. Pin, tab and size stay as you left them after a reload.
+[Docks design](docs/design/ui/docks.md)
+
+The side panel's **Assistant** tab (rail button or `A`) is a chat with a Claude Agent. The daemon hosts one
+long-lived ACP session of the harness `claude-acp` for the chat, on any branch (in a task worktree or
+in your main checkout), and streams it to the panel. Sending a message is the confirmation: there is
+no card to approve. A line under the title says where it runs and follows the branch. Its writes and
+commands still ask you like any session's, and in your main checkout every one asks, whatever your
+settings say. It remembers the conversation across messages, reloads and branch switches (a branch
+change is noted to it), and a session that ended is continued by the next message. Closing the panel
+does not cancel it.
+Answers stream in at a steady pace and are drawn as markdown (lists, tables, links, code blocks with a
+Copy button), never as HTML. The conversation follows the stream until you scroll up; **Jump to latest**
+goes back, and **Stop** cancels the turn.
+It stores no API key and sends nothing but what the harness itself sends. It has no MCP
+tool or command of its own: it is the console's way of running `agentflow ai run`.
+[The Assistant](docs/ai-sessions.md#the-consoles-assistant)
+
 From a connected chat, ask “Show which rule governs
 local commits here” or “Set my local commits to automatic and show me the change
 before saving.” You can also edit provider settings, repository ceilings and the
@@ -1068,22 +1092,53 @@ permissions and how to write your own, and `examples/plugins/` has two samples.
 A harness is an AI coding agent that speaks the Agent Client Protocol (ACP), or an
 ACP adapter for one. Agentflow finds the ones on your PATH and says what to do
 about each. Detection never installs one and never starts a session; `ai run` below starts one only after you confirm.
+When one is missing and the ACP registry names its package, you install it with one press or one command.
 
 ```text
 agentflow ai harnesses            # state and fix of each harness found
 agentflow ai harnesses --probe    # also confirm that each one speaks ACP
 agentflow ai doctor               # checks with fixes; exits 1 when one fails
+agentflow ai harnesses fix ID     # install or update one, after you confirm
 ```
 
 States are `native`, `adapter_installed`, `adapter_available` (the CLI is there,
 its ACP adapter is not), `needs_auth`, `incompatible` and, with `--all`,
-`not_installed`. Agentflow shows fix commands and never runs them.
+`not_installed`. Agentflow shows fix commands and runs one only when you ask.
+
+**Install a harness.** When a harness or its ACP adapter is missing or too old and
+the registry names an npm or uv package for it, its card on the Harnesses page has an
+**Install** (or **Update**) button, and `agentflow ai harnesses fix ID` does the same
+in a terminal. Both show the exact command first and run it only after you confirm.
+The console shows the output as it arrives, in a dialog you can hide, and you can stop
+the install. Agentflow installs the version pinned in its copy of the registry into
+its own folder (`~/.agentflow/tools`), not into your global packages, so it needs no
+administrator rights, and then probes the harness. Only you can start an install: an
+AI agent is refused, there is no MCP tool for it, and the page never runs a command
+that it did not show you. It needs `npm` and `node` (or `uv`) on your PATH and is not
+offered on Windows. Binary downloads, and harnesses a plugin or your overrides define, are still yours to do, and the fix says why. When an install ends with the harness needing a sign-in, the dialog offers it next.
+
+**Sign in to a harness.** When a harness needs you to sign in, its card has **Sign in**,
+and so does each terminal method the harness advertised, and `agentflow ai harnesses fix
+ID --sign-in [--method M]` does the same in a terminal. It runs the command the card
+shows (for Claude Code and Codex, their own login command), with the same dialog, stop
+button and confirmation as an install. Agentflow cannot type into the command: it
+closes the command's input, so one that asks you a question fails and tells you to run
+it in your own terminal, where **Copy** still gives you the line. If the command prints
+a page to open, the dialog links it. When it ends, agentflow asks the harness whether
+you are signed in and reports that answer, not the command's exit code; where it has no
+sign-in check it says it cannot tell. The output may hold a one-time link or code, so
+it is cleared once the sign-in worked and never goes into events or logs.
+
+Each harness from the ACP registry shows its own mark on its card. The icons come
+with agentflow's pinned copy of the registry, are checked to be plain drawings, and
+are never fetched while agentflow runs. They are the trademarks of their owners and
+only identify each harness.
 
 A probe runs an installed harness's version command, sends one ACP `initialize`
 request and, for Claude Code and Codex, runs their sign-in status command. Probes
 are on by default. Turn off `ai.harnesses.auto_probe` and only you can ask for one:
 you, in a terminal outside an AI agent, or with the console's Probe button. Turn
-off `ai.harnesses.sign_in_check` and no sign-in command runs for anyone. A harness
+off `ai.harnesses.sign_in_check` and no sign-in status command runs for anyone (a sign-in you start yourself still runs). A harness
 that a plugin added runs only when you probe it by name; `ai harnesses` and its card
 show the version command and the command that probe runs. Package runners,
 interpreters and shells are never run, also with a version in the name (`python3.12`).
@@ -1510,7 +1565,11 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   `agentflow finish` and `sweep` keep a branch that holds commits the merged PR did not
   include. `agentflow init` also installs a `pre-push` hook that blocks pushes to
   `policy.protected_branches` and a `pre-commit` hook that refuses commits in the primary
-  checkout. [Task worktrees](docs/worktrees.md)
+  checkout, except a merge commit on an integration branch other than `main` or `master`
+  under `policy.coordinator_merge`. The pre-bash hook reads policy and commit rules from
+  the folder the command runs in (its working folder, then a leading `cd DIR &&`), the
+  same folder the repository boundary checks, so a raw `git commit` and `agentflow commit`
+  apply the same rules. [Task worktrees](docs/worktrees.md)
 - **Repository boundary.** A session changes only the repository it runs in. The pre-bash
   hook refuses `gh -R`/`--repo`, `GH_REPO`, PR URLs, `gh api repos/...` writes, `git -C`,
   `--git-dir`, `cd DIR && git ...` and `cd DIR && agentflow ai cancel ...` that change
@@ -1751,6 +1810,12 @@ scripts/                  e2e test, blueprint build, agent-docs check
 
 ## Contributing
 
+The React console is built, never committed. `make build`, `make test` and `make check` build
+it first (Node 22 or later); without Node, `go build ./...` and the lint still work and the
+daemon serves a placeholder page. Released binaries (GitHub Releases, `agentflow update`) carry
+the console; a binary from `go install` or a plain `go build` needs `make console` first.
+[Console development](console/README.md)
+
 To view the launch and documentation website locally, run
 `docker compose up --build --wait website` from the repository root and open
 [the local website](http://127.0.0.1:5173). Edit `website/src/` to see changes
@@ -1770,7 +1835,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) first. AI agents working on this repo fo
 
 | Document | For |
 | --- | --- |
-| [docs/blueprint.html](docs/blueprint.html) | Architecture, automations, plugin, rollout and decisions |
+| [docs/artifact/agentflow-delivery-loop.html](docs/artifact/agentflow-delivery-loop.html) | Architecture, automations, plugin, rollout and decisions |
 | [docs/releases.md](docs/releases.md) | Semantic versioning, GitHub Releases, release guard |
 | [docs/worktrees.md](docs/worktrees.md) | Task worktrees, `go.work`, `finish`, `sweep`, `promote` and the hooks |
 | [docs/plugins.md](docs/plugins.md) | Add, turn on and remove plugins, what a plugin may do, and how to write one |

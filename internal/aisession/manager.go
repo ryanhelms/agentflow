@@ -288,7 +288,12 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 			return nil, refuse(RefuseRepoDisabled, "The repository you started from turned sessions off (ai.sessions.disabled).", "")
 		}
 	}
-	if gitDir == common && !draft {
+	primary := gitDir == common && !draft
+	// The console's person-started Assistant may run in the primary
+	// checkout, on any branch (ADR "Assistant in the primary checkout"):
+	// every other start, ai run and ai.delegate and routed work included,
+	// is still refused.
+	if primary && !consoleAssistantStart(ctx, req, r) {
 		return nil, refuse(RefusePrimaryCheckout, "Sessions run only in a task worktree, never in the primary checkout.", "Run agentflow start <task> --worktree and start the session in the worktree it prints.")
 	}
 	// Phase 11 A.7: owner answer 9 refuses every draft but a second
@@ -320,7 +325,7 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 		return nil, refuse(RefuseNotReady, fmt.Sprintf("The harness %s is not ready for a session (%s).", harnessText(r.Harness), h.State), fix)
 	}
 	if old != nil {
-		if err := m.resumeChecks(*old, root, branch, found.ID, found.Identity); err != nil {
+		if err := m.resumeChecks(*old, root, branch, found.ID, found.Identity, old.Chat != "" && AssistantFrom(ctx) == old.Chat); err != nil {
 			return nil, err
 		}
 	}
@@ -356,7 +361,7 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 		return nil, refuse(RefuseTestGuard, "In a test binary, a detached session needs Options.Detach (aisessiontest.InProcessDetach).", "")
 	}
 	ceiling := ""
-	if req.Kind != RequesterPerson || (sd != nil && sd.kind == KindDelegate) || r.Work != nil {
+	if req.Kind != RequesterPerson || (sd != nil && sd.kind == KindDelegate) || r.Work != nil || primary {
 		// R1: every delegated session has the confirm ceiling, and so has
 		// a new session for routed work (phase 10B): it asks before each
 		// write and command, under every rule of the person's.
@@ -372,7 +377,7 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 		Args: append([]string{}, found.Definition.Args...), Identity: found.Identity,
 		Worktree: tilde(root), Branch: branch, StartedBy: req, Ceiling: ceiling, Home: sess.EffectiveHome(),
 		EnvNames: env.Names, CredentialEnv: env.Credential, Limits: limits,
-		Prompt: Sanitize(r.Prompt, MaxPrompt), Detached: detached,
+		Prompt: Sanitize(r.Prompt, MaxPrompt), Detached: detached, Primary: primary,
 	}
 	if old != nil {
 		plan.Resumes = m.resumePlan(*old)
@@ -381,6 +386,10 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 		plan.Args = []string{}
 	}
 	switch mcp := m.mcpServer("check", root, sess.AgentflowMCPOn()); {
+	case primary:
+		// The primary checkout gets no agentflow tools: the session can
+		// reach the checkout only through its own, asked-for requests.
+		plan.MCPSkipped = KindPrimary
 	case draft:
 		// A draft never gets agentflow's MCP server, starts in an empty
 		// folder (so it loads no control file) and shows its manifest, not
@@ -403,6 +412,20 @@ func (m *manager) prepareMode(ctx context.Context, r StartRequest, strict bool) 
 	}
 	plan.WouldRefuse = wouldRefuse
 	return &prepared{plan: plan, req: req, user: user, repo: repo, root: root, common: common, branch: branch, dir: sd, found: found, harness: h, limits: limits, old: old}, nil
+}
+
+// consoleAssistantStart reports whether r is the console's Assistant: a
+// person at the console starting a plain ai run session. Only it may run in
+// the primary checkout; an agent, the CLI, a delegation, a compare, a resume
+// or routed work may not.
+//
+// A resume is allowed only as the Assistant's own continuation of its chat
+// (ctx carries WithAssistant, and resumeFrom checks the old session is that
+// chat's): ai resume from the CLI, MCP or a terminal is still refused here.
+func consoleAssistantStart(ctx context.Context, req Requester, r StartRequest) bool {
+	return req.Kind == RequesterPerson && req.Surface == SurfaceConsole &&
+		r.Draft == nil && r.Delegate == nil && r.Compare == nil && r.Work == nil &&
+		(r.Resume == nil || AssistantFrom(ctx) != "")
 }
 
 func harnessText(id string) string { return SanitizeLine(id, 64) }
@@ -516,6 +539,11 @@ func (m *manager) Start(ctx context.Context, r StartRequest) (Session, error) {
 	sess := m.newSession(ctx, p)
 	id := sess.ID
 	prompt, caps := r.Prompt, Caps{MaxRunning: p.limits.MaxRunning, PerWorktree: PerWorktree, StartsPerHour: StartsPerHour}
+	// The Assistant's chat marker: only a person at the console, only a plain
+	// ai run (or the resume of that chat), never a draft or routed work.
+	if chat := AssistantFrom(ctx); chat != "" && p.dir == nil && consoleAssistantStart(ctx, p.req, r) {
+		sess.Chat = SanitizeLine(chat, 64)
+	}
 	if r.Draft != nil {
 		sess.Kind, sess.Feature = KindDraft, SanitizeLine(r.Draft.Feature, 32)
 		prompt, caps = r.Draft.Record, draftCaps(p.limits)

@@ -11,6 +11,10 @@ git:
 
 before:
   hooks:
+    # The console build is never committed: build it (a no-op when it is current) so a local
+    # `goreleaser release` embeds it. The release workflow builds it first and CI's snapshot
+    # downloads it (--skip=before).
+    - make console-if-needed
     - go mod tidy
     - go test ./...
 

@@ -55,12 +55,9 @@ func commitMsg(ctx context.Context, file string, stderr io.Writer) error {
 		return err
 	}
 	dir, _ := os.Getwd()
-	rules := config.Commit{Types: config.DefaultTypes, SubjectMax: 72}
+	_, rules, _ := repoRules(ctx, dir)
 	keyHint := ""
 	if repo, err := gitx.Open(ctx, dir); err == nil {
-		if cfg, _, err := config.LoadRepoCore(repo.Dir); err == nil {
-			rules = cfg.Commit
-		}
 		keyHint = gitx.KeyFromBranch(repo.Branch(ctx))
 	}
 	msg := string(raw)
@@ -268,6 +265,30 @@ func SessionHome(ctx context.Context, fallback string) (boundary.Repo, bool) {
 	return boundary.Repo{}, false
 }
 
+// CommandDir returns the folder cmd runs in: cwd (this process's folder
+// when "") after any leading `cd DIR &&`, read as the repository boundary
+// reads it.
+func CommandDir(cmd, cwd string) string {
+	if cwd == "" {
+		cwd, _ = os.Getwd()
+	}
+	return (&boundary.Checker{Cwd: cwd}).CommandDir(cmd)
+}
+
+// repoRules returns the protected branches, commit rules and coordinator
+// merge setting of the repository containing dir. Outside a repository, or
+// when its configuration cannot be read, it returns the defaults of a
+// repository without .agentflow/config.yml, which `agentflow commit` uses too.
+func repoRules(ctx context.Context, dir string) ([]string, config.Commit, bool) {
+	cfg, _, _ := config.ParseRepoCore(nil)
+	if repo, err := gitx.Open(ctx, dir); err == nil {
+		if c, _, err := config.LoadRepoCore(repo.Dir); err == nil {
+			cfg = c
+		}
+	}
+	return cfg.Policy.ProtectedBranches, cfg.Commit, cfg.Policy.CoordinatorMerge
+}
+
 // RepoBoundary refuses a command that changes a repository other than the
 // session's home. cwd is the folder the command runs in ("" for this process's).
 func RepoBoundary(ctx context.Context, cmd, cwd string) *boundary.Refusal {
@@ -302,27 +323,22 @@ func preBash(ctx context.Context, stdin io.Reader, stderr io.Writer, conventionO
 	if cmd == "" {
 		return nil
 	}
-	dir, _ := os.Getwd()
 	if refusal := RepoBoundary(ctx, cmd, in.Cwd); refusal != nil {
 		msg := refusal.Message()
 		fmt.Fprintln(stderr, "agentflow blocked this command: "+msg)
 		return &ExitError{Code: 2, Msg: msg, Reason: ReasonRepoBoundary}
 	}
-	protected := config.DefaultProtected
-	branch := ""
-	var rules = config.Commit{Types: config.DefaultTypes, SubjectMax: 72}
-	keyHint := ""
-	// gh pr merge without a number merges the PR of the branch in the command's folder.
-	mergeDir := dir
-	if in.Cwd != "" {
-		mergeDir = in.Cwd
+	// Policy, commit rules, the branch and a PR merge without a number all
+	// come from the folder the command runs in, the same folder the boundary
+	// checks: the hook's cwd, then any leading `cd DIR &&`.
+	dir := CommandDir(cmd, in.Cwd)
+	protected, rules, coordinatorMerge := repoRules(ctx, dir)
+	never := policy.NeverOptions{
+		MergeBase:        func(cmd string) (string, error) { return MergeBase(ctx, dir, cmd) },
+		CoordinatorMerge: coordinatorMerge,
 	}
-	never := policy.NeverOptions{MergeBase: func(cmd string) (string, error) { return MergeBase(ctx, mergeDir, cmd) }}
+	branch, keyHint := "", ""
 	if repo, err := gitx.Open(ctx, dir); err == nil {
-		if cfg, _, err := config.LoadRepoCore(repo.Dir); err == nil {
-			protected, rules = cfg.Policy.ProtectedBranches, cfg.Commit
-			never.CoordinatorMerge = cfg.Policy.CoordinatorMerge
-		}
 		branch = repo.Branch(ctx)
 		keyHint = gitx.KeyFromBranch(branch)
 	}

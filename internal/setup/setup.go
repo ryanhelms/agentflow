@@ -3,6 +3,7 @@
 package setup
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -39,6 +40,15 @@ var executables = map[string]bool{".agentflow/bin/agentflow": true, ".githooks/c
 // Init writes templates/repo into the repository root. Existing files are left
 // alone unless force is set; AGENTS.md gets its agentflow block inserted or refreshed.
 func Init(ctx context.Context, repoDir string, force bool) (*Result, error) {
+	return InitWith(ctx, repoDir, InitOptions{Force: force})
+}
+
+// InitWith is Init with the provider selection. It writes the selection into
+// .agentflow/config.yml, writes Jira and Confluence files only when those
+// providers are selected, and sets policy.test_cmd and policy.lint_cmd from
+// the commands it finds in the repository.
+func InitWith(ctx context.Context, repoDir string, opt InitOptions) (*Result, error) {
+	force := opt.Force
 	res := &Result{}
 	root, err := os.OpenRoot(repoDir)
 	if err != nil {
@@ -54,6 +64,19 @@ func Init(ctx context.Context, repoDir string, force bool) (*Result, error) {
 	if err := writeAgentInstructions(res, repoDir); err != nil {
 		return res, err
 	}
+	// The configuration this init leaves decides which provider files it writes.
+	config, err := templates.Repo.ReadFile("repo/.agentflow/config.yml")
+	if err != nil {
+		return res, err
+	}
+	if existing, err := readProjectFile(root, ".agentflow/config.yml"); err == nil && existing != nil && !force {
+		config = existing
+	}
+	if opt.Providers != nil {
+		config = opt.Providers.After
+	}
+	selected := selectedProviders(config)
+	providersWritten := false
 	err = fs.WalkDir(templates.Repo, "repo", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -77,8 +100,17 @@ func Init(ctx context.Context, repoDir string, force bool) (*Result, error) {
 			res.Skipped = append(res.Skipped, rel)
 			return nil
 		}
+		if only, ok := providerFiles[rel]; ok && selected[only.role] != only.provider {
+			return nil
+		}
 		if rel == CallerWorkflow {
 			data = PinWorkflow(data, version.Commit, version.Version)
+		}
+		if rel == ".agentflow/config.yml" {
+			if opt.Providers != nil && bytes.Equal(opt.Providers.Before, data) {
+				data, providersWritten = opt.Providers.After, true
+			}
+			data = withCommands(root, data)
 		}
 		mode := os.FileMode(0o644)
 		if executables[rel] {
@@ -98,6 +130,15 @@ func Init(ctx context.Context, repoDir string, force bool) (*Result, error) {
 	})
 	if err != nil {
 		return res, err
+	}
+	if opt.Providers != nil && !providersWritten {
+		if err := SaveInitProviderConfig(repoDir, opt.Providers.Before, opt.Providers.After); err != nil {
+			return res, err
+		}
+		providersWritten = true
+	}
+	if providersWritten {
+		res.Notes = append(res.Notes, "saved the provider selections in .agentflow/config.yml")
 	}
 	if repo, err := gitx.Open(ctx, repoDir); err == nil {
 		hooks, _ := repo.Git(ctx, "config", "--get", "core.hooksPath")

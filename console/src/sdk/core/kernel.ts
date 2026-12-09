@@ -78,7 +78,7 @@ interface Entry {
 
 const CORE_EVENTS: EventSpec[] = [
   { type: 'sdk.part.started', title: 'A part of the SDK started', fields: { part: { type: 'string', required: true }, version: { type: 'string' } }, example: { part: 'diagram', version: '0.1.0' } },
-  { type: 'sdk.part.stopped', title: 'A part of the SDK stopped', fields: { part: { type: 'string', required: true } }, example: { part: 'assistant' } },
+  { type: 'sdk.part.stopped', title: 'A part of the SDK stopped', fields: { part: { type: 'string', required: true } }, example: { part: 'plugins' } },
   { type: 'sdk.part.blocked', title: 'A part could not start', desc: 'A part it needs is not running.', fields: { part: { type: 'string', required: true }, missing: { type: 'list', required: true } }, example: { part: 'plugin-creator', missing: ['plugins'] } },
   { type: 'bus.message.refused', title: 'The bus refused an event', desc: 'Not announced, not the sender\'s own, or the payload does not fit.', delivery: 'transient', fields: { type: { type: 'string', required: true }, owner: { type: 'string', required: true }, reason: { type: 'string', required: true } }, example: { type: 'plugin.ci-cost.estimate.changed', owner: 'plugin:owners-lens', reason: 'not_owner' } },
   { type: 'bus.delivery.failed', title: 'A subscriber failed on an event', desc: 'The event is in the dead letters.', delivery: 'transient', fields: { consumer: { type: 'string', required: true }, event_type: { type: 'string', required: true }, event_id: { type: 'string' } }, example: { consumer: 'plugin:ci-cost', event_type: 'draft.field.changed' } },

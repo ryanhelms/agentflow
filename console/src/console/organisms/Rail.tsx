@@ -31,13 +31,15 @@ export function Rail() {
   const view = useStore(con.store, (s) => s.view);
   const right = useStore(con.store, (s) => s.right), focus = useStore(con.store, (s) => s.focus);
   const assistant = useHasPart('assistant');
-  const chat = right.open && right.tab === 'assistant' && !focus;
+  // the AI sessions page has no docks, so no assistant panel
+  const docks = view !== 'ai';
+  const chat = docks && right.open && right.tab === 'assistant' && !focus;
   return (
     <nav className="rail" id="rail" aria-label="Pages">
       {con.screens().map((v, i) => <RailEntry key={v.id} screen={v} index={i} current={view === v.id} />)}
       <span className="sp" />
       {assistant ? (
-        <button type="button" id="railchat" aria-label="Assistant" data-tip="Assistant" data-key="A" aria-pressed={chat} onClick={() => con.toggleTab({ side: 'right', tab: 'assistant' })}>
+        <button type="button" id="railchat" aria-label="Assistant" data-tip={docks ? 'Assistant' : 'The assistant is in the side panel of the other pages'} data-key={docks ? 'A' : undefined} aria-pressed={chat} disabled={!docks} onClick={() => { const opening = !chat; con.toggleTab({ side: 'right', tab: 'assistant' }); if (opening) setTimeout(() => document.getElementById('chatin')?.focus(), 60); }}>
           <Glyph name="chat" size={18} /><span className="lbl">Assistant</span>
         </button>
       ) : null}

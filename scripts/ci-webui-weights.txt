@@ -1,0 +1,47 @@
+# Seconds each internal/webui test took in CI with -race (the go-console jobs of PR #333's
+# run), used by scripts/ci-shard.sh to balance the shards. A test that is not listed counts
+# as 0.3. Only tests of 1.5 s or more are listed. The three TestNextUIReview*Browser tests
+# are the pages of one review, split so that no single test is a shard. A wrong weight only
+# skews the speed, never what runs.
+TestConsoleEventScan 8
+TestNextUIReviewBrowser 24
+TestNextUIReviewPluginsBrowser 16
+TestNextUIReviewAIBrowser 26
+TestNextAIDelegate 24.65
+TestNextScrollBrowser 17.92
+TestNextAIPhase11 16.51
+TestNextPluginsBrowser 13.48
+TestNextAIFullPanel 9.51
+TestNextAIFullDraft 8.85
+TestNextAIRouteConfirm 7.93
+TestNextPanelsBrowser 7.92
+TestNextSettingsFullBrowser 7.30
+TestHarnessProductionWiring 6.36
+TestEveryConsoleScreenIsEventDriven 5.89
+TestCommanderLongTranscriptHistory 5.24
+TestNextTimelineBrowser 4.56
+TestDraftConsoleFlow 4.16
+TestNextHarnessesBrowser 4.13
+TestDaemonHarnessSource 4.02
+TestNextOverviewBrowser 3.62
+TestNextAIHistory 3.55
+TestNextEventStreamBrowser 3.45
+TestTabsOverEventStream 3.27
+TestNextAIPanelBrowser 3.18
+TestNextConsoleBrowser 2.96
+TestNextTabsFlowBrowser 2.90
+TestNextConnectionBrowser 2.68
+TestNextFlowFieldsBrowser 2.60
+TestAssistantSecondRunAsksAgain 2.39
+TestNextAICompare 2.28
+TestConsoleContractsDecode 2.23
+TestHarnessFixProductionWiring 2.15
+TestHarnessSignInProductionWiring 2.10
+TestSoakSSEOverflow 2.05
+TestUnansweredNavigationFallsBack 2.01
+TestAssistantPageLeavingKeepsTheSession 1.93
+TestNextConsoleAsksNoOtherHost 1.92
+TestNextAIReport 1.82
+TestNextFlowConfigChangeBrowser 1.69
+TestNextHarnessInstallBrowser 1.59
+TestNextExtensionPointsBrowser 1.56

@@ -21,6 +21,8 @@ export function shown(value: string, max: number): string {
   const line = value.replace(UNSAFE_ALL, ' ').replace(/\s+/g, ' ').trim();
   return line.length > max ? line.slice(0, max - 1) + '…' : line;
 }
+/** One line of an install's output: its spacing kept, control characters shown as nothing. */
+const outputLine = (value: string): string => { const line = value.replace(UNSAFE_ALL, ''); return line.length > 2100 ? line.slice(0, 2099) + '…' : line; };
 // Text the reader copies into a shell: kept exactly, or not offered at all. Cutting or cleaning
 // a command would change what it does.
 const commandLine = (line: string): string => (line && line.length <= 512 && line === line.trim() && !UNSAFE.test(line) ? line : '');
@@ -75,12 +77,30 @@ const CAPABILITIES = [
   ['mcp_http', 'MCP servers over HTTP'], ['mcp_sse', 'MCP servers over SSE'], ['logout', 'signing out'],
 ] as const;
 
-export interface SignInMethod { readonly method: string; readonly type: 'agent' | 'terminal'; readonly name: string; readonly description: string; readonly command: string; readonly unsafe: boolean }
+export interface SignInMethod { readonly method: string; readonly type: 'agent' | 'terminal'; readonly name: string; readonly description: string; readonly command: string; readonly unsafe: boolean;
+  /** The command Agentflow runs when the reader presses Sign in; empty when it cannot. */
+  readonly runs: string }
 export interface ProbeView { readonly status: typeof PROBE_STATES[number]; readonly code: string; readonly at: number; readonly duration: number }
 export interface Auth { readonly status: typeof AUTH_STATES[number]; readonly code: string; readonly at: number }
-export interface FixView { readonly text: string; readonly command: string; readonly url: string }
+/** runs is the command Agentflow itself runs when the reader presses Install; empty when it cannot. */
+export interface FixView { readonly text: string; readonly command: string; readonly url: string; readonly runs: string; readonly kind: RunKind }
+/** What a run does: install the harness, or run its sign-in command. */
+export type RunKind = 'install' | 'sign_in';
+const INSTALL_STATES = ['running', 'installed', 'failed', 'cancelled'] as const;
+/** The install the reader started from the page: the running one, or the last that ended. */
+export interface Install {
+  readonly harness: string; readonly kind: RunKind; readonly command: string; readonly status: typeof INSTALL_STATES[number];
+  readonly code: string; readonly exitCode: number; readonly message: string;
+  /** What the package manager printed: data, shown as text. dropped counts older lines no longer kept. */
+  readonly lines: readonly string[]; readonly dropped: number;
+  readonly started: number; readonly ended: number;
+}
+export const INSTALL_LINES = 400;
 export interface Harness {
-  readonly id: string; readonly probeable: boolean; readonly name: string; readonly description: string; readonly kind: Kind;
+  readonly id: string; readonly probeable: boolean;
+  /** The registry has an icon for it, which the page loads from harness-icons/<id>.svg. */
+  readonly logo: boolean;
+  readonly name: string; readonly description: string; readonly kind: Kind;
   readonly state: HarnessState; readonly code: string; readonly sources: readonly string[];
   readonly quarantined: boolean; readonly quarantineReason: string;
   readonly command: string; readonly args: readonly string[]; readonly versionArgs: readonly string[]; readonly noVersion: boolean;
@@ -98,6 +118,7 @@ export interface Harnesses {
   readonly autoProbe: boolean;
   readonly harnesses: readonly Harness[]; readonly skipped: readonly Skipped[]; readonly problems: readonly ProblemView[];
   readonly checked: number; readonly probing: readonly string[];
+  readonly install: Install | null;
 }
 
 export const authOf = (auth: Pick<SignInStatus, 'status' | 'code' | 'checked_at'>): Auth =>
@@ -120,12 +141,13 @@ export function harnessesModel(state: HarnessesState): Harnesses {
         description: shown(method.description, 256),
         command: type === 'terminal' && !method.unsafe ? command : '',
         unsafe: type === 'terminal' && (method.unsafe || !command),
+        runs: type === 'terminal' && !method.unsafe && ID_FORM.test(id) ? commandLine(method.runs) : '',
       });
     }
-    const fix = item.fix ? { text: shown(item.fix.text, 600), command: commandLine(item.fix.command), url: httpsAddress(item.fix.url) } : null;
+    const fix = item.fix ? { text: shown(item.fix.text, 600), command: commandLine(item.fix.command), url: httpsAddress(item.fix.url), runs: ID_FORM.test(id) ? commandLine(item.fix.runs) : '', kind: item.fix.kind === 'sign_in' ? 'sign_in' as const : 'install' as const } : null;
     const acp = item.acp;
     harnesses.push({
-      id, probeable: ID_FORM.test(id),
+      id, probeable: ID_FORM.test(id), logo: ID_FORM.test(id) && state.icons.includes(id),
       name: shown(item.name, 64) || id, description: shown(item.description, 256),
       kind: pick(item.kind, KINDS, 'unknown'),
       state: pick(item.state, STATES, 'unknown'), code: PLAIN_CODE.test(item.code) ? item.code : '',
@@ -158,6 +180,14 @@ export function harnessesModel(state: HarnessesState): Harnesses {
     const problem = { layer: shown(item.layer, 80), id: shown(item.id, 64), code: PLAIN_CODE.test(item.code) ? item.code : '', message: shown(item.message, 400) };
     if (problem.message || problem.code) problems.push(problem);
   }
+  const run = state.fix;
+  const install: Install | null = run && ID_FORM.test(run.harness) && commandLine(run.command) ? {
+    harness: run.harness, kind: run.kind === 'sign_in' ? 'sign_in' : 'install', command: run.command, status: pick(run.status, INSTALL_STATES, 'failed'),
+    code: PLAIN_CODE.test(run.code) ? run.code : '', exitCode: Number.isSafeInteger(run.exit_code) ? run.exit_code : -1, message: shown(run.message, 600),
+    lines: run.lines.slice(-INSTALL_LINES).map(outputLine),
+    dropped: Math.max(0, count(run.lines_total) - Math.min(run.lines.length, INSTALL_LINES)),
+    started: time(run.started_at), ended: time(run.ended_at),
+  } : null;
   return {
     detector: state.detector,
     registry: { commit: COMMIT_FORM.test(state.registry.commit) ? state.registry.commit : '', committed: time(state.registry.committed_at), agents: count(state.registry.agents) },
@@ -165,6 +195,7 @@ export function harnessesModel(state: HarnessesState): Harnesses {
     harnesses, skipped, problems,
     checked: time(state.checked_at),
     probing: [...new Set(state.probing.filter((id) => seen.has(id)))],
+    install,
   };
 }
 
@@ -308,7 +339,31 @@ export function prose(value: string): { readonly code: boolean; readonly text: s
 // keeps its case.
 const cased = (text: string): string => text.replace(/\bagentflow(?= (?:cannot|could|needs|never|does|did|ignores|refuses|reads|runs|starts|finds|checks|shows|is|has|asks|uses|keeps|will|can)\b)/g, 'Agentflow');
 /** The sentence of the fix box: Agentflow's fix text, or what the state means. */
-export const fixSentence = (harness: Harness): string => cased(harness.fix?.text || meaning(harness));
+export function fixSentence(harness: Harness): string {
+  const text = harness.fix?.text || meaning(harness);
+  // The command line's text says where to press Install. This is that place.
+  const cut = harness.fix?.runs && harness.fix.kind === 'install' ? text.indexOf(' agentflow installs it when you ask') : -1;
+  return cased(cut >= 0 ? text.slice(0, cut) + ' Agentflow installs it when you press Install.' : text);
+}
+/** Agentflow can apply this harness's fix itself: an install or, for a harness that is too old, an update. */
+export const installs = (harness: Harness, detector: boolean): boolean => detector && Boolean(harness.fix?.runs) && harness.fix?.kind === 'install' && !probeIsFix(harness, detector);
+/** Agentflow can run this harness's own sign-in command, the one its fix shows. */
+export const runsSignIn = (harness: Harness, detector: boolean): boolean => detector && Boolean(harness.fix?.runs) && harness.fix?.kind === 'sign_in';
+/** The first https address in a sign-in's output, for the button that opens it. */
+export function signInLink(lines: readonly string[]): string {
+  for (const line of lines) {
+    const found = /https:\/\/[^\s"'<>]+/.exec(line);
+    if (found) return httpsAddress(found[0]);
+  }
+  return '';
+}
+/** What the install button is called for this harness. */
+export const installWord = (harness: Harness): string => (harness.state === 'incompatible' ? 'Update' : 'Install');
+/** The time an install took or has taken so far. */
+export function installTook(install: Install, now: number): string {
+  const total = Math.max(0, Math.round(((install.ended || now) - install.started) / 1000));
+  return install.started ? (total >= 60 ? Math.floor(total / 60) + ' min ' + String(total % 60).padStart(2, '0') + ' s' : total + ' s') : '';
+}
 
 /**
  * A harness that was found and never started needs one thing: a probe. Its fix box holds the

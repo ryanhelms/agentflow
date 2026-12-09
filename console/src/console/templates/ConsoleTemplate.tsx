@@ -25,15 +25,18 @@ export interface ConsoleFrame {
   bh: number;
   ir: number;
   ib: number;
+  /** The strips of tabs on the right and bottom edges: 0 where there is none. */
+  rs: number;
+  bs: number;
 }
 
 /**
  * The console's layout, and nothing else: top bar, rail, the stage with its pages and two docks,
- * and the status bar. Regions only: the page fills them and owns state and shortcuts.
+ * each with a strip of tabs on its edge, and the status bar. Regions only: the page fills them and owns state and shortcuts.
  * Focus mode folds everything but the page. The console is desktop only: 1280 pixels is its smallest window.
  */
 export function ConsoleTemplate({ top, rail, status, pages, current, right, bottom, overlays, exit, frame }: ConsoleRegions & { frame: ConsoleFrame }) {
-  const vars = { '--rw': frame.rw + 'px', '--bh': frame.bh + 'px', '--ir': frame.ir + 'px', '--ib': frame.ib + 'px' } as CSSProperties;
+  const vars = { '--rw': frame.rw + 'px', '--bh': frame.bh + 'px', '--ir': frame.ir + 'px', '--ib': frame.ib + 'px', '--rs': frame.rs + 'px', '--bs': frame.bs + 'px' } as CSSProperties;
   return (
     <div className={cx('app', frame.focus && 'focus')} id="app">
       {top}

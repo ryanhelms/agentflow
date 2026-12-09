@@ -27,6 +27,8 @@ import { aiPart } from './console/screens/ai/part';
 import { screensPart } from './console/screens/part';
 import { ConsolePage } from './console/pages';
 import { LISTING, PREINSTALLED } from './plugins';
+import { parseMarkdown, plainText, safeHref } from './console/text/markdown';
+import { cut, step } from './console/text/pacer';
 
 // The demo build runs on a simulated daemon. The embedded build talks to the real one.
 const DEMO = import.meta.env.MODE === 'demo';
@@ -38,6 +40,8 @@ const sdk = createSdk([
   makePluginsPart(DEMO ? LISTING : [], DEMO ? PREINSTALLED : []), ...(DEMO ? [creatorPart] : []), gatewayPart,
 ]).start();
 (window as unknown as { __sdk: typeof sdk }).__sdk = sdk;
+// The demo build offers the chat's pure text logic to the browser tests (scripts/browser-tests.cjs).
+if (DEMO) (window as unknown as { __chatText: unknown }).__chatText = { parseMarkdown, plainText, safeHref, step, cut };
 
 if (sdk.has('daemon')) {
   // the simulated daemon: a few past events, then one every few seconds

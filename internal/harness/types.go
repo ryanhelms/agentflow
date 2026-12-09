@@ -165,6 +165,13 @@ type Fix struct {
 	Text    string `json:"text"`
 	Command string `json:"command,omitempty"`
 	URL     string `json:"url,omitempty"`
+	// Runs is set when agentflow can apply the fix itself for a person who
+	// asks (Install on the Harnesses page, ai harnesses fix): the whole
+	// command it would run, as one line. Command stays the command to run
+	// by hand.
+	Runs string `json:"runs,omitempty"`
+	// Kind says what Runs does: FixInstall or FixSignIn. Set with Runs.
+	Kind string `json:"kind,omitempty"`
 }
 
 // Harness is one detected (or, with All, known) harness.
@@ -252,7 +259,16 @@ type SignIn struct {
 	// command, each word quoted for PowerShell (#119.4).
 	PowerShell string `json:"powershell,omitempty"`
 	Unsafe     bool   `json:"unsafe,omitempty"`
+	// Runs is set on a terminal method that agentflow can run for a person
+	// who asks (Sign in on the Harnesses page): the command, as in Command.
+	Runs string `json:"runs,omitempty"`
 }
+
+// Fix.Kind values.
+const (
+	FixInstall = "install"
+	FixSignIn  = "sign_in"
+)
 
 // Report is one detection pass.
 type Report struct {

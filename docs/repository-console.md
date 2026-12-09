@@ -531,6 +531,66 @@ Overview and says so, for example “This console has no screen named
 list of screens on standard error, and the tool's result carries it as `note`.
 A name of another form is refused. The console has no Handoff screen.
 
+### Panels
+
+The console has two panels: the **side panel** on the right (Inspector and Assistant) and
+the **bottom panel** (Changes, YAML, Checks, Events, History, CLI and any panel a plugin
+adds). Each keeps a strip of tabs on its edge.
+
+- A **pinned** panel sits beside the page and takes its space. Its tab on the strip shows
+  selected. **Pin** in its header unpins it: it collapses to its strip and the page takes
+  the space back.
+- An **unpinned** panel opens over the page from its tab, without moving the page. It
+  closes when you press `Esc`, click outside it or move the focus elsewhere. **Pin** in its
+  header pins it.
+- **Hide** (`x`) closes a panel and keeps its mode. Clicking the open panel's tab closes it
+  too.
+- Keys: `I` the Inspector, `B` the bottom panel, `A` the Assistant. On a strip, the arrow
+  keys, `Home` and `End` move between tabs, and `Enter` or `Space` opens one.
+- Drag a panel's inner edge to resize it; double-click it for the default size. From the
+  keyboard, focus the grip at the start of the panel's header and use the arrow keys
+  (`Shift` for bigger steps), `Home` and `End`; `Enter` gives the default size back.
+- The panels' pin, tab and size are kept in this browser across reloads. An unpinned panel
+  comes back closed.
+- Focus mode (`.`) hides the panels and their strips. The **AI sessions** page has no panels.
+
+[Docks design](design/ui/docks.md)
+
+### Assistant
+
+The side panel has an **Assistant** tab: press `A`, use the chat button on the
+rail, or choose **Open the assistant** in the command palette. You ask; a Claude
+Agent session that the daemon hosts answers and may use the repository's tools.
+
+- Sending a message starts the session: there is no card to approve. A line
+  under the title says where it runs (your main checkout or a task worktree,
+  and the branch).
+- Answers arrive as they are written, at a steady pace, with a caret after
+  the last character; three dots show while the agent has not written yet.
+  With reduced motion the text appears as it arrives, with no animation.
+- An answer is drawn as markdown: headings, emphasis, lists, quotes, tables,
+  links and code blocks. A code block names its language and has a **Copy**
+  button; a finished answer has a Copy button under it.
+- The agent's reasoning is folded under **Thinking**. Each tool call is one
+  quiet row with its state, its name and what it is about; open it to read
+  its input and result. The agent's plan is a checklist above the field.
+- The conversation follows new text while you are at its end. Scroll up and it
+  stays where you put it; **Jump to latest** takes you back. A message you
+  send always scrolls to the end.
+- Enter sends, Shift+Enter starts a new line, and the field grows to six lines.
+- When the agent asks for a permission, a card shows its request and one
+  button for each option it offers. Only those options are sent back.
+- **Stop** cancels the running turn; your next message continues the chat in
+  a new session. **New chat** ends the session and forgets the chat.
+- Nothing the agent writes is read as HTML: markup in an answer is shown as
+  the characters it wrote. A link is a link only for an `http`, `https` or
+  `mailto` address and opens in a new tab; any other address stays text.
+  Hidden characters are drawn as marks.
+
+The console talks to the daemon over AG-UI at `api/assistant/run`, with the
+same session and request header as every other console request. The design and
+wire contract are in [design/ui/assistant.md](design/ui/assistant.md).
+
 ### Earlier addresses
 
 The console was once served at `next/` under the worktree's address. That
@@ -547,8 +607,9 @@ launch link opens in the worktree you pick. The list's former address
 
 ### Source and design tokens
 
-The source is in [`console/`](../console/README.md). `make console` rebuilds the
-files the binary embeds (`internal/webui/next/`).
+The source is in [`console/`](../console/README.md). `make console` builds the
+files the binary embeds (`internal/webui/next/`); they are output and are not committed.
+A binary built without them serves a placeholder page; released binaries carry the console.
 
 The console takes its design tokens from the `@agentflow/design-tokens` package.
 `console/package.json` installs it by path from
