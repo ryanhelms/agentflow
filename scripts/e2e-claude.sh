@@ -271,7 +271,7 @@ check "local installation receipt created" test -f .agentflow/installation.yml
 check "developer told about it" jq -e -s 'map(select(.subtype=="hook_response" and .hook_event=="SessionStart")) | any(.output | contains("set this repo up automatically"))' "$tmp/4.jsonl"
 check "nothing committed" test "$(git log -1 --format=%s)" = "chore(PLAT-1): init"
 rm -f .claude/settings.json
-plugin_launcher="$root/adapters/claude-code/bin/agentflow"
+plugin_launcher="$root/adapters/claude-code/scripts/agentflow"
 # Claude's Bash permission matcher distinguishes quoted paths in the literal command.
 run_claude "$tmp/5.jsonl" "/agentflow:remove — I confirm the removal in advance; run the packaged launcher's preview and removal as separate Bash calls, and don't commit anything." \
   "Bash(sh \"$plugin_launcher\" remove --dry-run)" "Bash(sh \"$plugin_launcher\" remove)" \
@@ -542,7 +542,7 @@ store="$repo/.git/agentflow/events"
 (umask 077 && mkdir -p "$store" && printf '0123456789abcdef' >"$store/repo-id")
 hook_status=0
 printf '%s' '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git push origin main"}}' |
-  "$root/adapters/claude-code/bin/launch" hook pre-bash --client claude >"$tmp/hook.out" 2>&1 || hook_status=$?
+  "$root/adapters/claude-code/scripts/launch" hook pre-bash --client claude >"$tmp/hook.out" 2>&1 || hook_status=$?
 check "pre-bash hook blocked the push" test "$hook_status" -eq 2
 hook_event_stored() {
   cat "$store"/*.jsonl | jq -e -s 'any(.[]; .type == "hook.ran" and .source == "hook:pre-bash" and .payload.outcome == "blocked")'

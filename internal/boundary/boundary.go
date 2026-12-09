@@ -725,7 +725,7 @@ func joinDir(base, p string) string {
 // AgentflowArgs reports whether words run agentflow, and returns its
 // arguments after the program and an optional --native-client NAME. It finds
 // the program by name, by the path of the Claude Code plugin's launcher
-// (bin/launch) or of a cached build, or through go run.
+// (scripts/launch) or of a cached build, or through go run.
 func AgentflowArgs(words []string) ([]string, bool) {
 	if len(words) == 0 {
 		return nil, false

@@ -1,8 +1,8 @@
 #!/bin/sh
 # agentflow launcher shipped with the Claude Code plugin (a copy of the project launcher
 # that `agentflow init` writes to .agentflow/bin/agentflow; a test keeps them identical below
-# this header). Claude Code puts the plugin's bin/ on the Bash PATH, so `agentflow` works
-# in any repo, including one that agentflow has not set up yet.
+# this header). Kept under scripts/ rather than bin/ for claude.ai plugin compatibility;
+# invoked by scripts/launch and the plugin skills via ${CLAUDE_PLUGIN_ROOT}/scripts/agentflow.
 # Runs the installed agentflow, or bootstraps the latest stable release on first use.
 # After that the binary updates itself in the background. Progress goes to stderr so
 # MCP stdout stays clean.

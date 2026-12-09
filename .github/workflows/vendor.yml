@@ -1,0 +1,21 @@
+# Vendors the Claude Code plugin into ryanhelms/marketplace when its version
+# changes, through the marketplace's shared workflow. Needs the APP_PRIVATE_KEY
+# secret (the marketplace-vendoring GitHub App key).
+name: vendor
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  vendor:
+    uses: ryanhelms/marketplace/.github/workflows/vendor.yml@main
+    with:
+      plugin-path: adapters/claude-code
+    secrets:
+      app-private-key: ${{ secrets.APP_PRIVATE_KEY }}

@@ -256,7 +256,7 @@ func TestPreBashAllowsPluginCommands(t *testing.T) {
 		"agentflow plugin remove ci-notify",
 		"agentflow plugin approve op_00112233445566778899aabbccddeeff",
 		".agentflow/bin/agentflow plugin approve op_1 --yes",
-		`"${CLAUDE_PLUGIN_ROOT}/bin/launch" plugin add x`,
+		`"${CLAUDE_PLUGIN_ROOT}/scripts/launch" plugin add x`,
 		"go run ./cmd/agentflow plugin add x",
 		`sh -c "agentflow plugin add x"`,
 		"cd /tmp/p && go build -o hints . && agentflow plugin add . --yes",

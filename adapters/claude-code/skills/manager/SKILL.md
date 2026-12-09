@@ -20,7 +20,7 @@ Use structured argument lists for paths, including paths with spaces. Run GitHub
 authentication through the user's signed-in client.
 
 In Claude Code, expand each `agentflow` invocation below to
-`sh "${CLAUDE_PLUGIN_ROOT}/bin/agentflow"` with the given arguments. The installed
+`sh "${CLAUDE_PLUGIN_ROOT}/scripts/agentflow"` with the given arguments. The installed
 plugin also lives two directories above this skill's directory. Other hosts'
 manager entry supplies their equivalent absolute launcher path. Keep the
 working directory in the target checkout throughout.

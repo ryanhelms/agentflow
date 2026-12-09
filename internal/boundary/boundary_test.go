@@ -299,7 +299,7 @@ func TestRefusesAgentflowInOtherRepository(t *testing.T) {
 		"cd $OTHER && agentflow ai resume aiw_1 'go on'",
 		"cd /h/agentflow && agentflow ai run --harness x 'do it'",
 		"cd /h/agentflow && ~/.cache/agentflow/current/agentflow ai cancel aiw_1",
-		"cd /h/agentflow && \"$CLAUDE_PLUGIN_ROOT/bin/launch\" ai cancel aiw_1",
+		"cd /h/agentflow && \"$CLAUDE_PLUGIN_ROOT/scripts/launch\" ai cancel aiw_1",
 		"cd /h/agentflow && go run ./cmd/agentflow ai cancel aiw_1",
 		"cd /h/agentflow && agentflow --native-client codex ai cancel aiw_1",
 		"env -C /h/agentflow agentflow ai cancel aiw_1",

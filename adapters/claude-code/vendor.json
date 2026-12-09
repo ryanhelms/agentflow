@@ -1,0 +1,12 @@
+{
+  "$comment": "Read by ryanhelms/marketplace's vendor workflow: copy the Claude Code plugin adapter to the marketplace's plugins/agentflow/.",
+  "enabled": true,
+  "output": [
+    ".claude-plugin",
+    ".mcp.json",
+    "hooks",
+    "scripts",
+    "skills",
+    "README.md"
+  ]
+}

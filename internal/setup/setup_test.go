@@ -185,12 +185,12 @@ func TestPluginLauncherMatchesTemplate(t *testing.T) {
 		_, after, _ := strings.Cut(string(b), "\nset -eu\n")
 		return after
 	}
-	plugin, err := adapters.FS.ReadFile("claude-code/bin/agentflow")
+	plugin, err := adapters.FS.ReadFile("claude-code/scripts/agentflow")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if body(plugin) != body(mustTemplate(".agentflow/bin/agentflow")) {
-		t.Error("adapters/claude-code/bin/agentflow drifted from templates/repo/.agentflow/bin/agentflow")
+		t.Error("adapters/claude-code/scripts/agentflow drifted from templates/repo/.agentflow/bin/agentflow")
 	}
 }
 
