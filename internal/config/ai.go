@@ -555,6 +555,12 @@ func LoadUserAt(home string) (*User, error) {
 	if err := ValidateAI(u.AI); err != nil {
 		return nil, fmt.Errorf("config.yml: %w", err)
 	}
+	if err := ValidateBoundary(u.Boundary); err != nil {
+		return nil, fmt.Errorf("config.yml: %w", err)
+	}
+	if err := ValidateCommitAuthors(u.Commit); err != nil {
+		return nil, fmt.Errorf("config.yml: %w", err)
+	}
 	if u.Autonomy.Local == "" {
 		u.Autonomy.defaultLocal = true
 		u.Autonomy.Local = Confirm

@@ -31,15 +31,15 @@ func init() {
 			Flags: func(fs *flag.FlagSet, _ *policyExplainIn) { jsonFlag(fs) },
 			Args: policyArgs("policy explain", func(fs *flag.FlagSet, _ *policyExplainIn) { jsonFlag(fs) },
 				func(in *policyExplainIn) *string { return &in.Action }),
-			Usage:   "  policy explain [ACTION]          show autonomy, repository ceilings and review windows",
+			Usage:   "  policy explain [ACTION]          show autonomy, repository ceilings and review windows; boundary shows cross-repository allowances",
 			Section: command.SectionWork,
 			Order:   3800,
 		},
-		MCP: &command.MCP{Tool: "agentflow_policy_explain", Description: "Explain the personal settings, repository ceilings, review requirements and window for an action.",
+		MCP: &command.MCP{Tool: "agentflow_policy_explain", Description: "Explain the personal settings, repository ceilings, review requirements and window for an action; action boundary lists the cross-repository allowances.",
 			Annotations: command.ReadOnly},
 		Policy: command.Policy{Class: policy.Read},
 		Run: func(ctx context.Context, a *app.App, in policyExplainIn) (any, error) {
-			return a.PolicyExplain(ctx, in.Action)
+			return a.PolicyExplainAction(ctx, in.Action)
 		},
 	})
 

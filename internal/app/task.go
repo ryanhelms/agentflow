@@ -43,12 +43,30 @@ type TicketContext struct {
 	Others   []string            `json:"others_on_ticket,omitempty"`
 	Overlaps []string            `json:"files_in_other_prs,omitempty"`
 	Warnings []string            `json:"warnings,omitempty"`
-	Text     string              `json:"text"`
+	// Home is the session's home repository; Allowances are the personal
+	// boundary.allow entries that let it also change other repositories.
+	Home       string                 `json:"home,omitempty"`
+	Allowances []config.BoundaryAllow `json:"allowances,omitempty"`
+	Text       string                 `json:"text"`
 }
 
-// Context builds the ticket bundle for key (or the current branch's key).
+// Context builds the ticket bundle for key (or the current branch's key),
+// with the session's home and its active boundary allowances.
 // It degrades gracefully: missing credentials become warnings, not errors.
 func (a *App) Context(ctx context.Context, key string) (*TicketContext, error) {
+	tc, err := a.ticketContext(ctx, key)
+	if err != nil || tc == nil {
+		return tc, err
+	}
+	home, allow := a.SessionScope(ctx)
+	tc.Home, tc.Allowances = home.Label(), allow
+	if len(allow) > 0 {
+		tc.Text += ScopeText(home, allow)
+	}
+	return tc, nil
+}
+
+func (a *App) ticketContext(ctx context.Context, key string) (*TicketContext, error) {
 	ctx = a.standaloneReadContext(ctx)
 	if a.Cfg.Providers.TaskManagement.Provider == "none" {
 		return &TicketContext{Branch: a.Repo.Branch(ctx), Text: "agentflow · task management is disabled\n"}, nil

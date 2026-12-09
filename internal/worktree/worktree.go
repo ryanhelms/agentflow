@@ -28,9 +28,11 @@ type Settings struct {
 	Root string
 	// GoWork is nil when the repository writes no go.work.
 	GoWork *config.GoWork
-	// Checkouts maps repository names to primary checkouts.
+	// Checkouts maps repository names, or owner/name, to primary checkouts.
 	Checkouts map[string]string
-	home      string
+	// Patterns are the personal worktree.checkout_patterns, unexpanded.
+	Patterns []string
+	home     string
 }
 
 // Resolve combines the repository and personal settings. The repository root
@@ -43,6 +45,7 @@ func Resolve(repo *config.Repo, user *config.User) Settings {
 		for name, dir := range user.Worktree.Checkouts {
 			s.Checkouts[name] = expand(home, dir)
 		}
+		s.Patterns = user.Worktree.CheckoutPatterns
 	}
 	if repo != nil {
 		if repo.Worktree.Root != "" {

@@ -7,9 +7,11 @@ import (
 	"strings"
 
 	"github.com/ryanhelms/agentflow/internal/commit"
+	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/flowmap"
 	"github.com/ryanhelms/agentflow/internal/policy"
 	"github.com/ryanhelms/agentflow/internal/provider"
+	"github.com/ryanhelms/agentflow/internal/worktree"
 )
 
 // CommitPlan groups the working tree into proposed commits.
@@ -273,7 +275,13 @@ func (a *App) commitCandidate(ctx context.Context, msg string, paths []string, t
 	if pending, err := a.gate(policy.Local, "commit", summary, token, false, commands); pending != nil || err != nil {
 		return pending, err
 	}
-	sha, err := a.Repo.CommitExact(ctx, candidate, msg, paths)
+	repo := a.Repo
+	if env := config.CommitIdentityEnv(AccountUser(), worktree.OriginSlug(ctx, a.Repo.Dir)); len(env) > 0 {
+		r := *a.Repo
+		r.CommitEnv = env
+		repo = &r
+	}
+	sha, err := repo.CommitExact(ctx, candidate, msg, paths)
 	a.audit(policy.Local, "commit", summary, err)
 	if err != nil {
 		return nil, err

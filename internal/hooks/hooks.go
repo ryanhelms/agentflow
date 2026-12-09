@@ -43,9 +43,14 @@ func CommitMsg(ctx context.Context, file string, stderr io.Writer) error {
 }
 
 // CommitMsgHook is the git commit-msg hook (`agentflow hook commit-msg`): it
-// does what CommitMsg does and publishes hook.ran.
+// checks the commit identity against the personal commit.authors, does what
+// CommitMsg does and publishes hook.ran.
 func CommitMsgHook(ctx context.Context, file string, stderr io.Writer) (err error) {
 	defer func(start time.Time) { hookRan(ctx, "commit-msg", "git", start, err, false) }(time.Now())
+	dir, _ := os.Getwd()
+	if err := commitIdentity(ctx, dir, stderr); err != nil {
+		return err
+	}
 	return commitMsg(ctx, file, stderr)
 }
 
@@ -254,15 +259,7 @@ var (
 // SessionHome returns the session's home repository: CLAUDE_PROJECT_DIR, then
 // AGENTFLOW_SESSION_REPO, then fallback. ok is false outside a repository.
 func SessionHome(ctx context.Context, fallback string) (boundary.Repo, bool) {
-	for _, dir := range []string{os.Getenv("CLAUDE_PROJECT_DIR"), os.Getenv(boundary.SessionEnv), fallback} {
-		if dir == "" {
-			continue
-		}
-		if r, err := boundary.ResolveDir(ctx, dir); err == nil {
-			return r, true
-		}
-	}
-	return boundary.Repo{}, false
+	return boundary.SessionHome(ctx, fallback)
 }
 
 // CommandDir returns the folder cmd runs in: cwd (this process's folder
@@ -292,15 +289,8 @@ func repoRules(ctx context.Context, dir string) ([]string, config.Commit, bool) 
 // RepoBoundary refuses a command that changes a repository other than the
 // session's home. cwd is the folder the command runs in ("" for this process's).
 func RepoBoundary(ctx context.Context, cmd, cwd string) *boundary.Refusal {
-	if cwd == "" {
-		cwd, _ = os.Getwd()
-	}
-	home, ok := SessionHome(ctx, cwd)
-	if !ok {
-		return nil
-	}
-	c := &boundary.Checker{Home: home, Cwd: cwd, Resolve: boundary.GitResolver(ctx)}
-	return c.Check(cmd)
+	_, _, r := checkBoundary(ctx, cmd, cwd, personal())
+	return r
 }
 
 // PreBash blocks commands that change another repository, never-list commands and invalid commit messages, PR titles and squash
@@ -323,10 +313,19 @@ func preBash(ctx context.Context, stdin io.Reader, stderr io.Writer, conventionO
 	if cmd == "" {
 		return nil
 	}
-	if refusal := RepoBoundary(ctx, cmd, in.Cwd); refusal != nil {
+	u := personal()
+	home, crossings, refusal := checkBoundary(ctx, cmd, in.Cwd, u)
+	if refusal != nil {
 		msg := refusal.Message()
 		fmt.Fprintln(stderr, "agentflow blocked this command: "+msg)
 		return &ExitError{Code: 2, Msg: msg, Reason: ReasonRepoBoundary}
+	}
+	for _, x := range crossings {
+		if x.Class == boundary.ClassRemote || x.Class == boundary.ClassRelease {
+			// The line is this one command (boundary.Checker.CheckAll): the
+			// target's committed policy decides it, in every mode.
+			return crossingPolicy(ctx, stderr, cmd, home, x, u)
+		}
 	}
 	// Policy, commit rules, the branch and a PR merge without a number all
 	// come from the folder the command runs in, the same folder the boundary
@@ -341,6 +340,15 @@ func preBash(ctx context.Context, stdin io.Reader, stderr io.Writer, conventionO
 	if repo, err := gitx.Open(ctx, dir); err == nil {
 		branch = repo.Branch(ctx)
 		keyHint = gitx.KeyFromBranch(branch)
+	}
+	if len(crossings) > 0 {
+		// Local writes into another repository's worktree follow that
+		// repository's commit rules.
+		tp := loadTargetPolicy(ctx, crossings[0], u)
+		rules, keyHint = tp.rules, gitx.KeyFromBranch(tp.branch)
+		for _, x := range crossings {
+			auditCrossing("claude", home, x.Target, x.Class, x.Command, "allowed")
+		}
 	}
 	reason := policy.ForbiddenAlways(cmd)
 	if conventionOnly {
@@ -375,6 +383,40 @@ func preBash(ctx context.Context, stdin io.Reader, stderr io.Writer, conventionO
 	}
 	msg := strings.Join(parts, "\n\n")
 	return report(stderr, "commit message", commit.Validate(msg, rules, keyHint))
+}
+
+// crossingPolicy decides a remote or release command into another
+// repository that an allowance let through: the person-only commands, then
+// the target's never-list and its commit rules for PR titles and squash
+// subjects.
+func crossingPolicy(ctx context.Context, stderr io.Writer, cmd string, home boundary.Repo, x boundary.Crossing, u *config.User) error {
+	tp := loadTargetPolicy(ctx, x, u)
+	reason := policy.ForbiddenAlways(cmd)
+	if reason == "" {
+		reason = targetForbidden(ctx, x, cmd, tp)
+	}
+	if reason != "" {
+		auditCrossing("claude", home, x.Target, x.Class, x.Command, "refused")
+		fmt.Fprintln(stderr, "agentflow blocked this command: "+reason)
+		return &ExitError{Code: 2, Msg: reason, Reason: ReasonNeverList}
+	}
+	var issues []commit.Issue
+	what := ""
+	switch {
+	case ghPRTitleRe.MatchString(cmd):
+		if m := titleFlagRe.FindStringSubmatch(cmd); m != nil {
+			what, issues = "PR title", commit.ValidatePRTitle(unquote(m[1]), tp.rules, "")
+		}
+	case ghMergeRe.MatchString(cmd):
+		if m := subjFlagRe.FindStringSubmatch(cmd); m != nil {
+			what, issues = "squash commit subject", commit.Validate(unquote(m[1]), tp.rules, "")
+		}
+	}
+	if err := report(stderr, what, issues); err != nil {
+		return err
+	}
+	auditCrossing("claude", home, x.Target, x.Class, x.Command, "allowed")
+	return nil
 }
 
 // report blocks the command (exit 2) when there are issues.
@@ -626,7 +668,21 @@ func PrePush(ctx context.Context, stdin io.Reader, stderr io.Writer, args ...str
 
 func prePush(ctx context.Context, stdin io.Reader, stderr io.Writer, args ...string) error {
 	dir, _ := os.Getwd()
-	if msg := SessionMismatch(ctx, dir); msg != "" {
+	var lines [][]string
+	sc := bufio.NewScanner(stdin)
+	classes := []string{config.BoundaryRemote}
+	for sc.Scan() {
+		fields := strings.Fields(sc.Text())
+		if len(fields) != 4 {
+			continue
+		}
+		lines = append(lines, fields)
+		if strings.HasPrefix(fields[2], "refs/tags/") && !slices.Contains(classes, config.BoundaryRelease) {
+			classes = append(classes, config.BoundaryRelease)
+		}
+	}
+	msg, crossing := sessionCrossing(ctx, dir, "git push", classes...)
+	if msg != "" {
 		fmt.Fprintln(stderr, "✖ agentflow: "+msg)
 		return &ExitError{Code: 1, Msg: "push from another repository", Reason: ReasonRepoBoundary}
 	}
@@ -638,18 +694,17 @@ func prePush(ctx context.Context, stdin io.Reader, stderr io.Writer, args ...str
 	}
 	protected := config.DefaultProtected
 	if repo, err := gitx.Open(ctx, dir); err == nil {
-		if cfg, _, err := config.LoadRepoCore(repo.Dir); err == nil {
+		if crossing {
+			// A session from another repository: the protected branches
+			// committed on the default branch decide, not this working tree.
+			protected = loadTargetPolicy(ctx, boundary.Crossing{Target: boundary.Repo{Dir: repo.Dir}}, nil).protected
+		} else if cfg, _, err := config.LoadRepoCore(repo.Dir); err == nil {
 			protected = cfg.Policy.ProtectedBranches
 		}
 	}
-	promote := os.Getenv("AGENTFLOW_ALLOW_PROMOTE") == "1"
+	promote := os.Getenv("AGENTFLOW_ALLOW_PROMOTE") == "1" && !crossing
 	var blocked []string
-	sc := bufio.NewScanner(stdin)
-	for sc.Scan() {
-		fields := strings.Fields(sc.Text())
-		if len(fields) != 4 {
-			continue
-		}
+	for _, fields := range lines {
 		branch := strings.TrimPrefix(fields[2], "refs/heads/")
 		if !strings.HasPrefix(fields[2], "refs/heads/") || !policy.IsProtected(branch, protected) {
 			continue

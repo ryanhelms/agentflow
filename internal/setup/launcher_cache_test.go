@@ -25,6 +25,7 @@ var cacheRootScripts = []string{
 	".agentflow/bin/agentflow",
 	"adapters/claude-code/scripts/launch",
 	"templates/repo/.githooks/commit-msg",
+	"templates/repo/.githooks/pre-commit",
 	"templates/repo/.githooks/pre-push",
 	"install.sh",
 }

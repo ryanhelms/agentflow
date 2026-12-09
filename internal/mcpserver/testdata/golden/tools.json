@@ -2125,7 +2125,7 @@
       "openWorldHint": true,
       "readOnlyHint": true
     },
-    "description": "Explain the personal settings, repository ceilings, review requirements and window for an action.",
+    "description": "Explain the personal settings, repository ceilings, review requirements and window for an action; action boundary lists the cross-repository allowances.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {

@@ -21,9 +21,9 @@ func (s *Server) registerApprovalTools() {
 		OperationID  string `json:"operation_id" jsonschema:"public ID of the reviewed operation"`
 		ConfirmToken string `json:"confirm_token" jsonschema:"original review token, only after the user agrees to the exact operation"`
 	}
-	add(s, "agentflow_policy_explain", "Explain the personal settings, repository ceilings, review requirements and window for an action.", readOnly,
+	add(s, "agentflow_policy_explain", "Explain the personal settings, repository ceilings, review requirements and window for an action; action boundary lists the cross-repository allowances.", readOnly,
 		func(ctx context.Context, a *app.App, in explainIn) (any, error) {
-			return a.PolicyExplain(ctx, in.Action)
+			return a.PolicyExplainAction(ctx, in.Action)
 		})
 	add(s, "agentflow_approval_status", "Read shared approval state, prompt owner and expiry without exposing its confirmation token.", readOnly,
 		func(_ context.Context, a *app.App, in statusIn) (any, error) { return a.ApprovalStatus(in.OperationID) })

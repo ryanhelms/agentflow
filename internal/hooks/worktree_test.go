@@ -262,3 +262,58 @@ func TestSessionStartWorktreeNotes(t *testing.T) {
 		t.Fatalf("linked worktree got the primary note: %s", out.String())
 	}
 }
+
+// The pre-commit script asks the installed agentflow first: exit 0 passes
+// the session check, exit 3 refuses, and any other result (an agentflow
+// without the hook) falls back to the script's own strict check.
+func TestTemplatePreCommitAsksAgentflow(t *testing.T) {
+	gitEnv(t)
+	script, err := filepath.Abs("../../templates/repo/.githooks/pre-commit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	stub := "#!/bin/sh\necho \"stub says $*\" >&2\nexit \"$STUB_EXIT\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "agentflow"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("PATH", bin+":"+filepath.Dir(gitPath)+":/usr/bin:/bin")
+	t.Setenv("AGENTFLOW_ALLOW_PRIMARY", "")
+	root := t.TempDir()
+	primary, linked, other := filepath.Join(root, "app"), filepath.Join(root, "wt"), filepath.Join(root, "other")
+	runGit(t, root, "init", "-q", "-b", "main", primary)
+	runGit(t, primary, "commit", "-q", "--allow-empty", "-m", "chore: init")
+	runGit(t, primary, "worktree", "add", "-q", "-b", "feature", linked)
+	runGit(t, root, "init", "-q", "-b", "main", other)
+	run := func(stubExit, session string) (int, string) {
+		cmd := exec.Command("bash", script)
+		cmd.Dir = linked
+		cmd.Env = append(os.Environ(), "STUB_EXIT="+stubExit, "AGENTFLOW_SESSION_REPO="+session)
+		out, err := cmd.CombinedOutput()
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			return ee.ExitCode(), string(out)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return 0, string(out)
+	}
+	if got, out := run("0", other); got != 0 {
+		t.Errorf("agentflow allows: exit %d %s", got, out)
+	}
+	if got, out := run("3", other); got != 1 || !strings.Contains(out, "stub says hook pre-commit") {
+		t.Errorf("agentflow refuses: exit %d %s", got, out)
+	}
+	if got, out := run("1", other); got != 1 || strings.Contains(out, "stub says") {
+		t.Errorf("older agentflow, other session: exit %d %s", got, out)
+	}
+	if got, out := run("1", primary); got != 0 {
+		t.Errorf("older agentflow, own session: exit %d %s", got, out)
+	}
+}

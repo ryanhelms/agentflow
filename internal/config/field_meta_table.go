@@ -257,6 +257,34 @@ func (b *tableBuilder) personal() {
 	b.add(l, "worktree.checkouts", "", ctl(groupWorktrees, WidgetKVTable, "Primary checkouts",
 		"Maps a repository name to the directory of its primary checkout, for checkouts outside the default location.",
 		withApplies(AppliesNewWorktrees), withAdvanced(), withLoosens(LoosensEnable)))
+	// Patterns name more folders a delegation may write into, like checkouts.
+	b.add(l, "worktree.checkout_patterns", "", ctl(groupWorktrees, WidgetChips, "Checkout patterns",
+		"Where to look for a repository's primary checkout after the table above, in order, with {owner} and {name} filled in. Default ~/GitHub/{name}.",
+		withApplies(AppliesNewWorktrees), withAdvanced(), withLoosens(LoosensEnable), withPlaceholder(DefaultCheckoutPatternHint)))
+
+	b.add(l, "boundary.allow", "", ctl(groupPolicy, WidgetList, "Cross-repository allowances",
+		"Lets sessions in one repository also change another, for the listed action classes, until the expiry date. The target repository's own committed policy still decides merges and protected branches.",
+		withLoosens(LoosensEnable), withAdvanced()),
+		optColumnEnum(map[string][]string{"actions": BoundaryClasses}),
+		optColumns(map[string]FieldMeta{
+			"from":    col(WidgetText, "From", "The home repository as owner/name, or * for any (then an expiry date is required)."),
+			"to":      col(WidgetText, "To", "The repository it may change, as owner/name. Wildcards are not allowed."),
+			"actions": col(WidgetChips, "Actions", "local: fetch and worktrees, commits in linked worktrees; remote: push and gh writes such as pr create and pr merge; release: tags and releases."),
+			"expires": col(WidgetText, "Expires", "Last day the entry applies, as YYYY-MM-DD in local time. Empty means it does not expire."),
+		}))
+	b.add(l, "boundary.fetch_is_read", "", ctl(groupPolicy, WidgetToggle, "Fetch counts as a read",
+		"Lets a session run git fetch in another repository, as long as the fetch writes no local branch.",
+		withLoosens(LoosensEnable), withAdvanced()))
+
+	b.add(l, "commit.authors", "", ctl(groupCommit, WidgetList, "Commit identity",
+		"The name and e-mail commits must use in repositories that match, and e-mail patterns they must never use. The first matching entry applies; agentflow commit uses it and the commit-msg hook checks it.",
+		withLoosens(LoosensShrink)),
+		optColumns(map[string]FieldMeta{
+			"match":         col(WidgetText, "Repositories", "owner/name, owner/* or *."),
+			"name":          col(WidgetText, "Name", "Author and committer name."),
+			"email":         col(WidgetText, "E-mail", "Author and committer e-mail."),
+			"forbid_emails": col(WidgetChips, "Forbidden e-mails", "E-mail patterns, such as *@example.com, a commit must not use."),
+		}))
 
 	b.add(l, "atlassian.email", "", ctl(groupIntegrations, WidgetText, "Atlassian e-mail",
 		"E-mail address of your Atlassian account, used to sign in to Jira and Confluence.", withPlaceholder("you@example.com")))
