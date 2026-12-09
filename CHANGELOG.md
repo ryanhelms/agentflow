@@ -5,6 +5,13 @@ Conventional Commit messages by `scripts/changelog.sh`; do not edit it by hand.
 Features, fixes, performance changes, reverts and breaking changes are listed;
 docs, tests, CI and chores are not.
 
+## [0.74.0](https://github.com/ryanhelms/agentflow/compare/v0.73.0...v0.74.0) - 2026-12-09
+
+### Features
+
+- **plugin:** move launchers to scripts/ and add vendor config (#346) ([88bc1be](https://github.com/ryanhelms/agentflow/commit/88bc1bef6bcf948a6021e4b3be9e7915972eebaf))
+- add opt-in cross-repository allowances and commit identity (#347) ([48b2c05](https://github.com/ryanhelms/agentflow/commit/48b2c0567f1e691bfad4dbdfa0b60b661d76744d))
+
 ## [0.73.0](https://github.com/ryanhelms/agentflow/compare/v0.72.0...v0.73.0) - 2026-12-09
 
 ### Features
