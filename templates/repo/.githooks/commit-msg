@@ -156,13 +156,17 @@ esac
 
 types='feat|fix|perf|refactor|docs|test|build|ci|chore|revert'
 key='[A-Z][A-Z0-9]+-[0-9]+'
-pattern="^($types)\\(($key)(,$key)*\\)!?: .+"
-example="feat(PLAT-123): add quota API"
-# commit.require_key: false in .agentflow/config.yml makes the Jira key optional.
+pattern="^($types)(\\([^()]+\\))?!?: .+"
+example="feat(api): add quota API"
+# The same default as agentflow: a Jira key is required when commit.require_key is
+# true, or when it is unset and the task provider is Jira. Otherwise it is optional,
+# and a GitHub reference such as fix(#123): is accepted.
 config="$(git rev-parse --show-toplevel)/.agentflow/config.yml"
-if [ -f "$config" ] && grep -Eq '^[[:space:]]*require_key:[[:space:]]*false' "$config"; then
-  pattern="^($types)(\\([^()]+\\))?!?: .+"
-  example="feat(api): add quota API"
+if [ -f "$config" ] && { grep -Eq '^[[:space:]]*require_key:[[:space:]]*true' "$config" ||
+  { ! grep -Eq '^[[:space:]]*require_key:' "$config" &&
+    grep -Eq '^[^#]*provider:[[:space:]]*["'"'"']?jira' "$config"; }; }; then
+  pattern="^($types)\\(($key)(,$key)*\\)!?: .+"
+  example="feat(PLAT-123): add quota API"
 fi
 
 if ! [[ "$subject" =~ $pattern ]]; then
