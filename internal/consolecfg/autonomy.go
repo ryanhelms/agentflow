@@ -170,27 +170,37 @@ func EditApprovals(content []byte, personal bool, next ApprovalSettings) ([]byte
 	return out.Bytes(), nil
 }
 
+// cutPath returns the first key of path and the keys after it, without an
+// index expression that gosec's G602 cannot prove in range.
+func cutPath(path []string) (string, []string, bool) {
+	for i, head := range path {
+		return head, path[i+1:], true
+	}
+	return "", nil, false
+}
+
 func setApprovalLeaf(n *yaml.Node, path []string, tag, value string) error {
-	if len(path) == 0 {
+	head, rest, ok := cutPath(path)
+	if !ok {
 		return errors.New("missing approval setting path")
 	}
 	if err := editableMap(n); err != nil {
 		return err
 	}
-	at := field(n, path[0]) //nolint:gosec,nolintlint // G602 (golangci-lint v2.16+): path is not empty, checked at the top
+	at := field(n, head)
 	if at < 0 {
 		if value == "" {
 			return nil
 		}
-		n.Content = append(n.Content, keyNode(path[0]), &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"})
+		n.Content = append(n.Content, keyNode(head), &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"})
 		at = len(n.Content) - 2
 	}
 	node := n.Content[at+1]
 	if node.Kind == yaml.AliasNode || node.Anchor != "" {
 		return errors.New("edit anchored approval settings in the source file")
 	}
-	if len(path) > 1 {
-		return setApprovalLeaf(node, path[1:], tag, value)
+	if len(rest) > 0 {
+		return setApprovalLeaf(node, rest, tag, value)
 	}
 	if value == "" {
 		n.Content = slices.Delete(n.Content, at, at+2)
