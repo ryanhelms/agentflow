@@ -68,6 +68,20 @@ func Same(a, b Repo) bool {
 	return a.Slug != "" && a.Slug == b.Slug
 }
 
+// SessionHome returns a session's home repository: CLAUDE_PROJECT_DIR, then
+// AGENTFLOW_SESSION_REPO, then fallback. ok is false outside a repository.
+func SessionHome(ctx context.Context, fallback string) (Repo, bool) {
+	for _, dir := range []string{os.Getenv("CLAUDE_PROJECT_DIR"), os.Getenv(SessionEnv), fallback} {
+		if dir == "" {
+			continue
+		}
+		if r, err := ResolveDir(ctx, dir); err == nil {
+			return r, true
+		}
+	}
+	return Repo{}, false
+}
+
 // Resolver finds the repository that contains dir; ok is false outside one.
 type Resolver func(dir string) (Repo, bool)
 
@@ -100,7 +114,7 @@ func ResolveDir(ctx context.Context, dir string) (Repo, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	git := func(args ...string) (string, error) {
-		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // G702: dir is one argv element after -C, never run through a shell
 		cmd.Env = cleanGitEnv()
 		out, err := cmd.Output()
 		return strings.TrimSpace(string(out)), err
@@ -137,6 +151,29 @@ func realPath(p string) string {
 	return filepath.Clean(p)
 }
 
+// Action classes of a command that changes another repository. A personal
+// boundary.allow entry lists the classes it allows (config.BoundaryClasses).
+const (
+	ClassLocal   = "local"   // git writes to the target's checkout
+	ClassRemote  = "remote"  // git push and gh writes
+	ClassRelease = "release" // gh release, tag pushes, the releases API
+	// ClassAdmin is repository administration: settings, secrets, branch
+	// protection, git configuration, direct ref and content writes, merges
+	// through the API or with --admin. No allowance covers it.
+	ClassAdmin = "admin"
+)
+
+// Crossing is a command that changes a repository other than the home one,
+// let through by Checker.Allow.
+type Crossing struct {
+	// Command is the simple command.
+	Command string `json:"command"`
+	// Words are its words, after environment assignments and wrappers.
+	Words  []string `json:"-"`
+	Target Repo     `json:"target"`
+	Class  string   `json:"class"`
+}
+
 // Refusal explains why a command was refused.
 type Refusal struct {
 	// Command is the simple command that acts on another repository.
@@ -148,6 +185,12 @@ type Refusal struct {
 	// many env -S lines or folder changes, a folder too long, or too many
 	// folders to look up. Target is then empty.
 	Unparsed string `json:"unparsed,omitempty"`
+	// Class is the action class of the command, when known.
+	Class string `json:"class,omitempty"`
+	// Detail says why no allowance can cover the command, when none can.
+	Detail string `json:"detail,omitempty"`
+	// Hint names the setting that would allow the command, when one can.
+	Hint string `json:"hint,omitempty"`
 }
 
 func (r *Refusal) Error() string { return r.Message() }
@@ -160,12 +203,19 @@ func (r *Refusal) Message() string {
 			r.Unparsed, r.Home.Label())
 	}
 	name := r.Target.Name()
-	return fmt.Sprintf("`%s` changes %s, but this session belongs to %s. "+
+	msg := fmt.Sprintf("`%s` changes %s, but this session belongs to %s. "+
 		"A session changes only its own repository; reading others is allowed. "+
 		"Hand the work to a session in %s instead: `agentflow delegate --repo %s \"<task>\"` "+
 		"(MCP: agentflow_delegate) sends it to a session already working there or starts one in its checkout. "+
 		"You can also message such a session through your client. See docs/repo-boundary.md in agentflow.",
 		r.Command, r.Target.Label(), r.Home.Label(), r.Target.Label(), name)
+	if r.Detail != "" {
+		msg += " " + r.Detail
+	}
+	if r.Hint != "" {
+		msg += " " + r.Hint
+	}
+	return msg
 }
 
 // Checker checks command lines against the home repository.
@@ -179,13 +229,62 @@ type Checker struct {
 	Getenv func(string) string
 	// UserHome expands ~ and a bare cd (default os.UserHomeDir).
 	UserHome string
+	// Allow decides whether a command that changes another repository may run
+	// (personal boundary.allow). nil allows none: the default.
+	Allow func(Crossing) bool
+	// FetchIsRead treats `git fetch` into another repository as a read when it
+	// writes no local branch (personal boundary.fetch_is_read).
+	FetchIsRead bool
+	// Linked reports whether dir is in a linked worktree (default: ask git).
+	// Only consulted for local writes an allowance may cover.
+	Linked func(dir string) bool
 }
 
 // Check returns a refusal when cmd changes a repository other than the home one.
 func (c *Checker) Check(cmd string) *Refusal {
+	_, r := c.CheckAll(cmd)
+	return r
+}
+
+// CheckAll is Check that also returns the crossings Allow let through. A
+// remote or release crossing must be the only command on its line, so that
+// the target's policy judges the whole line.
+func (c *Checker) CheckAll(cmd string) ([]Crossing, *Refusal) {
 	if c.Home.CommonDir == "" || c.Resolve == nil {
-		return nil
+		return nil, nil
 	}
+	if c.Linked == nil {
+		c.Linked = LinkedWorktree
+	}
+	out, r := c.check(cmd)
+	if r != nil {
+		return nil, r
+	}
+	for _, x := range out {
+		if (x.Class == ClassRemote || x.Class == ClassRelease) && len(SimpleCommands(cmd)) > 1 {
+			return nil, &Refusal{Command: x.Command, Home: c.Home, Target: x.Target, Class: x.Class,
+				Detail: "boundary.allow lets a " + x.Class + " command into another repository run only on its own, as the single command of the line: run it alone."}
+		}
+	}
+	return out, nil
+}
+
+// LinkedWorktree reports whether dir is inside a linked worktree, not a
+// primary checkout.
+func LinkedWorktree(dir string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir")
+	cmd.Env = cleanGitEnv()
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	lines := strings.Fields(string(out))
+	return len(lines) == 2 && realPath(lines[0]) != realPath(lines[1])
+}
+
+func (c *Checker) check(cmd string) ([]Crossing, *Refusal) {
 	if c.Getenv == nil {
 		c.Getenv = os.Getenv
 	}
@@ -193,13 +292,16 @@ func (c *Checker) Check(cmd string) *Refusal {
 		c.UserHome, _ = os.UserHomeDir()
 	}
 	if len(cmd) > MaxLine {
-		return &Refusal{Command: "", Home: c.Home, Unparsed: fmt.Sprintf("longer than %d bytes", MaxLine)}
+		return nil, &Refusal{Command: "", Home: c.Home, Unparsed: fmt.Sprintf("longer than %d bytes", MaxLine)}
 	}
 	st := &state{c: c, cwd: c.Cwd, env: &scope{vars: map[string]string{}}, b: &budget{resolved: map[string]bool{}}}
 	if r := st.line(cmd, level{}); r != nil {
-		return r
+		return nil, r
 	}
-	return st.over(cmd)
+	if r := st.over(cmd); r != nil {
+		return nil, r
+	}
+	return st.b.crossings, nil
 }
 
 // The limits below keep the work for one command line linear in its
@@ -251,6 +353,8 @@ type budget struct {
 	unparsed string
 	resolved map[string]bool
 	chdirs   int
+	// crossings are the commands into other repositories Allow let through.
+	crossings []Crossing
 }
 
 // chdir counts one folder change and reports whether the line is still
@@ -449,9 +553,9 @@ func (st *state) run(words []string, env map[string]string, chdir string, xargs 
 	case "eval":
 		return st.fork().line(strings.Join(args, " "), depth.shell())
 	case "git":
-		return st.git(args, lookup, strings.Join(words, " "))
+		return st.git(args, lookup, strings.Join(words, " "), words)
 	case "gh":
-		return st.gh(args, lookup, strings.Join(words, " "))
+		return st.gh(args, lookup, strings.Join(words, " "), words)
 	}
 	return nil
 }
@@ -799,6 +903,25 @@ func (st *state) refuse(cmd string, target Repo) *Refusal {
 	return &Refusal{Command: cmd, Home: st.c.Home, Target: target}
 }
 
+// cross handles a command that changes another repository: Allow may let it
+// through, otherwise it is refused, naming the setting that would allow it.
+func (st *state) cross(cmd string, words []string, target Repo, class, detail string) *Refusal {
+	r := &Refusal{Command: cmd, Home: st.c.Home, Target: target, Class: class, Detail: detail}
+	if class == ClassAdmin || detail != "" {
+		return r
+	}
+	x := Crossing{Command: cmd, Words: words, Target: target, Class: class}
+	if st.c.Allow != nil && st.c.Allow(x) {
+		st.b.crossings = append(st.b.crossings, x)
+		return nil
+	}
+	if st.c.Home.Slug != "" && target.Slug != "" {
+		r.Hint = fmt.Sprintf("To allow it deliberately, the owner can add a boundary.allow entry with from: %s, to: %s and actions: [%s] to ~/.agentflow/config.yml; the target's own policy still applies.",
+			st.c.Home.Slug, target.Slug, class)
+	}
+	return r
+}
+
 // ---- git ----
 
 // gitReads are subcommands that never change the repository.
@@ -815,7 +938,7 @@ var gitReads = map[string]bool{
 // gitAnywhere are subcommands that do not act on an existing repository.
 var gitAnywhere = map[string]bool{"clone": true, "init": true, "help": true, "version": true}
 
-func (st *state) git(args []string, lookup func(string) string, cmd string) *Refusal {
+func (st *state) git(args []string, lookup func(string) string, cmd string, words []string) *Refusal {
 	dir := st.cwd
 	gitDir, workTree := lookup("GIT_DIR"), lookup("GIT_WORK_TREE")
 	i := 0
@@ -866,10 +989,18 @@ func (st *state) git(args []string, lookup func(string) string, cmd string) *Ref
 		return nil
 	}
 	if !Same(repo, st.c.Home) {
-		if gitRead(sub, rest) {
+		if gitRead(sub, rest) || (st.c.FetchIsRead && sub == "fetch" && fetchKeepsBranches(rest)) {
 			return nil
 		}
-		return st.refuse(cmd, repo)
+		class := gitClass(sub, rest)
+		detail := ""
+		if class == ClassLocal && st.c.Allow != nil && sub != "fetch" && sub != "worktree" {
+			where := filepath.Clean(target)
+			if !st.c.Linked(where) {
+				detail = "boundary.allow lets local writes into another repository run only in one of its linked worktrees, never in its primary checkout: create one with `git -C " + where + " worktree add ...` and work there."
+			}
+		}
+		return st.cross(cmd, words, repo, class, detail)
 	}
 	if sub == "push" {
 		if slug := pushURLSlug(rest); slug != "" && st.c.Home.Slug != "" && slug != st.c.Home.Slug {
@@ -895,6 +1026,59 @@ func resolveAgainst(base, p string) string {
 		return p
 	}
 	return filepath.Join(base, p)
+}
+
+// gitAdmin are git subcommands that change a repository's configuration or
+// rewrite refs or history directly: no allowance covers them in another
+// repository.
+var gitAdmin = map[string]bool{
+	"config": true, "remote": true, "update-ref": true, "symbolic-ref": true, "replace": true,
+	"filter-branch": true, "filter-repo": true, "hook": true, "gc": true, "prune": true,
+	"reflog": true, "maintenance": true, "submodule": true,
+}
+
+// gitClass returns the action class of a git write to another repository.
+func gitClass(sub string, args []string) string {
+	if gitAdmin[sub] {
+		return ClassAdmin
+	}
+	if sub != "push" {
+		return ClassLocal
+	}
+	for _, a := range args {
+		switch {
+		case a == "--mirror" || a == "--all" || a == "--branches" || a == "--prune":
+			return ClassAdmin
+		case a == "--tags" || a == "--follow-tags" || strings.Contains(a, "refs/tags/"):
+			return ClassRelease
+		}
+	}
+	if pushURLSlug(args) != "" {
+		return ClassAdmin // a push to a URL rather than to a remote
+	}
+	return ClassRemote
+}
+
+// fetchKeepsBranches reports whether `git fetch` with these arguments writes
+// no local branch: no refspec with a destination, no --update-head-ok, no
+// submodules and no other upload program. Remote-tracking refs, tags and
+// FETCH_HEAD still change.
+func fetchKeepsBranches(args []string) bool {
+	positional := 0
+	for _, a := range args {
+		if a == "--update-head-ok" || a == "-u" || strings.HasPrefix(a, "--refmap") || strings.HasPrefix(a, "--recurse-submodules") ||
+			strings.HasPrefix(a, "--upload-pack") || strings.HasPrefix(a, "--update-shallow") {
+			return false
+		}
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		positional++
+		if positional > 1 && strings.Contains(a, ":") {
+			return false
+		}
+	}
+	return true
 }
 
 // gitRead reports whether a git subcommand with these arguments only reads.
@@ -1023,7 +1207,7 @@ func ghBoolean(positional []string, flag string) bool {
 
 var apiRepoRe = regexp.MustCompile(`^/?repos/([^/?#]+)/([^/?#]+)`)
 
-func (st *state) gh(args []string, lookup func(string) string, cmd string) *Refusal {
+func (st *state) gh(args []string, lookup func(string) string, cmd string, words []string) *Refusal {
 	explicit := ""
 	method := ""
 	fields := false
@@ -1120,7 +1304,14 @@ func (st *state) gh(args []string, lookup func(string) string, cmd string) *Refu
 		target = repo
 	}
 	if !st.sameAsHome(target) {
-		return st.refuse(cmd, target)
+		// gh takes the repository from a URL argument even when -R or GH_REPO
+		// names another one, so every URL must name the same target.
+		for _, p := range positional[1:] {
+			if slug := slugFromURL(p); slug != "" && slug != target.Slug {
+				return st.refuse(cmd, Repo{Slug: slug})
+			}
+		}
+		return st.cross(cmd, words, target, ghClass(positional, args), "")
 	}
 	// gh takes the repository from a URL argument even when -R or GH_REPO names
 	// another one, so every URL must name home too.
@@ -1130,6 +1321,62 @@ func (st *state) gh(args []string, lookup func(string) string, cmd string) *Refu
 		}
 	}
 	return nil
+}
+
+// ghAdminGroups are gh command groups that administer a repository.
+var ghAdminGroups = map[string]bool{"repo": true, "secret": true, "variable": true, "ruleset": true}
+
+// ghRemoteAPI are the repository API paths (after repos/OWNER/NAME/) whose
+// writes count as remote. Writes to any other repository path, such as
+// settings, branch protection, hooks, refs, contents or merges, are admin.
+var ghRemoteAPI = []string{"issues", "pulls", "labels", "milestones", "statuses", "check-runs", "check-suites",
+	"comments", "deployments", "dispatches", "actions/runs", "actions/workflows"}
+
+// ghClass returns the action class of a gh write to another repository.
+func ghClass(positional, args []string) string {
+	group, verb := positional[0], ""
+	if len(positional) > 1 {
+		verb = positional[1]
+	}
+	if slices.Contains(args, "--admin") || ghAdminGroups[group] {
+		return ClassAdmin
+	}
+	switch group {
+	case "release":
+		return ClassRelease
+	case "workflow":
+		if verb == "enable" || verb == "disable" {
+			return ClassAdmin
+		}
+	case "api":
+		if len(positional) < 2 {
+			return ClassAdmin
+		}
+		p := strings.TrimLeft(positional[1], "/")
+		m := apiRepoRe.FindStringSubmatch(p)
+		if m == nil {
+			return ClassAdmin
+		}
+		rest := strings.Trim(strings.TrimPrefix(p, strings.TrimLeft(m[0], "/")), "/")
+		if i := strings.IndexAny(rest, "?#"); i >= 0 {
+			rest = rest[:i]
+		}
+		switch {
+		case rest == "releases" || strings.HasPrefix(rest, "releases/") || strings.HasPrefix(rest, "git/refs/tags") || rest == "git/tags" || strings.HasPrefix(rest, "git/tags/"):
+			return ClassRelease
+		case strings.HasPrefix(rest, "pulls/") && (strings.HasSuffix(rest, "/merge") || strings.HasSuffix(rest, "/update-branch")):
+			return ClassAdmin
+		case strings.HasPrefix(rest, "actions/workflows/") && !strings.HasSuffix(rest, "/dispatches"):
+			return ClassAdmin
+		}
+		for _, prefix := range ghRemoteAPI {
+			if rest == prefix || strings.HasPrefix(rest, prefix+"/") {
+				return ClassRemote
+			}
+		}
+		return ClassAdmin
+	}
+	return ClassRemote
 }
 
 // ghSlug normalises [HOST/]OWNER/REPO or a URL to lower-case owner/name.

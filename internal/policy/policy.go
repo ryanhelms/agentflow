@@ -401,7 +401,7 @@ func IsProtected(branch string, patterns []string) bool {
 func coordinatorMerge(cmd string, opt NeverOptions) string {
 	const human = "merging PRs is a human decision; ask the user to merge"
 	if !opt.CoordinatorMerge || opt.MergeBase == nil {
-		return human
+		return human + " (a repository lets a coordinator agent merge PRs into branches other than main and master with policy.coordinator_merge: true in its .agentflow/config.yml)"
 	}
 	// An unquoted newline runs a second command just like ";" does (boundary.Words
 	// refuses it), and <(...) runs one inside. A quoted one is part of a word.

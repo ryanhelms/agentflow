@@ -140,7 +140,7 @@ releases:
 | `.agentflow/releases.yml` + release-please files | Deployable units and branching strategy for semantic releases |
 | `.agentflow/bin/agentflow` (+ `.cmd`, `.ps1`) | Launcher: installs and verifies the binary, then runs it |
 | `.githooks/commit-msg` | Local commit convention check |
-| `.githooks/pre-commit` | Refuses commits in the primary checkout; use a task worktree |
+| `.githooks/pre-commit` | Refuses commits in the primary checkout, and commits from another repository's session unless `boundary.allow` permits them; use a task worktree |
 | `.githooks/pre-push` | Blocks pushes to `policy.protected_branches` |
 | `.github/workflows/agentflow.yml` | The one caller workflow for every agentflow Action, pinned to the release commit (`@<sha> # vX.Y.Z`) |
 | `.jira/config.yml` | Maps GitHub Environments to Jira deployment environments |
@@ -503,7 +503,7 @@ Deployments and release lookup also support local JSON fixtures.
 | Open a PR | `agentflow pr`, [`agentflow pr --ai`](#draft-a-commit-pr-or-criteria-check-with---ai) | `/agentflow:pr` |
 | Push a feature branch | `agentflow push` | `agentflow_push` |
 | Mark an existing draft ready for review | `agentflow pr mark-ready` | `agentflow_pr_mark_ready` |
-| Explain an approval | `agentflow policy explain ACTION` | `agentflow_policy_explain` |
+| Explain an approval, or the cross-repository allowances (`boundary`) | `agentflow policy explain ACTION` | `agentflow_policy_explain` |
 | List installed plugins | `agentflow plugin list [--json]` | `agentflow_plugin_list` or `/agentflow:plugin` |
 | Add a plugin from a local path | `agentflow plugin add PATH [--yes]` | `agentflow_plugin_add` or `/agentflow:plugin` |
 | Remove a plugin, its data and its settings | `agentflow plugin remove ID [--yes]` | `agentflow_plugin_remove` or `/agentflow:plugin` |
@@ -875,6 +875,9 @@ Each has a control on the **Settings** page. Repository keys go in
 | `atlassian.email` | personal | Stored but not read today: `agentflow login` takes `--email`, else git's `user.email` |
 | `ai.permissions.ask`, `ai.permissions.deny` | repository | Worktree-relative path patterns whose AI session requests always ask a person, or are always denied |
 | `ai.sessions.unasked` | personal | What happens when a harness acts inside the worktree without asking: `warn` (default) records it, `cancel` stops the session. Outside the worktree the session is always cancelled |
+| `boundary.allow`, `boundary.fetch_is_read` | personal (account's own `~/.agentflow` only) | Deliberate exceptions to the [repository boundary](docs/repo-boundary.md#deliberate-exceptions-boundaryallow): let sessions in one repository also change another, for listed action classes (`local`, `remote`, `release`) until an expiry date. The target's own committed policy still decides merges and protected branches. Off by default |
+| `commit.authors` | personal (account's own `~/.agentflow` only) | The name and e-mail commits must use per repository (`match: owner/*`), and `forbid_emails` patterns they must never use. The `commit-msg` hook refuses a commit that does not match and prints the fix; `agentflow commit` uses the identity. GitHub squash merges take the author from the merging account, which no local hook sets |
+| `worktree.checkout_patterns` | personal | Where `agentflow delegate` looks for a repository's primary checkout after `worktree.checkouts` (which also takes `owner/name` keys): patterns with `{owner}` and `{name}`, default `~/GitHub/{name}`. When none matches, it finds a checkout by its `origin` and prints the `worktree.checkouts` line to add |
 
 ### Draft a commit, PR or criteria check with `--ai`
 
@@ -1571,6 +1574,14 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   time is refused. The session-start hook exports `AGENTFLOW_SESSION_REPO`, and the
   `pre-commit` and `pre-push` hooks refuse commits and pushes from another repository's
   session. `policy.coordinator_merge` looks up the base in the PR's own repository.
+  Nothing crosses by default. An owner can allow it deliberately with `boundary.allow`
+  in the account's own `~/.agentflow/config.yml` (never a repository's configuration or
+  `AGENTFLOW_HOME`): per home and target, per action class, with an expiry date. The
+  target's never-list, protected branches and `coordinator_merge` are then read from the
+  configuration committed on its default branch, in every mode; repository
+  administration, `--admin` and API merges stay refused; every crossing is written to
+  `~/.agentflow/audit.log`. `agentflow context` and `agentflow policy explain boundary`
+  show the active allowances, and each refusal names the entry that would allow it.
   `agentflow delegate` hands the work to a session in the other repository. When the
   Claude Code plugin finds no verified agentflow binary, refuses the installed one, or the
   installed one cannot run or fails (any exit but 0 or 2), the pre-bash hook blocks every
@@ -1670,8 +1681,9 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   link into a dotfiles checkout, and so is a home inside a repository whose root is
   your account's home directory. To keep settings in a separate dotfiles checkout, link
   `~/.agentflow` (or just its `config.yml`) there instead of setting `AGENTFLOW_HOME`.
-  The pre-bash, commit-msg and pre-push hooks never read the home, so they enforce the
-  same rules either way. This check, and the cache check below, see only git
+  The pre-bash, commit-msg, pre-commit and pre-push hooks never read `AGENTFLOW_HOME`,
+  so they enforce the same rules either way; for `boundary.allow` and `commit.authors`
+  they read only your account's own `~/.agentflow/config.yml`. This check, and the cache check below, see only git
   repositories: a folder with no `.git`, such as a zip download or another version
   control tool's checkout, is not seen as a repository, so a home or cache inside it is
   used. Agentflow needs git by design.

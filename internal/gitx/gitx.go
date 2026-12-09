@@ -16,6 +16,9 @@ var KeyRe = regexp.MustCompile(`\b[A-Z][A-Z0-9]+-[0-9]+\b`)
 // Repo is a git working tree rooted at Dir.
 type Repo struct {
 	Dir string
+	// CommitEnv is added to the environment of the commits CommitExact makes,
+	// such as GIT_AUTHOR_EMAIL from the personal commit.authors.
+	CommitEnv []string
 }
 
 // Open finds the repository containing dir.

@@ -66,7 +66,7 @@ type check struct {
 type link func(c *check)
 
 // chain is the order of the ADR's table.
-var chain = []link{syntaxLink, catalogLink, schemaLink, switchLink, rulesLink, referencesLink, secretsLink, filesLink, requiredLink, harnessLink, aiLink, policyLink, conflictLink, effectLink}
+var chain = []link{syntaxLink, catalogLink, schemaLink, switchLink, rulesLink, referencesLink, secretsLink, filesLink, requiredLink, harnessLink, aiLink, boundaryLink, policyLink, conflictLink, effectLink}
 
 func (c *check) add(sev Severity, e *edit, code, msg string) {
 	d := Diagnostic{Severity: sev, Edit: -1, Code: code, Message: msg}
@@ -558,6 +558,8 @@ type policyState struct {
 	overrides map[string]harnessdef.Definition
 	// ai is the session policy (check_ai.go).
 	ai aiPolicy
+	// boundary is the cross-repository and commit identity state (check_boundary.go).
+	boundary boundaryPolicy
 }
 
 func policyOf(files [2]string) policyState {
@@ -586,6 +588,7 @@ func policyOf(files [2]string) policyState {
 	p.harnessesDisabled = user.AI.Harnesses.Disabled
 	p.overrides = user.AI.Harnesses.Overrides
 	p.ai = aiPolicyOf(user, repo)
+	p.boundary = boundaryPolicyOf(user)
 	for _, action := range append([]string{""}, config.AutonomyActions()...) {
 		for _, class := range []string{"local", "remote"} {
 			d := config.ResolveAutonomy(user, repo, class, action, false)
@@ -695,6 +698,9 @@ func loosening(before, after [2]string, rules rulePlugins) string {
 		return msg
 	}
 	if msg := aiLoosening(a.ai, b.ai); msg != "" {
+		return msg
+	}
+	if msg := boundaryLoosening(a.boundary, b.boundary); msg != "" {
 		return msg
 	}
 	// A plugin is code that runs with the permissions its manifest lists, so

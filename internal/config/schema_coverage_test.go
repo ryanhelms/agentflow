@@ -73,6 +73,10 @@ var loosening = map[string]Loosening{
 	"personal:ai.compare.test_command":      LoosensEnable,
 	"personal:ai.compare.test_timeout":      LoosensEnable,
 	"personal:worktree.checkouts":           LoosensEnable,
+	"personal:worktree.checkout_patterns":   LoosensEnable,
+	"personal:boundary.allow":               LoosensEnable,
+	"personal:boundary.fetch_is_read":       LoosensEnable,
+	"personal:commit.authors":               LoosensShrink,
 	"repo:ai.sessions.disabled":             LoosensShrink,
 	"repo:ai.permissions.ask":               LoosensShrink,
 	"repo:ai.permissions.deny":              LoosensShrink,
@@ -436,12 +440,20 @@ func loosensSuits(l Loosening, w Widget, s Field, id string) bool {
 			return draftHarnessField.MatchString(id) || id == "personal:ai.compare.test_command"
 		}
 		if w == WidgetChips {
-			return id == "personal:ai.features.review.harnesses"
+			return id == "personal:ai.features.review.harnesses" || id == "personal:worktree.checkout_patterns"
+		}
+		if w == WidgetList {
+			// Any added or changed allowance loosens the repository boundary.
+			return id == "personal:boundary.allow"
 		}
 		return w == WidgetToggle || w == WidgetSelect || w == WidgetStepper || w == WidgetDuration || w == WidgetKVTable
 	case LoosensShrink:
 		// A toggle under shrink is a repository restriction turned off
 		// (repo:ai.sessions.disabled).
+		if w == WidgetList {
+			// Removing a commit identity drops its forbidden e-mails.
+			return id == "personal:commit.authors"
+		}
 		return w == WidgetChips || w == WidgetBranchPicker || w == WidgetKVTable || w == WidgetToggle
 	}
 	return false

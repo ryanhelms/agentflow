@@ -139,6 +139,11 @@ type User struct {
 	// AI configures ACP harness detection (phase 6). Only the personal
 	// layer has it.
 	AI UserAI `yaml:"ai,omitempty"`
+	// Boundary holds deliberate exceptions to the repository boundary. Only
+	// the personal layer has it (docs/repo-boundary.md).
+	Boundary UserBoundary `yaml:"boundary,omitempty"`
+	// Commit sets the commit identity per repository. Only the personal layer has it.
+	Commit UserCommit `yaml:"commit,omitempty"`
 }
 
 // Worktree is the repository's worktree section: where `agentflow start --worktree`
@@ -186,8 +191,12 @@ type GoWorkSibling struct {
 type UserWorktree struct {
 	// Root is used when the repository sets no worktree.root.
 	Root string `yaml:"root,omitempty"`
-	// Checkouts maps a repository name to its primary checkout. Default ~/GitHub/<repo>.
+	// Checkouts maps a repository name, or owner/name, to its primary checkout.
+	// Default ~/GitHub/<repo>.
 	Checkouts map[string]string `yaml:"checkouts,omitempty"`
+	// CheckoutPatterns are tried in order after Checkouts, with {owner} and
+	// {name} filled in. Default [~/GitHub/{name}].
+	CheckoutPatterns []string `yaml:"checkout_patterns,omitempty"`
 }
 
 // Defaults applied when fields are missing.
@@ -402,6 +411,12 @@ func LoadUser() (*User, error) {
 		return nil, fmt.Errorf("~/.agentflow/config.yml: %w", err)
 	}
 	if err := ValidateAI(u.AI); err != nil {
+		return nil, fmt.Errorf("~/.agentflow/config.yml: %w", err)
+	}
+	if err := ValidateBoundary(u.Boundary); err != nil {
+		return nil, fmt.Errorf("~/.agentflow/config.yml: %w", err)
+	}
+	if err := ValidateCommitAuthors(u.Commit); err != nil {
 		return nil, fmt.Errorf("~/.agentflow/config.yml: %w", err)
 	}
 	if u.Autonomy.Local == "" {

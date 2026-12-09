@@ -371,7 +371,7 @@ func open(ctx context.Context) (*app.App, error) {
 
 func runHook(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: agentflow hook commit-msg FILE | pre-push [REMOTE URL] | post-commit | session-start | pre-bash | stop")
+		return errors.New("usage: agentflow hook commit-msg FILE | pre-commit | pre-push [REMOTE URL] | post-commit | session-start | pre-bash | stop")
 	}
 	name := args[0]
 	fs := flag.NewFlagSet("hook", flag.ContinueOnError)
@@ -422,6 +422,8 @@ func runHook(ctx context.Context, args []string) error {
 		return nil
 	case "pre-bash":
 		return hooks.PreBash(ctx, os.Stdin, os.Stderr, *conventionOnly)
+	case "pre-commit":
+		return hooks.PreCommit(ctx, os.Stderr)
 	case "pre-push":
 		return hooks.PrePush(ctx, os.Stdin, os.Stderr, positional...)
 	case "stop":

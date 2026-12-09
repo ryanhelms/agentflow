@@ -26,7 +26,10 @@ func (a *App) Delegate(ctx context.Context, req delegate.Request, token string) 
 	if req.Harness != "" {
 		return a.delegateSession(ctx, home, req, token)
 	}
-	checkout := a.WorktreeSettings().Checkout(name)
+	checkout, err := a.WorktreeSettings().FindCheckout(ctx, req.Repo)
+	if err != nil {
+		return nil, err
+	}
 	target, err := boundary.ResolveDir(ctx, checkout)
 	if err != nil {
 		return nil, fmt.Errorf("no checkout of %s at %s: clone it there or set worktree.checkouts.%s in ~/.agentflow/config.yml", name, checkout, name)

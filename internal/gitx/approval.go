@@ -252,7 +252,7 @@ func (r *Repo) CommitExact(ctx context.Context, expected *CommitTree, message st
 		"GIT_INDEX_FILE=" + c.selected, "AGENTFLOW_ORIGINAL_HOOKS=" + hooks,
 		"AGENTFLOW_EXPECTED_REF=" + actual.Ref, "AGENTFLOW_EXPECTED_TREE=" + actual.Tree,
 		"AGENTFLOW_EXPECTED_PARENTS=" + actual.Parents, "AGENTFLOW_COMMIT_TMP=" + dir,
-	})
+	}, r.CommitEnv)
 	cmd.Stdin = strings.NewReader(message)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

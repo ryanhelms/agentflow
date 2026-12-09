@@ -5,6 +5,10 @@ argument-hint: "[explain ACTION | status ID | approve ID]"
 ---
 For an autonomy question, use agentflow_policy_explain and name the effective
 level, contributing user and repository settings and any mandatory confirmation.
+For a question about working in another repository, call agentflow_policy_explain
+with action `boundary`: it lists the owner's `boundary.allow` entries, which apply to
+this session and which have expired. Never add or widen an entry yourself; only the
+owner edits `~/.agentflow/config.yml`.
 For an existing operation, read agentflow_approval_status. Its operation ID can be
 shared with workers. Keep its owner's confirmation token private.
 When `approval.previously_issued` is set and the owner already presented the

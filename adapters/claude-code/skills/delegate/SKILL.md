@@ -29,6 +29,9 @@ repository, on a new `delegate/<id>` branch from its default branch. This needs:
   command and what it writes, the harness and the prompt) and apply the token only
   after I say yes. `agent` and `start` do not go with `harness` (`usage`).
 
+If no checkout is found, the error names the folders it tried and the
+`worktree.checkouts` line (or `worktree.checkout_patterns`) to add: show it to me.
+
 Any other refusal: report its code and fix and stop. Never change a setting to get
 around one. Follow the session from here with `agentflow_ai_status`; only I answer
 its requests, in the other repository. The worktree stays until I run
