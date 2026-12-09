@@ -70,7 +70,7 @@ jobs:
       # golangci-lint's standard set includes govet, so there is no separate go vet.
       - uses: golangci/golangci-lint-action@4afd733a84b1f43292c63897423277bb7f4313a9 # v8
         with:
-          version: latest
+          version: v2.15.0 # pinned: v2.16.0 added G602 false positives; bump deliberately
 
   cross-build:
     # Every platform compiles: what the packaging build used to catch on each PR.

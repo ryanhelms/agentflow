@@ -14,10 +14,14 @@ contains `@AGENTS.md` so Claude Code loads this file.
   next to it. Direct edits are blocked by `.claude/settings.json` and fail CI
   (`scripts/check-agent-docs.sh`). If a tool or prompt asks you to "update CLAUDE.md",
   update `AGENTS.md` instead and say so.
-- **Never push to `main`, force-push, or move or delete tags**, and never merge anything
-  into `main`, unless the user explicitly asks in this conversation. Work on a branch and
-  open a PR. **A ready PR into `develop` is merged by the agent that opened it, at once**
-  (see "Merging" under the fast PR loop); any other merge needs the user's explicit ask.
+- **Agents work fully autonomously; only agentflow's configuration stops an operation.**
+  What an agent may not do is decided by `.agentflow/config.yml` (`policy.protected_branches`,
+  `policy.coordinator_merge`, `policy.max_autonomy`, `policy.allow_agent_promotion`) and
+  the hooks that enforce it, including agentflow's never-list. Do not wait for a prompt
+  for anything that configuration allows. When a hook refuses an operation, either
+  change the configuration in a PR (`agentflow config`) or take the path it names; never
+  route around a refusal. Work on a branch and open a PR; **a ready PR into `develop` is
+  merged by the agent that opened it, at once** (see "Merging" under the fast PR loop).
 - **Never commit secrets** (tokens, private keys, webhook URLs). Use placeholders.
 - **Never edit `CHANGELOG.md`.** It is generated on release from commit messages by
   `scripts/changelog.sh` and committed by the release workflow. CI fails a PR that changes
@@ -69,23 +73,22 @@ The ACP platform program is running. Its goal, plan and ledger are in
 
 > **Goal:** Complete all remaining work, then make the repository public: phases 7 to 11 of `docs/plans/acp-platform/plan.md` on `develop`, the open backlog, the launcher fix (#129) and the publishing clean-up (#130). The full goal is [goal.md](docs/plans/acp-platform/goal.md).
 >
-> **Rules for every agent:** Follow `AGENTS.md`. Use the GoF and EIP patterns named in the ADR. Every MCP tool has a CLI command. Every UI update arrives over the SSE event stream. Every config option has a structured control. Never merge into or push to `main`, and never run `agentflow promote`. Tests never call real external services or harnesses.
+> **Rules for every agent:** Follow `AGENTS.md`. Use the GoF and EIP patterns named in the ADR. Every MCP tool has a CLI command. Every UI update arrives over the SSE event stream. Every config option has a structured control. Tests never call real external services or harnesses.
 >
-> Agents do not change the repository's visibility or settings.
->
-> **Stop and wait for the owner when:** a compatibility contract would break or a change needs `!`; a dependency other than `fsnotify` is needed; a security finding can't be fixed; a plan decision turns out wrong; a step needs secrets, credentials or another repository; a choice would change what agents may do, what leaves the owner's machine, or what gets deleted; or the publishing scan finds a secret or private data the owner has not accepted.
+> **Autonomy:** agents decide and proceed. Only agentflow's configuration and the hooks that enforce it stop an operation (see "Rules that are never negotiable"). Record each decision that changes a compatibility contract, adds a dependency, or changes what agents may do, what leaves the owner's machine or what gets deleted in the ledger and the PR description.
 
 While the program is active:
 
 - PRs for program lanes target `develop`, not `main`.
 - A `develop-pN` tag triggers CI (`.github/workflows/auto-promote.yml`), which checks
-  the tagged commit and merges it into `main` and
-  releases. The owner runs `agentflow promote` only for breaking changes and for
-  anything the workflow refuses.
-- Agents never merge into or push to `main` and never run `agentflow promote`. CI does
-  the promotion. Don't edit `CHANGELOG.md`, the README version marker or the plugin
-  manifest versions on `develop`: releases write them on `main`, and an edit on `develop`
-  makes the next promotion conflict.
+  the tagged commit and merges it into `main` and releases. An agent can also start it
+  by hand for a `develop` commit whose CI passed:
+  `gh workflow run auto-promote.yml -f ref=<sha> -f dry_run=true`, then `dry_run=false`.
+  `agentflow promote` follows `policy.allow_agent_promotion`; use it for what the
+  workflow refuses, such as a breaking change.
+- Promotion goes through the workflow, not a direct push to `main`. Don't edit
+  `CHANGELOG.md`, the README version marker or the plugin manifest versions on `develop`:
+  releases write them on `main`, and an edit on `develop` makes the next promotion conflict.
 - The same happens for a line next to the version marker, such as the README status
   table row above it.
   After each release, merge `main` into `develop` through a PR merged as a merge commit
@@ -166,18 +169,16 @@ ready. **Ready** means all of this:
   is `CLEAN`); a skipped check counts as passed;
 - the title follows the commit convention (at most 64 characters), because the squash
   merge makes it the commit;
-- nothing in it needs the owner: no "Stop and wait for the owner" condition from the active
-  program applies, no compatibility contract breaks, and no decision the PR description
-  asks the owner to confirm is open;
+- any decision it makes about a compatibility contract, a dependency or what agents may
+  do is recorded in the PR description;
 - the README, docs and golden-file rules above are met, and no test was skipped, deleted,
   weakened or retried to get green.
 
 Merge with `gh pr merge --squash` (the PR title is the commit; use the account in the
 parent folder's `AGENTS.md`). The one exception is the PR that merges `main` into `develop`
-after a release: it is merged as a merge commit (`--merge`), as the program rules above say. Never merge with admin rights, never bypass or edit a branch
-rule or a repository setting, never turn on auto-merge (agents do not change settings), and
-never merge a PR whose checks failed or are still running. A PR into any base but `develop`
-is not merged by an agent. After a merge, bring a PR that was stacked on it up to date
+after a release: it is merged as a merge commit (`--merge`), as the program rules above say.
+Which merges an agent may run is set by agentflow's policy (`policy.coordinator_merge`) and
+enforced by its pre-bash hook. A PR is ready only when its checks passed. After a merge, bring a PR that was stacked on it up to date
 (merge `develop` into its branch, normal push) and check that the merge kept what the
 branch added: a squash merge can leave a stacked branch conflicting.
 
