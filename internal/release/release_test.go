@@ -137,3 +137,35 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+// Units in different folders with the same base name get unique names from
+// their paths, so release setup does not fail with a duplicate unit (#348).
+func TestDetectUniqueNames(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "core/worker/package.json", "{}\n")
+	write(t, root, "core/worker/Dockerfile", "FROM scratch\n")
+	write(t, root, "control-plane/worker/package.json", "{}\n")
+	write(t, root, "web/package.json", "{}\n")
+
+	units := Detect(root, "acme")
+	got := map[string]Unit{}
+	for _, u := range units {
+		got[u.Name] = u
+	}
+	if len(got) != 3 {
+		t.Fatalf("units = %+v", units)
+	}
+	if u := got["core-worker"]; u.Path != "core/worker" || u.Image != "ghcr.io/acme/core-worker" {
+		t.Errorf("core-worker = %+v", u)
+	}
+	if u := got["control-plane-worker"]; u.Path != "control-plane/worker" {
+		t.Errorf("control-plane-worker = %+v", u)
+	}
+	if u := got["web"]; u.Path != "web" {
+		t.Errorf("web = %+v", u)
+	}
+	cfg := Config{Strategy: Trunk, Units: units}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+}

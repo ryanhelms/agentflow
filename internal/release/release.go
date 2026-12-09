@@ -218,7 +218,42 @@ func Detect(root, owner string) []Unit {
 		sort.Strings(units[i].Builds)
 	}
 	sort.Slice(units, func(a, b int) bool { return units[a].Path < units[b].Path })
+	uniqueNames(units, owner)
 	return units
+}
+
+// uniqueNames renames units that share a name, such as core/worker and
+// control-plane/worker, after their whole path (core-worker,
+// control-plane-worker), with a number when even those collide. An image
+// derived from the old name follows the new one.
+func uniqueNames(units []Unit, owner string) {
+	count := map[string]int{}
+	for _, u := range units {
+		count[u.Name]++
+	}
+	taken := map[string]bool{}
+	for _, u := range units {
+		if count[u.Name] == 1 {
+			taken[u.Name] = true
+		}
+	}
+	for i, u := range units {
+		if count[u.Name] == 1 {
+			continue
+		}
+		name := u.Name
+		if u.Path != "." {
+			name = sanitize(u.Path)
+		}
+		for base, n := name, 2; taken[name]; n++ {
+			name = fmt.Sprintf("%s-%d", base, n)
+		}
+		taken[name] = true
+		if units[i].Image != "" && units[i].Image == imageRef(owner, u.Name) {
+			units[i].Image = imageRef(owner, name)
+		}
+		units[i].Name = name
+	}
 }
 
 func unitName(root, dir string) string {
