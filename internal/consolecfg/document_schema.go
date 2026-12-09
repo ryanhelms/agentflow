@@ -43,10 +43,10 @@ func refine(s *fieldSpec, path []string, apply func(*fieldSpec)) {
 		return
 	}
 	if path[0] == "*" && s.Items != nil {
-		refine(s.Items, path[1:], apply)
-	} else if child, ok := s.Properties[path[0]]; ok {
-		refine(&child, path[1:], apply)
-		s.Properties[path[0]] = child
+		refine(s.Items, path[1:], apply) //nolint:gosec,nolintlint // G602 (golangci-lint v2.16+): path is not empty, checked above
+	} else if child, ok := s.Properties[path[0]]; ok { //nolint:gosec,nolintlint // G602 (golangci-lint v2.16+): path is not empty, checked above
+		refine(&child, path[1:], apply) //nolint:gosec,nolintlint // G602 (golangci-lint v2.16+): path is not empty, checked above
+		s.Properties[path[0]] = child   //nolint:gosec,nolintlint // G602 (golangci-lint v2.16+): path is not empty, checked above
 	}
 }
 

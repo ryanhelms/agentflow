@@ -177,7 +177,7 @@ func setApprovalLeaf(n *yaml.Node, path []string, tag, value string) error {
 	if err := editableMap(n); err != nil {
 		return err
 	}
-	at := field(n, path[0])
+	at := field(n, path[0]) //nolint:gosec,nolintlint // G602 (golangci-lint v2.16+): path is not empty, checked at the top
 	if at < 0 {
 		if value == "" {
 			return nil
