@@ -125,7 +125,9 @@ Both commands install the verified stable binary and run `agentflow init`.
 The interactive setup shows provider evidence, lets you change a selection and
 asks about roles it cannot determine. Choices are saved with the project.
 Agents can read the same suggestions with `agentflow init --detect-providers`
-and apply choices with `--non-interactive --provider ROLE=ID`.
+and apply choices with `--non-interactive --provider ROLE=ID`. The choices are saved
+with the template, before release setup runs, so a release setup error leaves them in
+place.
 Review and commit the generated project files. For integrations, configure the
 organization-level settings and the project's flow map.
 [Upgrade from Devflow](docs/agentflow-migration.md) · [Agent installation guide](docs/knowledge/engineering/guides/project-installation.md) · [Operations](docs/operations.md) · [Flow map](flow-map.yml)
@@ -135,15 +137,16 @@ releases:
 
 | File | Purpose |
 | --- | --- |
-| `.agentflow/config.yml` | Provider selections, task templates, commit rules, autonomy ceiling, update channel |
+| `.agentflow/config.yml` | Provider selections, task templates, commit rules, autonomy ceiling, update channel. `policy.test_cmd` and `policy.lint_cmd` come from the repository: `make test`/`make lint` targets, then `package.json` scripts (`test`; `lint`, `typecheck` or `check`, run with npm, pnpm, yarn or bun by lockfile), then `go.mod` or `Cargo.toml`; empty when none is found |
 | `.agentflow/installation.yml` | Pre-existing paths recorded by new installations for cleanup |
-| `.agentflow/releases.yml` + release-please files | Deployable units and branching strategy for semantic releases |
+| `.agentflow/releases.yml` + release-please files | Deployable units and branching strategy for semantic releases. Units that share a folder name, such as `core/worker` and `control-plane/worker`, are named after their path (`core-worker`, `control-plane-worker`) |
 | `.agentflow/bin/agentflow` (+ `.cmd`, `.ps1`) | Launcher: installs and verifies the binary, then runs it |
 | `.githooks/commit-msg` | Local commit convention check |
-| `.githooks/pre-commit` | Refuses commits in the primary checkout, and commits from another repository's session unless `boundary.allow` permits them; use a task worktree |
+| `.githooks/pre-commit` | Refuses commits in the primary checkout, and commits from another repository's session unless `boundary.allow` permits them; use a task worktree. With `policy.coordinator_merge: true` it allows finishing a merge on an integration branch other than `main` or `master` |
 | `.githooks/pre-push` | Blocks pushes to `policy.protected_branches` |
 | `.github/workflows/agentflow.yml` | The one caller workflow for every agentflow Action, pinned to the release commit (`@<sha> # vX.Y.Z`) |
-| `.jira/config.yml` | Maps GitHub Environments to Jira deployment environments |
+| `.jira/config.yml` | Maps GitHub Environments to Jira deployment environments. Written only when Jira is the task provider; after you select Jira later, `agentflow init` adds it |
+| `docs/confluence.yml` | Maps repository docs to Confluence pages. Written only when Confluence is the knowledge provider; after you select Confluence later, `agentflow init` adds it |
 | `.claude/`, `.codex/`, `.grok/`, `.cursor/`, `.vscode/`, `.gemini/` | AI client configuration |
 | `AGENTS.md` | Agentflow-managed instructions that direct agents to the effective provider configuration |
 
@@ -1565,7 +1568,11 @@ In each repository set up for Claude Code, delete `extraKnownMarketplaces.nscale
   `agentflow finish` and `sweep` keep a branch that holds commits the merged PR did not
   include. `agentflow init` also installs a `pre-push` hook that blocks pushes to
   `policy.protected_branches` and a `pre-commit` hook that refuses commits in the primary
-  checkout. [Task worktrees](docs/worktrees.md)
+  checkout, except a merge commit on an integration branch other than `main` or `master`
+  under `policy.coordinator_merge`. The pre-bash hook reads policy and commit rules from
+  the folder the command runs in (its working folder, then a leading `cd DIR &&`), the
+  same folder the repository boundary checks, so a raw `git commit` and `agentflow commit`
+  apply the same rules. [Task worktrees](docs/worktrees.md)
 - **Repository boundary.** A session changes only the repository it runs in. The pre-bash
   hook refuses `gh -R`/`--repo`, `GH_REPO`, PR URLs, `gh api repos/...` writes, `git -C`,
   `--git-dir`, `cd DIR && git ...` and `cd DIR && agentflow ai cancel ...` that change

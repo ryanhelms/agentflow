@@ -508,18 +508,16 @@ func runInit(ctx context.Context, args []string) error {
 			return err
 		}
 	}
-	res, err := app.InitRepo(ctx, repo.Dir, "cli", *force)
+	opt := setup.InitOptions{Force: *force}
+	if edit != nil {
+		opt.Providers = &setup.ProviderEdit{Before: edit.Before, After: edit.After}
+	}
+	res, err := app.InitRepoWith(ctx, repo.Dir, "cli", opt)
 	if res != nil {
 		printResult(res.Files)
 	}
 	if err != nil {
 		return err
-	}
-	if edit != nil {
-		if err := setup.SaveInitProviderConfig(repo.Dir, edit.Before, edit.After); err != nil {
-			return err
-		}
-		fmt.Println("  updated  .agentflow/config.yml provider selections")
 	}
 	rel := res.Release
 	fmt.Printf("Release units (%s strategy):\n", rel.Strategy)

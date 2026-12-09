@@ -4,6 +4,10 @@
 #
 # Refuses commits in the primary checkout: every task gets its own linked worktree.
 # AGENTFLOW_ALLOW_PRIMARY=1 bypasses the check, for example to commit `agentflow init`.
+# One exception: with policy.coordinator_merge: true in .agentflow/config.yml, a
+# coordinator may finish a merge (MERGE_HEAD present, for example after resolving
+# conflicts of `git merge --no-ff feat/x`) on an integration branch such as develop.
+# main and master stay refused.
 # Also refuses a commit from an agent session that belongs to another repository
 # (AGENTFLOW_SESSION_REPO, set by agentflow for each session; see docs/repo-boundary.md),
 # unless a boundary.allow entry in ~/.agentflow/config.yml allows it.
@@ -184,6 +188,19 @@ git rev-parse --verify --quiet HEAD >/dev/null || exit 0
 
 git_dir=$(cd "$(git rev-parse --git-dir)" && pwd -P)
 common_dir=$(cd "$(git rev-parse --git-common-dir)" && pwd -P)
+if [ "$git_dir" = "$common_dir" ] && git rev-parse --verify --quiet MERGE_HEAD >/dev/null; then
+  branch=$(git symbolic-ref --quiet --short HEAD || true)
+  config="$(git rev-parse --show-toplevel)/.agentflow/config.yml"
+  case $branch in
+    '' | main | master) ;;
+    *)
+      if [ -f "$config" ] && grep -Eq '^[^#]*coordinator_merge:[[:space:]]*true' "$config"; then
+        echo "agentflow: merge commit on $branch allowed in the primary checkout (policy.coordinator_merge)." >&2
+        exit 0
+      fi
+      ;;
+  esac
+fi
 if [ "$git_dir" = "$common_dir" ]; then
   echo "✖ agentflow: this is the primary checkout; commit in a task worktree instead." >&2
   echo "  Run: agentflow start <issue> --worktree   then work in the directory it prints." >&2

@@ -62,6 +62,10 @@ open issues are closed or deferred in the ledger, and the repository is
 public.
 ```
 
+On 2026-12-09 the owner replaced the "Ask me" and "Stop and wait for me" lists: agents
+work fully autonomously, and only agentflow's configuration and its hooks stop an
+operation (see `AGENTS.md`).
+
 ## Rules from the first goal that still apply
 
-Follow `AGENTS.md`. Use the GoF and EIP patterns named in the ADR. Every MCP tool has a CLI command. Every UI update arrives over the SSE event stream. Every config option has a structured control. Never merge into or push to `main`, and never run `agentflow promote`. Tests never call real external services or harnesses.
+Follow `AGENTS.md`. Use the GoF and EIP patterns named in the ADR. Every MCP tool has a CLI command. Every UI update arrives over the SSE event stream. Every config option has a structured control. Only agentflow's configuration and its hooks stop an operation. Tests never call real external services or harnesses.

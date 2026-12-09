@@ -252,6 +252,30 @@ local hooks next to `commit-msg` and sets `core.hooksPath=.githooks`:
 - `pre-commit` refuses commits in the primary checkout and tells you to run
   `agentflow start <issue> --worktree`. `AGENTFLOW_ALLOW_PRIMARY=1` bypasses it, for example to
   commit the files `agentflow init` wrote. A repository with no commits is allowed.
+  It also allows a merge commit, so a coordinator can integrate branches in the primary
+  checkout, when all of these hold (see below).
+
+### Integration merges in the primary checkout
+
+The supported way to merge a task PR is `gh pr merge` under `policy.coordinator_merge`
+(below). A coordinator that integrates branches locally instead does it in the primary
+checkout:
+
+```bash
+git switch develop
+git merge --no-ff feat/x
+```
+
+A merge without conflicts makes its commit without the `pre-commit` hook. A merge that
+stops on a conflict, or `git merge --no-commit`, finishes with `git commit`, and
+`pre-commit` allows that commit when:
+
+- a merge is in progress (`MERGE_HEAD` exists);
+- the branch is not `main` or `master` (for example `develop` or `release/2.0`);
+- `.agentflow/config.yml` sets `policy.coordinator_merge: true`.
+
+Every other commit in the primary checkout stays refused. Pushing the result to a protected
+branch stays refused for agents (`pre-push` and the never-list); a person pushes it.
 
 The Claude Code PreToolUse hook keeps the never-list. It treats every spelling of a merge as a
 merge: `gh pr merge` with quoted words, `gh -R OWNER/NAME pr merge`, `gh pr -R OWNER/NAME merge`,
