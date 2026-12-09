@@ -8,7 +8,7 @@ A Claude Code plugin in the `agentflow` marketplace (this repository). It provid
   `login`, `logout`, `doctor`, `ai`, `work`, `start`, `context`, `commit`, `preview`, `transition`, `pr`,
   `review`, `status`, `standup`, `docs`, `adr`, `release`, `update`, `version`. `init`,
   `remove`, `install`, `login`, `logout` and `update` run only when you invoke them.
-- `bin/agentflow`, on Claude's Bash PATH: runs the installed agentflow or installs the latest
+- `scripts/agentflow`: runs the installed agentflow or installs the latest
   verified release, so the skills work before a repo is set up
 - Hooks: `SessionStart` (ticket context; in an unset repo owned by an org in `init.orgs`,
   runs `agentflow init` automatically, see the main README; `init.orgs` has no default, and
@@ -33,8 +33,8 @@ Repos turn it on for everyone in `.claude/settings.json` (written by `agentflow 
 }
 ```
 
-`bin/launch` runs the repo's `.agentflow/bin/agentflow`, then the installed binary, then
-`bin/agentflow` to install one, so Claude Code uses the same self-updating binary as every
-other client. `bin/agentflow` is a copy of `templates/repo/.agentflow/bin/agentflow`; a test
+`scripts/launch` runs the installed binary, or falls back to `scripts/agentflow` to
+install one, so Claude Code uses the same self-updating binary as every
+other client. `scripts/agentflow` is a copy of `templates/repo/.agentflow/bin/agentflow`; a test
 keeps them in sync. Hook and settings formats can change between
 Claude Code versions; `agentflow doctor` checks them.

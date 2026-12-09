@@ -4,7 +4,7 @@ description: Update agentflow to the latest release now, or roll back one versio
 argument-hint: "[--latest-stable | --rollback]"
 disable-model-invocation: true
 ---
-Use `sh "${CLAUDE_PLUGIN_ROOT}/bin/agentflow"` for the `agentflow` commands below.
+Use `sh "${CLAUDE_PLUGIN_ROOT}/scripts/agentflow"` for the `agentflow` commands below.
 Each invocation resolves the active verified binary, including after updating.
 
 Run `agentflow version`, then `agentflow update $ARGUMENTS`, then `agentflow version` again, and

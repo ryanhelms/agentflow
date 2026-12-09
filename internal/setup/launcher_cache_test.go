@@ -21,9 +21,9 @@ import (
 
 var cacheRootScripts = []string{
 	"templates/repo/.agentflow/bin/agentflow",
-	"adapters/claude-code/bin/agentflow",
+	"adapters/claude-code/scripts/agentflow",
 	".agentflow/bin/agentflow",
-	"adapters/claude-code/bin/launch",
+	"adapters/claude-code/scripts/launch",
 	"templates/repo/.githooks/commit-msg",
 	"templates/repo/.githooks/pre-push",
 	"install.sh",
@@ -205,8 +205,8 @@ func shells(t *testing.T) []string {
 func TestLaunchersNeverRunABinaryFromARepository(t *testing.T) {
 	scripts := map[string][]string{
 		"project launcher": {repoPath("templates/repo/.agentflow/bin/agentflow"), "--version"},
-		"plugin launcher":  {repoPath("adapters/claude-code/bin/agentflow"), "--version"},
-		"plugin hooks":     {repoPath("adapters/claude-code/bin/launch"), "hook", "session-start"},
+		"plugin launcher":  {repoPath("adapters/claude-code/scripts/agentflow"), "--version"},
+		"plugin hooks":     {repoPath("adapters/claude-code/scripts/launch"), "hook", "session-start"},
 	}
 	for _, sh := range shells(t) {
 		for name, argv := range scripts {
@@ -274,7 +274,7 @@ func TestLaunchersStillUseACacheOutsideRepositories(t *testing.T) {
 	for _, sh := range shells(t) {
 		for _, argv := range [][]string{
 			{repoPath("templates/repo/.agentflow/bin/agentflow"), "--version"},
-			{repoPath("adapters/claude-code/bin/launch"), "hook", "session-start"},
+			{repoPath("adapters/claude-code/scripts/launch"), "hook", "session-start"},
 		} {
 			t.Run(sh+"/"+filepath.Base(argv[0]), func(t *testing.T) {
 				e := newLauncherEnv(t)
@@ -347,7 +347,7 @@ func repoPath(rel string) string {
 // when GIT_DIR and GIT_WORK_TREE point it at another folder: like the other plugins'
 // launchers, it uses the checked cache or the plugin's own bin/agentflow.
 func TestPluginLaunchNeverRunsARepositoryLauncher(t *testing.T) {
-	launch := repoPath("adapters/claude-code/bin/launch")
+	launch := repoPath("adapters/claude-code/scripts/launch")
 	for _, sh := range shells(t) {
 		for _, tc := range []struct {
 			name      string
@@ -504,7 +504,7 @@ func (e *launcherEnv) installAt(t *testing.T, body []byte) map[string]string {
 // tool call (exit 2) with the fix, and `hook stop` stays open (it never exits 2).
 // Neither downloads anything.
 func TestPluginLaunchPreBashFailsClosed(t *testing.T) {
-	launch := repoPath("adapters/claude-code/bin/launch")
+	launch := repoPath("adapters/claude-code/scripts/launch")
 	for _, sh := range shells(t) {
 		for _, tc := range []struct {
 			name string
@@ -587,7 +587,7 @@ func TestPluginLaunchPreBashFailsClosed(t *testing.T) {
 // Q3: with a working binary, `hook pre-bash` returns its exit (0 lets the command
 // run, 2 blocks it) and passes stdin, stdout and stderr through unchanged.
 func TestPluginLaunchPreBashPassesThrough(t *testing.T) {
-	launch := repoPath("adapters/claude-code/bin/launch")
+	launch := repoPath("adapters/claude-code/scripts/launch")
 	const stdin = "{\"tool_input\":{\"command\":\"ls\"}}\n"
 	for _, sh := range shells(t) {
 		for _, code := range []int{0, 2} {

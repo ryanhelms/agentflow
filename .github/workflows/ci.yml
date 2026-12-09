@@ -204,8 +204,8 @@ jobs:
           shellcheck -x install.sh bin/*.sh scripts/*.sh .githooks/commit-msg .githooks/pre-push .githooks/claude-pre-bash \
             templates/repo/.agentflow/bin/agentflow \
             templates/repo/.githooks/commit-msg \
-            adapters/claude-code/bin/launch \
-            adapters/claude-code/bin/agentflow
+            adapters/claude-code/scripts/launch \
+            adapters/claude-code/scripts/agentflow
       - name: Test project installer
         run: bash scripts/test-install-sh.sh
       - name: Test changelog generator

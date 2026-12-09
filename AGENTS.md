@@ -257,7 +257,7 @@ These are used by other repos and clients. Changing them is a breaking change:
   `scripts/build-blueprint.sh` to regenerate `docs/blueprint.html`.
 - Templates and adapters are embedded in the binary (`templates/embed.go`,
   `adapters/embed.go`). After changing them, run `go test ./internal/setup/`.
-- `adapters/claude-code/bin/agentflow` is a copy of `templates/repo/.agentflow/bin/agentflow`
+- `adapters/claude-code/scripts/agentflow` is a copy of `templates/repo/.agentflow/bin/agentflow`
   below its header (`go test ./internal/setup/` checks). Every user-facing CLI command has
   a plugin skill in `adapters/claude-code/skills/<command>/SKILL.md`; add one with a new
   command, and keep `agentflow remove` able to undo whatever `agentflow init` writes.
