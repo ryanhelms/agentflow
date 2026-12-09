@@ -5,7 +5,7 @@ argument-hint: "[--force] [--keep-releases]"
 disable-model-invocation: true
 ---
 Remove agentflow from this repository. Run each `agentflow` command below using
-`sh "${CLAUDE_PLUGIN_ROOT}/bin/agentflow"` with its arguments so a different
+`sh "${CLAUDE_PLUGIN_ROOT}/scripts/agentflow"` with its arguments so a different
 binary on the user's PATH cannot leave newer installation assets behind.
 
 1. Run `agentflow remove --dry-run $ARGUMENTS` and show me what would be removed, what would

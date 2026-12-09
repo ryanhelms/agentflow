@@ -10,8 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/bus"
 	"github.com/ryanhelms/agentflow/internal/bus/store"
+	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/jsonrpc/jsonrpctest"
 	"github.com/ryanhelms/agentflow/internal/watch"
 )
@@ -28,6 +30,8 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	globalRegistryDir = func() (string, error) { return registry, nil }
+	// No test reads the user's own boundary allowances or commit identity.
+	app.AccountUser = func() *config.User { return &config.User{} }
 	code := m.Run()
 	_ = os.RemoveAll(registry)
 	os.Exit(code)

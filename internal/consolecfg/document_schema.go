@@ -38,15 +38,16 @@ type environmentMappings struct {
 
 // refine attaches consumer rules that are not encoded by the Go field type.
 func refine(s *fieldSpec, path []string, apply func(*fieldSpec)) {
-	if len(path) == 0 {
+	head, rest, ok := cutPath(path)
+	if !ok {
 		apply(s)
 		return
 	}
-	if path[0] == "*" && s.Items != nil {
-		refine(s.Items, path[1:], apply)
-	} else if child, ok := s.Properties[path[0]]; ok {
-		refine(&child, path[1:], apply)
-		s.Properties[path[0]] = child
+	if head == "*" && s.Items != nil {
+		refine(s.Items, rest, apply)
+	} else if child, ok := s.Properties[head]; ok {
+		refine(&child, rest, apply)
+		s.Properties[head] = child
 	}
 }
 

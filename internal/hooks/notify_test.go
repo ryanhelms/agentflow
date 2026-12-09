@@ -14,9 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/bus"
 	"github.com/ryanhelms/agentflow/internal/bus/bustest"
 	"github.com/ryanhelms/agentflow/internal/bus/store"
+	"github.com/ryanhelms/agentflow/internal/config"
 	"github.com/ryanhelms/agentflow/internal/notifysock"
 	"github.com/ryanhelms/agentflow/internal/notifysock/notifysocktest"
 	"github.com/ryanhelms/agentflow/internal/webui"
@@ -35,6 +37,15 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	deliverEvents = func(context.Context, string, ...notifyEvent) {}
+	// Nor read the user's personal boundary allowances or write their audit log.
+	LoadUser = func() (*config.User, error) { return &config.User{}, nil }
+	app.AccountUser = func() *config.User { return &config.User{} }
+	auditDir, err := os.MkdirTemp("", "agentflow-hooks-audit-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	auditHome = func() (string, error) { return auditDir, nil }
 	notifyLocator = func(context.Context) (notifysock.Endpoint, error) {
 		return notifysock.Endpoint{}, notifysock.ErrNoDaemon
 	}

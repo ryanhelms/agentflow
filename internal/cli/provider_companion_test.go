@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryanhelms/agentflow/internal/config"
+	"github.com/ryanhelms/agentflow/internal/hooks"
 	"github.com/ryanhelms/agentflow/internal/jsonrpc/jsonrpctest"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -42,6 +44,9 @@ func TestMain(m *testing.M) {
 	}
 	// It is also the fake ACP agent of the AI session tests.
 	jsonrpctest.RunChild()
+	// No test reads the user's own boundary allowances or commit identity.
+	hooks.LoadUser = func() (*config.User, error) { return &config.User{}, nil }
+	app.AccountUser = func() *config.User { return &config.User{} }
 	os.Exit(m.Run())
 }
 

@@ -75,7 +75,7 @@ Work
                                  change settings in both layers as one confirmed save
   config undo [--skip-conflicts] [--mode M] [--title T] [--yes] [--json]
                                  reverse the last settings save; a second undo redoes it
-  policy explain [ACTION]          show autonomy, repository ceilings and review windows
+  policy explain [ACTION]          show autonomy, repository ceilings and review windows; boundary shows cross-repository allowances
   policy status ID                inspect a shared approval
   policy approve ID --confirm-token TOKEN   record a reviewed approval for its worker
   plugin list [--json]           list installed plugins, their checks and their state

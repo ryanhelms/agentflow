@@ -110,6 +110,12 @@ worktree:
     agent-acp: ~/src/agent-acp
 ```
 
+`worktree.checkouts` also takes `owner/name` keys. `agentflow delegate` looks further,
+through `worktree.checkout_patterns` (default `~/GitHub/{name}`; add
+`~/GitHub/{owner}/{name}` for an owner-nested layout) and then by `origin`; see
+[repo-boundary.md](repo-boundary.md#delegating-to-another-repository). The `go.work`
+sibling lookup above uses `worktree.checkouts` and the default only.
+
 ## finish
 
 `agentflow finish [BRANCH] [--dry-run] [--yes]` resolves the worktree from the current
