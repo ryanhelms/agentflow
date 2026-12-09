@@ -1432,11 +1432,11 @@ release:
 <pre class="code">{
   "hooks": {
     "SessionStart": [{ "hooks": [{ "type": "command",
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/launch hook session-start --client claude" }] }],
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/launch hook session-start --client claude" }] }],
     "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command",
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/launch hook pre-bash --client claude" }] }],
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/launch hook pre-bash --client claude" }] }],
     "Stop": [{ "hooks": [{ "type": "command",
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/launch hook stop --client claude" }] }]
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/launch hook stop --client claude" }] }]
   }
 }</pre>
           <div class="path">adapters/claude-code/commands/commit.md</div>
