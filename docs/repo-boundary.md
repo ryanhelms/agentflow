@@ -143,9 +143,12 @@ protection, hooks, `git/refs`, `contents`, `pulls/N/merge`, ...).
 **The target's policy still decides.** For a `remote` or `release` command, the
 pre-bash hook reads the target's never-list, `policy.protected_branches`,
 `policy.coordinator_merge` and commit rules from the `.agentflow/config.yml` committed
-on the target's default branch (`origin/HEAD`), never from a working tree the session
-could have edited, and applies them in every mode, also when the home runs in
-convention-only mode. Without a committed configuration it uses the defaults: `main`,
+on the target's default branch (`origin/HEAD`), not from its working tree, and applies
+them in every mode, also when the home runs in convention-only mode. So that a session
+cannot rewrite that ref with git, a fetch, pull or push into another repository that
+names a path or URL instead of a remote (`git fetch .`), or a refspec that writes
+anything but a branch or a tag (`HEAD:refs/remotes/origin/develop`, `+main:main`), is
+repository administration and never allowed. Without a committed configuration it uses the defaults: `main`,
 `master`, `develop` and `release/*` protected, merging off. To find the target's
 checkout for `gh -R` commands it uses the [delegate lookup](#delegating-to-another-repository)
 and requires `origin` to match. The pre-push hook in the target also reads the
@@ -185,6 +188,13 @@ Off by default.
 
 `gh api graphql` mutations stay unclassifiable (see Limits above), and no allowance
 changes that.
+
+Limits of an allowance. With `local`, a session writes files in the target's linked
+worktree, and a tool that writes files directly (an editor tool, not a shell command)
+could also write inside the target's `.git` folder, which no command check sees. The
+committed-policy check stops the routes through git; GitHub's own branch protection
+and rulesets on the target are the backstop for the rest. Give allowances to targets
+whose release branches GitHub protects, and keep `expires` short.
 
 ## Delegating to another repository
 

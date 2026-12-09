@@ -83,6 +83,14 @@ func TestAllowanceLetsItsClassesThrough(t *testing.T) {
 		{"git -C /w/agentflow/x push origin x; true", []string{ClassRemote}, false},
 		// administration is never allowed
 		{"gh pr merge 5 -R ryanhelms/agentflow --admin", allClasses, false},
+		{"gh pr merge 5 -R ryanhelms/agentflow --admin=true", allClasses, false},
+		{"git -C /w/agentflow/x fetch . HEAD:refs/remotes/origin/develop", allClasses, false},
+		{"git -C /w/agentflow/x fetch origin develop:refs/remotes/origin/develop", allClasses, false},
+		{"git -C /w/agentflow/x fetch ../evil main", allClasses, false},
+		{"git -C /w/agentflow/x push . HEAD:refs/remotes/origin/develop", allClasses, false},
+		{"git -C /w/agentflow/x push origin HEAD:refs/notes/x", allClasses, false},
+		{"git -C /w/agentflow/x push origin HEAD:refs/heads/x", allClasses, true},
+		{"git -C /w/agentflow/x push -u origin x", allClasses, true},
 		{"gh api -X PUT repos/ryanhelms/agentflow/pulls/5/merge", allClasses, false},
 		{"gh api -X PATCH repos/ryanhelms/agentflow/git/refs/heads/main -f sha=abc", allClasses, false},
 		{"gh api -X PUT repos/ryanhelms/agentflow/contents/README.md -f message=x", allClasses, false},
@@ -139,6 +147,8 @@ func TestFetchIsRead(t *testing.T) {
 		"git -C /h/agentflow fetch --upload-pack=evil origin":   false,
 		"git -C /h/agentflow fetch --recurse-submodules origin": false,
 		"git -C /h/agentflow pull":                              false,
+		"git -C /h/agentflow fetch . HEAD":                      false,
+		"git -C /h/agentflow fetch /tmp/x main":                 false,
 	} {
 		if r := c.Check(cmd); (r == nil) != allowed {
 			t.Errorf("%q: allowed=%v, want %v", cmd, r == nil, allowed)

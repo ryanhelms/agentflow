@@ -156,10 +156,13 @@ elif command -v agentflow >/dev/null 2>&1; then
 fi
 if [ -n "$bin" ]; then
   rc=0
-  "$bin" hook pre-commit || rc=$?
+  out=$("$bin" hook pre-commit 2>&1) || rc=$?
   case $rc in
     0) session_checked=1 ;;
-    3) exit 1 ;;
+    3)
+      printf '%s\n' "$out" >&2
+      exit 1
+      ;;
   esac
 fi
 

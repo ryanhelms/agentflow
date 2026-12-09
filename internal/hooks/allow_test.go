@@ -144,6 +144,14 @@ func TestAllowedCrossingsAndTheirLimits(t *testing.T) {
 		{"gh pr create -R ryanhelms/agentflow --title 'feat: add x' --body x", 0},
 		{"gh pr create -R ryanhelms/agentflow --title 'Add x' --body x", 2}, // the target's commit rules
 		{"gh release create v1 -R ryanhelms/agentflow", 2},
+		// Forging the committed policy: rewriting origin/HEAD's branch locally.
+		{"git -C " + otherWt + " fetch . HEAD:refs/remotes/origin/develop", 2},
+		{"git -C " + otherWt + " push . HEAD:refs/remotes/origin/develop", 2},
+		{"git -C " + other + " fetch origin +develop:refs/remotes/origin/develop", 2},
+		{"git -C " + otherWt + " pull . feat", 2},
+		{"git -C " + otherWt + " fetch " + otherWt + " feat", 2},
+		{"git -C " + otherWt + " push origin HEAD:refs/remotes/origin/develop", 2},
+		{"gh pr merge 5 -R ryanhelms/agentflow --admin=true", 2},
 	} {
 		if code, msg := crossExit(t, c.cmd, home, false); code != c.want {
 			t.Errorf("%s: exit %d want %d: %s", c.cmd, code, c.want, msg)

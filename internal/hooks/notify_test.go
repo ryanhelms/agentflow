@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ryanhelms/agentflow/internal/app"
 	"github.com/ryanhelms/agentflow/internal/bus"
 	"github.com/ryanhelms/agentflow/internal/bus/bustest"
 	"github.com/ryanhelms/agentflow/internal/bus/store"
@@ -38,6 +39,7 @@ func TestMain(m *testing.M) {
 	deliverEvents = func(context.Context, string, ...notifyEvent) {}
 	// Nor read the user's personal boundary allowances or write their audit log.
 	LoadUser = func() (*config.User, error) { return &config.User{}, nil }
+	app.AccountUser = func() *config.User { return &config.User{} }
 	auditDir, err := os.MkdirTemp("", "agentflow-hooks-audit-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

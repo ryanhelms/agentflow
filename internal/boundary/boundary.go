@@ -1038,47 +1038,121 @@ var gitAdmin = map[string]bool{
 }
 
 // gitClass returns the action class of a git write to another repository.
+// A fetch, pull or push that names a path or URL instead of a remote, or a
+// refspec that writes a ref outside the branches and tags, is admin: with it
+// a session could rewrite the target's remote-tracking refs, such as
+// origin/HEAD, from which the target's committed policy is read.
 func gitClass(sub string, args []string) string {
 	if gitAdmin[sub] {
 		return ClassAdmin
 	}
-	if sub != "push" {
+	switch sub {
+	case "fetch", "pull":
+		if !fetchPlain(args) {
+			return ClassAdmin
+		}
+		return ClassLocal
+	case "push":
+	default:
 		return ClassLocal
 	}
+	release := false
 	for _, a := range args {
 		switch {
-		case a == "--mirror" || a == "--all" || a == "--branches" || a == "--prune":
+		case a == "--mirror" || a == "--all" || a == "--branches" || a == "--prune" || strings.HasPrefix(a, "--receive-pack") || strings.HasPrefix(a, "--exec"):
 			return ClassAdmin
-		case a == "--tags" || a == "--follow-tags" || strings.Contains(a, "refs/tags/"):
-			return ClassRelease
+		case a == "--tags" || a == "--follow-tags":
+			release = true
 		}
 	}
-	if pushURLSlug(args) != "" {
-		return ClassAdmin // a push to a URL rather than to a remote
+	remote, refspecs := remoteAndRefspecs(args)
+	if remote != "" && !plainRemote(remote) {
+		return ClassAdmin // a push to a path or URL rather than to a remote
+	}
+	for _, r := range refspecs {
+		dst := strings.TrimPrefix(r, "+")
+		if _, d, ok := strings.Cut(dst, ":"); ok {
+			dst = d
+		}
+		switch {
+		case strings.HasPrefix(dst, "refs/tags/"):
+			release = true
+		case strings.HasPrefix(dst, "refs/") && !strings.HasPrefix(dst, "refs/heads/"):
+			return ClassAdmin
+		}
+	}
+	if release {
+		return ClassRelease
 	}
 	return ClassRemote
 }
 
-// fetchKeepsBranches reports whether `git fetch` with these arguments writes
-// no local branch: no refspec with a destination, no --update-head-ok, no
-// submodules and no other upload program. Remote-tracking refs, tags and
-// FETCH_HEAD still change.
-func fetchKeepsBranches(args []string) bool {
-	positional := 0
-	for _, a := range args {
-		if a == "--update-head-ok" || a == "-u" || strings.HasPrefix(a, "--refmap") || strings.HasPrefix(a, "--recurse-submodules") ||
-			strings.HasPrefix(a, "--upload-pack") || strings.HasPrefix(a, "--update-shallow") {
-			return false
+// gitValued are options of fetch, pull and push whose value is a separate word.
+var gitValued = map[string]bool{"-o": true, "--push-option": true, "--depth": true, "--deepen": true,
+	"--shallow-since": true, "--shallow-exclude": true, "-j": true, "--jobs": true, "--negotiation-tip": true,
+	"--server-option": true, "--filter": true, "--refmap": true, "--upload-pack": true, "--receive-pack": true,
+	"--exec": true, "--repo": true, "-s": true, "--strategy": true, "-X": true, "--strategy-option": true}
+
+// remoteAndRefspecs returns the first positional of a fetch, pull or push
+// (the remote) and the rest (the refspecs).
+func remoteAndRefspecs(args []string) (string, []string) {
+	var pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			pos = append(pos, args[i+1:]...)
+			break
 		}
 		if strings.HasPrefix(a, "-") {
+			if gitValued[a] {
+				i++
+			}
 			continue
 		}
-		positional++
-		if positional > 1 && strings.Contains(a, ":") {
+		pos = append(pos, a)
+	}
+	if len(pos) == 0 {
+		return "", nil
+	}
+	return pos[0], pos[1:]
+}
+
+// plainRemote reports whether s names a configured remote rather than a
+// path or URL: a plain name, not "." or "..".
+func plainRemote(s string) bool {
+	if s == "." || s == ".." || strings.ContainsAny(s, "/:\\@~$") {
+		return false
+	}
+	return s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") == ""
+}
+
+// fetchPlain reports whether a fetch or pull only updates what a configured
+// remote's own refspecs name: a plain remote, refspecs without a destination
+// or a +, and none of the options that change where refs go or what runs.
+func fetchPlain(args []string) bool {
+	for _, a := range args {
+		if a == "--update-head-ok" || a == "-u" || a == "--multiple" || strings.HasPrefix(a, "--refmap") || strings.HasPrefix(a, "--recurse-submodules") ||
+			strings.HasPrefix(a, "--upload-pack") || strings.HasPrefix(a, "--update-shallow") || a == "--stdin" {
+			return false
+		}
+	}
+	remote, refspecs := remoteAndRefspecs(args)
+	if remote != "" && !plainRemote(remote) {
+		return false
+	}
+	for _, r := range refspecs {
+		if strings.HasPrefix(r, "+") || strings.Contains(r, ":") {
 			return false
 		}
 	}
 	return true
+}
+
+// fetchKeepsBranches reports whether `git fetch` with these arguments writes
+// no local branch and no ref its remote's own refspecs do not name (see
+// fetchPlain). Remote-tracking refs, tags and FETCH_HEAD still change.
+func fetchKeepsBranches(args []string) bool {
+	return fetchPlain(args)
 }
 
 // gitRead reports whether a git subcommand with these arguments only reads.
@@ -1338,7 +1412,7 @@ func ghClass(positional, args []string) string {
 	if len(positional) > 1 {
 		verb = positional[1]
 	}
-	if slices.Contains(args, "--admin") || ghAdminGroups[group] {
+	if slices.ContainsFunc(args, func(a string) bool { return a == "--admin" || strings.HasPrefix(a, "--admin=") }) || ghAdminGroups[group] {
 		return ClassAdmin
 	}
 	switch group {
